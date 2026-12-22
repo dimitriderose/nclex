@@ -642,3 +642,54 @@ describe('spacedRepetitionService', () => {
     })
   })
 })
+
+describe('flashcards', () => {
+  const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString()
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.clearAllMocks()
+  })
+
+  it('honours a new card scheduled for later', () => {
+    const next = tomorrow()
+    const flag = makeFlaggedQuestion('c1', { category: 'FLASHCARD', nextReviewDate: next })
+
+    expect(spacedRepetitionService.resolveSM2Data(flag)).toMatchObject({ nextReviewDate: next, repetitions: 0 })
+    expect(spacedRepetitionService.getDueCount([flag])).toBe(0)
+  })
+
+  it('prefers a cached review that has not reached the server', () => {
+    const cached = { ...createInitialSM2(), repetitions: 1, nextReviewDate: '2099-01-01T00:00:00Z' }
+    spacedRepetitionService.saveSM2Data('c1', cached)
+    const flag = makeFlaggedQuestion('c1', { category: 'FLASHCARD', nextReviewDate: tomorrow() })
+
+    expect(spacedRepetitionService.resolveSM2Data(flag)).toEqual(cached)
+  })
+
+  it('continues from the state it is given when the cache is empty', () => {
+    const current = { ...createInitialSM2(), repetitions: 2, interval: 6 }
+
+    const result = spacedRepetitionService.reviewQuestion('c1', 4, current)
+
+    expect(result.repetitions).toBe(3)
+    expect(result.interval).toBe(15)
+  })
+
+  it('never pairs an orphaned cache entry with a flashcard', async () => {
+    spacedRepetitionService.saveSM2Data('gone', createInitialSM2())
+
+    await spacedRepetitionService.reconcileWithBackend([makeFlaggedQuestion('c1', { category: 'FLASHCARD' })])
+
+    expect(api.updateFlagReview).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the flag topic when the question has none', () => {
+    const [bare, own] = spacedRepetitionService.getDueItems([
+      makeFlaggedQuestion('a'),
+      makeFlaggedQuestion('b', { question: { topic: 'Cardiac' } }),
+    ])
+
+    expect([bare.question.topic, own.question.topic].sort()).toEqual(['Cardiac', 'Pharmacology'])
+  })
+})

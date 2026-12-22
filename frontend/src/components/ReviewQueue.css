@@ -17,7 +17,32 @@
   color: #1e293b;
 }
 
+.review-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid #e2e8f0;
+}
+
+.review-tab {
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  background: none;
+  color: #64748b;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-tab[aria-selected='true'] {
+  border-bottom-color: #1e293b;
+  color: #1e293b;
+}
+
 .review-progress {
+  margin-bottom: 12px;
+  text-align: right;
   font-size: 14px;
   color: #64748b;
   font-weight: 600;
@@ -91,6 +116,33 @@
   margin-top: 12px;
   font-size: 12px;
   color: #94a3b8;
+}
+
+/* Flashcard removal */
+.remove-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.remove-card button {
+  padding: 6px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.remove-card p {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  color: #ef4444;
 }
 
 /* Summary */

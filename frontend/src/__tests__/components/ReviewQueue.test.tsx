@@ -2,10 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 vi.mock('../../components/ReviewQueue.css', () => ({}))
+vi.mock('../../components/Flashcard.css', () => ({}))
 
 vi.mock('../../services/api', () => ({
   api: {
     getFlags: vi.fn(),
+    deleteFlag: vi.fn(),
   },
 }))
 
@@ -179,14 +181,15 @@ describe('ReviewQueue', () => {
     expect(screen.getByText('2 / 2')).toBeInTheDocument()
   })
 
-  it('handles error loading flags gracefully', async () => {
+  it('says so when loading flags fails', async () => {
     vi.mocked(api.getFlags).mockRejectedValue(new Error('Network error'))
 
     render(<ReviewQueue />)
 
     await waitFor(() => {
-      expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load your reviews")
     })
+    expect(screen.queryByText('No reviews due today!')).not.toBeInTheDocument()
   })
 
   it('shows SM2 info in grading panel', async () => {
@@ -338,6 +341,125 @@ describe('ReviewQueue', () => {
     fireEvent.click(screen.getByText('Mock Answer'))
     fireEvent.click(screen.getByText(/Good/))
 
-    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 4)
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 4, expect.objectContaining({ easeFactor: 2.5 }))
+  })
+})
+
+describe('ReviewQueue flashcards', () => {
+  function flag(id: string, category: 'REVIEW' | 'FLASHCARD') {
+    return { id, userId: 'u1', topic: 'Test', question: {}, category, notes: null, createdAt: '', updatedAt: '' }
+  }
+
+  function cardItem(id: string) {
+    return {
+      ...makeReviewItem(id),
+      question: { front: `Front ${id}`, back: `Back ${id}` } as unknown as ReturnType<typeof makeReviewItem>['question'],
+    }
+  }
+
+  async function renderWith(flags: ReturnType<typeof flag>[], items: ReturnType<typeof makeReviewItem>[]) {
+    vi.mocked(api.getFlags).mockResolvedValue(flags)
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(items)
+    render(<ReviewQueue />)
+    await screen.findByRole('tablist')
+  }
+
+  const tab = (name: RegExp) => screen.getByRole('tab', { name })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ interval: 3 }))
+  })
+
+  it('opens on Questions and keeps flashcards out of it, with one load for both tabs', async () => {
+    await renderWith(
+      [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD')],
+      [makeReviewItem('q1'), cardItem('c1')],
+    )
+
+    expect(tab(/Questions \(1 due\)/)).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('1 / 1')).toBeInTheDocument()
+    expect(screen.queryByText('Front c1')).not.toBeInTheDocument()
+
+    fireEvent.click(tab(/Flashcards \(1 due\)/))
+    expect(screen.getByText('Front c1')).toBeInTheDocument()
+    expect(api.getFlags).toHaveBeenCalledTimes(2) // the load and its post-reconcile refetch
+    expect(spacedRepetitionService.reconcileWithBackend).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps each session when switching tabs, by click or arrow key', async () => {
+    await renderWith(
+      [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD')],
+      [makeReviewItem('q1'), cardItem('c1')],
+    )
+    fireEvent.click(screen.getByText('Mock Answer'))
+
+    fireEvent.keyDown(tab(/Questions/), { key: 'a' })
+    expect(tab(/Questions/)).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(tab(/Questions/), { key: 'ArrowRight' })
+    expect(tab(/Flashcards/)).toHaveAttribute('aria-selected', 'true')
+    expect(tab(/Flashcards/)).toHaveFocus()
+    fireEvent.keyDown(tab(/Flashcards/), { key: 'ArrowLeft' })
+
+    expect(screen.getByText('How well did you know this?')).toBeInTheDocument()
+  })
+
+  it('opens on Flashcards when only they are due, grades after the flip and summarises as cards', async () => {
+    await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
+
+    expect(tab(/Flashcards/)).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('How well did you know this?')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Front c1/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Back c1/ })) // flip back; grading stays
+    fireEvent.click(screen.getByText(/Good/))
+
+    expect(screen.getByText('Card 1')).toBeInTheDocument()
+    expect(screen.getByText('4.0')).toBeInTheDocument()
+    expect(tab(/Flashcards \(0 due\)/)).toBeInTheDocument()
+
+    fireEvent.click(tab(/Questions/))
+    expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
+  })
+
+  it('shows an empty flashcard tab, with and without cards in the deck', async () => {
+    await renderWith([flag('c1', 'FLASHCARD')], [])
+    fireEvent.click(tab(/Flashcards/))
+    expect(screen.getByText(/You have 1 flashcards/)).toBeInTheDocument()
+  })
+
+  it('removes a card only after confirming, then moves on', async () => {
+    vi.mocked(api.deleteFlag).mockResolvedValue(undefined)
+    await renderWith(
+      [flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
+      [cardItem('c1'), cardItem('c2')],
+    )
+
+    fireEvent.click(screen.getByText('Remove card'))
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(api.deleteFlag).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('Remove card'))
+    fireEvent.click(screen.getByText('Yes'))
+    expect(await screen.findByText('Front c2')).toBeInTheDocument()
+    expect(api.deleteFlag).toHaveBeenCalledWith('c1')
+
+    fireEvent.click(screen.getByText('Remove card'))
+    fireEvent.click(screen.getByText('Yes'))
+    expect(await screen.findByText('Add flashcards from any rationale to build your deck.')).toBeInTheDocument()
+    expect(tab(/Flashcards \(0 due\)/)).toBeInTheDocument()
+    expect(screen.queryByText('NaN')).not.toBeInTheDocument()
+  })
+
+  it('says so when a card cannot be removed and stays on it', async () => {
+    vi.mocked(api.deleteFlag).mockRejectedValue(new Error('boom'))
+    await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
+
+    fireEvent.click(screen.getByText('Remove card'))
+    fireEvent.click(screen.getByText('Yes'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the card")
+    expect(screen.getByText('Front c1')).toBeInTheDocument()
   })
 })

@@ -73,7 +73,14 @@ export interface StudyPreferences {
 }
 
 // Flagged questions
-export type FlagCategory = 'REVIEW' | 'WRONG' | 'BOOKMARK' | 'HARD'
+export type FlagCategory = 'REVIEW' | 'WRONG' | 'BOOKMARK' | 'HARD' | 'FLASHCARD'
+
+// The `question` content of a FLASHCARD flag.
+export interface Flashcard {
+  front: string
+  back: string
+  source?: string
+}
 
 export interface FlaggedQuestion {
   id: string

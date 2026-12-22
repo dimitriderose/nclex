@@ -1,20 +1,31 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { ReviewItem, SM2Data } from '../types/content';
-import type { FlaggedQuestion } from '../types';
+import type { Flashcard as FlashcardContent, FlaggedQuestion } from '../types';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { QuestionCard } from './QuestionCard';
-import type { AnswerResult } from './QuestionCard';
+import { Flashcard } from './Flashcard';
 import './ReviewQueue.css';
+
+type Tab = 'questions' | 'flashcards';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'questions', label: 'Questions' },
+  { id: 'flashcards', label: 'Flashcards' },
+];
+
+const GRADES = ['Blackout', 'Wrong', 'Barely', 'Hard', 'Good', 'Perfect'];
 
 export function ReviewQueue() {
   const [flags, setFlags] = useState<FlaggedQuestion[]>([]);
-  const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [dueItems, setDueItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showGrading, setShowGrading] = useState(false);
-  const [sessionResults, setSessionResults] = useState<{ flagId: string; grade: number; sm2: SM2Data }[]>([]);
-  const [showSummary, setShowSummary] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [activeTab, setActiveTab] = useState<Tab>('questions');
+  // A panel mounts on its first visit and then stays, so switching tabs keeps its session.
+  const [visited, setVisited] = useState<Tab[]>([]);
+  const [done, setDone] = useState<Record<Tab, number>>({ questions: 0, flashcards: 0 });
 
   useEffect(() => {
     async function loadFlags() {
@@ -36,11 +47,18 @@ export function ReviewQueue() {
           console.warn('SM-2 reconciliation failed (will retry next load):', e);
         }
 
+        const items = spacedRepetitionService.getDueItems(flagsForQueue).filter((i) => i.dueToday);
+        const cardIds = new Set(flagsForQueue.filter((f) => f.category === 'FLASHCARD').map((f) => f.id));
+        const onlyCardsDue = items.length > 0 && items.every((i) => cardIds.has(i.flagId));
+        const firstTab: Tab = onlyCardsDue ? 'flashcards' : 'questions';
+
         setFlags(flagsForQueue);
-        const items = spacedRepetitionService.getDueItems(flagsForQueue);
-        setReviewItems(items.filter((i) => i.dueToday));
+        setDueItems(items);
+        setActiveTab(firstTab);
+        setVisited([firstTab]);
       } catch (e) {
         console.error('Failed to load flags:', e);
+        setLoadFailed(true);
       } finally {
         setLoading(false);
       }
@@ -48,51 +66,170 @@ export function ReviewQueue() {
     loadFlags();
   }, []);
 
-  const currentItem = reviewItems[currentIndex];
-
-  const handleAnswer = useCallback((_result: AnswerResult) => {
-    // Show grading buttons after answering
-    setShowGrading(true);
-  }, []);
-
-  const handleGrade = useCallback((grade: number) => {
-    if (!currentItem) return;
-
-    const sm2 = spacedRepetitionService.reviewQuestion(currentItem.flagId, grade);
-    setSessionResults((prev) => [...prev, { flagId: currentItem.flagId, grade, sm2 }]);
-    setShowGrading(false);
-
-    if (currentIndex < reviewItems.length - 1) {
-      setCurrentIndex((prev) => prev + 1);
-    } else {
-      setShowSummary(true);
-    }
-  }, [currentItem, currentIndex, reviewItems.length]);
-
   if (loading) return <div className="review-loading">Loading review queue...</div>;
 
-  if (reviewItems.length === 0) {
-    const totalFlags = flags.length;
+  if (loadFailed) {
+    return (
+      <div className="review-empty" role="alert">
+        <h3>Couldn't load your reviews</h3>
+        <p>Check your connection and reload the page.</p>
+      </div>
+    );
+  }
+
+  const cardIds = new Set(flags.filter((f) => f.category === 'FLASHCARD').map((f) => f.id));
+  const itemsFor: Record<Tab, ReviewItem[]> = {
+    questions: dueItems.filter((i) => !cardIds.has(i.flagId)),
+    flashcards: dueItems.filter((i) => cardIds.has(i.flagId)),
+  };
+  const totals: Record<Tab, number> = {
+    questions: flags.length - cardIds.size,
+    flashcards: cardIds.size,
+  };
+
+  function selectTab(tab: Tab) {
+    setActiveTab(tab);
+    setVisited((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
+  }
+
+  function handleTabKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const next: Tab = activeTab === 'questions' ? 'flashcards' : 'questions';
+    selectTab(next);
+    document.getElementById(`review-tab-${next}`)?.focus();
+  }
+
+  return (
+    <div className="review-queue">
+      <div className="review-header">
+        <h3>Spaced Review</h3>
+      </div>
+
+      <div className="review-tabs" role="tablist" onKeyDown={handleTabKey}>
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`review-tab-${id}`}
+            aria-selected={activeTab === id}
+            aria-controls={`review-panel-${id}`}
+            tabIndex={activeTab === id ? 0 : -1}
+            className="review-tab"
+            onClick={() => selectTab(id)}
+          >
+            {label} ({itemsFor[id].length - done[id]} due)
+          </button>
+        ))}
+      </div>
+
+      {TABS.map(({ id }) => (
+        <div
+          key={id}
+          role="tabpanel"
+          id={`review-panel-${id}`}
+          aria-labelledby={`review-tab-${id}`}
+          hidden={activeTab !== id}
+        >
+          {visited.includes(id) && (
+            <ReviewSession
+              kind={id}
+              items={itemsFor[id]}
+              total={totals[id]}
+              onDone={() => setDone((prev) => ({ ...prev, [id]: prev[id] + 1 }))}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface ReviewSessionProps {
+  kind: Tab;
+  items: ReviewItem[];
+  /** All flags of this kind, due or not. */
+  total: number;
+  onDone: () => void;
+}
+
+function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [showGrading, setShowGrading] = useState(false);
+  const [results, setResults] = useState<{ flagId: string; grade: number; sm2: SM2Data }[]>([]);
+  const [removedCount, setRemovedCount] = useState(0);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState(false);
+
+  const isCards = kind === 'flashcards';
+  const currentItem = items[currentIndex];
+
+  function advance() {
+    setShowGrading(false);
+    setConfirmingRemove(false);
+    setRemoveError(false);
+    setCurrentIndex((prev) => prev + 1);
+    onDone();
+  }
+
+  function handleGrade(grade: number) {
+    const sm2 = spacedRepetitionService.reviewQuestion(currentItem.flagId, grade, currentItem.sm2);
+    setResults((prev) => [...prev, { flagId: currentItem.flagId, grade, sm2 }]);
+    advance();
+  }
+
+  async function handleRemove() {
+    setRemoving(true);
+    setRemoveError(false);
+    try {
+      await api.deleteFlag(currentItem.flagId);
+      setRemovedCount((prev) => prev + 1);
+      advance();
+    } catch (e) {
+      console.warn('Failed to remove flashcard:', e);
+      setRemoveError(true);
+      setConfirmingRemove(false);
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  // Nothing was due, or every due card was removed without grading any.
+  if (!currentItem && results.length === 0) {
+    const remaining = total - removedCount;
+    if (isCards) {
+      return (
+        <div className="review-empty">
+          <h3>No flashcards due today!</h3>
+          <p>
+            {remaining > 0
+              ? `You have ${remaining} flashcards. Next reviews will appear when they're due.`
+              : 'Add flashcards from any rationale to build your deck.'}
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="review-empty">
         <h3>No reviews due today!</h3>
         <p>
-          {totalFlags > 0
-            ? `You have ${totalFlags} flagged questions. Next reviews will appear when they're due.`
+          {remaining > 0
+            ? `You have ${remaining} flagged questions. Next reviews will appear when they're due.`
             : 'Flag questions during practice to build your review queue.'}
         </p>
       </div>
     );
   }
 
-  if (showSummary) {
-    const avgGrade = sessionResults.reduce((s, r) => s + r.grade, 0) / sessionResults.length;
+  if (!currentItem) {
+    const avgGrade = results.reduce((s, r) => s + r.grade, 0) / results.length;
     return (
       <div className="review-summary">
         <h2>Review Complete!</h2>
         <div className="summary-stats">
           <div className="summary-stat">
-            <span className="stat-value">{sessionResults.length}</span>
+            <span className="stat-value">{results.length}</span>
             <span className="stat-label">Reviewed</span>
           </div>
           <div className="summary-stat">
@@ -101,9 +238,9 @@ export function ReviewQueue() {
           </div>
         </div>
         <div className="summary-details">
-          {sessionResults.map((r, i) => (
+          {results.map((r, i) => (
             <div key={r.flagId} className="summary-row">
-              <span>Question {i + 1}</span>
+              <span>{isCards ? 'Card' : 'Question'} {i + 1}</span>
               <span className={`grade grade-${r.grade >= 3 ? 'pass' : 'fail'}`}>Grade: {r.grade}</span>
               <span className="next-review">Next: {new Date(r.sm2.nextReviewDate).toLocaleDateString()}</span>
             </div>
@@ -114,17 +251,20 @@ export function ReviewQueue() {
   }
 
   return (
-    <div className="review-queue">
-      <div className="review-header">
-        <h3>Spaced Review</h3>
-        <span className="review-progress">{currentIndex + 1} / {reviewItems.length}</span>
-      </div>
+    <>
+      <div className="review-progress">{currentIndex + 1} / {items.length}</div>
 
-      {currentItem?.question && (
+      {isCards ? (
+        <Flashcard
+          key={currentItem.flagId}
+          card={currentItem.question as unknown as FlashcardContent}
+          onReveal={() => setShowGrading(true)}
+        />
+      ) : (
         <QuestionCard
           key={currentItem.flagId}
           question={currentItem.question}
-          onAnswer={handleAnswer}
+          onAnswer={() => setShowGrading(true)}
         />
       )}
 
@@ -132,22 +272,34 @@ export function ReviewQueue() {
         <div className="grading-panel">
           <p>How well did you know this?</p>
           <div className="grade-buttons">
-            <button className="grade-btn grade-0" onClick={() => handleGrade(0)}>0{'\n'}Blackout</button>
-            <button className="grade-btn grade-1" onClick={() => handleGrade(1)}>1{'\n'}Wrong</button>
-            <button className="grade-btn grade-2" onClick={() => handleGrade(2)}>2{'\n'}Barely</button>
-            <button className="grade-btn grade-3" onClick={() => handleGrade(3)}>3{'\n'}Hard</button>
-            <button className="grade-btn grade-4" onClick={() => handleGrade(4)}>4{'\n'}Good</button>
-            <button className="grade-btn grade-5" onClick={() => handleGrade(5)}>5{'\n'}Perfect</button>
+            {GRADES.map((label, grade) => (
+              <button key={label} className={`grade-btn grade-${grade}`} disabled={removing} onClick={() => handleGrade(grade)}>
+                {grade}{'\n'}{label}
+              </button>
+            ))}
           </div>
-          {currentItem && (
-            <div className="sm2-info">
-              <span>Ease: {currentItem.sm2.easeFactor.toFixed(2)}</span>
-              <span>Interval: {currentItem.sm2.interval}d</span>
-              <span>Reps: {currentItem.sm2.repetitions}</span>
-            </div>
-          )}
+          <div className="sm2-info">
+            <span>Ease: {currentItem.sm2.easeFactor.toFixed(2)}</span>
+            <span>Interval: {currentItem.sm2.interval}d</span>
+            <span>Reps: {currentItem.sm2.repetitions}</span>
+          </div>
         </div>
       )}
-    </div>
+
+      {isCards && (
+        <div className="remove-card">
+          {confirmingRemove ? (
+            <>
+              <span>Remove this card?</span>
+              <button type="button" disabled={removing} onClick={handleRemove}>Yes</button>
+              <button type="button" disabled={removing} onClick={() => setConfirmingRemove(false)}>Cancel</button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirmingRemove(true)}>Remove card</button>
+          )}
+          {removeError && <p role="alert">Couldn't remove the card. Please try again.</p>}
+        </div>
+      )}
+    </>
   );
 }

@@ -1,5 +1,6 @@
 package com.nclex.model
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.persistence.*
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -56,9 +57,14 @@ data class FlaggedQuestion(
     val createdAt: Instant = Instant.now(),
 
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.now()
+    var updatedAt: Instant = Instant.now(),
+
+    // Flashcards only (V12 migration): dedupes cards made from the same rationale.
+    @get:JsonIgnore
+    @Column(name = "rationale_hash", length = 64)
+    val rationaleHash: String? = null
 )
 
 enum class FlagCategory {
-    REVIEW, WRONG, BOOKMARK, HARD
+    REVIEW, WRONG, BOOKMARK, HARD, FLASHCARD
 }

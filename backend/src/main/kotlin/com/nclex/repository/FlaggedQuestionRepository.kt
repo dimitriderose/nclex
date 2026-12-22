@@ -26,9 +26,11 @@ interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
      */
     fun existsByUserIdAndQuestionIdAndCategory(userId: UUID, questionId: UUID, category: FlagCategory): Boolean
 
+    fun findByUserIdAndCategoryAndRationaleHash(userId: UUID, category: FlagCategory, rationaleHash: String): FlaggedQuestion?
+
     @Modifying
     @Query("DELETE FROM FlaggedQuestion fq WHERE fq.id = :id AND fq.userId = :userId")
-    fun deleteByIdAndUserId(id: UUID, userId: UUID): Long
+    fun deleteByIdAndUserId(id: UUID, userId: UUID): Int
 
     @Modifying
     @Query("DELETE FROM FlaggedQuestion fq WHERE fq.userId = :userId")

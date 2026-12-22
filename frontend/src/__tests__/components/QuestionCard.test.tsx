@@ -79,6 +79,11 @@ describe('QuestionCard', () => {
 
   // ── Rendering ────────────────────────────────────────────────
 
+  it('offers a flashcard with the rationale', () => {
+    render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} showRationale />)
+    expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+  })
+
   it('renders question stem', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
     expect(screen.getByText('What is the normal adult heart rate?')).toBeInTheDocument()
@@ -204,7 +209,7 @@ describe('QuestionCard', () => {
     fireEvent.click(screen.getByText('60-100 bpm'))
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
-    const optionButtons = screen.getAllByRole('button')
+    const optionButtons = screen.getAllByRole('button').filter((b) => b.classList.contains('question-option'))
     optionButtons.forEach((btn) => {
       expect(btn).toBeDisabled()
     })
