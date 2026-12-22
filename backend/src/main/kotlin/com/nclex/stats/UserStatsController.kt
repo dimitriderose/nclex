@@ -41,7 +41,7 @@ class UserStatsController(
         request: HttpServletRequest
     ): ResponseEntity<UserStats> {
         val userId = extractUserId(request)
-        val stats = userStatsRepository.findByUserId(userId)
+        val stats = userStatsRepository.findByUserIdForUpdate(userId)
             ?: throw NotFoundException("Stats not found for user")
 
         body.history?.let { stats.history = it }
@@ -61,7 +61,7 @@ class UserStatsController(
         request: HttpServletRequest
     ): ResponseEntity<UserStats> {
         val userId = extractUserId(request)
-        val stats = userStatsRepository.findByUserId(userId)
+        val stats = userStatsRepository.findByUserIdForUpdate(userId)
             ?: throw NotFoundException("Stats not found for user")
 
         body["streak"]?.let { stats.streak = it }
@@ -78,7 +78,7 @@ class UserStatsController(
         request: HttpServletRequest
     ): ResponseEntity<UserStats> {
         val userId = extractUserId(request)
-        val stats = userStatsRepository.findByUserId(userId)
+        val stats = userStatsRepository.findByUserIdForUpdate(userId)
             ?: throw NotFoundException("Stats not found for user")
 
         stats.history = stats.history + entry

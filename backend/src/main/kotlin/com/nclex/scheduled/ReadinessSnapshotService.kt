@@ -8,64 +8,49 @@ import com.nclex.stats.ReadinessUpdater
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @Service
 class ReadinessSnapshotService(
     private val userStatsRepository: UserStatsRepository,
     private val readinessSnapshotRepository: ReadinessSnapshotRepository,
     private val auditLogger: AuditLogger,
-    private val readinessUpdater: ReadinessUpdater
+    private val readinessUpdater: ReadinessUpdater,
+    transactionManager: PlatformTransactionManager
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
+    private val transaction = TransactionTemplate(transactionManager)
 
     /**
      * Daily batch job: create a ReadinessSnapshot for every user who was active
      * in the last 24 hours. Runs at 4 AM server time.
      */
     @Scheduled(cron = "\${nclex.snapshot.cron:0 0 4 * * *}")
-    @Transactional
     fun generateDailySnapshots() {
         logger.info("Starting daily readiness snapshot generation")
         val startTime = Instant.now()
         val today = LocalDate.now()
         val since = Instant.now().minus(24, ChronoUnit.HOURS)
 
-        val activeUsers = userStatsRepository.findActiveUsersSince(since)
+        val activeUserIds = userStatsRepository.findActiveUserIdsSince(since)
         var created = 0
         var skipped = 0
         var failed = 0
 
-        for (stats in activeUsers) {
+        // A transaction each, so a row is locked only briefly and one failure undoes only itself.
+        for (userId in activeUserIds) {
             runCatching {
-                // Skip if snapshot already exists for today
-                val existing = readinessSnapshotRepository.findByUserIdAndSnapshotDate(
-                    stats.userId, today
-                )
-                if (existing != null) {
-                    skipped++
-                    return@runCatching
-                }
-
-                // Recency counts, so the score moves even on a day without answers.
-                val readiness = readinessUpdater.refresh(stats)
-                val snapshot = ReadinessSnapshot(
-                    userId = stats.userId,
-                    snapshotDate = today,
-                    readinessScore = readiness.score,
-                    readinessBand = readiness.band,
-                    topicBreakdown = stats.topicScores,
-                    ncjmmBreakdown = stats.ncjmmScores,
-                    questionsAnswered = readiness.questionsAnswered
-                )
-                readinessSnapshotRepository.save(snapshot)
-                created++
+                transaction.execute { createSnapshot(userId, today) } == true
+            }.onSuccess { wasCreated ->
+                if (wasCreated) created++ else skipped++
             }.onFailure { ex ->
                 failed++
-                logger.error("Failed to create snapshot for user {}: {}", stats.userId, ex.message)
+                logger.error("Failed to create snapshot for user {}: {}", userId, ex.message)
             }
         }
 
@@ -81,9 +66,30 @@ class ReadinessSnapshotService(
                 "created" to created,
                 "skipped" to skipped,
                 "failed" to failed,
-                "activeUsers" to activeUsers.size,
+                "activeUsers" to activeUserIds.size,
                 "elapsedMs" to elapsed.toMillis()
             )
         )
+    }
+
+    /** False if there was nothing to do: today's snapshot exists, or the account is gone. */
+    private fun createSnapshot(userId: UUID, today: LocalDate): Boolean {
+        val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: return false
+        if (readinessSnapshotRepository.findByUserIdAndSnapshotDate(userId, today) != null) return false
+
+        // Recency counts, so the score moves even on a day without answers.
+        val readiness = readinessUpdater.refresh(stats)
+        readinessSnapshotRepository.save(
+            ReadinessSnapshot(
+                userId = userId,
+                snapshotDate = today,
+                readinessScore = readiness.score,
+                readinessBand = readiness.band,
+                topicBreakdown = stats.topicScores,
+                ncjmmBreakdown = stats.ncjmmScores,
+                questionsAnswered = readiness.questionsAnswered
+            )
+        )
+        return true
     }
 }

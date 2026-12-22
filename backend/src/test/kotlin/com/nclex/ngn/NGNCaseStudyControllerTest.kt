@@ -109,25 +109,6 @@ class NGNCaseStudyControllerTest {
         }
     }
 
-    // ── validateCaseStudy ──────────────────────────────────────────
-
-    @Nested
-    inner class ValidateCaseStudy {
-
-        @Test
-        fun `returns safety validation result`() {
-            val caseStudy = createCaseStudy()
-            val safetyResult = SafetyValidationResult(true, emptyList(), 0.95, "Safe")
-            every { service.safetyValidate(caseStudy) } returns safetyResult
-
-            val body = ValidateCaseRequest(caseStudy)
-            val result = controller.validateCaseStudy(body, httpRequest)
-
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!.safe).isTrue()
-        }
-    }
-
     // ── getTemplates ───────────────────────────────────────────────
 
     @Nested

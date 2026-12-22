@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
 import type { AnswerResult } from '../components/QuestionCard'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
-import { watchForStudyDataClear } from '../services/user-study-data'
+import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
 import type { GeneratedQuestion, QuestionType } from '../types/content'
 
@@ -40,7 +40,12 @@ export function PracticePage({ planned }: PracticePageProps) {
   const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
   const [selectedType, setSelectedType] = useState<QuestionType>('mc')
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
-  const [plannedAnswered, setPlannedAnswered] = useState(0)
+  // location.key survives reload and browser Back, and is new for each click on the plan's link
+  const location = useLocation()
+  const [progress] = useState(() => plannedProgress(`${location.key}:${planned?.topic}:${planned?.count}`))
+  const [plannedAnswered, setPlannedAnswered] = useState(progress.read)
+  // A save can finish after the student has left the page, when state updates no longer run
+  const plannedRef = useRef(plannedAnswered)
 
   // The prefetch queue lives in a ref (not state) — it's mutated by async fetches and
   // read synchronously when serving "Next Question", and queue contents alone shouldn't
@@ -150,13 +155,18 @@ export function PracticePage({ planned }: PracticePageProps) {
     }
 
     const cleared = watchForStudyDataClear()
+    const student = getStudyDataUser()
     try {
       await api.appendHistory(historyEntry)
     } catch {
-      if (!cleared()) syncQueue.enqueue('history_append', historyEntry)
+      if (!cleared()) syncQueue.enqueue('history_append', historyEntry, student)
     }
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
-    if (result.topic === planned?.topic) setPlannedAnswered((prev) => prev + 1)
+    if (result.topic === planned?.topic) {
+      plannedRef.current += 1
+      setPlannedAnswered(plannedRef.current)
+      progress.save(plannedRef.current)
+    }
 
     // Records the attempt server-side (drives attempt-history + auto-flagging of wrong
     // answers — see POST /api/questions/{id}/attempt). Best-effort and fire-and-forget:
@@ -164,7 +174,7 @@ export function PracticePage({ planned }: PracticePageProps) {
     // durable bank id the server recognizes (404), and losing one attempt record isn't
     // worth surfacing an error to the user mid-practice.
     questionService.recordAttempt(result.questionId, result.correct).catch(() => {})
-  }, [planned?.topic])
+  }, [planned?.topic, progress])
 
   return (
     <div className="practice-page">

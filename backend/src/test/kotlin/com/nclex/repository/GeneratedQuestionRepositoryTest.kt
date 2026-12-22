@@ -175,6 +175,15 @@ class GeneratedQuestionRepositoryTest {
         assertThat(result).extracting<UUID> { it.id }.containsExactly(matching.id)
     }
 
+    @Test
+    fun `a saved hard question is found again by a hard lookup`() {
+        val hard = question(difficulty = "hard")
+
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "hard", userA, 10)
+
+        assertThat(result).extracting<UUID> { it.id }.containsExactly(hard.id)
+    }
+
     // ── insertIfAbsent ───────────────────────────────────────────────
 
     @Test
@@ -335,8 +344,10 @@ class GeneratedQuestionRepositoryTest {
         listOf("Diuretics", "Insulin", "Insulin", "Opioids", null).forEach { insert("Pharmacology", it) }
         insert("Management of Care", "Delegation")
 
-        assertThat(generatedQuestionRepository.findSubtopics("Pharmacology", PageRequest.of(0, 2)))
+        assertThat(generatedQuestionRepository.findSubtopics(listOf("Pharmacology"), PageRequest.of(0, 2)))
             .containsExactly("Insulin", "Diuretics")
+        assertThat(generatedQuestionRepository.findSubtopics(listOf("Pharmacology", "Management of Care"), PageRequest.of(0, 5)))
+            .containsExactly("Insulin", "Delegation", "Diuretics", "Opioids")
     }
 
     // ── bumpUsage ────────────────────────────────────────────────────

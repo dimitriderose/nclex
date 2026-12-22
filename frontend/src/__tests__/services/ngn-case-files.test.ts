@@ -36,8 +36,8 @@ function keyedAnswers(question: ParsedNGNQuestion): NGNAnswers {
     case 'bow_tie':
       return Object.fromEntries(
         Object.entries(question.links).flatMap(([action, link]) => [
-          [conditionSlot(action), [link.conditions[0]]],
-          [parameterSlot(action), [link.parameters[0]]],
+          [conditionSlot(action), [link.condition]],
+          [parameterSlot(action), [link.parameter]],
         ])
       )
     case 'trend':

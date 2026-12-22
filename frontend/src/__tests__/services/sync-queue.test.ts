@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { syncQueue } from '../../services/sync-queue'
 import { api } from '../../services/api'
+import { setStudyDataUser } from '../../services/user-study-data'
+import { onSessionEnded } from '../../services/session'
 
 // Mock the api module
 vi.mock('../../services/api', () => ({
   api: {
+    getMe: vi.fn(),
     updateStats: vi.fn().mockResolvedValue({}),
     createFlag: vi.fn().mockResolvedValue({}),
     updateFlag: vi.fn().mockResolvedValue({}),
@@ -14,12 +17,18 @@ vi.mock('../../services/api', () => ({
   },
 }))
 
-const QUEUE_KEY = 'nclex:sync_queue'
+const QUEUE_KEY = 'nclex:sync_queue:user:u1'
+
+function signedInAs(student: string) {
+  setStudyDataUser(student)
+  vi.mocked(api.getMe).mockResolvedValue({ authenticated: true, userId: student })
+}
 
 describe('syncQueue', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.clearAllMocks()
+    signedInAs('u1')
   })
 
   // ── getQueue ────────────────────────────────────────────────
@@ -234,6 +243,148 @@ describe('syncQueue', () => {
       syncQueue.enqueue('stats_update', {})
       syncQueue.enqueue('flag_create', {})
       expect(syncQueue.getQueueLength()).toBe(2)
+    })
+  })
+
+  // ── several students on one browser ─────────────────────────
+
+  describe('several students on one browser', () => {
+    it('keeps everything queued when the sign-in check never settles', async () => {
+      vi.useFakeTimers()
+      try {
+        const ended = vi.fn()
+        const unsubscribe = onSessionEnded(ended)
+        vi.mocked(api.getMe).mockReturnValue(new Promise(() => {}))
+        syncQueue.enqueue('history_append', { correct: true })
+
+        const flush = syncQueue.flush()
+        await vi.advanceTimersByTimeAsync(90_000)
+
+        expect(await flush).toEqual({ success: 0, failed: 0 })
+        expect(syncQueue.getQueue()).toHaveLength(1)
+        expect(api.appendHistory).not.toHaveBeenCalled()
+        expect(ended).not.toHaveBeenCalled()
+        unsubscribe()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    const report = { questionTopic: 'Cardio', questionData: {}, reportReason: 'Wrong rationale' }
+
+    it("holds a student's answer and report until they are back", async () => {
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      syncQueue.enqueue('report_create', report)
+
+      signedInAs('u2')
+      expect(syncQueue.getQueueLength()).toBe(0)
+      expect(await syncQueue.flush()).toEqual({ success: 0, failed: 0 })
+      expect(api.appendHistory).not.toHaveBeenCalled()
+      expect(api.submitReport).not.toHaveBeenCalled()
+
+      signedInAs('u1')
+      expect(await syncQueue.flush()).toEqual({ success: 2, failed: 0 })
+      expect(api.appendHistory).toHaveBeenCalledWith({ topic: 'a' })
+      expect(api.submitReport).toHaveBeenCalledWith(report)
+    })
+
+    it('sends nothing with nobody signed in', async () => {
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      setStudyDataUser(null)
+
+      await syncQueue.flush()
+
+      expect(api.appendHistory).not.toHaveBeenCalled()
+      expect(syncQueue.getQueue('u1')).toHaveLength(1)
+    })
+
+    it('queues for the student captured earlier', () => {
+      signedInAs('u2')
+
+      syncQueue.enqueue('history_append', { topic: 'a' }, 'u1')
+
+      expect(syncQueue.getQueue('u1')).toHaveLength(1)
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it.each([
+      ['another student', () => Promise.resolve({ authenticated: true, userId: 'u2' })],
+      ['nobody', () => Promise.resolve({ authenticated: false })],
+      ['unreachable', () => Promise.reject(new TypeError('offline'))],
+    ])('sends nothing when the server answers with %s', async (_name, answer) => {
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      vi.mocked(api.getMe).mockImplementation(answer)
+
+      await syncQueue.flush()
+
+      expect(api.appendHistory).not.toHaveBeenCalled()
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it.each([
+      ['ends the session', 'another student', 1, () => Promise.resolve({ authenticated: true, userId: 'u2' })],
+      ['ends the session', 'nobody', 1, () => Promise.resolve({ authenticated: false, renewable: false })],
+      ['keeps the session', 'unreachable', 0, () => Promise.reject(new TypeError('offline'))],
+      ['keeps the session', 'a login that could not be renewed', 0, () => Promise.resolve({ authenticated: false, renewable: true })],
+    ])('%s when the server answers with %s', async (_outcome, _name, calls, answer) => {
+      const ended = vi.fn()
+      const unsubscribe = onSessionEnded(ended)
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      vi.mocked(api.getMe).mockImplementation(answer)
+
+      await syncQueue.flush()
+      unsubscribe()
+
+      expect(ended).toHaveBeenCalledTimes(calls)
+      expect(syncQueue.getQueue()).toHaveLength(1)
+    })
+
+    it('does not end the session of a student who has signed in meanwhile', async () => {
+      const ended = vi.fn()
+      const unsubscribe = onSessionEnded(ended)
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      vi.mocked(api.getMe).mockImplementation(async () => {
+        setStudyDataUser('u2')
+        return { authenticated: true, userId: 'u2' }
+      })
+
+      await syncQueue.flush()
+      unsubscribe()
+
+      expect(ended).not.toHaveBeenCalled()
+    })
+
+    it('stops at a logout, and neither repeats nor misroutes what is left', async () => {
+      syncQueue.enqueue('history_append', { n: 1 })
+      syncQueue.enqueue('history_append', { n: 2 })
+      let other: Promise<unknown> | undefined
+      vi.mocked(api.appendHistory).mockImplementationOnce(async () => {
+        signedInAs('u2')
+        syncQueue.enqueue('history_append', { n: 3 })
+        // The next student's flush is their own, not this one.
+        other = syncQueue.flush()
+        await other
+        return {} as never
+      })
+
+      expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
+
+      expect(await other).toEqual({ success: 1, failed: 0 })
+      expect(vi.mocked(api.appendHistory).mock.calls).toEqual([[{ n: 1 }], [{ n: 3 }]])
+      expect(syncQueue.getQueue('u1').map((i) => i.payload)).toEqual([{ n: 2 }])
+      expect(syncQueue.getQueue('u2')).toEqual([])
+    })
+
+    it('does not count a refusal that arrives after the student has changed', async () => {
+      syncQueue.enqueue('history_append', { n: 1 })
+      vi.mocked(api.appendHistory).mockImplementationOnce(async () => {
+        signedInAs('u2')
+        throw Object.assign(new Error('not yours'), { status: 404 })
+      })
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue('u1')).toMatchObject([{ retries: 0 }])
     })
   })
 })

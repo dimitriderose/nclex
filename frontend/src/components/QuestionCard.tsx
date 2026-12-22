@@ -105,8 +105,8 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
         {question.ncjmmValidated && <span className="badge badge-validated" title="NCJMM tag validated">{'\u2713'}</span>}
       </div>
 
-      {/* Topic */}
-      <div className="question-topic">{question.topic}{question.subtopic ? ` \u203A ${question.subtopic}` : ''}</div>
+      {/* Topic. The sub-topic can give the answer away, so it waits until after. */}
+      <div className="question-topic">{question.topic}{submitted && question.subtopic ? ` \u203A ${question.subtopic}` : ''}</div>
 
       {/* Question stem */}
       <div className="question-stem">

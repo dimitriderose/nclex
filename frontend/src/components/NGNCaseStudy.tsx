@@ -153,6 +153,8 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
 function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuestion; onComplete: (r: CaseQuestionResult) => void }) {
   const [answers, setAnswers] = useState<NGNAnswers>({});
   const parsed = useMemo(() => parseNGNQuestion(question), [question]);
+  // Also stops the second click of a double-click from submitting the next question blank
+  const hasAnswer = Object.values(answers).some((picks) => picks.length > 0);
 
   function handleSubmit() {
     const result = parsed ? scoreNGNQuestion(parsed, answers) : { score: 0, maxScore: 0 };
@@ -194,7 +196,7 @@ function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuesti
         </p>
       )}
 
-      <button className="submit-btn" onClick={handleSubmit}>
+      <button className="submit-btn" onClick={handleSubmit} disabled={parsed !== null && !hasAnswer}>
         {parsed ? 'Submit Answer' : 'Skip Question'}
       </button>
     </div>

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 class StudyPlanControllerTest {
@@ -51,9 +52,13 @@ class StudyPlanControllerTest {
     }
 
     @Test
-    fun `rejects a bad zone, a bad date and a missing study time`() {
-        assertThatThrownBy { controller.getPlan("Mars/Olympus", request) }
-            .isInstanceOf(ValidationException::class.java)
+    fun `a zone Java doesn't know counts as UTC`() {
+        controller.getPlan("Etc/Unknown", request)
+        verify { service.getPlan(userId, ZoneOffset.UTC, any()) }
+    }
+
+    @Test
+    fun `rejects a bad date and a missing study time`() {
         assertThatThrownBy { controller.updatePreferences(StudyPreferencesRequest("15/01/2027", 30), "UTC", request) }
             .isInstanceOf(ValidationException::class.java)
         assertThatThrownBy { controller.updatePreferences(StudyPreferencesRequest("2027-01-15"), "UTC", request) }

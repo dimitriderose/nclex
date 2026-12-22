@@ -5,38 +5,64 @@
 
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
-import { watchForStudyDataClear } from './user-study-data';
+import { endSession, withTimeout } from './session';
+import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
 const QUEUE_KEY = 'nclex:sync_queue';
 const MAX_RETRIES = 3;
+const CHECK_TIMEOUT_MS = 90_000;
 
-let inFlight: Promise<{ success: number; failed: number }> | null = null;
+const inFlight = new Map<string, Promise<{ success: number; failed: number }>>();
 
-// An expired login or an unreachable server says nothing about the item itself.
+/**
+ * Tabs share cookies, so this tab may still show a student after another has signed in as
+ * someone else. Ask the server before sending what was stored for them. If it says that
+ * someone else or nobody is signed in, this tab's session is over.
+ */
+export async function isSignedInAs(userId: string): Promise<boolean> {
+  try {
+    // A request that never settles would hold up every later sync.
+    const me = await withTimeout(CHECK_TIMEOUT_MS, (signal) =>
+      Promise.race([
+        api.getMe(),
+        new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      ])
+    );
+    if (me.authenticated === true && me.userId === userId) return true;
+    // Still renewable means that the server could not be reached to renew it.
+    if (!me.renewable && getStudyDataUser() === userId) endSession();
+  } catch {
+    // Unreachable: the login may well be fine.
+  }
+  return false;
+}
+
+// A timeout, an expired login or an unreachable server says nothing about the item itself.
 export function isTransient(e: unknown): boolean {
-  const status = (e as { status?: number } | null)?.status;
-  return e instanceof TypeError || status === 401 || status === 403 || status === 503;
+  const { status, name } = (e ?? {}) as { status?: number; name?: string };
+  return e instanceof TypeError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
 export const syncQueue = {
-  getQueue(): SyncQueueItem[] {
+  getQueue(student = getStudyDataUser()): SyncQueueItem[] {
     try {
-      const raw = localStorage.getItem(QUEUE_KEY);
+      const raw = localStorage.getItem(studyKey(QUEUE_KEY, student));
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
     }
   },
 
-  saveQueue(queue: SyncQueueItem[]): void {
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  saveQueue(queue: SyncQueueItem[], student = getStudyDataUser()): void {
+    localStorage.setItem(studyKey(QUEUE_KEY, student), JSON.stringify(queue));
   },
 
   /**
-   * Add an operation to the sync queue
+   * Add an operation to the sync queue of the student who did the work. After an await, pass
+   * the student captured before it.
    */
-  enqueue(type: SyncQueueItem['type'], payload: Record<string, unknown>): void {
-    const queue = this.getQueue();
+  enqueue(type: SyncQueueItem['type'], payload: Record<string, unknown>, student = getStudyDataUser()): void {
+    const queue = this.getQueue(student);
     const item: SyncQueueItem = {
       id: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       type,
@@ -45,23 +71,27 @@ export const syncQueue = {
       retries: 0,
     };
     queue.push(item);
-    this.saveQueue(queue);
+    this.saveQueue(queue, student);
   },
 
   /**
    * Flush the queue - process all pending operations
    * Returns number of successful operations.
-   * Callers that arrive while a flush is running share its result.
+   * Callers that arrive while the same student's flush is running share its result.
    */
   flush(): Promise<{ success: number; failed: number }> {
-    inFlight ??= this.sendQueued().finally(() => {
-      inFlight = null;
-    });
-    return inFlight;
+    const student = getStudyDataUser();
+    if (student === null) return Promise.resolve({ success: 0, failed: 0 });
+    let run = inFlight.get(student);
+    if (!run) {
+      run = this.sendQueued(student).finally(() => inFlight.delete(student));
+      inFlight.set(student, run);
+    }
+    return run;
   },
 
-  async sendQueued(): Promise<{ success: number; failed: number }> {
-    const queue = this.getQueue();
+  async sendQueued(student: string): Promise<{ success: number; failed: number }> {
+    const queue = this.getQueue(student);
     if (queue.length === 0) return { success: 0, failed: 0 };
 
     let success = 0;
@@ -70,10 +100,13 @@ export const syncQueue = {
     const retried = new Map<string, number>();
 
     const cleared = watchForStudyDataClear();
+    if (!(await isSignedInAs(student))) return { success, failed };
 
     for (const item of queue) {
       // The account was deleted mid-flush: send and save nothing more.
       if (cleared()) return { success, failed };
+      // The rest waits until this student is signed in again.
+      if (getStudyDataUser() !== student) break;
 
       try {
         await this.processItem(item);
@@ -81,7 +114,8 @@ export const syncQueue = {
         done.add(item.id);
       } catch (e) {
         console.warn(`Sync failed for ${item.type}:`, e);
-        if (!isTransient(e)) {
+        // Nor does a refusal that arrives after the student has changed.
+        if (!isTransient(e) && getStudyDataUser() === student) {
           const retries = item.retries + 1;
           if (retries < MAX_RETRIES) {
             retried.set(item.id, retries);
@@ -95,10 +129,10 @@ export const syncQueue = {
 
     if (cleared()) return { success, failed };
     // Read again: items may have been enqueued while we were sending.
-    const remaining = this.getQueue()
+    const remaining = this.getQueue(student)
       .filter((item) => !done.has(item.id))
       .map((item) => ({ ...item, retries: retried.get(item.id) ?? item.retries }));
-    this.saveQueue(remaining);
+    this.saveQueue(remaining, student);
     return { success, failed };
   },
 
@@ -137,6 +171,6 @@ export const syncQueue = {
   },
 
   clearQueue(): void {
-    localStorage.removeItem(QUEUE_KEY);
+    localStorage.removeItem(studyKey(QUEUE_KEY));
   },
 };

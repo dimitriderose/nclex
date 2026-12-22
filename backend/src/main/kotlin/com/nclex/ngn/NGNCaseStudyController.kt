@@ -1,8 +1,15 @@
 package com.nclex.ngn
 
+import com.nclex.question.DIFFICULTY_MESSAGE
+import com.nclex.question.DIFFICULTY_PATTERN
+import com.nclex.question.TOPIC_LENGTH_MESSAGE
+import com.nclex.question.TOPIC_MAX_LENGTH
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 
@@ -27,15 +34,6 @@ class NGNCaseStudyController(
         return ResponseEntity.ok(caseStudy)
     }
 
-    @PostMapping("/validate")
-    fun validateCaseStudy(
-        @RequestBody body: ValidateCaseRequest,
-        request: HttpServletRequest
-    ): ResponseEntity<SafetyValidationResult> {
-        val result = ngnCaseStudyService.safetyValidate(body.caseStudy)
-        return ResponseEntity.ok(result)
-    }
-
     @GetMapping("/templates")
     fun getTemplates(): ResponseEntity<List<CaseTemplateInfo>> {
         return ResponseEntity.ok(ngnCaseStudyService.getAvailableTemplates())
@@ -48,14 +46,18 @@ class NGNCaseStudyController(
 }
 
 data class GenerateCaseRequest(
-    @field:NotBlank val topic: String,
+    @field:NotBlank
+    @field:Size(max = TOPIC_MAX_LENGTH, message = TOPIC_LENGTH_MESSAGE)
+    val topic: String,
+    @field:Size(min = 1, max = 20, message = "questionTypes must have 1 to 20 entries")
     val questionTypes: List<String>? = null,
+    @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium"
-)
-
-data class ValidateCaseRequest(
-    val caseStudy: CaseStudyResponse
-)
+) {
+    @get:AssertTrue(message = "each questionType must be a known NGN question type")
+    val isEveryQuestionTypeKnown: Boolean
+        get() = questionTypes.orEmpty().all { requested -> NGN_QUESTION_TYPES.any { it.type == requested } }
+}
 
 data class CaseStudyResponse(
     val id: String,

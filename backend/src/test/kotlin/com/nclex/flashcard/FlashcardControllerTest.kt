@@ -2,7 +2,6 @@ package com.nclex.flashcard
 
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.UnauthorizedException
-import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
@@ -13,6 +12,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 class FlashcardControllerTest {
@@ -56,10 +56,10 @@ class FlashcardControllerTest {
     }
 
     @Test
-    fun `unknown time zone is refused`() {
-        assertThatThrownBy { controller.createFlashcard(body, "Mars/Olympus", httpRequest) }
-            .isInstanceOf(ValidationException::class.java)
-            .hasMessage("Unknown time zone")
+    fun `a zone Java doesn't know counts as UTC`() {
+        every { service.createCard(userId, body, ZoneOffset.UTC) } returns FlashcardResult(card, false)
+
+        assertThat(controller.createFlashcard(body, "Etc/Unknown", httpRequest).statusCode.value()).isEqualTo(200)
     }
 
     @Test

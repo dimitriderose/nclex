@@ -765,7 +765,7 @@ class QuestionGenerationServiceTest {
         }
 
         @Test
-        fun `JSON with missing ncjmmStep and difficulty uses defaults`() {
+        fun `JSON with missing ncjmmStep uses default`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             mockClaude(
@@ -775,7 +775,48 @@ class QuestionGenerationServiceTest {
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result.ncjmmStep).isEqualTo("recognize_cues") // default
-            assertThat(result.difficulty).isEqualTo("medium") // default
+        }
+
+        @Test
+        fun `requested difficulty wins over whatever the reply says`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+
+            for (replyDifficulty in listOf(""""difficulty":"easy",""", "")) {
+                mockClaude(
+                    """{"stem":"Q","rationale":"R",$replyDifficulty
+                        "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+                )
+
+                val result = service.generateQuestion("topic", "mc", "hard", null, null, "user1")
+
+                assertThat(result.difficulty).isEqualTo("hard")
+            }
+        }
+
+        @Test
+        fun `requested difficulty is what gets saved in the bank`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude(
+                """{"stem":"Q","rationale":"R","difficulty":"easy",
+                    "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+            )
+            val repository: com.nclex.repository.GeneratedQuestionRepository = mockk()
+            val persistence: QuestionBankPersistence = mockk()
+            every { repository.findSubtopics(any(), any()) } returns emptyList()
+            every { repository.findUnattemptedForUser(any(), any(), any(), any(), any()) } returns emptyList()
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } answers { firstArg() }
+            val bank = QuestionBankService(repository, service, persistence)
+
+            val result = bank.getQuestions("topic", "mc", "hard", java.util.UUID.randomUUID(), 1)
+
+            assertThat(result.single().difficulty).isEqualTo("hard")
+            verify(exactly = 1) {
+                persistence.insertIfAbsent(any(), any(), any(), eq("hard"), any(), any(), any(), any(), any(), any(), any(), any())
+            }
         }
 
         @Test
