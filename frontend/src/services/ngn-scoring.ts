@@ -215,8 +215,6 @@ function parseHighlightTable(data: Record<string, unknown>): HighlightTableQuest
   if (phrases.length === 0 || !eachFoundOnce || !hasWrongChoice) return null;
 
   const columns = Array.isArray(data.columns) ? data.columns.map(toText) : [];
-  // The header over the row labels is often left out
-  if (columns.length === tableRows[0].length - 1) columns.unshift('');
   if (tableRows.some((row) => row.length !== columns.length)) return null;
   return { kind: 'highlight_table', columns, rows };
 }

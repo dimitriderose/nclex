@@ -204,6 +204,8 @@ describe('highlight_table', () => {
     ['a keyed cell appears twice', { ...data, rows: [['HR', '124', '124']], correctHighlights: ['124'] }],
     ['every cell is correct', { columns: ['', 'Value'], rows: [['HR', '124']], correctHighlights: ['124'] }],
     ['every cell with text is correct', { columns: ['', 'A', 'B'], rows: [['HR', '', '124']], correctHighlights: ['124'] }],
+    ['the header over the row labels is missing', { ...data, columns: ['0800', '1200'] }],
+    ['the last header is missing', { ...data, columns: ['', '0800'] }],
     ['two headers are missing', { ...data, columns: ['1200'] }],
     ['there are no headers', { ...data, columns: undefined }],
     ['there is a header too many', { ...data, columns: [...data.columns, '1600'] }],
@@ -211,12 +213,6 @@ describe('highlight_table', () => {
     ['a row is long', { ...data, rows: [...data.rows, ['RR', '18', '28', '30']] }],
   ])('is rejected when %s', (_name, bad) => {
     expect(parse('highlight_table', bad)).toBeNull()
-  })
-
-  it('adds the header over the row labels when it is left out', () => {
-    expect(parse('highlight_table', { ...data, columns: ['0800', '1200'] })).toMatchObject({
-      columns: ['', '0800', '1200'],
-    })
   })
 })
 
