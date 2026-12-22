@@ -1,0 +1,284 @@
+{
+  "id": "postoperative-care-case-1",
+  "title": "First Evening After Bowel Surgery",
+  "topic": "Postoperative Care",
+  "source": "OpenRN Nursing Fundamentals 2e and Pharmacology 2e",
+  "references": [
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "11.4 Pain Management: patient-controlled analgesia and respiratory depression",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/11-4-pain-management/",
+      "supports": "Sedation precedes respiratory depression; opioid-naive and sedative risk; only the client presses the PCA button; naloxone reverses the opioid (q1-q5)"
+    },
+    {
+      "title": "OpenRN Nursing Pharmacology 2e",
+      "section": "10.7 Opioid Analgesics and Antagonists",
+      "url": "https://wtcs.pressbooks.pub/pharmacology2e/chapter/10-7-opioid-analgesics-and-antagonists/",
+      "supports": "Naloxone is shorter acting than opioids and repeat doses may be needed; return of pain and adverse effects with excess reversal (q5, q6)"
+    },
+    {
+      "title": "Preventing complications in patients receiving opioids (American Nurse Journal)",
+      "section": "Pasero Opioid-Induced Sedation Scale",
+      "url": "https://www.myamericannurse.com/preventing-complications-in-patients-receiving-opioids/",
+      "supports": "Sedation levels and responses; snoring and sleep apnea as risk factors; diluted IV naloxone given slowly (q1, q2, q4, q5)"
+    },
+    {
+      "title": "OpenRN Nursing Advanced Skills",
+      "section": "1.7 Specialized Infusions, Table 1.7 (epidural complications)",
+      "url": "https://wtcs.pressbooks.pub/nursingadvancedskills/chapter/1-7-specialized-infusions/",
+      "supports": "For opioid respiratory depression: stop the infusion, notify the provider, get emergency help and give breaths by bag-valve-mask (q4, q5)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 67-year-old client returned to the surgical unit at 1400 after an open partial colectomy. It is now 1830 and the nurse is doing a focused assessment.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1400: Arrived from the post-anesthesia care unit awake and oriented. Pain 6/10. Morphine PCA running.\n1730: Anxious and unable to settle. Lorazepam given as prescribed.\n1800: Spouse states, \"I have been pushing the pain button while my spouse dozes, to stay ahead of the pain.\"\n1830: Opens eyes to voice but drifts off to sleep in the middle of a sentence. Snoring between arousals. Breathing shallow. Pupils 2 mm, equal. Pain 2/10. Dressing dry and intact. Abdomen soft, bowel sounds hypoactive."
+    },
+    {
+      "id": "2",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "1400: BP 128/78 mm Hg, HR 82/min, RR 16/min, SpO2 96% on 2 L/min nasal cannula, temperature 98.2°F (36.8°C).\n1830: BP 114/70 mm Hg, HR 74/min, RR 10/min, SpO2 91% on 2 L/min nasal cannula, temperature 99.1°F (37.3°C).\nUrine output in the past hour: 45 mL."
+    },
+    {
+      "id": "3",
+      "label": "History",
+      "type": "history",
+      "content": "Obstructive sleep apnea (CPAP at home, not yet set up in the hospital), seasonal allergic rhinitis. No opioid use before this surgery. Weight 104 kg, BMI 36."
+    },
+    {
+      "id": "4",
+      "label": "Medication List",
+      "type": "medication_list",
+      "content": "Morphine PCA: 1 mg per demand dose, 8-minute lockout, plus 1 mg/hour continuous infusion, started 1345.\nLorazepam 1 mg IV given at 1730.\nCefazolin 2 g IV given before incision."
+    },
+    {
+      "id": "5",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "1430: Hemoglobin 12.4 g/dL (12-17.5), sodium 138 mEq/L (135-145), potassium 4.1 mEq/L (3.5-5.0), creatinine 1.0 mg/dL (0.6-1.3)."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_text",
+      "prompt": "Highlight the 1830 findings that require immediate follow-up.",
+      "data": {
+        "text": "Client drifts off to sleep in the middle of a sentence. Snoring is heard between arousals. Respirations are 10/min and shallow. SpO2 is 91% on 2 L/min oxygen. Heart rate is 74/min and regular. BP is 114/70 mm Hg. Dressing is dry and intact. Abdomen is soft with hypoactive bowel sounds. Urine output was 45 mL in the past hour.",
+        "correctHighlights": [
+          "Client drifts off to sleep in the middle of a sentence",
+          "Snoring is heard between arousals",
+          "Respirations are 10/min and shallow",
+          "SpO2 is 91% on 2 L/min oxygen"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "Falling asleep mid-sentence shows excessive sedation, which usually comes before opioid-induced respiratory depression. Snoring suggests partial airway obstruction, and the slow, shallow breathing and falling saturation show poor ventilation. The heart rate, BP and urine output are acceptable, and a dry dressing and quiet bowel sounds are expected a few hours after bowel surgery.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 4
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each item in the chart, choose whether it raises this client's risk for opioid-induced respiratory depression.",
+      "data": {
+        "rows": [
+          "Obstructive sleep apnea without CPAP",
+          "No opioid use before surgery",
+          "Continuous morphine infusion with the PCA",
+          "Lorazepam given at 1730",
+          "Spouse pressing the PCA button",
+          "Seasonal allergic rhinitis",
+          "Cefazolin given before incision"
+        ],
+        "columns": [
+          "Raises risk",
+          "Does not meaningfully raise risk"
+        ],
+        "correctSelections": {
+          "Obstructive sleep apnea without CPAP": "Raises risk",
+          "No opioid use before surgery": "Raises risk",
+          "Continuous morphine infusion with the PCA": "Raises risk",
+          "Lorazepam given at 1730": "Raises risk",
+          "Spouse pressing the PCA button": "Raises risk",
+          "Seasonal allergic rhinitis": "Does not meaningfully raise risk",
+          "Cefazolin given before incision": "Does not meaningfully raise risk"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Sleep apnea, no recent opioid use, a continuous infusion and a benzodiazepine all increase the risk of oversedation and slowed breathing. PCA is safe partly because a sedated client cannot press the button, so dosing by another person removes that protection. Allergic rhinitis and a preoperative antibiotic do not depress breathing.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 7
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the statement.",
+      "data": {
+        "text": "The client's priority problem is [BLANK1] caused by [BLANK2], as shown by [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "respiratory depression",
+              "hypovolemic shock",
+              "wound dehiscence",
+              "paralytic ileus"
+            ],
+            "correct": "respiratory depression"
+          },
+          "BLANK2": {
+            "options": [
+              "too much opioid and sedative effect",
+              "internal bleeding",
+              "surgical site infection",
+              "fluid overload"
+            ],
+            "correct": "too much opioid and sedative effect"
+          },
+          "BLANK3": {
+            "options": [
+              "increasing sedation with slow, shallow breathing",
+              "a temperature of 99.1°F",
+              "hypoactive bowel sounds",
+              "a heart rate of 74/min"
+            ],
+            "correct": "increasing sedation with slow, shallow breathing"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Sedation, snoring, a respiratory rate of 10/min and falling SpO2 after morphine plus lorazepam point to respiratory depression. Stable heart rate and BP do not suggest shock or major bleeding. The temperature and quiet bowel are common soon after abdominal surgery.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 3
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each action, choose whether the nurse should include it in the immediate plan.",
+      "data": {
+        "rows": [
+          "Stop the PCA infusion and demand dosing",
+          "Stimulate the client and coach deep breaths",
+          "Raise the head of the bed",
+          "Call the rapid response team and have naloxone ready",
+          "Stay with the client and monitor SpO2 and breathing continuously",
+          "Let the client sleep and recheck in 4 hours",
+          "Ask the spouse to keep pressing the button for comfort",
+          "Give another dose of lorazepam for restlessness"
+        ],
+        "columns": [
+          "Include",
+          "Do not include"
+        ],
+        "correctSelections": {
+          "Stop the PCA infusion and demand dosing": "Include",
+          "Stimulate the client and coach deep breaths": "Include",
+          "Raise the head of the bed": "Include",
+          "Call the rapid response team and have naloxone ready": "Include",
+          "Stay with the client and monitor SpO2 and breathing continuously": "Include",
+          "Let the client sleep and recheck in 4 hours": "Do not include",
+          "Ask the spouse to keep pressing the button for comfort": "Do not include",
+          "Give another dose of lorazepam for restlessness": "Do not include"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Stopping the opioid, waking the client, positioning to open the airway, staying with them and getting help with naloxone at hand address the cause and protect breathing. Sleep in this state can hide worsening respiratory depression. More opioid or lorazepam would deepen it.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 8
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "At 1845 the client responds only to vigorous shaking and at once falls asleep again. RR is 6/min and SpO2 is 84%. The rapid response team has been called, and a standing protocol allows naloxone. Complete the nurse's actions.",
+      "data": {
+        "text": "The nurse should open the airway and [BLANK1], then give naloxone [BLANK2], with the goal of [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "assist breathing with a bag-valve-mask and oxygen",
+              "leave the nasal cannula at 2 L/min",
+              "encourage use of the incentive spirometer",
+              "lay the client flat and observe"
+            ],
+            "correct": "assist breathing with a bag-valve-mask and oxygen"
+          },
+          "BLANK2": {
+            "options": [
+              "diluted, in small slow IV doses, as the protocol directs",
+              "as one large rapid IV push",
+              "by mouth with a sip of water",
+              "only after a blood gas result returns"
+            ],
+            "correct": "diluted, in small slow IV doses, as the protocol directs"
+          },
+          "BLANK3": {
+            "options": [
+              "adequate breathing without fully removing pain relief",
+              "complete reversal of all opioid effects",
+              "a pain score of 0/10",
+              "keeping the client asleep and comfortable"
+            ],
+            "correct": "adequate breathing without fully removing pain relief"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "At 6 breaths per minute with SpO2 84%, the client needs breaths delivered now; a nasal cannula or incentive spirometer relies on effective breathing. After surgery, naloxone is diluted and titrated slowly to restore breathing, because a large rapid dose can cause severe pain, agitation, high BP, dysrhythmias or pulmonary edema. It cannot be swallowed by a barely responsive client, and waiting for a blood gas delays treatment.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "The client received titrated IV naloxone at 1848. The morphine PCA remains stopped. Review the trend.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1855",
+            "data": {
+              "Sedation": "Awake, talking",
+              "RR": "16/min",
+              "SpO2 (oxygen by mask)": "97%",
+              "Pain": "5/10"
+            }
+          },
+          {
+            "time": "1915",
+            "data": {
+              "Sedation": "Slightly drowsy, easily aroused",
+              "RR": "14/min",
+              "SpO2 (oxygen by mask)": "96%",
+              "Pain": "5/10"
+            }
+          },
+          {
+            "time": "1935",
+            "data": {
+              "Sedation": "Drifts off while talking",
+              "RR": "9/min",
+              "SpO2 (oxygen by mask)": "90%",
+              "Pain": "3/10"
+            }
+          }
+        ],
+        "question": "How should the nurse interpret and respond to the 1935 findings?",
+        "options": [
+          "Naloxone is wearing off: rouse the client, support breathing, call the team back and give a repeat dose as directed",
+          "The client is catching up on sleep: dim the lights and recheck in 1 hour",
+          "Pain is well controlled: restart the PCA at the previous settings",
+          "Naloxone has caused withdrawal: withhold further doses and recheck in 1 hour"
+        ],
+        "correct": "Naloxone is wearing off: rouse the client, support breathing, call the team back and give a repeat dose as directed"
+      },
+      "correctAnswer": null,
+      "rationale": "Naloxone often wears off before the opioid does, so sedation and slow breathing can return after a good first response. This needs immediate action and continued close monitoring. It is not normal sleep or withdrawal, and restarting the PCA would add more opioid.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}
