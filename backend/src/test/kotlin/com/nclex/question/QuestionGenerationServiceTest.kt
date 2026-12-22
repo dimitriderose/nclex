@@ -19,6 +19,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.TimeoutException
 
 class QuestionGenerationServiceTest {
 
@@ -65,6 +66,18 @@ class QuestionGenerationServiceTest {
     private val solvesA = """{"answerIds":["A"],"numericAnswer":null,"flaw":null}"""
 
     private val sentBodies = Collections.synchronizedList(mutableListOf<Map<*, *>>())
+    private val waits = Collections.synchronizedList(mutableListOf<Duration>())
+
+    /** Behaves like [reply], noting how long the service is willing to wait for it. */
+    private fun timed(reply: Mono<Map<*, *>>): Mono<Map<*, *>> {
+        val wrapper: Mono<Map<*, *>> = mockk()
+        every { wrapper.timeout(any<Duration>()) } answers {
+            val wait = firstArg<Duration>()
+            waits.add(wait)
+            reply.timeout(wait)
+        }
+        return wrapper
+    }
 
     private fun kind(body: Map<*, *>): String {
         val system = body["system"] as String
@@ -84,6 +97,7 @@ class QuestionGenerationServiceTest {
     private fun mockClaude(
         question: String,
         validation: String = validationOk,
+        validationReply: Mono<Map<*, *>>? = null,
         vararg solves: Mono<Map<*, *>> = arrayOf(textReply(solvesA))
     ) {
         val solveQueue = ArrayDeque(solves.toList())
@@ -91,12 +105,12 @@ class QuestionGenerationServiceTest {
             val headers: WebClient.RequestHeadersSpec<*> = mockk()
             val response: WebClient.ResponseSpec = mockk()
             every { headers.retrieve() } returns response
-            every { response.bodyToMono(Map::class.java) } answers { reply() }
+            every { response.bodyToMono(Map::class.java) } answers { timed(reply()) }
             return headers
         }
         val byKind = mapOf(
             "generation" to headersFor { textReply(question) },
-            "validation" to headersFor { textReply(validation) },
+            "validation" to headersFor { validationReply ?: textReply(validation) },
             "solve" to headersFor { if (solveQueue.size > 1) solveQueue.removeFirst() else solveQueue.first() }
         )
         every { webClientBuilder.build() } returns webClient
@@ -210,7 +224,7 @@ class QuestionGenerationServiceTest {
             val metadata = slot<Map<String, Any>>()
             every { auditLogger.log(eq("QUESTION_REJECTED"), any(), any(), any(), capture(metadata)) } returns
                 AuditLog(eventType = "test")
-            mockClaude(questionJson, validationOk, textReply(solvesB))
+            mockClaude(questionJson, solves = arrayOf(textReply(solvesB)))
 
             assertThatThrownBy { generate() }
                 .isInstanceOf(AnswerCheckFailedException::class.java)
@@ -224,7 +238,7 @@ class QuestionGenerationServiceTest {
 
         @Test
         fun `an unusable reply is retried once`() {
-            mockClaude(questionJson, validationOk, textReply("no idea"), textReply(solvesA))
+            mockClaude(questionJson, solves = arrayOf(textReply("no idea"), textReply(solvesA)))
 
             assertThat(generate().stem).isEqualTo("Q")
             assertThat(callsOf("solve")).isEqualTo(2)
@@ -232,7 +246,7 @@ class QuestionGenerationServiceTest {
 
         @Test
         fun `a check that stays unavailable throws and nothing is returned`() {
-            mockClaude(questionJson, validationOk, Mono.error(RuntimeException("overloaded")))
+            mockClaude(questionJson, solves = arrayOf(Mono.error(RuntimeException("overloaded"))))
 
             assertThatThrownBy { generate() }
                 .isInstanceOf(ExternalServiceException::class.java)
@@ -501,17 +515,80 @@ class QuestionGenerationServiceTest {
     @Nested
     inner class CallTimeout {
 
+        private val clock = MutableClock()
+        private val questionJson = """{"stem":"Q","rationale":"R","ncjmmStep":"recognize_cues",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+        private val moveToAnalyze = """{"isValid":false,"suggestedStep":"analyze_cues"}"""
+
+        @BeforeEach
+        fun allow() {
+            service.clock = clock
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+        }
+
+        private fun generate(deadline: Instant?) =
+            service.generateQuestion("topic", "mc", "medium", null, null, "user1", deadline)
+
+        private fun question() = GeneratedQuestionResponse(
+            id = "id", type = "mc", stem = "Q",
+            options = listOf(QuestionOptionDTO("A", "A", true), QuestionOptionDTO("B", "B", false)),
+            rationale = "R", ncjmmStep = "recognize_cues", ncjmmValidated = false, topic = "topic",
+            subtopic = null, difficulty = "medium", source = "src", sourceKey = "key",
+            partialCredit = null, calculation = null, createdAt = "now"
+        )
+
+        private fun assertTimedOut(result: AnswerCheckResult) {
+            // replied = true, so the background job counts an attempt and moves on
+            assertThat(result).isEqualTo(AnswerCheckResult.Unavailable("Claude did not answer in time", replied = true))
+        }
+
         @Test
-        fun `the Claude call is bounded`() {
-            val reply: Mono<Map<*, *>> = mockk()
-            every { reply.block(Duration.ofSeconds(90)) } returns
-                mapOf("content" to listOf(mapOf("type" to "text", "text" to validationOk)))
-            mockClaudeCall("")
-            every { responseSpec.bodyToMono(Map::class.java) } returns reply
+        fun `without a deadline every call waits 90 seconds`() {
+            mockClaude(questionJson)
 
-            assertThat(service.validateNCJMMTag("stem", "take_action", "rationale").confidence).isEqualTo(0.9)
+            generate(null)
 
-            verify { reply.block(Duration.ofSeconds(90)) }
+            assertThat(waits).containsExactly(*Array(3) { Duration.ofSeconds(90) })
+        }
+
+        @Test
+        fun `a nearer deadline caps the generation, tag validation and answer check`() {
+            mockClaude(questionJson)
+
+            generate(clock.now.plusSeconds(30))
+
+            assertThat(waits).containsExactly(*Array(3) { Duration.ofSeconds(30) })
+        }
+
+        @Test
+        fun `a passed deadline fails without calling Claude`() {
+            assertThatThrownBy { generate(clock.now) }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .hasMessage("Claude did not answer in time")
+
+            verify(exactly = 0) { webClientBuilder.build() }
+        }
+
+        @Test
+        fun `an answer check that gets no reply in time is reported as timed out`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.never()))
+
+            assertTimedOut(service.checkAnswer(question(), clock.now.plusMillis(50)))
+        }
+
+        @Test
+        fun `a timeout from the reply itself is reported the same way`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.error(TimeoutException())))
+
+            assertTimedOut(service.checkAnswer(question()))
+        }
+
+        @Test
+        fun `a tag validation that times out keeps the original tag`() {
+            mockClaude(questionJson, moveToAnalyze, validationReply = Mono.never())
+
+            assertThat(generate(clock.now.plusMillis(200)).ncjmmStep).isEqualTo("recognize_cues")
         }
     }
 
@@ -534,7 +611,7 @@ class QuestionGenerationServiceTest {
             }""".trimIndent()
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            mockClaude(questionJson, validationJson, textReply("""{"numericAnswer":2.5,"flaw":null}"""))
+            mockClaude(questionJson, validationJson, solves = arrayOf(textReply("""{"numericAnswer":2.5,"flaw":null}""")))
 
             val result = service.generateQuestion("dosage", "dosage", "medium", null, null, "user1")
 

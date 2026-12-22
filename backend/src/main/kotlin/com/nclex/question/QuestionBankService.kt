@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -40,7 +42,16 @@ class QuestionBankService(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
 
+    /** Replaced in tests to control how much time is left before a deadline. */
+    internal var clock: Clock = Clock.systemUTC()
+
     companion object {
+        /** How long one request may take; nginx drops it at 120s. */
+        val REQUEST_TIME_BUDGET: Duration = Duration.ofSeconds(110)
+
+        /** Less time than this is not enough to generate and check a question. */
+        private val MIN_TIME_TO_GENERATE = Duration.ofSeconds(50)
+
         // Quality/freshness safeguard (Architect finding): cap how much of a batch can be
         // bank-sourced so high-traffic topics keep generating fresh variety instead of
         // converging on "the same handful of questions" — see plan's "Quality/freshness".
@@ -55,7 +66,8 @@ class QuestionBankService(
      * Returns up to [count] questions for (topic, questionType, difficulty), bank-first.
      * May return fewer than [count] if generation of the shortfall fails for some items
      * (mirrors generateBatch's per-item error swallowing) — callers must handle a short list.
-     * No generation starts after [generateUntil]; bank rows are served regardless.
+     * Claude calls are cut off at [deadline], and no generation starts too close to it;
+     * bank rows are served regardless.
      */
     fun getQuestions(
         topic: String,
@@ -63,7 +75,7 @@ class QuestionBankService(
         difficulty: String,
         userId: UUID,
         count: Int,
-        generateUntil: Instant? = null
+        deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET)
     ): List<GeneratedQuestionResponse> {
         val effectiveCount = count.coerceAtLeast(1)
         // ceil (not truncating toInt) so small/single-question requests aren't crushed to zero —
@@ -87,7 +99,7 @@ class QuestionBankService(
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, generateUntil))
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline))
         }
 
         return results
@@ -105,9 +117,9 @@ class QuestionBankService(
         difficulty: String,
         userId: UUID,
         shortfall: Int,
-        generateUntil: Instant?
+        deadline: Instant
     ): List<GeneratedQuestionResponse> {
-        fun outOfTime() = generateUntil != null && Instant.now().isAfter(generateUntil)
+        fun outOfTime() = Duration.between(clock.instant(), deadline) < MIN_TIME_TO_GENERATE
         val generated = mutableListOf<GeneratedQuestionResponse>()
         // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
         // which would split a student's results between the two.
@@ -124,7 +136,8 @@ class QuestionBankService(
                     difficulty = difficulty,
                     ncjmmStep = null,
                     context = knownSubtopics.takeIf { it.isNotEmpty() }?.let { mapOf("existingSubtopics" to it.toList()) },
-                    userId = userId.toString()
+                    userId = userId.toString(),
+                    deadline = deadline
                 )
                 // A rejected question gets one replacement; other failures don't.
                 val response = try {

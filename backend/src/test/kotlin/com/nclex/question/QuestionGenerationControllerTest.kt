@@ -32,12 +32,6 @@ class QuestionGenerationControllerTest {
             questionAttemptRepository,
             flaggedQuestionRepository
         )
-        // Default: bank is empty, so generate/generateBatch fall through to
-        // questionGenerationService directly — matches this test class's existing
-        // assertions written against the pre-bank "always calls Claude" contract.
-        // NOTE: QuestionGenerationControllerTest is on the QA Lead's documented
-        // "UPDATE" list (constructor wiring + bank-first assertions) — this stub only
-        // restores compilation/non-throwing defaults, not full bank-first coverage.
         every {
             questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
         } returns emptyList()
@@ -89,56 +83,55 @@ class QuestionGenerationControllerTest {
                 .isInstanceOf(com.nclex.exception.UnauthorizedException::class.java)
         }
 
+        private fun bankReturns(vararg questions: GeneratedQuestionResponse) {
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+            } returns questions.toList()
+        }
+
         @Test
         fun `successful generation returns 200`() {
             mockAuth()
-            val question = createQuestionResponse()
-            every {
-                service.generateQuestion("Pharm", "mc", "medium", null, null, userId.toString())
-            } returns question
+            bankReturns(createQuestionResponse())
 
-            val body = GenerateRequest(topic = "Pharm")
-            val result = controller.generateQuestion(body, httpRequest)
+            val result = controller.generateQuestion(GenerateRequest(topic = "Pharm"), httpRequest)
 
             assertThat(result.statusCode.value()).isEqualTo(200)
             assertThat(result.body!!.stem).isEqualTo("Test question")
         }
 
         @Test
-        fun `passes all params to service`() {
+        fun `asks the bank for one question with the request's params`() {
             mockAuth()
-            val question = createQuestionResponse()
-            val context = mapOf<String, Any>("hint" to "dosage")
-            every {
-                service.generateQuestion("Cardio", "sata", "hard", "take_action", context, userId.toString())
-            } returns question
+            bankReturns(createQuestionResponse())
 
-            val body = GenerateRequest(
-                topic = "Cardio",
-                questionType = "sata",
-                difficulty = "hard",
-                ncjmmStep = "take_action",
-                context = context
+            controller.generateQuestion(
+                GenerateRequest(topic = "Cardio", questionType = "sata", difficulty = "hard"),
+                httpRequest
             )
-            controller.generateQuestion(body, httpRequest)
 
-            verify {
-                service.generateQuestion("Cardio", "sata", "hard", "take_action", context, userId.toString())
-            }
+            verify { questionBankService.getQuestions("Cardio", "sata", "hard", userId, 1, any()) }
         }
 
         @Test
         fun `null difficulty defaults to medium`() {
             mockAuth()
-            val question = createQuestionResponse()
-            every {
-                service.generateQuestion(any(), any(), eq("medium"), any(), any(), any())
-            } returns question
+            bankReturns(createQuestionResponse())
 
-            val body = GenerateRequest(topic = "Pharm", difficulty = null)
-            controller.generateQuestion(body, httpRequest)
+            controller.generateQuestion(GenerateRequest(topic = "Pharm", difficulty = null), httpRequest)
 
-            verify { service.generateQuestion(any(), any(), eq("medium"), any(), any(), any()) }
+            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any()) }
+        }
+
+        @Test
+        fun `an empty bank result fails without generating an unsaved question`() {
+            mockAuth()
+
+            assertThatThrownBy { controller.generateQuestion(GenerateRequest(topic = "Pharm"), httpRequest) }
+                .isInstanceOf(com.nclex.exception.ExternalServiceException::class.java)
+                .hasMessage("Could not generate a question. Please try again.")
+
+            verify(exactly = 0) { service.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -192,7 +185,7 @@ class QuestionGenerationControllerTest {
         }
 
         @Test
-        fun `all groups share one generation deadline 60 seconds out`() {
+        fun `all groups share one deadline 110 seconds out`() {
             mockAuth()
             val deadlines = mutableListOf<java.time.Instant?>()
             every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) } answers {
@@ -206,7 +199,7 @@ class QuestionGenerationControllerTest {
 
             assertThat(deadlines).hasSize(2)
             assertThat(deadlines.toSet()).hasSize(1)
-            assertThat(deadlines.first()).isBetween(before.plusSeconds(60), after.plusSeconds(60))
+            assertThat(deadlines.first()).isBetween(before.plusSeconds(110), after.plusSeconds(110))
         }
     }
 
@@ -276,7 +269,7 @@ class QuestionGenerationControllerTest {
             val uuidString = userId.toString()
             every { httpRequest.getAttribute("userId") } returns uuidString
             every {
-                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1)
+                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any())
             } returns listOf(createQuestionResponse())
 
             val body = GenerateRequest(topic = "Pharm")

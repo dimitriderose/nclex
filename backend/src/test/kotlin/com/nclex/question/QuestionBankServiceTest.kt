@@ -118,7 +118,7 @@ class QuestionBankServiceTest {
             val result = service.getQuestions("Pharmacology", "mc", "medium", userId, 3)
 
             assertThat(result).hasSize(3)
-            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -134,7 +134,7 @@ class QuestionBankServiceTest {
                 generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), capture(limitSlot))
             } returns emptyList()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
 
@@ -151,7 +151,7 @@ class QuestionBankServiceTest {
             } returns cappedRows
             every { persistence.bumpUsage(any()) } returns Unit
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
 
@@ -175,7 +175,7 @@ class QuestionBankServiceTest {
             every { persistence.bumpUsage(any()) } returns Unit
 
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -185,7 +185,7 @@ class QuestionBankServiceTest {
 
             assertThat(result).hasSize(5)
             // shortfall = 5 - 2 = 3
-            verify(exactly = 3) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 3) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
             verify(exactly = 3) {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             }
@@ -206,7 +206,7 @@ class QuestionBankServiceTest {
         }
 
         private fun generation() = every {
-            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
         }
 
         @Test
@@ -223,7 +223,7 @@ class QuestionBankServiceTest {
             generation() throws AnswerCheckFailedException()
 
             assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
-            verify(exactly = 2) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 2) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
@@ -231,7 +231,7 @@ class QuestionBankServiceTest {
             generation() throws ExternalServiceException("down")
 
             assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
-            verify(exactly = 1) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 1) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -244,7 +244,7 @@ class QuestionBankServiceTest {
             stubNoBankRows()
             val saved = mutableListOf<String?>()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse(subtopic = generated)
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), captureNullable(saved))
@@ -281,7 +281,7 @@ class QuestionBankServiceTest {
             every { generatedQuestionRepository.findSubtopics("Pharmacology", any()) } returns listOf("Insulin")
             val contexts = mutableListOf<Map<String, Any>?>()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any(), any())
             } returns generatedResponse(subtopic = "Diuretics")
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -308,7 +308,7 @@ class QuestionBankServiceTest {
             val existingRowId = UUID.randomUUID()
 
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse(id = generatedId)
 
             every {
@@ -327,7 +327,7 @@ class QuestionBankServiceTest {
             stubNoBankRows()
             val existing = bankRow().copy(answerCheck = "passed")
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse(
                 options = listOf(QuestionOptionDTO("A", "Other", false), QuestionOptionDTO("B", "New key", true))
             )
@@ -346,7 +346,7 @@ class QuestionBankServiceTest {
         fun `a collision with a row that hasn't passed the check serves nothing`() {
             stubNoBankRows()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -365,7 +365,7 @@ class QuestionBankServiceTest {
             stubNoBankRows()
 
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -432,7 +432,7 @@ class QuestionBankServiceTest {
         fun `no served bank rows means bumpUsage is skipped`() {
             stubNoBankRows()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -658,11 +658,18 @@ class QuestionBankServiceTest {
     @Nested
     inner class GenerationDeadline {
 
-        private fun MockKMatcherScope.generate() =
-            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+        private val clock = MutableClock()
 
-        private fun getQuestions(count: Int, millisFromNow: Long) = service.getQuestions(
-            "Pharmacology", "mc", "medium", userId, count, Instant.now().plusMillis(millisFromNow)
+        @BeforeEach
+        fun useClock() {
+            service.clock = clock
+        }
+
+        private fun MockKMatcherScope.generate() =
+            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
+
+        private fun getQuestions(count: Int, secondsLeft: Long) = service.getQuestions(
+            "Pharmacology", "mc", "medium", userId, count, clock.now.plusSeconds(secondsLeft)
         )
 
         private fun stubInsert() {
@@ -685,30 +692,62 @@ class QuestionBankServiceTest {
         }
 
         @Test
-        fun `no further question is started once the deadline passes`() {
+        fun `a question is started only with at least 50 seconds left`() {
+            stubNoBankRows()
+            stubInsert()
+            every { generate() } answers { generatedResponse() }
+
+            assertThat(getQuestions(1, 49)).isEmpty()
+            verify(exactly = 0) { generate() }
+
+            assertThat(getQuestions(1, 50)).hasSize(1)
+            verify(exactly = 1) { generate() }
+        }
+
+        @Test
+        fun `no further question is started once too little time remains`() {
             stubNoBankRows()
             stubInsert()
             every { generate() } answers {
-                Thread.sleep(600)
+                clock.advance(20)
                 generatedResponse()
             }
 
-            assertThat(getQuestions(3, 500)).hasSize(1)
+            assertThat(getQuestions(3, 60)).hasSize(1)
 
             verify(exactly = 1) { generate() }
         }
 
         @Test
-        fun `a rejected question is not replaced after the deadline`() {
+        fun `a rejected question is not replaced when too little time remains`() {
             stubNoBankRows()
             every { generate() } answers {
-                Thread.sleep(600)
+                clock.advance(20)
                 throw AnswerCheckFailedException()
             }
 
-            assertThat(getQuestions(1, 500)).isEmpty()
+            assertThat(getQuestions(1, 60)).isEmpty()
 
             verify(exactly = 1) { generate() }
+        }
+
+        @Test
+        fun `generation is given the request's deadline, 110 seconds out by default`() {
+            stubNoBankRows()
+            stubInsert()
+            val deadlines = mutableListOf<Instant?>()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), captureNullable(deadlines))
+            } answers { generatedResponse() }
+
+            getQuestions(1, 80)
+            assertThat(deadlines.single()).isEqualTo(clock.now.plusSeconds(80))
+
+            deadlines.clear()
+            val before = Instant.now()
+            service.getQuestions("Pharmacology", "mc", "medium", userId, 1)
+
+            assertThat(deadlines.single()).isBetween(before.plusSeconds(110), Instant.now().plusSeconds(110))
         }
     }
 }
