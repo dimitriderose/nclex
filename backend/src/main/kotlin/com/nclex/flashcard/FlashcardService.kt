@@ -33,8 +33,8 @@ class FlashcardService(
 
         findCard(userId, hash)?.let { return FlashcardResult(it, created = false) }
 
-        if (!rateLimitService.tryConsumeClaude(userId.toString())) {
-            throw RateLimitException("Rate limit exceeded for flashcard generation")
+        if (!rateLimitService.tryConsumeFlashcard(userId.toString())) {
+            throw RateLimitException("You've made a lot of flashcards this hour. Please try again later.")
         }
         val content = flashcardGenerator.generate(rationale, stem)
 

@@ -204,7 +204,9 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
           <h3>No flashcards due today!</h3>
           <p>
             {remaining > 0
-              ? `You have ${remaining} flashcards. Next reviews will appear when they're due.`
+              ? remaining === 1
+                ? "You have 1 flashcard. Its next review will appear when it's due."
+                : `You have ${remaining} flashcards. Next reviews will appear when they're due.`
               : 'Add flashcards from any rationale to build your deck.'}
           </p>
         </div>
@@ -215,7 +217,9 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
         <h3>No reviews due today!</h3>
         <p>
           {remaining > 0
-            ? `You have ${remaining} flagged questions. Next reviews will appear when they're due.`
+            ? remaining === 1
+              ? "You have 1 flagged question. Its next review will appear when it's due."
+              : `You have ${remaining} flagged questions. Next reviews will appear when they're due.`
             : 'Flag questions during practice to build your review queue.'}
         </p>
       </div>

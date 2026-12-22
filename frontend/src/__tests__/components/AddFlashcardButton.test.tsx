@@ -32,6 +32,16 @@ describe('AddFlashcardButton', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('renders nothing for a question that failed to generate', () => {
+    const { container } = render(<AddFlashcardButton topic="Cardiac" rationale="It failed." source="Error" />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('still offers a card for an offline fallback case, which may have a real rationale', () => {
+    render(<AddFlashcardButton topic="Cardiac" rationale="Because." source="Offline Fallback" />)
+    expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+  })
+
   it('shows progress, then a preview of the new card', async () => {
     let resolve!: (value: { card: typeof card; created: boolean }) => void
     vi.mocked(api.createFlashcard).mockReturnValue(new Promise((r) => { resolve = r }))
@@ -55,11 +65,12 @@ describe('AddFlashcardButton', () => {
   })
 
   it.each([
-    [429, 'Too many requests, wait a minute'],
+    [400, 'Server says why'],
+    [429, 'Server says why'],
     [502, "Couldn't make the flashcard. Please try again."],
   ])('shows a message for status %i and allows another try', async (status, shown) => {
     vi.mocked(api.createFlashcard).mockRejectedValue(
-      Object.assign(new Error('Too many requests, wait a minute'), { status }),
+      Object.assign(new Error('Server says why'), { status }),
     )
     renderButton()
     click()

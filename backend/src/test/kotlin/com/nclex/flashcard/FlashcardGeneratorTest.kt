@@ -1,6 +1,7 @@
 package com.nclex.flashcard
 
 import com.nclex.exception.ExternalServiceException
+import com.nclex.exception.ValidationException
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -64,6 +65,17 @@ class FlashcardGeneratorTest {
     }
 
     @Test
+    fun `two blank fields mean there is no fact to make a card from`() {
+        mockReply("""{"front": "", "back": "  "}""")
+
+        assertThatThrownBy { generator.generate("Question generation encountered an error: x", null) }
+            .isInstanceOf(ValidationException::class.java)
+            .hasMessage("This rationale has no clinical fact to make a card from.")
+        assertThat((requestBody.captured as Map<*, *>)["system"].toString())
+            .contains("states no clinical fact", """{"front": "", "back": ""}""")
+    }
+
+    @Test
     fun `unusable replies fail`() {
         listOf(
             "not json",
@@ -71,6 +83,10 @@ class FlashcardGeneratorTest {
             "{broken",
             """{"front": "Q"}""",
             """{"front": "  ", "back": "A"}""",
+            """{"front": "Q", "back": ""}""",
+            """{"front": ""}""",
+            """{"front": null, "back": null}""",
+            """{}""",
             """{"front": "Q", "back": null}""",
             """{"front": "Q", "back": 5}""",
             """{"front": "${"q".repeat(301)}", "back": "A"}""",

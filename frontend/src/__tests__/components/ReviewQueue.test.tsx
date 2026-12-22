@@ -107,7 +107,7 @@ describe('ReviewQueue', () => {
     await waitFor(() => {
       expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
     })
-    expect(screen.getByText(/You have 1 flagged questions/)).toBeInTheDocument()
+    expect(screen.getByText(/You have 1 flagged question\./)).toBeInTheDocument()
   })
 
   it('renders review flow with question card and grading buttons', async () => {
@@ -426,7 +426,17 @@ describe('ReviewQueue flashcards', () => {
   it('shows an empty flashcard tab, with and without cards in the deck', async () => {
     await renderWith([flag('c1', 'FLASHCARD')], [])
     fireEvent.click(tab(/Flashcards/))
-    expect(screen.getByText(/You have 1 flashcards/)).toBeInTheDocument()
+    expect(screen.getByText(/You have 1 flashcard\./)).toBeInTheDocument()
+  })
+
+  it('uses the plural for more than one card or flagged question', async () => {
+    await renderWith(
+      [flag('q1', 'REVIEW'), flag('q2', 'REVIEW'), flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
+      [],
+    )
+    expect(screen.getByText(/You have 2 flagged questions\./)).toBeInTheDocument()
+    fireEvent.click(tab(/Flashcards/))
+    expect(screen.getByText(/You have 2 flashcards\./)).toBeInTheDocument()
   })
 
   it('removes a card only after confirming, then moves on', async () => {

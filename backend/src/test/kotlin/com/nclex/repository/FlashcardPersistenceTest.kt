@@ -134,7 +134,7 @@ class FlashcardPersistenceTest {
         val generator: FlashcardGenerator = mockk()
         val service = FlashcardService(repository, rateLimitService, generator)
         val request = CreateFlashcardRequest(topic = "Pharm", rationale = "Protamine reverses heparin.")
-        every { rateLimitService.tryConsumeClaude(any()) } returns true
+        every { rateLimitService.tryConsumeFlashcard(any()) } returns true
 
         // While the first request waits on Claude, a second one makes the same card.
         lateinit var winner: FlaggedQuestion

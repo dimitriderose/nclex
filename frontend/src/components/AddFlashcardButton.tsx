@@ -27,7 +27,8 @@ export function AddFlashcardButton({ topic, rationale, stem, source }: AddFlashc
     };
   }, []);
 
-  if (!rationale?.trim()) return null;
+  // 'Error' is only used for the placeholder returned when question generation fails.
+  if (!rationale?.trim() || source === 'Error') return null;
 
   async function handleClick() {
     setSaving(true);
@@ -36,8 +37,10 @@ export function AddFlashcardButton({ topic, rationale, stem, source }: AddFlashc
       const { card, created } = await api.createFlashcard({ topic, rationale, stem, source });
       setResult({ card: card.question as unknown as Flashcard, created });
     } catch (e) {
-      const rateLimited = e instanceof Error && (e as Error & { status?: number }).status === 429;
-      setError(rateLimited ? e.message : "Couldn't make the flashcard. Please try again.");
+      const status = e instanceof Error ? (e as Error & { status?: number }).status : undefined;
+      // 400 and 429 messages are written for the student.
+      const showServerMessage = status === 400 || status === 429;
+      setError(showServerMessage ? (e as Error).message : "Couldn't make the flashcard. Please try again.");
     } finally {
       setSaving(false);
     }

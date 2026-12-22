@@ -32,7 +32,7 @@ class FlashcardServiceTest {
     fun setUp() {
         every { repository.findByUserIdAndCategoryAndRationaleHash(userId, FlagCategory.FLASHCARD, any()) } returns null
         every { repository.save(any()) } answers { firstArg() }
-        every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+        every { rateLimitService.tryConsumeFlashcard(userId.toString()) } returns true
         every { generator.generate(any(), any()) } returns FlashcardContent("Q", "A")
     }
 
@@ -80,17 +80,18 @@ class FlashcardServiceTest {
 
         assertThat(service.createCard(userId, request, zone)).isEqualTo(FlashcardResult(existing, false))
 
-        verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+        verify(exactly = 0) { rateLimitService.tryConsumeFlashcard(any()) }
         verify(exactly = 0) { generator.generate(any(), any()) }
         verify(exactly = 0) { repository.save(any()) }
     }
 
     @Test
     fun `rate limit stops before Claude`() {
-        every { rateLimitService.tryConsumeClaude(any()) } returns false
+        every { rateLimitService.tryConsumeFlashcard(any()) } returns false
 
         assertThatThrownBy { service.createCard(userId, request, zone) }
             .isInstanceOf(RateLimitException::class.java)
+            .hasMessage("You've made a lot of flashcards this hour. Please try again later.")
 
         verify(exactly = 0) { generator.generate(any(), any()) }
     }

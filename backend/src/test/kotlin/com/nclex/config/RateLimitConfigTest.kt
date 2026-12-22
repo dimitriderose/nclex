@@ -12,7 +12,9 @@ class RateLimitConfigTest {
         registerCapacity = 2,
         registerRefillMinutes = 1,
         claudeCapacity = 5,
-        claudeRefillMinutes = 1
+        claudeRefillMinutes = 1,
+        flashcardCapacity = 2,
+        flashcardRefillMinutes = 60
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────
