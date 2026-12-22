@@ -1,6 +1,7 @@
 package com.nclex.admin
 
 import com.nclex.audit.AuditLogger
+import com.nclex.exception.ValidationException
 import com.nclex.model.QuestionReport
 import com.nclex.model.ReportStatus
 import jakarta.validation.Valid
@@ -62,6 +63,9 @@ class AdminController(
         @PathVariable userId: UUID,
         principal: Principal
     ): ResponseEntity<Map<String, String>> {
+        if (userId == UUID.fromString(principal.name)) {
+            throw ValidationException("You cannot deactivate your own account")
+        }
         adminService.softDeleteUser(userId)
         auditLogger.log(
             eventType = "ADMIN_SOFT_DELETE",
@@ -69,6 +73,20 @@ class AdminController(
             actorId = UUID.fromString(principal.name)
         )
         return ResponseEntity.ok(mapOf("status" to "soft_deleted"))
+    }
+
+    @PostMapping("/users/{userId}/reactivate")
+    fun reactivateUser(
+        @PathVariable userId: UUID,
+        principal: Principal
+    ): ResponseEntity<Map<String, String>> {
+        adminService.reactivateUser(userId)
+        auditLogger.log(
+            eventType = "ADMIN_REACTIVATE",
+            userId = userId,
+            actorId = UUID.fromString(principal.name)
+        )
+        return ResponseEntity.ok(mapOf("status" to "reactivated"))
     }
 
     @DeleteMapping("/users/{userId}")
@@ -183,6 +201,7 @@ data class AdminUserDto(
     val createdAt: Instant,
     val updatedAt: Instant,
     val deletionRequestedAt: Instant?,
+    val deactivated: Boolean,
     val lastActiveAt: Instant?,
     val questionsAnswered: Int,
     val readinessScore: Double

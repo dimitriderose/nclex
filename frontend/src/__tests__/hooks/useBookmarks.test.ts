@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import { setStudyDataUser } from '../../services/user-study-data'
 import { useBookmarks } from '../../hooks/useBookmarks'
 
 const mockEnqueueBookmark = vi.fn()
@@ -125,5 +126,37 @@ describe('useBookmarks', () => {
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
     const { result } = renderHook(() => useBookmarks('test-book'))
     await vi.waitFor(() => expect(result.current.bookmarks).toHaveLength(0))
+  })
+})
+
+describe('useBookmarks with several students', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mockFullSync.mockReset().mockResolvedValue({ bookmarks: [], highlights: [] })
+  })
+
+  afterEach(() => setStudyDataUser(null))
+
+  it("does not show one student's bookmarks to another", () => {
+    setStudyDataUser('u1')
+    localStorage.setItem('reader-bookmarks-book:user:u1', JSON.stringify([{ clientId: 'a1', page: 1, label: '', createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z', deletedAt: null }]))
+    expect(renderHook(() => useBookmarks('book')).result.current.bookmarks).toHaveLength(1)
+
+    setStudyDataUser('u2')
+    expect(renderHook(() => useBookmarks('book')).result.current.bookmarks).toEqual([])
+  })
+
+  it('saves what a sync returns for the student who started it', async () => {
+    let answer!: (result: unknown) => void
+    mockFullSync.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    setStudyDataUser('u1')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    renderHook(() => useBookmarks('book'))
+
+    setStudyDataUser('u2')
+    await act(async () => { answer({ highlights: [], bookmarks: [{ clientId: 'a1', page: 1, label: '', createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z', deletedAt: null }] }) })
+
+    expect(localStorage.getItem('reader-bookmarks-book:user:u1')).toContain('a1')
+    expect(localStorage.getItem('reader-bookmarks-book:user:u2')).toBeNull()
   })
 })

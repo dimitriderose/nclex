@@ -334,7 +334,7 @@ describe('PracticePage', () => {
       expect(syncQueue.enqueue).toHaveBeenCalledWith('history_append', expect.objectContaining({
         topic: 'Test Topic',
         correct: true,
-      }))
+      }), null)
     })
   })
 
@@ -342,7 +342,8 @@ describe('PracticePage', () => {
     const { questionService } = await import('../../services/question-service')
     const { api } = await import('../../services/api')
     const { syncQueue } = await import('../../services/sync-queue')
-    const { clearUserStudyData } = await import('../../services/user-study-data')
+    const { clearUserStudyData, setStudyDataUser } = await import('../../services/user-study-data')
+    setStudyDataUser('u1')
     vi.mocked(syncQueue.enqueue).mockClear()
     vi.mocked(questionService.generate).mockResolvedValue(makeQuestion())
     let fail!: (err: Error) => void
@@ -351,10 +352,11 @@ describe('PracticePage', () => {
     render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
     fireEvent.click(await screen.findByText('SubmitAnswer'))
-    clearUserStudyData()
+    clearUserStudyData('u1')
     await act(async () => { fail(new Error('gone')) })
 
     expect(syncQueue.enqueue).not.toHaveBeenCalled()
+    setStudyDataUser(null)
   })
 
   // ---- Started from the study plan ----

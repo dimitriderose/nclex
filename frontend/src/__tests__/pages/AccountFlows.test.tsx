@@ -1,13 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
+import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
-vi.mock('../../components/OfflineBanner', () => ({
-  OfflineBanner: () => null,
-  SyncStatusIndicator: () => null,
-}))
 vi.mock('../../services/content-setup', () => ({
   contentSetup: { needsSetup: () => false, runFullSetup: vi.fn() },
 }))
@@ -21,6 +19,8 @@ const mockApi = vi.hoisted(() => ({
   deleteAccount: vi.fn(),
   cancelDeletion: vi.fn(),
   resetPassword: vi.fn(),
+  appendHistory: vi.fn(),
+  submitReport: vi.fn(),
 }))
 vi.mock('../../services/api', () => ({ api: mockApi }))
 
@@ -47,6 +47,8 @@ const pendingError = () => apiError(pendingMessage, 403, 'AccountPendingDeletion
 describe('account flows', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // The module outlives each rendered app.
+    setStudyDataUser(null)
     mockApi.getMe.mockResolvedValue({ authenticated: false })
     mockApi.logout.mockResolvedValue({ message: 'ok' })
     mockApi.getStudyPlan.mockRejectedValue(new Error('offline'))
@@ -72,7 +74,7 @@ describe('account flows', () => {
 
   it('clears study data when the account is deleted, not on logout', async () => {
     localStorage.clear()
-    localStorage.setItem('nclex:sync_queue', '[]')
+    localStorage.setItem('nclex:sync_queue:user:1', '[]')
     localStorage.setItem('reader-fs', '22')
     mockApi.getMe.mockResolvedValue(me)
     mockApi.login.mockResolvedValue({ message: 'ok' })
@@ -80,7 +82,7 @@ describe('account flows', () => {
     renderApp('/')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
-    expect(localStorage.getItem('nclex:sync_queue')).toBe('[]')
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBe('[]')
 
     await logIn()
     fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
@@ -89,8 +91,90 @@ describe('account flows', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
 
     expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
-    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBeNull()
     expect(localStorage.getItem('reader-fs')).toBe('22')
+  })
+
+  it('clears the data of the student who asked, even after the session has ended', async () => {
+    localStorage.clear()
+    localStorage.setItem('nclex:sync_queue:user:1', '[]')
+    localStorage.setItem('reader-bookmarks-book:user:1', '[]')
+    mockApi.getMe.mockResolvedValue(me)
+    let answer!: (result: unknown) => void
+    mockApi.deleteAccount.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    renderApp('/')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))
+    })
+    await screen.findByPlaceholderText('Email')
+
+    await act(async () => answer({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false }))
+
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBeNull()
+    expect(localStorage.getItem('reader-bookmarks-book:user:1')).toBeNull()
+  })
+
+  it("never sends one student's queued work to the next", async () => {
+    localStorage.clear()
+    const other = { ...me, email: 'other@test.com', userId: '2' }
+    const report = { questionTopic: 'Cardio', questionData: {}, reportReason: 'Wrong rationale' }
+    // Left by the version before keys named a student.
+    localStorage.setItem('nclex:sync_queue', JSON.stringify([
+      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '', retries: 0 },
+      { id: 'q2', type: 'report_create', payload: report, createdAt: '', retries: 0 },
+    ]))
+    mockApi.getMe.mockResolvedValue(me)
+    mockApi.login.mockResolvedValue({ message: 'ok' })
+    mockApi.appendHistory.mockRejectedValue(new TypeError('offline'))
+    mockApi.submitReport.mockRejectedValue(new TypeError('offline'))
+    renderApp('/')
+
+    // Sent at once for the student who is still signed in, which fails for now.
+    await waitFor(() => expect(mockApi.submitReport).toHaveBeenCalled())
+    expect(await screen.findByText(/2 pending\)/)).toBeInTheDocument()
+
+    mockApi.appendHistory.mockReset().mockResolvedValue({})
+    mockApi.submitReport.mockReset().mockResolvedValue({})
+    mockApi.getMe.mockResolvedValue(other)
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    await logIn()
+    await screen.findByText('other@test.com')
+
+    expect(screen.queryByText(/pending/)).not.toBeInTheDocument()
+    expect(mockApi.appendHistory).not.toHaveBeenCalled()
+    expect(mockApi.submitReport).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue('1')).toHaveLength(2)
+
+    mockApi.getMe.mockResolvedValue(me)
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    await logIn()
+
+    await waitFor(() => expect(syncQueue.getQueue('1')).toEqual([]))
+    expect(mockApi.appendHistory.mock.calls).toEqual([[{ topic: 'a' }]])
+    expect(mockApi.submitReport.mock.calls).toEqual([[report]])
+  })
+
+  it('removes unnamed data rather than give it to whoever signs in with the form', async () => {
+    localStorage.clear()
+    localStorage.setItem('nclex:sync_queue', JSON.stringify([
+      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '', retries: 0 },
+    ]))
+    mockApi.login.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await screen.findByPlaceholderText('Email')
+
+    mockApi.getMe.mockResolvedValue(me)
+    await logIn()
+    await screen.findByText('user@test.com')
+
+    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(syncQueue.getQueue('1')).toEqual([])
+    expect(mockApi.appendHistory).not.toHaveBeenCalled()
   })
 
   it('links to forgot password in login mode only', async () => {
@@ -110,6 +194,30 @@ describe('account flows', () => {
     renderApp('/login')
     await logIn()
     expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password.')
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
+  const deactivatedMessage = 'This account has been deactivated. Contact the site administrator.'
+  const deactivatedError = () => apiError(deactivatedMessage, 403, 'AccountDeactivatedException')
+
+  it('shows a deactivated account the reason, without a way to cancel', async () => {
+    mockApi.login.mockRejectedValue(deactivatedError())
+    renderApp('/login')
+    await logIn()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(deactivatedMessage)
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
+  it('shows the deactivation after a deactivated student cancels their deletion', async () => {
+    mockApi.login.mockRejectedValueOnce(pendingError()).mockRejectedValue(deactivatedError())
+    mockApi.cancelDeletion.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await logIn()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion' }))
+
+    expect(await screen.findByText(deactivatedMessage)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
   })
 

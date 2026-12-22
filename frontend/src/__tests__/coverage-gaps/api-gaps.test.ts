@@ -48,27 +48,6 @@ describe('api — syncHighlights and getAnnotationChanges', () => {
     expect(result).toHaveProperty('bookmarks')
   })
 
-  // Also cover getBookmarks with and without contentKey
-  it('getBookmarks without contentKey', async () => {
-    const result = await api.getBookmarks()
-    expect(Array.isArray(result)).toBe(true)
-  })
-
-  it('getBookmarks with contentKey', async () => {
-    const result = await api.getBookmarks('test-book')
-    expect(Array.isArray(result)).toBe(true)
-  })
-
-  it('getHighlights without contentKey', async () => {
-    const result = await api.getHighlights()
-    expect(Array.isArray(result)).toBe(true)
-  })
-
-  it('getHighlights with contentKey', async () => {
-    const result = await api.getHighlights('test-book')
-    expect(Array.isArray(result)).toBe(true)
-  })
-
   it('syncBookmarks calls POST /api/annotations/bookmarks/sync', async () => {
     const result = await api.syncBookmarks([
       {

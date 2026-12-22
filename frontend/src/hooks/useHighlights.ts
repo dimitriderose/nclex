@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { annotationSync } from '../services/annotation-sync'
+import { getStudyDataUser, studyKey } from '../services/user-study-data'
 import { readerLog } from '../reader/readerLogger'
 import type { HighlightDTO } from '../types'
 
@@ -201,9 +202,9 @@ function removeHighlightMarks(highlightId: string, root: HTMLElement): void {
 // localStorage helpers
 // ──────────────────────────────────────────────
 
-function loadFromStorage(contentKey: string): Highlight[] {
+function loadFromStorage(contentKey: string, student = getStudyDataUser()): Highlight[] {
   try {
-    const raw = localStorage.getItem(`reader-highlights-${contentKey}`)
+    const raw = localStorage.getItem(studyKey(`reader-highlights-${contentKey}`, student))
     if (!raw) return []
     return JSON.parse(raw) as Highlight[]
   } catch (err) {
@@ -212,10 +213,10 @@ function loadFromStorage(contentKey: string): Highlight[] {
   }
 }
 
-function saveToStorage(contentKey: string, highlights: Highlight[]): void {
+function saveToStorage(contentKey: string, highlights: Highlight[], student = getStudyDataUser()): void {
   try {
     localStorage.setItem(
-      `reader-highlights-${contentKey}`,
+      studyKey(`reader-highlights-${contentKey}`, student),
       JSON.stringify(highlights),
     )
   } catch (err) {
@@ -294,14 +295,15 @@ export function useHighlights(contentKey: string) {
     highlightsRef.current = loaded
 
     if (navigator.onLine) {
+      const student = getStudyDataUser()
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.highlights.length > 0) {
-          const current = loadFromStorage(contentKey)
+          const current = loadFromStorage(contentKey, student)
           const merged = mergeHighlights(current, result.highlights)
           readerLog.info('highlights.merged', { localCount: current.length, serverCount: result.highlights.length, mergedCount: merged.length })
           setHighlights(merged)
           highlightsRef.current = merged
-          saveToStorage(contentKey, merged)
+          saveToStorage(contentKey, merged, student)
         }
       }).catch(err => readerLog.warn('highlights.sync_failed', { error: String(err) }))
     }
@@ -310,14 +312,15 @@ export function useHighlights(contentKey: string) {
   // Listen for online event to trigger sync
   useEffect(() => {
     const handleOnline = () => {
+      const student = getStudyDataUser()
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.highlights.length > 0) {
-          const current = loadFromStorage(contentKey)
+          const current = loadFromStorage(contentKey, student)
           const merged = mergeHighlights(current, result.highlights)
           readerLog.info('highlights.merged', { localCount: current.length, serverCount: result.highlights.length, mergedCount: merged.length })
           setHighlights(merged)
           highlightsRef.current = merged
-          saveToStorage(contentKey, merged)
+          saveToStorage(contentKey, merged, student)
         }
       }).catch(err => readerLog.warn('highlights.sync_failed', { error: String(err) }))
     }
