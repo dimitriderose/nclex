@@ -1,5 +1,6 @@
 package com.nclex.studyplan
 
+import com.nclex.stats.AnsweredQuestion
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -26,11 +27,11 @@ class StudyPlanGeneratorTest {
 
     private fun plan(
         answers: List<AnsweredQuestion> = emptyList(),
-        drugClasses: List<DrugClassAnswer> = emptyList(),
+        focus: List<FocusAnswer> = emptyList(),
         examDate: LocalDate? = null,
         minutes: Int = 60,
         zone: ZoneId = ZoneOffset.UTC
-    ) = generator.generate(answers, drugClasses, examDate, minutes, now, zone)
+    ) = generator.generate(answers, focus, examDate, minutes, now, zone)
 
     // ── Ranking ─────────────────────────────────────────────────────
 
@@ -85,18 +86,6 @@ class StudyPlanGeneratorTest {
 
         assertThat(item.accuracyPercent).isEqualTo(50)
         assertThat(item.answered).isEqualTo(50)
-    }
-
-    @Test
-    fun `both names of the pharmacology category count as one topic`() {
-        val plan = plan(
-            answers("Pharmacological Therapies", 2, 5) + answers("Pharmacological and Parenteral Therapies", 2, 5)
-        )
-
-        val item = plan.items.first()
-        assertThat(item.topic).isEqualTo("Pharmacological Therapies")
-        assertThat(item.answered).isEqualTo(10)
-        assertThat(item.level).isEqualTo(PlanLevel.PRIORITY)
     }
 
     // ── Too little history ──────────────────────────────────────────
@@ -207,17 +196,31 @@ class StudyPlanGeneratorTest {
     }
 
     @Test
-    fun `pharmacology names its two weakest drug classes with enough answers`() {
-        fun inClass(name: String, correct: Int, total: Int) = List(total) { DrugClassAnswer(name, it < correct) }
+    fun `each topic names its two weakest areas with enough answers`() {
+        fun inArea(topic: String, area: String, correct: Int, total: Int) =
+            List(total) { FocusAnswer(topic, area, it < correct) }
+        val pharmacology = "Pharmacological Therapies"
 
         val plan = plan(
-            drugClasses = inClass("Diuretics", 3, 5) + inClass("Beta-Blockers", 1, 5) + inClass("Insulin", 2, 5) +
-                inClass("Opioids", 5, 5) + inClass("SSRIs", 0, 4)
+            focus = inArea(pharmacology, "Diuretics", 3, 5) + inArea(pharmacology, "Beta-Blockers", 1, 5) +
+                inArea(pharmacology, "Insulin", 2, 5) + inArea(pharmacology, "Opioids", 5, 5) +
+                inArea(pharmacology, "SSRIs", 0, 4) + inArea("Management of Care", "Delegation", 2, 6)
         )
 
-        val pharmacology = plan.items.single { it.topic == "Pharmacological Therapies" }
-        assertThat(pharmacology.focusAreas.map { it.name }).containsExactly("Beta-Blockers", "Insulin")
-        assertThat(plan.items - pharmacology).allSatisfy { assertThat(it.focusAreas).isEmpty() }
+        val areas = plan.items.associate { item -> item.topic to item.focusAreas.map { it.name } }
+        assertThat(areas[pharmacology]).containsExactly("Beta-Blockers", "Insulin")
+        assertThat(areas["Management of Care"]).containsExactly("Delegation")
+        assertThat(areas["Safety and Infection Control"]).isEmpty()
+    }
+
+    @Test
+    fun `spelling variants of an area count together`() {
+        val plan = plan(
+            focus = List(3) { FocusAnswer("Management of Care", "Beta-Blockers", false) } +
+                List(2) { FocusAnswer("Management of Care", "beta blockers", true) }
+        )
+
+        assertThat(plan.items.first().focusAreas).containsExactly(Accuracy("Beta-Blockers", 2, 5))
     }
 
     @Test

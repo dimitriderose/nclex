@@ -4,6 +4,7 @@ import com.nclex.model.ReadinessSnapshot
 import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.audit.AuditLogger
+import com.nclex.stats.ReadinessUpdater
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -16,7 +17,8 @@ import java.time.temporal.ChronoUnit
 class ReadinessSnapshotService(
     private val userStatsRepository: UserStatsRepository,
     private val readinessSnapshotRepository: ReadinessSnapshotRepository,
-    private val auditLogger: AuditLogger
+    private val auditLogger: AuditLogger,
+    private val readinessUpdater: ReadinessUpdater
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -48,22 +50,16 @@ class ReadinessSnapshotService(
                     return@runCatching
                 }
 
-                val band = when {
-                    stats.readinessScore >= 90 -> "Very High"
-                    stats.readinessScore >= 75 -> "High"
-                    stats.readinessScore >= 60 -> "Borderline"
-                    else -> "Low"
-                }
-
-                @Suppress("UNCHECKED_CAST")
+                // Recency counts, so the score moves even on a day without answers.
+                val readiness = readinessUpdater.refresh(stats)
                 val snapshot = ReadinessSnapshot(
                     userId = stats.userId,
                     snapshotDate = today,
-                    readinessScore = stats.readinessScore,
-                    readinessBand = band,
+                    readinessScore = readiness.score,
+                    readinessBand = readiness.band,
                     topicBreakdown = stats.topicScores,
                     ncjmmBreakdown = stats.ncjmmScores,
-                    questionsAnswered = stats.history.size
+                    questionsAnswered = readiness.questionsAnswered
                 )
                 readinessSnapshotRepository.save(snapshot)
                 created++
