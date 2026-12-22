@@ -2,10 +2,12 @@ package com.nclex.admin
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.audit.AuditLogger
+import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.model.QuestionReport
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -68,7 +70,7 @@ class AdminControllerTest {
         @Test
         fun `returns user detail`() {
             val userId = UUID.randomUUID()
-            val dto = AdminUserDto(userId, "test@test.com", "USER", Instant.now(), Instant.now(), null, null, 10, 75.0)
+            val dto = AdminUserDto(userId, "test@test.com", "USER", Instant.now(), Instant.now(), null, false, null, 10, 75.0)
             every { adminService.getUserDetail(userId) } returns dto
 
             val response = controller.getUser(userId)
@@ -86,7 +88,7 @@ class AdminControllerTest {
         @Test
         fun `updates role and logs audit`() {
             val userId = UUID.randomUUID()
-            val dto = AdminUserDto(userId, "test@test.com", "ADMIN", Instant.now(), Instant.now(), null, null, 0, 0.0)
+            val dto = AdminUserDto(userId, "test@test.com", "ADMIN", Instant.now(), Instant.now(), null, false, null, 0, 0.0)
             every { adminService.updateRole(userId, "ADMIN") } returns dto
 
             val response = controller.updateUserRole(userId, RoleUpdateRequest("ADMIN"), principal)
@@ -119,6 +121,28 @@ class AdminControllerTest {
             assertThat(response.statusCode.value()).isEqualTo(200)
             assertThat(response.body!!["status"]).isEqualTo("soft_deleted")
             verify { auditLogger.log(eventType = "ADMIN_SOFT_DELETE", userId = userId, actorId = adminId) }
+        }
+    }
+
+    @Nested
+    inner class Reactivation {
+
+        @Test
+        fun `reactivates and logs audit`() {
+            val userId = UUID.randomUUID()
+            every { adminService.reactivateUser(userId) } just Runs
+
+            val response = controller.reactivateUser(userId, principal)
+
+            assertThat(response.body!!["status"]).isEqualTo("reactivated")
+            verify { auditLogger.log(eventType = "ADMIN_REACTIVATE", userId = userId, actorId = adminId) }
+        }
+
+        @Test
+        fun `an admin cannot deactivate their own account`() {
+            assertThatThrownBy { controller.softDeleteUser(adminId, principal) }
+                .isInstanceOf(ValidationException::class.java)
+            verify(exactly = 0) { adminService.softDeleteUser(any()) }
         }
     }
 
@@ -375,7 +399,7 @@ class AdminControllerTest {
         @Test
         fun `AdminUserDto`() {
             val now = Instant.now()
-            val dto = AdminUserDto(UUID.randomUUID(), "e@e.com", "USER", now, now, null, null, 5, 50.0)
+            val dto = AdminUserDto(UUID.randomUUID(), "e@e.com", "USER", now, now, null, false, null, 5, 50.0)
             assertThat(dto.email).isEqualTo("e@e.com")
             assertThat(dto.deletionRequestedAt).isNull()
         }

@@ -346,4 +346,123 @@ class AccountIntegrationTest {
         post("/api/account/cancel-deletion", mapOf("email" to email, "password" to "password123"))
             .andExpect { status { isGone() } }
     }
+
+    // ── admin deactivation ───────────────────────────────────────────
+
+    private fun userId(email: String) = column(email, "id") as UUID
+
+    private fun admin(): Pair<String, Array<Cookie>> {
+        val (email, _) = register()
+        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", email)
+        return email to login(email, "password123").andReturn().response.cookies
+    }
+
+    private fun act(action: String, email: String, cookies: Array<Cookie>) =
+        post("/api/admin/users/${userId(email)}/$action", emptyMap(), *cookies)
+
+    private fun expectDeactivated(result: ResultActionsDsl) {
+        result.andExpect {
+            status { isForbidden() }
+            jsonPath("$.error") { value("AccountDeactivatedException") }
+            jsonPath("$.message") { value("This account has been deactivated. Contact the site administrator.") }
+        }
+    }
+
+    private fun expectPending(email: String) {
+        login(email, "password123").andExpect {
+            status { isForbidden() }
+            jsonPath("$.error") { value("AccountPendingDeletionException") }
+        }
+    }
+
+    private fun cancelByPassword(email: String) =
+        post("/api/account/cancel-deletion", mapOf("email" to email, "password" to "password123"))
+
+    @Test
+    fun `a deactivated user stays out until reactivated, even after a password reset`() {
+        val (_, adminCookies) = admin()
+        val (email, cookies) = register()
+
+        act("soft-delete", email, adminCookies).andExpect { status { isOk() } }
+        val original = column(email, "deletion_requested_at")
+        act("soft-delete", email, adminCookies).andExpect { status { isOk() } }
+        assertThat(column(email, "deletion_requested_at")).isEqualTo(original)
+
+        expectDeactivated(login(email, "password123"))
+        login(email, "wrongPassword").andExpect { status { isUnauthorized() } }
+        post("/api/auth/refresh", emptyMap(), *cookies).andExpect { status { isUnauthorized() } }
+        me(cookies.first { it.name == "nclex_token" }.value).andExpect { jsonPath("$.authenticated") { value(false) } }
+        cancelByPassword(email).andExpect { status { isConflict() } }
+
+        post("/api/auth/forgot-password", mapOf("email" to email)).andExpect { status { isOk() } }
+        val token = outbox.nextToken("reset-password")
+        post("/api/auth/reset-password", mapOf("token" to token, "newPassword" to "newPassword1"))
+            .andExpect { status { isOk() } }
+        expectDeactivated(login(email, "newPassword1"))
+
+        act("reactivate", email, adminCookies).andExpect { status { isOk() } }
+        act("reactivate", email, adminCookies).andExpect { status { isConflict() } }
+        assertThat(column(email, "deletion_requested_at")).isNull()
+        login(email, "newPassword1").andExpect { status { isOk() } }
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE event_type = 'ADMIN_REACTIVATE' AND user_id = ? AND actor_id IS NOT NULL",
+                Int::class.java, userId(email)
+            )
+        ).isPositive()
+    }
+
+    @Test
+    fun `an account deactivated in the database cannot sign in or refresh`() {
+        val (email, cookies) = register()
+        jdbc.update("UPDATE users SET deletion_requested_at = now() WHERE email = ?", email)
+
+        // The access cookie issued before the change no longer opens a protected endpoint.
+        post("/api/account/delete", mapOf("confirmEmail" to email), *cookies).andExpect { status { isUnauthorized() } }
+        expectDeactivated(login(email, "password123"))
+        expectDeactivated(post("/api/auth/refresh", emptyMap(), *cookies))
+        // The refusal committed the token removal.
+        assertThat(rows("refresh_tokens", "user_id", userId(email))).isZero()
+    }
+
+    @Test
+    fun `a student awaiting deletion who is then deactivated can cancel but not sign in`() {
+        val (_, adminCookies) = admin()
+        val (email, cookies) = register()
+        post("/api/account/delete", mapOf("confirmEmail" to email), *cookies).andExpect { status { isOk() } }
+        act("soft-delete", email, adminCookies).andExpect { status { isOk() } }
+
+        expectPending(email)
+        cancelByPassword(email).andExpect { status { isOk() } }
+        expectDeactivated(login(email, "password123"))
+    }
+
+    @Test
+    fun `reactivating keeps the student's own deletion pending and cancellable`() {
+        val (_, adminCookies) = admin()
+        val (email, cookies) = register()
+        post("/api/account/delete", mapOf("confirmEmail" to email), *cookies).andExpect { status { isOk() } }
+        val requested = column(email, "deletion_requested_at")
+        act("reactivate", email, adminCookies).andExpect { status { isConflict() } }
+
+        act("soft-delete", email, adminCookies).andExpect { status { isOk() } }
+        act("reactivate", email, adminCookies).andExpect { status { isOk() } }
+
+        assertThat(column(email, "deletion_requested_at")).isEqualTo(requested)
+        expectPending(email)
+        cancelByPassword(email).andExpect { status { isOk() } }
+        assertThat(column(email, "deletion_requested_at")).isNull()
+        login(email, "password123").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `an admin cannot deactivate themselves and students cannot use either action`() {
+        val (adminEmail, adminCookies) = admin()
+        val (email, cookies) = register()
+
+        act("soft-delete", adminEmail, adminCookies).andExpect { status { isBadRequest() } }
+        assertThat(column(adminEmail, "deletion_requested_at")).isNull()
+        act("soft-delete", adminEmail, cookies).andExpect { status { isForbidden() } }
+        act("reactivate", email, cookies).andExpect { status { isForbidden() } }
+    }
 }

@@ -197,6 +197,30 @@ describe('account flows', () => {
     expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
   })
 
+  const deactivatedMessage = 'This account has been deactivated. Contact the site administrator.'
+  const deactivatedError = () => apiError(deactivatedMessage, 403, 'AccountDeactivatedException')
+
+  it('shows a deactivated account the reason, without a way to cancel', async () => {
+    mockApi.login.mockRejectedValue(deactivatedError())
+    renderApp('/login')
+    await logIn()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(deactivatedMessage)
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
+  it('shows the deactivation after a deactivated student cancels their deletion', async () => {
+    mockApi.login.mockRejectedValueOnce(pendingError()).mockRejectedValue(deactivatedError())
+    mockApi.cancelDeletion.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await logIn()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion' }))
+
+    expect(await screen.findByText(deactivatedMessage)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
   it('cancels a pending deletion from the login page and signs in', async () => {
     mockApi.login.mockRejectedValueOnce(pendingError()).mockResolvedValueOnce({ message: 'ok' })
     mockApi.getMe.mockResolvedValueOnce({ authenticated: false }).mockResolvedValue(me)

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.core.context.SecurityContextHolder
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 
@@ -119,6 +120,30 @@ class JwtCookieFilterTest {
 
             verify { filterChain.doFilter(request, response) }
             assertThat(SecurityContextHolder.getContext().authentication).isNull()
+        }
+
+        @Test
+        fun `deactivated user skips auth even when token version matches`() {
+            val userId = UUID.randomUUID()
+            val user = User(
+                id = userId, email = "test@test.com", passwordHash = "hash", tokenVersion = 5,
+                deletionRequestedAt = Instant.now()
+            )
+            val claims: Claims = mockk(relaxed = true)
+
+            request.setCookies(Cookie("nclex_token", "valid-token"))
+            every { jwtUtil.validateToken("valid-token") } returns claims
+            every { claims.subject } returns userId.toString()
+            every { claims["tokenVersion", Integer::class.java] } returns 5 as Integer
+            every { claims["role", String::class.java] } returns "USER"
+            every { claims["email", String::class.java] } returns "test@test.com"
+            every { userRepository.findById(userId) } returns Optional.of(user)
+
+            filter.doFilter(request, response, filterChain)
+
+            verify { filterChain.doFilter(request, response) }
+            assertThat(SecurityContextHolder.getContext().authentication).isNull()
+            assertThat(request.getAttribute("userId")).isNull()
         }
 
         @Test
