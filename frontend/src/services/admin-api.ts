@@ -55,6 +55,11 @@ export const adminApi = {
     return res.json()
   },
 
+  async reactivateUser(userId: string) {
+    const res = await adminFetch(`/admin/users/${userId}/reactivate`, { method: 'POST' })
+    return res.json()
+  },
+
   async hardDeleteUser(userId: string) {
     const res = await adminFetch(`/admin/users/${userId}?confirm=true`, { method: 'DELETE' })
     return res.json()

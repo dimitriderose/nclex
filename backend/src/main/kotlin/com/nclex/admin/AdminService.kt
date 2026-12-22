@@ -1,6 +1,7 @@
 package com.nclex.admin
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.repository.*
@@ -49,6 +50,7 @@ class AdminService(
                 createdAt = user.createdAt,
                 updatedAt = user.updatedAt,
                 deletionRequestedAt = user.deletionRequestedAt,
+                deactivated = user.deactivated,
                 lastActiveAt = stats?.lastActiveAt,
                 questionsAnswered = (stats?.history?.size ?: 0),
                 readinessScore = stats?.readinessScore ?: 0.0
@@ -74,6 +76,7 @@ class AdminService(
             createdAt = user.createdAt,
             updatedAt = user.updatedAt,
             deletionRequestedAt = user.deletionRequestedAt,
+            deactivated = user.deactivated,
             lastActiveAt = stats?.lastActiveAt,
             questionsAnswered = (stats?.history?.size ?: 0),
             readinessScore = stats?.readinessScore ?: 0.0
@@ -96,11 +99,23 @@ class AdminService(
     fun softDeleteUser(userId: UUID) {
         val user = userRepository.findByIdForUpdate(userId)
             ?: throw NotFoundException("User not found: $userId")
-        user.deletionRequestedAt = Instant.now()
+        // Deactivating again keeps the original date.
+        if (!user.deactivated) user.deletionRequestedAt = Instant.now()
         user.updatedAt = Instant.now()
         user.tokenVersion++
         // Otherwise the session would renew itself.
         refreshTokenRepository.deleteByUserId(userId)
+        userRepository.save(user)
+    }
+
+    @Transactional
+    fun reactivateUser(userId: UUID) {
+        val user = userRepository.findByIdForUpdate(userId)
+            ?: throw NotFoundException("User not found: $userId")
+        if (!user.deactivated) throw ConflictException("This account is not deactivated")
+        // A deletion the student asked for stays scheduled, and theirs to cancel.
+        user.deletionRequestedAt = user.studentRequestedAt
+        user.updatedAt = Instant.now()
         userRepository.save(user)
     }
 

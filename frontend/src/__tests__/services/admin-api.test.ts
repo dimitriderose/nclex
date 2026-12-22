@@ -132,6 +132,17 @@ describe('admin-api', () => {
     })
   })
 
+  // ---- reactivateUser ----
+  describe('reactivateUser', () => {
+    it('sends POST to reactivate endpoint', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse({ ok: true }))
+      await adminApi.reactivateUser('u1')
+      expect(mockFetch).toHaveBeenCalledWith('/api/admin/users/u1/reactivate', expect.objectContaining({
+        method: 'POST',
+      }))
+    })
+  })
+
   // ---- hardDeleteUser ----
   describe('hardDeleteUser', () => {
     it('sends DELETE with confirm param', async () => {
