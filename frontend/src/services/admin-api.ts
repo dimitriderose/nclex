@@ -1,7 +1,9 @@
+import { apiFetch } from './session'
+
 const BASE_URL = '/api'
 
 async function adminFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     ...options,
     credentials: 'include',
     headers: {
@@ -11,7 +13,6 @@ async function adminFetch(path: string, options: RequestInit = {}): Promise<Resp
   })
 
   if (response.status === 401) {
-    window.location.href = '/login'
     throw new Error('Authentication required')
   }
 

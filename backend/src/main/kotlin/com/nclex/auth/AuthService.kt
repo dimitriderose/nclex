@@ -14,8 +14,16 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+
+/** How long a rotated token still works, for parallel tabs and lost responses. */
+private val REPLACED_TOKEN_GRACE = Duration.ofSeconds(60)
+private const val INVALID_REFRESH_TOKEN = "Invalid refresh token"
+
+/** The user as read under the row lock, so the access token matches the refresh token. */
+data class RefreshedSession(val user: User, val refreshToken: RefreshToken)
 
 @Service
 class AuthService(
@@ -80,39 +88,83 @@ class AuthService(
     fun passwordMatches(password: String, user: User): Boolean =
         passwordEncoder.matches(password, user.passwordHash)
 
+    /** [user] is the one whose credentials were checked: a change since then refuses the session. */
     @Transactional
-    fun createRefreshToken(userId: UUID): RefreshToken {
-        val token = UUID.randomUUID().toString()
-        val refreshToken = RefreshToken(
-            userId = userId,
-            token = token,
-            expiresAt = Instant.now().plusMillis(refreshExpirationMs)
-        )
-        return refreshTokenRepository.save(refreshToken)
+    fun createRefreshToken(user: User): RefreshToken {
+        val current = userRepository.findByIdForUpdate(user.id)
+        if (current == null || current.tokenVersion != user.tokenVersion) {
+            throw UnauthorizedException()
+        }
+        return saveRefreshToken(user.id)
     }
 
-    @Transactional
-    fun validateAndRotateRefreshToken(token: String): RefreshToken {
+    // The refusals below delete tokens first, so those exceptions must not roll back.
+    @Transactional(noRollbackFor = [UnauthorizedException::class, AccountPendingDeletionException::class])
+    fun validateAndRotateRefreshToken(token: String): RefreshedSession {
+        val user = lockTokenOwner(token) ?: throw UnauthorizedException(INVALID_REFRESH_TOKEN)
+        // Read after the lock: the row may have changed while waiting for it.
         val existing = refreshTokenRepository.findByToken(token)
-            ?: throw UnauthorizedException("Invalid refresh token")
+            ?: throw UnauthorizedException(INVALID_REFRESH_TOKEN)
+        val now = Instant.now()
 
-        if (existing.expiresAt.isBefore(Instant.now())) {
+        if (existing.expiresAt.isBefore(now)) {
             refreshTokenRepository.delete(existing)
             throw UnauthorizedException("Refresh token expired")
         }
+        user.deletionScheduledAt?.let {
+            refreshTokenRepository.deleteByUserId(user.id)
+            throw AccountPendingDeletionException.scheduledFor(it)
+        }
 
-        // Rotate: delete old, create new
-        refreshTokenRepository.delete(existing)
-        return createRefreshToken(existing.userId)
+        val replacedBefore = now.minus(REPLACED_TOKEN_GRACE)
+        existing.replacedAt?.let {
+            if (it.isBefore(replacedBefore)) throw UnauthorizedException(INVALID_REFRESH_TOKEN)
+            return RefreshedSession(user, latestSuccessor(existing))
+        }
+
+        refreshTokenRepository.deleteStale(user.id, now, replacedBefore)
+        val successor = saveRefreshToken(user.id)
+        existing.replacedBy = successor.token
+        existing.replacedAt = now
+        return RefreshedSession(user, successor)
     }
 
+    /** Also deletes the token's successors, so a refresh in flight cannot outlive a logout. */
     @Transactional
     fun deleteRefreshToken(token: String) {
-        refreshTokenRepository.deleteByToken(token)
+        lockTokenOwner(token) ?: return
+        var next: String? = token
+        while (next != null) {
+            val successor = refreshTokenRepository.findByToken(next)?.replacedBy
+            refreshTokenRepository.deleteByToken(next)
+            next = successor
+        }
     }
 
     @Transactional
     fun deleteAllRefreshTokens(userId: UUID) {
         refreshTokenRepository.deleteByUserId(userId)
     }
+
+    // User row before token rows, the same order as AccountService.
+    private fun lockTokenOwner(token: String): User? =
+        refreshTokenRepository.findUserIdByToken(token)?.let { userRepository.findByIdForUpdate(it) }
+
+    private fun latestSuccessor(token: RefreshToken): RefreshToken {
+        var current = token
+        while (true) {
+            val next = current.replacedBy ?: return current
+            current = refreshTokenRepository.findByToken(next)
+                ?: throw UnauthorizedException(INVALID_REFRESH_TOKEN)
+        }
+    }
+
+    private fun saveRefreshToken(userId: UUID): RefreshToken =
+        refreshTokenRepository.save(
+            RefreshToken(
+                userId = userId,
+                token = UUID.randomUUID().toString(),
+                expiresAt = Instant.now().plusMillis(refreshExpirationMs)
+            )
+        )
 }

@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
@@ -209,14 +210,31 @@ class AuthServiceTest {
 
     // -- refresh tokens --
 
+    private val owner = User(email = "test@test.com", passwordHash = "hash", tokenVersion = 2)
+
+    private fun token(value: String, expiresInMs: Long = 600000, replacedBy: String? = null, replacedAgo: Long = 0) =
+        RefreshToken(
+            userId = owner.id,
+            token = value,
+            expiresAt = Instant.now().plusMillis(expiresInMs),
+            replacedBy = replacedBy,
+            replacedAt = replacedBy?.let { Instant.now().minusSeconds(replacedAgo) }
+        )
+
+    private fun stored(vararg tokens: RefreshToken) {
+        every { refreshTokenRepository.findUserIdByToken(any()) } returns owner.id
+        every { userRepository.findByIdForUpdate(owner.id) } returns owner
+        every { refreshTokenRepository.findByToken(any()) } answers { tokens.find { it.token == firstArg<String>() } }
+    }
+
     @Test
     fun `createRefreshToken - saves and returns token with correct expiry`() {
+        every { userRepository.findByIdForUpdate(owner.id) } returns owner
         every { refreshTokenRepository.save(any()) } answers { firstArg<RefreshToken>().copy() }
 
-        val userId = UUID.randomUUID()
-        val result = authService.createRefreshToken(userId)
+        val result = authService.createRefreshToken(owner)
 
-        assertThat(result.userId).isEqualTo(userId)
+        assertThat(result.userId).isEqualTo(owner.id)
         assertThat(result.token).isNotBlank()
         assertThat(result.expiresAt).isAfter(Instant.now())
 
@@ -224,29 +242,78 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `validateAndRotateRefreshToken - valid token rotates successfully`() {
-        val userId = UUID.randomUUID()
-        val existing = RefreshToken(
-            userId = userId,
-            token = "old-token",
-            expiresAt = Instant.now().plusMillis(600000)
-        )
+    fun `createRefreshToken - refuses a changed or deleted user`() {
+        every { userRepository.findByIdForUpdate(owner.id) } returnsMany listOf(owner.copy(tokenVersion = 3), null)
 
-        every { refreshTokenRepository.findByToken("old-token") } returns existing
-        every { refreshTokenRepository.delete(existing) } just Runs
+        repeat(2) {
+            assertThatThrownBy { authService.createRefreshToken(owner) }
+                .isInstanceOf(UnauthorizedException::class.java)
+        }
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - valid token rotates successfully`() {
+        val existing = token("old-token")
+        stored(existing)
+        every { refreshTokenRepository.deleteStale(owner.id, any(), any()) } just Runs
         every { refreshTokenRepository.save(any()) } answers { firstArg<RefreshToken>().copy() }
 
         val result = authService.validateAndRotateRefreshToken("old-token")
 
-        assertThat(result.userId).isEqualTo(userId)
-        assertThat(result.token).isNotEqualTo("old-token")
-        verify { refreshTokenRepository.delete(existing) }
-        verify { refreshTokenRepository.save(any()) }
+        assertThat(result.user).isSameAs(owner)
+        assertThat(result.refreshToken.userId).isEqualTo(owner.id)
+        assertThat(result.refreshToken.token).isNotEqualTo("old-token")
+        assertThat(existing.replacedBy).isEqualTo(result.refreshToken.token)
+        assertThat(existing.replacedAt).isNotNull()
+        verifyOrder {
+            userRepository.findByIdForUpdate(owner.id)
+            refreshTokenRepository.findByToken("old-token")
+            refreshTokenRepository.save(any())
+        }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - just replaced token returns the latest successor`() {
+        val latest = token("c")
+        stored(token("a", replacedBy = "b", replacedAgo = 30), token("b", replacedBy = "c"), latest)
+
+        assertThat(authService.validateAndRotateRefreshToken("a").refreshToken).isSameAs(latest)
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - refuses a token replaced too long ago or without a successor`() {
+        stored(
+            token("late", replacedBy = "next", replacedAgo = 61),
+            token("next"),
+            token("orphan", replacedBy = "gone")
+        )
+
+        listOf("late", "orphan").forEach {
+            assertThatThrownBy { authService.validateAndRotateRefreshToken(it) }
+                .isInstanceOf(UnauthorizedException::class.java)
+        }
+        verify(exactly = 0) { refreshTokenRepository.deleteByUserId(any()) }
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - refuses an account awaiting deletion and drops its tokens`() {
+        owner.deletionScheduledAt = Instant.parse("2027-01-21T12:00:00Z")
+        stored(token("old"))
+        every { refreshTokenRepository.deleteByUserId(owner.id) } just Runs
+
+        assertThatThrownBy { authService.validateAndRotateRefreshToken("old") }
+            .isInstanceOf(AccountPendingDeletionException::class.java)
+            .hasMessage("This account is scheduled for deletion on January 21, 2027.")
+        verify { refreshTokenRepository.deleteByUserId(owner.id) }
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
     }
 
     @Test
     fun `validateAndRotateRefreshToken - invalid token throws UnauthorizedException`() {
-        every { refreshTokenRepository.findByToken("bad-token") } returns null
+        every { refreshTokenRepository.findUserIdByToken("bad-token") } returns null
 
         assertThatThrownBy {
             authService.validateAndRotateRefreshToken("bad-token")
@@ -255,14 +322,17 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `validateAndRotateRefreshToken - expired token throws UnauthorizedException`() {
-        val expired = RefreshToken(
-            userId = UUID.randomUUID(),
-            token = "expired-token",
-            expiresAt = Instant.now().minusMillis(1000)
-        )
+    fun `validateAndRotateRefreshToken - token removed while waiting for the lock is refused`() {
+        stored()
 
-        every { refreshTokenRepository.findByToken("expired-token") } returns expired
+        assertThatThrownBy { authService.validateAndRotateRefreshToken("revoked") }
+            .isInstanceOf(UnauthorizedException::class.java)
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - expired token throws UnauthorizedException`() {
+        val expired = token("expired-token", expiresInMs = -1000)
+        stored(expired)
         every { refreshTokenRepository.delete(expired) } just Runs
 
         assertThatThrownBy {
@@ -274,12 +344,23 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `deleteRefreshToken - deletes by token value`() {
-        every { refreshTokenRepository.deleteByToken("some-token") } just Runs
+    fun `deleteRefreshToken - deletes the token and its successors`() {
+        stored(token("a", replacedBy = "b"), token("b"))
+        every { refreshTokenRepository.deleteByToken(any()) } just Runs
+
+        authService.deleteRefreshToken("a")
+
+        verify(exactly = 1) { refreshTokenRepository.deleteByToken("a") }
+        verify(exactly = 1) { refreshTokenRepository.deleteByToken("b") }
+    }
+
+    @Test
+    fun `deleteRefreshToken - unknown token deletes nothing`() {
+        every { refreshTokenRepository.findUserIdByToken("some-token") } returns null
 
         authService.deleteRefreshToken("some-token")
 
-        verify(exactly = 1) { refreshTokenRepository.deleteByToken("some-token") }
+        verify(exactly = 0) { refreshTokenRepository.deleteByToken(any()) }
     }
 
     @Test
