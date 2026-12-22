@@ -1,5 +1,6 @@
 -- One scored case-study question per row. Cases are not stored, so case_id and question_id
--- are the ids the client was served.
+-- are the ids the client was served. A built-in case is always served under the same id, so
+-- the unique constraint keeps only the student's first attempt at it.
 CREATE TABLE ngn_results (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -25,9 +25,6 @@ vi.mock('../../components/NGNCaseStudy', () => ({
 vi.mock('../../services/api', () => ({
   api: { saveCaseResult: vi.fn() },
 }))
-vi.mock('../../services/sync-queue', () => ({
-  syncQueue: { enqueue: vi.fn() },
-}))
 
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
@@ -82,7 +79,7 @@ describe('NGNCasePage', () => {
 
     beforeEach(() => {
       vi.mocked(api.saveCaseResult).mockReset().mockResolvedValue()
-      vi.mocked(syncQueue.enqueue).mockReset()
+      localStorage.clear()
       setStudyDataUser('u1')
       mockFetch.mockResolvedValue({
         ok: true,
@@ -91,6 +88,7 @@ describe('NGNCasePage', () => {
     })
 
     afterEach(() => {
+      vi.restoreAllMocks()
       vi.useRealTimers()
       setStudyDataUser(null)
     })
@@ -103,39 +101,74 @@ describe('NGNCasePage', () => {
       vi.setSystemTime(new Date(submission.answeredAt))
     }
 
+    const queued = () => syncQueue.getQueue('u1').map(({ type, payload }) => ({ type, payload }))
+    const answer = () => act(async () => { fireEvent.click(screen.getByText('Answer')) })
+
     it('saves a scored answer with its case and the time it was submitted', async () => {
       await startCase()
-      await act(async () => { fireEvent.click(screen.getByText('Answer')) })
+      await answer()
 
       expect(api.saveCaseResult).toHaveBeenCalledTimes(1)
       expect(api.saveCaseResult).toHaveBeenCalledWith(submission)
-      expect(syncQueue.enqueue).not.toHaveBeenCalled()
+      expect(queued()).toEqual([])
     })
 
-    it('does not send an unscored question', async () => {
+    it('keeps the answer queued while it is being sent', async () => {
+      let succeed!: () => void
+      vi.mocked(api.saveCaseResult).mockReturnValue(new Promise((resolve) => { succeed = resolve }))
+      await startCase()
+      await answer()
+
+      expect(queued()).toEqual([{ type: 'case_result', payload: submission }])
+      await act(async () => { succeed() })
+      expect(queued()).toEqual([])
+    })
+
+    it('does not send or queue an unscored question', async () => {
       await startCase()
       fireEvent.click(screen.getByText('Skip'))
       expect(api.saveCaseResult).not.toHaveBeenCalled()
+      expect(queued()).toEqual([])
     })
 
-    it('queues an answer that could not be saved, for the student who gave it', async () => {
-      vi.mocked(api.saveCaseResult).mockRejectedValue(new TypeError('offline'))
-      await startCase()
-      await act(async () => { fireEvent.click(screen.getByText('Answer')) })
-
-      expect(syncQueue.enqueue).toHaveBeenCalledTimes(1)
-      expect(syncQueue.enqueue).toHaveBeenCalledWith('case_result', submission, 'u1')
-    })
-
-    it('does not queue an answer that fails after the study data was cleared', async () => {
+    it('leaves an answer that could not be saved queued for the student who gave it', async () => {
       let fail!: (err: Error) => void
       vi.mocked(api.saveCaseResult).mockReturnValue(new Promise((_, reject) => { fail = reject }))
       await startCase()
-      fireEvent.click(screen.getByText('Answer'))
-      clearUserStudyData('u1')
-      await act(async () => { fail(new Error('gone')) })
+      await answer()
+      setStudyDataUser('u2')
+      await act(async () => { fail(new TypeError('offline')) })
 
-      expect(syncQueue.enqueue).not.toHaveBeenCalled()
+      expect(queued()).toEqual([{ type: 'case_result', payload: submission }])
+      expect(syncQueue.getQueue('u2')).toEqual([])
+    })
+
+    it('sends the answer even when storage is full', async () => {
+      vi.spyOn(syncQueue, 'enqueue').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+      })
+      const remove = vi.spyOn(syncQueue, 'remove')
+      await startCase()
+      await answer()
+
+      expect(api.saveCaseResult).toHaveBeenCalledWith(submission)
+      expect(remove).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['succeeds', (settle: { resolve: () => void }) => settle.resolve()],
+      ['fails', (settle: { reject: (err: Error) => void }) => settle.reject(new Error('gone'))],
+    ])('stores nothing when a send %s after the study data was cleared', async (_name, finish) => {
+      let settle!: { resolve: () => void; reject: (err: Error) => void }
+      vi.mocked(api.saveCaseResult).mockReturnValue(
+        new Promise((resolve, reject) => { settle = { resolve, reject } })
+      )
+      await startCase()
+      await answer()
+      clearUserStudyData('u1')
+      await act(async () => { finish(settle) })
+
+      expect(localStorage.getItem('nclex:sync_queue:user:u1')).toBeNull()
     })
   })
 })

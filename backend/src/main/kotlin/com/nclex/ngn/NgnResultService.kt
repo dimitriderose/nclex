@@ -16,7 +16,10 @@ class NgnResultService(
     private val userStatsRepository: UserStatsRepository,
     private val readinessUpdater: ReadinessUpdater
 ) {
-    /** Sending the same question of a case again changes nothing: the first result is kept. */
+    /**
+     * Only the first result for a question of a case is kept: a copy that is sent again changes
+     * nothing, and nor does repeating a built-in case, whose answers would be from memory.
+     */
     @Transactional
     fun record(
         userId: UUID,

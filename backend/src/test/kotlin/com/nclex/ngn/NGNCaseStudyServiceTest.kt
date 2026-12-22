@@ -176,6 +176,17 @@ class NGNCaseStudyServiceTest {
         }
 
         @Test
+        fun `a built-in case is served under its own id every time`() {
+            val ids = service.getAvailableTemplates().associate { it.topic.lowercase() to it.id }
+
+            pageTopics.forEach { topic ->
+                assertThat(listOf(builtIn(topic).id, builtIn(topic).id))
+                    .describedAs(topic)
+                    .containsOnly(ids.getValue(topic.lowercase()))
+            }
+        }
+
+        @Test
         fun `no built-in text contains a placeholder finding`() {
             pageTopics.forEach { topic ->
                 assertThat(jacksonObjectMapper().writeValueAsString(builtIn(topic)))

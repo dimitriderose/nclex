@@ -72,6 +72,30 @@ describe('syncQueue', () => {
       syncQueue.enqueue('flag_create', { b: 2 })
       expect(syncQueue.getQueue()).toHaveLength(2)
     })
+
+    it("returns the item's id", () => {
+      const id = syncQueue.enqueue('stats_update', {})
+      expect(syncQueue.getQueue()[0].id).toBe(id)
+    })
+  })
+
+  // ── remove ──────────────────────────────────────────────────
+
+  describe('remove', () => {
+    it("takes out only that item, from that student's queue", () => {
+      const id = syncQueue.enqueue('stats_update', { n: 1 }, 'u1')
+      syncQueue.enqueue('stats_update', { n: 2 }, 'u1')
+      signedInAs('u2')
+
+      syncQueue.remove(id, 'u1')
+
+      expect(syncQueue.getQueue('u1').map((i) => i.payload)).toEqual([{ n: 2 }])
+    })
+
+    it('writes nothing when the item is not there', () => {
+      syncQueue.remove('gone', 'u1')
+      expect(localStorage.getItem(QUEUE_KEY)).toBeNull()
+    })
   })
 
   // ── flush ───────────────────────────────────────────────────
