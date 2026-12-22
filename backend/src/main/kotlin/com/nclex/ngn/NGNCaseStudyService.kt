@@ -133,8 +133,12 @@ class NGNCaseStudyService(
             Answer key rules (a question that breaks them cannot be scored):
             - Copy every keyed answer exactly from the choices given in the same question.
             - matrix_multiple_choice: give every row exactly one correct column.
-            - bow_tie: link each indicated action to one condition and one parameter. Include actions that are not indicated and leave them out of correctLinks.
+            - matrix_multiple_response: include every row in correctSelections, with [] when no column applies.
+            - cloze_drop_down and drop_down_cloze: each key in blanks must appear in text as [KEY].
+            - bow_tie: link each indicated action to one condition and one parameter, listing the condition first and the parameter second. Include actions that are not indicated and leave them out of correctLinks.
             - highlight_text and highlight_table: include clauses or cells that should not be highlighted. Each correct phrase must appear exactly once, and must never be a row label.
+            - highlight_table: give one column header for every cell in a row, including one for the row label.
+            - trend: put the readings in each timepoint's data object.
             - maxScore is the number of keyed answers. For bow_tie, count the condition and the parameter of each link.
             
             Respond in JSON:

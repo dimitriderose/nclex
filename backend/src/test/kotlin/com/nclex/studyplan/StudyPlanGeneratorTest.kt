@@ -224,6 +224,17 @@ class StudyPlanGeneratorTest {
     }
 
     @Test
+    fun `an area is judged on its latest answers, so a mastered one drops off`() {
+        // Newest first, as the attempts are loaded.
+        val focus = List(30) { FocusAnswer("Management of Care", "Delegation", true) } +
+            List(20) { FocusAnswer("Management of Care", "Delegation", false) }
+
+        assertThat(plan(focus = focus).items.first().focusAreas).isEmpty()
+        assertThat(plan(focus = focus.reversed()).items.first().focusAreas)
+            .containsExactly(Accuracy("Delegation", 0, 20))
+    }
+
+    @Test
     fun `accuracy of nothing is zero percent`() {
         assertThat(Accuracy("Management of Care", 0, 0).percent).isZero()
     }

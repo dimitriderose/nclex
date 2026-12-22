@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
-import { clearUserStudyData } from './services/user-study-data'
+import { clearPlannedProgress, clearUserStudyData } from './services/user-study-data'
 import { onSessionEnded, resendPendingLogout } from './services/session'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
@@ -110,6 +110,7 @@ function App() {
                     onLogout={() => {
                       // A failed logout is sent again when back online, or at the next start.
                       api.logout().catch(() => {})
+                      clearPlannedProgress()
                       setUser(null)
                     }}
                     onAccountDeleted={(result) => {

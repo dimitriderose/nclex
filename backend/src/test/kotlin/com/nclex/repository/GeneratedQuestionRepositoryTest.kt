@@ -335,8 +335,10 @@ class GeneratedQuestionRepositoryTest {
         listOf("Diuretics", "Insulin", "Insulin", "Opioids", null).forEach { insert("Pharmacology", it) }
         insert("Management of Care", "Delegation")
 
-        assertThat(generatedQuestionRepository.findSubtopics("Pharmacology", PageRequest.of(0, 2)))
+        assertThat(generatedQuestionRepository.findSubtopics(listOf("Pharmacology"), PageRequest.of(0, 2)))
             .containsExactly("Insulin", "Diuretics")
+        assertThat(generatedQuestionRepository.findSubtopics(listOf("Pharmacology", "Management of Care"), PageRequest.of(0, 5)))
+            .containsExactly("Insulin", "Delegation", "Diuretics", "Opioids")
     }
 
     // ── bumpUsage ────────────────────────────────────────────────────

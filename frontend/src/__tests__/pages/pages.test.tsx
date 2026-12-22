@@ -142,19 +142,19 @@ describe('PracticePage', () => {
   })
 
   it('renders practice controls', () => {
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('New Question')).toBeInTheDocument()
     expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
   })
 
   it('renders topic and question type selects', () => {
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('Multiple Choice')).toBeInTheDocument()
     expect(screen.getByText('Pharmacological Therapies')).toBeInTheDocument()
   })
 
   it('shows answered count', () => {
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('0 answered this session')).toBeInTheDocument()
   })
 
@@ -163,7 +163,7 @@ describe('PracticePage', () => {
     vi.mocked(questionService.generateBatch).mockResolvedValue([])
     vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {})) // never resolves
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
 
     // Let the initial prefetch fill resolve to an empty queue (cold).
     await waitFor(() => {
@@ -185,7 +185,7 @@ describe('PracticePage', () => {
     // generate() should NOT be needed when the queue has questions ready.
     vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {}))
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
 
     // Wait for the initial fill to land in the queue.
     await waitFor(() => {
@@ -219,7 +219,7 @@ describe('PracticePage', () => {
       createdAt: '2024-01-01',
     })
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
 
     await waitFor(() => {
@@ -233,7 +233,7 @@ describe('PracticePage', () => {
     vi.mocked(questionService.generate).mockRejectedValue(new Error('offline'))
     vi.mocked(offlineBank.getRandomQuestion).mockReturnValue(null)
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
 
     await waitFor(() => {
@@ -260,7 +260,7 @@ describe('PracticePage', () => {
       createdAt: '2024-01-01',
     })
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
 
     await waitFor(() => {
@@ -269,14 +269,14 @@ describe('PracticePage', () => {
   })
 
   it('changes topic selection', () => {
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     const topicSelect = screen.getAllByRole('combobox')[0]
     fireEvent.change(topicSelect, { target: { value: 'Management of Care' } })
     expect(topicSelect).toHaveValue('Management of Care')
   })
 
   it('changes question type selection', () => {
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     const typeSelect = screen.getAllByRole('combobox')[1]
     fireEvent.change(typeSelect, { target: { value: 'sata' } })
     expect(typeSelect).toHaveValue('sata')
@@ -293,7 +293,7 @@ describe('PracticePage', () => {
     })
     vi.mocked(api.appendHistory).mockResolvedValue(undefined as any)
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
 
     await waitFor(() => {
@@ -322,7 +322,7 @@ describe('PracticePage', () => {
     })
     vi.mocked(api.appendHistory).mockRejectedValue(new Error('offline'))
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
 
     await waitFor(() => {
@@ -348,7 +348,7 @@ describe('PracticePage', () => {
     let fail!: (err: Error) => void
     vi.mocked(api.appendHistory).mockReset().mockReturnValue(new Promise((_, reject) => { fail = reject }))
 
-    render(<PracticePage />)
+    render(<PracticePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('New Question'))
     fireEvent.click(await screen.findByText('SubmitAnswer'))
     clearUserStudyData()
@@ -366,6 +366,7 @@ describe('PracticePage', () => {
       const { api } = await import('../../services/api')
       vi.mocked(questionService.generate).mockImplementation(async () => makeQuestion())
       vi.mocked(api.appendHistory).mockReset().mockResolvedValue(undefined as any)
+      sessionStorage.clear()
     })
 
     it('preselects the planned topic and counts its answers up to the target', async () => {
@@ -402,6 +403,56 @@ describe('PracticePage', () => {
       expect(await screen.findByText(/1 of 2/)).toBeInTheDocument()
     })
 
+    function renderAt(key: string, props = planned) {
+      return render(
+        <MemoryRouter initialEntries={[{ pathname: '/', key }]}><PracticePage planned={props} /></MemoryRouter>
+      )
+    }
+
+    async function answerOnePlanned() {
+      fireEvent.click(screen.getByText('New Question'))
+      await screen.findByText('QuestionCard')
+      fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
+    }
+
+    it('keeps the count across a reload or Back to the same history entry', async () => {
+      const first = renderAt('entry1')
+      await answerOnePlanned()
+      await screen.findByText(/1 of 2/)
+      first.unmount()
+
+      renderAt('entry1')
+      expect(screen.getByText(/1 of 2/)).toBeInTheDocument()
+      await answerOnePlanned()
+      expect(await screen.findByText(/Done: 2/)).toBeInTheDocument()
+    })
+
+    it.each([
+      ['a new click on the plan link', 'entry2', planned],
+      ['a different planned count', 'entry1', { ...planned, count: 5 }],
+    ])('starts at zero for %s', async (_name, key, props) => {
+      const first = renderAt('entry1')
+      await answerOnePlanned()
+      await screen.findByText(/1 of 2/)
+      first.unmount()
+
+      renderAt(key, props)
+      expect(screen.getByText(/Study plan: 0 of/)).toBeInTheDocument()
+    })
+
+    it('counts an answer that is saved after the student has left the page', async () => {
+      const { api } = await import('../../services/api')
+      let save: (value: any) => void = () => {}
+      vi.mocked(api.appendHistory).mockReturnValue(new Promise((resolve) => { save = resolve }))
+      const first = renderAt('entry1')
+      await answerOnePlanned()
+      first.unmount()
+
+      await act(async () => save(undefined))
+      renderAt('entry1')
+      expect(screen.getByText(/1 of 2/)).toBeInTheDocument()
+    })
+
     it('hides the plan progress when the student switches topic', () => {
       render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
       fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'Psychosocial Integrity' } })
@@ -421,7 +472,7 @@ describe('PracticePage', () => {
       const { questionService } = await import('../../services/question-service')
       vi.mocked(questionService.generateBatch).mockResolvedValue([])
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
 
       // Initial fill for the default selection.
       await waitFor(() => {
@@ -474,7 +525,7 @@ describe('PracticePage', () => {
       vi.mocked(questionService.generateBatch).mockImplementationOnce(() => stalePromise as any)
       vi.mocked(questionService.generateBatch).mockResolvedValue([])
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
 
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
@@ -525,7 +576,7 @@ describe('PracticePage', () => {
       const replenishPromise = new Promise<any[]>((resolve) => { resolveReplenish = resolve })
       vi.mocked(questionService.generateBatch).mockImplementationOnce(() => replenishPromise as any)
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
 
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
@@ -568,7 +619,7 @@ describe('PracticePage', () => {
         stem: 'Offline fallback question',
       }))
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
 
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalled()
@@ -592,7 +643,7 @@ describe('PracticePage', () => {
         stem: 'Offline fallback question',
       }))
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
 
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalled()
@@ -616,7 +667,7 @@ describe('PracticePage', () => {
       vi.mocked(questionService.generate).mockRejectedValue(new Error('generate failed'))
       vi.mocked(offlineBank.getRandomQuestion).mockReturnValue(null)
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalled()
       })
@@ -642,7 +693,7 @@ describe('PracticePage', () => {
       vi.mocked(api.appendHistory).mockResolvedValue(undefined as any)
       vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined)
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalled()
       })
@@ -680,7 +731,7 @@ describe('PracticePage', () => {
       vi.mocked(api.appendHistory).mockResolvedValue(undefined as any)
       vi.mocked(questionService.recordAttempt).mockRejectedValueOnce(new Error('record failed'))
 
-      render(<PracticePage />)
+      render(<PracticePage />, { wrapper: MemoryRouter })
       await waitFor(() => {
         expect(questionService.generateBatch).toHaveBeenCalled()
       })

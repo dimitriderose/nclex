@@ -13,6 +13,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.springframework.transaction.PlatformTransactionManager
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -34,7 +35,8 @@ class ReadinessSnapshotServiceTest {
             userStatsRepository,
             readinessSnapshotRepository,
             auditLogger,
-            readinessUpdater
+            readinessUpdater,
+            mockk<PlatformTransactionManager>(relaxed = true)
         )
         // Stands in for the real calculation: the score each test sets on the stats.
         every { readinessUpdater.refresh(any()) } answers {
@@ -64,6 +66,11 @@ class ReadinessSnapshotServiceTest {
         lastActiveAt = Instant.now()
     )
 
+    private fun givenActive(vararg active: UserStats) {
+        every { userStatsRepository.findActiveUserIdsSince(any()) } returns active.map { it.userId }
+        active.forEach { every { userStatsRepository.findByUserIdForUpdate(it.userId) } returns it }
+    }
+
     // ── generateDailySnapshots ──────────────────────────────────────
 
     @Nested
@@ -72,7 +79,7 @@ class ReadinessSnapshotServiceTest {
         @Test
         fun `creates snapshots for active users`() {
             val stats = createStats(readinessScore = 80.0)
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats)
+            givenActive(stats)
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats.userId, any()) } returns null
 
             val snapshotSlot = slot<ReadinessSnapshot>()
@@ -98,7 +105,7 @@ class ReadinessSnapshotServiceTest {
                 readinessBand = "Borderline"
             )
 
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats)
+            givenActive(stats)
             every {
                 readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats.userId, any())
             } returns existingSnapshot
@@ -113,7 +120,7 @@ class ReadinessSnapshotServiceTest {
             val stats1 = createStats(userId = UUID.randomUUID())
             val stats2 = createStats(userId = UUID.randomUUID())
 
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats1, stats2)
+            givenActive(stats1, stats2)
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats1.userId, any()) } returns null
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats2.userId, any()) } returns null
             every { readinessSnapshotRepository.save(match { it.userId == stats1.userId }) } throws RuntimeException("DB error")
@@ -126,8 +133,28 @@ class ReadinessSnapshotServiceTest {
         }
 
         @Test
+        fun `an account deleted during the job is skipped and the others still get snapshots`() {
+            val deleted = createStats()
+            val stats = createStats()
+            givenActive(deleted, stats)
+            every { userStatsRepository.findByUserIdForUpdate(deleted.userId) } returns null
+            every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats.userId, any()) } returns null
+            every { readinessSnapshotRepository.save(any()) } answers { firstArg() }
+
+            service.generateDailySnapshots()
+
+            verify(exactly = 1) { readinessSnapshotRepository.save(any()) }
+            verify {
+                auditLogger.log(
+                    eq("DAILY_SNAPSHOT_COMPLETE"), any(), any(), any(),
+                    match { it["created"] == 1 && it["skipped"] == 1 && it["failed"] == 0 && it["activeUsers"] == 2 }
+                )
+            }
+        }
+
+        @Test
         fun `no active users completes without errors`() {
-            every { userStatsRepository.findActiveUsersSince(any()) } returns emptyList()
+            givenActive()
 
             service.generateDailySnapshots()
 
@@ -138,7 +165,7 @@ class ReadinessSnapshotServiceTest {
         @Test
         fun `band classification Very High for score gte 90`() {
             val stats = createStats(readinessScore = 95.0)
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats)
+            givenActive(stats)
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(any(), any()) } returns null
 
             val snapshotSlot = slot<ReadinessSnapshot>()
@@ -151,7 +178,7 @@ class ReadinessSnapshotServiceTest {
         @Test
         fun `band classification Borderline for score gte 60 lt 75`() {
             val stats = createStats(readinessScore = 65.0)
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats)
+            givenActive(stats)
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(any(), any()) } returns null
 
             val snapshotSlot = slot<ReadinessSnapshot>()
@@ -164,7 +191,7 @@ class ReadinessSnapshotServiceTest {
         @Test
         fun `band classification Low for score lt 60`() {
             val stats = createStats(readinessScore = 45.0)
-            every { userStatsRepository.findActiveUsersSince(any()) } returns listOf(stats)
+            givenActive(stats)
             every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(any(), any()) } returns null
 
             val snapshotSlot = slot<ReadinessSnapshot>()

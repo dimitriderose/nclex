@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { clearUserStudyData, watchForStudyDataClear } from '../../services/user-study-data'
+import {
+  clearPlannedProgress,
+  clearUserStudyData,
+  plannedProgress,
+  watchForStudyDataClear,
+} from '../../services/user-study-data'
 import { syncQueue } from '../../services/sync-queue'
 import { annotationSync } from '../../services/annotation-sync'
 import { spacedRepetitionService } from '../../services/spaced-repetition'
@@ -31,6 +36,7 @@ const SHARED = [
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 afterEach(() => {
@@ -61,6 +67,49 @@ describe('clearUserStudyData', () => {
     expect(cleared()).toBe(false)
     clearUserStudyData()
     expect(cleared()).toBe(true)
+  })
+})
+
+describe('plannedProgress', () => {
+  it('keeps a count for each run', () => {
+    expect(plannedProgress('a').read()).toBe(0)
+    plannedProgress('a').save(6)
+    expect(plannedProgress('a').read()).toBe(6)
+    expect(plannedProgress('b').read()).toBe(0)
+  })
+
+  it.each(['abc', '-1', '2.5', 'Infinity', ''])('reads %j as zero', (stored) => {
+    sessionStorage.setItem('nclex:planned:a', stored)
+    expect(plannedProgress('a').read()).toBe(0)
+  })
+
+  it('does not throw when storage fails', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    plannedProgress('a').save(1)
+    const fail = () => {
+      throw new Error('denied')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(fail)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(fail)
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(fail)
+
+    expect(plannedProgress('a').read()).toBe(0)
+    expect(() => plannedProgress('a').save(2)).not.toThrow()
+    expect(() => clearPlannedProgress()).not.toThrow()
+  })
+
+  it.each([
+    ['logout', clearPlannedProgress],
+    ['account deletion', clearUserStudyData],
+  ])('is cleared at %s, and a late save is dropped', (_name, clear) => {
+    const run = plannedProgress('a')
+    run.save(6)
+    sessionStorage.setItem('other', 'x')
+
+    clear()
+    run.save(7)
+
+    expect(Object.keys(sessionStorage)).toEqual(['other'])
   })
 })
 

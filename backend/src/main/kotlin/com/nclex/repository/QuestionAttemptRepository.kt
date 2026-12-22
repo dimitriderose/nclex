@@ -31,4 +31,15 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
         """
     )
     fun findRecentWithQuestion(userId: UUID, pageable: Pageable): List<AttemptedQuestion>
+
+    /** Every exam answer, however much practice came after it. */
+    @Query(
+        """
+        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
+               a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
+        FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
+        WHERE a.userId = :userId AND a.source = 'exam'
+        """
+    )
+    fun findExamWithQuestion(userId: UUID): List<AttemptedQuestion>
 }
