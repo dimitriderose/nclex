@@ -42,7 +42,7 @@ class AccountControllerTest {
     @Test
     fun `changePassword sets fresh cookies`() {
         every { accountService.changePassword(user.id, "old", "newPassword1") } returns user
-        every { authService.createRefreshToken(user.id) } returns
+        every { authService.createRefreshToken(user) } returns
             RefreshToken(userId = user.id, token = "fresh", expiresAt = Instant.now())
 
         controller.changePassword(ChangePasswordRequest("old", "newPassword1"), request, response)

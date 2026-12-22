@@ -48,6 +48,7 @@ describe('account flows', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockApi.getMe.mockResolvedValue({ authenticated: false })
+    mockApi.logout.mockResolvedValue({ message: 'ok' })
     mockApi.getStudyPlan.mockRejectedValue(new Error('offline'))
   })
 

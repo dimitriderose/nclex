@@ -16,9 +16,9 @@ import type {
   AccountDeletion,
   CancelDeletionRequest,
 } from '../types'
+import { apiFetch, isLogoutPending, renewSession, resendPendingLogout, setLogoutPending } from './session'
 
 const BASE_URL = '/api'
-
 export class ApiError extends Error {
   status: number
   requestId?: string
@@ -34,26 +34,30 @@ export class ApiError extends Error {
   }
 }
 
+function backoff(attempt: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
+}
+
 async function fetchWithRetry(url: string, options: RequestInit, maxAttempts = 3): Promise<Response> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const response = await fetch(url, options)
+      const response = await apiFetch(url, options)
       if (response.status >= 500 && attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
+        await backoff(attempt)
         continue
       }
       return response
     } catch (err) {
       if (err instanceof TypeError && attempt < maxAttempts) {
         // Network error - retry
-        await new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
+        await backoff(attempt)
         continue
       }
       throw err
     }
   }
   // Should not reach here, but satisfy TypeScript
-  return fetch(url, options)
+  return apiFetch(url, options)
 }
 
 async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?: number): Promise<Response> {
@@ -67,10 +71,6 @@ async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?
   }, maxAttempts)
 
   if (response.status === 401) {
-    // Redirect to login on 401
-    if (window.location.pathname !== '/login') {
-      window.location.href = '/login'
-    }
     throw new ApiError('Authentication required', 401)
   }
 
@@ -112,13 +112,26 @@ export const api = {
   },
 
   async logout(): Promise<AuthResponse> {
-    const res = await authedFetch('/auth/logout', { method: 'POST' })
+    setLogoutPending(true)
+    // A single attempt: a late retry could sign out whoever has signed in since.
+    const res = await authedFetchOnce('/auth/logout', { method: 'POST' })
     return res.json()
   },
 
   async getMe(): Promise<Record<string, unknown>> {
-    const res = await authedFetch('/auth/me')
-    return res.json()
+    if (isLogoutPending()) {
+      await resendPendingLogout()
+      if (isLogoutPending()) return { authenticated: false }
+    }
+    const me = await (await authedFetch('/auth/me')).json()
+    if (me.authenticated || !me.renewable) return me
+    // The login cookie has expired but can be renewed, e.g. the app was reopened later.
+    for (let attempt = 1; ; attempt++) {
+      const renewal = await renewSession()
+      if (renewal === 'renewed') return (await authedFetch('/auth/me')).json()
+      if (renewal === 'over' || attempt === 3) return me
+      await backoff(attempt)
+    }
   },
 
   // Account

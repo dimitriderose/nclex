@@ -144,6 +144,7 @@ describe('VoiceAssistant - handleSend flow', () => {
     })
 
     globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ answer: 'Metformin is used for Type 2 DM.', source: 'drugs' }),
     })
 
@@ -159,6 +160,22 @@ describe('VoiceAssistant - handleSend flow', () => {
       expect(screen.getByText('Metformin is used for Type 2 DM.')).toBeInTheDocument()
     })
     expect(onResponse).toHaveBeenCalledWith('Metformin is used for Type 2 DM.')
+  })
+
+  it('shows the error message when the server answers with a failure', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 })
+    mockUseSpeechRecognition.mockReturnValue({
+      isListening: false,
+      transcript: 'What is sepsis?',
+      error: null,
+      isSupported: true,
+      startListening: vi.fn(),
+      stopListening: vi.fn(),
+      resetTranscript: vi.fn(),
+    })
+    render(<VoiceAssistant isQuestionActive={false} />)
+    fireEvent.click(screen.getByText('Send'))
+    expect(await screen.findByText(/encountered an error/)).toBeInTheDocument()
   })
 
   it('shows error message on fetch failure', async () => {

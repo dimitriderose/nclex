@@ -22,7 +22,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Instant
-import java.util.Optional
 import java.util.UUID
 
 class AuthControllerTest {
@@ -60,7 +59,7 @@ class AuthControllerTest {
             every { authService.register("test@test.com", "password123") } returns user
             every { jwtUtil.createToken(user.id, user.email, "USER", 0) } returns "token123"
             every { jwtUtil.addTokenCookie(httpResponse, "token123") } just Runs
-            every { authService.createRefreshToken(user.id) } returns refreshToken
+            every { authService.createRefreshToken(user) } returns refreshToken
             every { jwtUtil.addRefreshCookie(httpResponse, "refresh-123") } just Runs
 
             val result = controller.register(
@@ -105,7 +104,7 @@ class AuthControllerTest {
             every { authService.login("test@test.com", "password123") } returns user
             every { jwtUtil.createToken(user.id, user.email, "ADMIN", 3) } returns "admin-token"
             every { jwtUtil.addTokenCookie(httpResponse, "admin-token") } just Runs
-            every { authService.createRefreshToken(user.id) } returns refreshToken
+            every { authService.createRefreshToken(user) } returns refreshToken
             every { jwtUtil.addRefreshCookie(httpResponse, "refresh-admin") } just Runs
 
             val result = controller.login(
@@ -186,8 +185,7 @@ class AuthControllerTest {
             val refreshCookie = Cookie("nclex_refresh", "old-refresh")
 
             every { httpRequest.cookies } returns arrayOf(refreshCookie)
-            every { authService.validateAndRotateRefreshToken("old-refresh") } returns newRefresh
-            every { userRepository.findById(userId) } returns Optional.of(user)
+            every { authService.validateAndRotateRefreshToken("old-refresh") } returns RefreshedSession(user, newRefresh)
             every { jwtUtil.createToken(userId, "test@test.com", "USER", 2) } returns "new-access-token"
             every { jwtUtil.addTokenCookie(httpResponse, "new-access-token") } just Runs
             every { jwtUtil.addRefreshCookie(httpResponse, "new-refresh") } just Runs
@@ -260,16 +258,30 @@ class AuthControllerTest {
 
         @Test
         fun `not authenticated returns authenticated false`() {
+            every { httpRequest.cookies } returns null
             every { httpRequest.getAttribute("userId") } returns null
 
             val result = controller.me(httpRequest)
 
             assertThat(result.statusCode.value()).isEqualTo(200)
             assertThat(result.body!!["authenticated"]).isEqualTo(false)
+            assertThat(result.body!!["renewable"]).isEqualTo(false)
+        }
+
+        @Test
+        fun `not authenticated with a refresh cookie is renewable`() {
+            every { httpRequest.getAttribute("userId") } returns null
+            every { httpRequest.cookies } returns arrayOf(Cookie("nclex_refresh", "r"))
+
+            val result = controller.me(httpRequest)
+
+            assertThat(result.body!!["authenticated"]).isEqualTo(false)
+            assertThat(result.body!!["renewable"]).isEqualTo(true)
         }
 
         @Test
         fun `wrong type userId returns authenticated false`() {
+            every { httpRequest.cookies } returns null
             every { httpRequest.getAttribute("userId") } returns "not-a-uuid"
 
             val result = controller.me(httpRequest)
@@ -337,19 +349,15 @@ class AuthControllerTest {
         }
 
         @Test
-        fun `refresh refuses an account awaiting deletion and drops its tokens`() {
-            user.deletionScheduledAt = Instant.parse("2027-01-21T12:00:00Z")
+        fun `refresh refused for an account awaiting deletion sets no cookies`() {
             every { httpRequest.cookies } returns arrayOf(Cookie("nclex_refresh", "old"))
-            every { authService.validateAndRotateRefreshToken("old") } returns
-                RefreshToken(userId = user.id, token = "new", expiresAt = Instant.now().plusSeconds(60))
-            every { userRepository.findById(user.id) } returns Optional.of(user)
-            every { authService.deleteAllRefreshTokens(user.id) } just Runs
+            every { authService.validateAndRotateRefreshToken("old") } throws
+                AccountPendingDeletionException.scheduledFor(Instant.parse("2027-01-21T12:00:00Z"))
 
             assertThatThrownBy { controller.refresh(httpRequest, httpResponse) }
                 .isInstanceOf(AccountPendingDeletionException::class.java)
-                .hasMessage("This account is scheduled for deletion on January 21, 2027.")
-            verify { authService.deleteAllRefreshTokens(user.id) }
             verify(exactly = 0) { jwtUtil.createToken(any(), any(), any(), any()) }
+            verify(exactly = 0) { jwtUtil.addRefreshCookie(any(), any()) }
         }
 
         @Test

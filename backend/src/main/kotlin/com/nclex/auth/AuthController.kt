@@ -5,7 +5,6 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.resolveClientIp
 import com.nclex.email.AccountEmails
-import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.repository.UserRepository
@@ -75,10 +74,10 @@ class AuthController(
         }
 
         val user = authService.register(request.email, request.password)
+        // First, as it refuses if the account changed since it was read.
+        val refreshToken = authService.createRefreshToken(user)
         val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
         jwtUtil.addTokenCookie(response, token)
-
-        val refreshToken = authService.createRefreshToken(user.id)
         jwtUtil.addRefreshCookie(response, refreshToken.token)
 
         auditLogger.log("USER_REGISTERED", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
@@ -98,10 +97,10 @@ class AuthController(
         }
 
         val user = authService.login(request.email, request.password)
+        // First, as it refuses if the account changed since it was read.
+        val refreshToken = authService.createRefreshToken(user)
         val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
         jwtUtil.addTokenCookie(response, token)
-
-        val refreshToken = authService.createRefreshToken(user.id)
         jwtUtil.addRefreshCookie(response, refreshToken.token)
 
         auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
@@ -133,19 +132,12 @@ class AuthController(
         val refreshCookie = httpRequest.cookies?.find { it.name == JwtUtil.REFRESH_COOKIE_NAME }
             ?: throw UnauthorizedException("No refresh token provided")
 
-        val newRefreshToken = authService.validateAndRotateRefreshToken(refreshCookie.value)
-
-        val user = userRepository.findById(newRefreshToken.userId)
-            .orElseThrow { UnauthorizedException("User not found") }
-
-        user.deletionScheduledAt?.let {
-            authService.deleteAllRefreshTokens(user.id)
-            throw AccountPendingDeletionException.scheduledFor(it)
-        }
+        val session = authService.validateAndRotateRefreshToken(refreshCookie.value)
+        val user = session.user
 
         val accessToken = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
         jwtUtil.addTokenCookie(response, accessToken)
-        jwtUtil.addRefreshCookie(response, newRefreshToken.token)
+        jwtUtil.addRefreshCookie(response, session.refreshToken.token)
 
         return ResponseEntity.ok(AuthResponse("Token refreshed", user.email))
     }
@@ -195,7 +187,13 @@ class AuthController(
     @GetMapping("/me")
     fun me(httpRequest: HttpServletRequest): ResponseEntity<Map<String, Any?>> {
         val userId = httpRequest.getAttribute("userId") as? java.util.UUID
-            ?: return ResponseEntity.ok(mapOf("authenticated" to false))
+            ?: return ResponseEntity.ok(
+                mapOf(
+                    "authenticated" to false,
+                    // Tells the client whether calling /refresh could help.
+                    "renewable" to (httpRequest.cookies?.any { it.name == JwtUtil.REFRESH_COOKIE_NAME } == true)
+                )
+            )
         val email = httpRequest.getAttribute("userEmail") as? String
         val role = httpRequest.getAttribute("userRole") as? String
         return ResponseEntity.ok(

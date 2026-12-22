@@ -23,6 +23,7 @@ class AdminServiceTest {
     private val contentCacheRepository: ContentCacheRepository = mockk()
     private val questionReportRepository: QuestionReportRepository = mockk()
     private val flaggedQuestionRepository: FlaggedQuestionRepository = mockk()
+    private val refreshTokenRepository: RefreshTokenRepository = mockk()
 
     private lateinit var service: AdminService
 
@@ -34,7 +35,8 @@ class AdminServiceTest {
             auditLogRepository,
             contentCacheRepository,
             questionReportRepository,
-            flaggedQuestionRepository
+            flaggedQuestionRepository,
+            refreshTokenRepository
         )
     }
 
@@ -204,12 +206,30 @@ class AdminServiceTest {
 
             every { userRepository.findByIdForUpdate(userId) } returns user
             every { userRepository.save(any()) } answers { firstArg() }
+            every { refreshTokenRepository.deleteByUserId(userId) } just Runs
 
             service.softDeleteUser(userId)
 
             assertThat(user.deletionRequestedAt).isNotNull()
             assertThat(user.tokenVersion).isEqualTo(1)
             verify { userRepository.save(user) }
+        }
+
+        @Test
+        fun `deletes refresh tokens after locking the user`() {
+            val userId = UUID.randomUUID()
+            val user = createUser(id = userId)
+
+            every { userRepository.findByIdForUpdate(userId) } returns user
+            every { userRepository.save(any()) } answers { firstArg() }
+            every { refreshTokenRepository.deleteByUserId(userId) } just Runs
+
+            service.softDeleteUser(userId)
+
+            verifyOrder {
+                userRepository.findByIdForUpdate(userId)
+                refreshTokenRepository.deleteByUserId(userId)
+            }
         }
 
         @Test

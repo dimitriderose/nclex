@@ -13,7 +13,7 @@ const MAX_RETRIES = 3;
 let inFlight: Promise<{ success: number; failed: number }> | null = null;
 
 // An expired login or an unreachable server says nothing about the item itself.
-function isTransient(e: unknown): boolean {
+export function isTransient(e: unknown): boolean {
   const status = (e as { status?: number } | null)?.status;
   return e instanceof TypeError || status === 401 || status === 403 || status === 503;
 }

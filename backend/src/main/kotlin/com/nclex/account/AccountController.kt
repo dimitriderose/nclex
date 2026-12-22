@@ -62,10 +62,11 @@ class AccountController(
         val user = accountService.changePassword(userId, request.currentPassword, request.newPassword)
 
         // Every session was revoked; give this device a new one.
-        jwtUtil.addTokenCookie(response, jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion))
-        jwtUtil.addRefreshCookie(response, authService.createRefreshToken(user.id).token)
-
+        // Logged first: the password has changed even if the new session is refused.
         auditLogger.log("AUTH_PASSWORD_CHANGED", user.id, ipAddress = resolveClientIp(httpRequest))
+        val refreshToken = authService.createRefreshToken(user)
+        jwtUtil.addTokenCookie(response, jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion))
+        jwtUtil.addRefreshCookie(response, refreshToken.token)
         return ResponseEntity.ok(AuthResponse("Password changed. Other devices have been signed out."))
     }
 
