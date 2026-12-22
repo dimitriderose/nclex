@@ -85,7 +85,7 @@ class QuestionGenerationService(
 
         // Step 1: Generate question with NCJMM tag
         val rawResponse = callClaude(systemPrompt, userPrompt, "medium", deadline)
-        val question = parseQuestionResponse(rawResponse, topic, questionType)
+        val question = parseQuestionResponse(rawResponse, topic, questionType, difficulty)
 
         answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
 
@@ -164,7 +164,7 @@ class QuestionGenerationService(
         return questions
     }
 
-    fun validateNCJMMTag(
+    internal fun validateNCJMMTag(
         questionStem: String,
         assignedStep: String,
         rationale: String,
@@ -384,7 +384,12 @@ class QuestionGenerationService(
         return claudeReplyText(response)
     }
 
-    private fun parseQuestionResponse(json: String, topic: String, questionType: String): GeneratedQuestionResponse {
+    private fun parseQuestionResponse(
+        json: String,
+        topic: String,
+        questionType: String,
+        difficulty: String
+    ): GeneratedQuestionResponse {
         // Extract JSON from potential markdown code blocks
         val cleanJson = json.replace(Regex("""```json?\n?"""), "").replace("```", "").trim()
 
@@ -421,7 +426,7 @@ class QuestionGenerationService(
                 ncjmmValidated = false,
                 topic = topic,
                 subtopic = tree["subtopic"]?.asText(),
-                difficulty = tree["difficulty"]?.asText() ?: "medium",
+                difficulty = difficulty,
                 source = tree["source"]?.asText() ?: "Generated",
                 sourceKey = tree["sourceKey"]?.asText() ?: topic,
                 partialCredit = if (questionType == "sata") true else null,

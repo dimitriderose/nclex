@@ -45,6 +45,11 @@ class AccountPendingDeletionException(
     }
 }
 
+class AccountDeactivatedException(
+    message: String = "This account has been deactivated. Contact the site administrator.",
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.FORBIDDEN, cause)
+
 class GoneException(
     message: String,
     cause: Throwable? = null

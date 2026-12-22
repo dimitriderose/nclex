@@ -6,6 +6,7 @@ import com.nclex.exception.ConflictException
 import com.nclex.exception.GoneException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
+import com.nclex.model.DELETION_GRACE_DAYS
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
 import org.springframework.stereotype.Service
@@ -16,7 +17,6 @@ import java.util.UUID
 
 private const val INVALID_RESET_LINK = "This reset link is invalid or has expired. Request a new one."
 private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or has expired."
-private const val GRACE_PERIOD_DAYS = 30L
 
 /**
  * Every method locks the user row first, so concurrent changes (two uses of one reset link,
@@ -69,7 +69,7 @@ class AccountService(
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         // An existing value is an admin's deactivation; keep it.
         user.deletionRequestedAt = user.deletionRequestedAt ?: now
-        user.deletionScheduledAt = now.plus(GRACE_PERIOD_DAYS, ChronoUnit.DAYS)
+        user.deletionScheduledAt = now.plus(DELETION_GRACE_DAYS, ChronoUnit.DAYS)
         return revokeSessions(user)
     }
 
@@ -107,7 +107,7 @@ class AccountService(
             throw GoneException("The deadline to cancel this deletion has passed")
         }
         // Clear it only if the student's own request set it, not an admin's deactivation.
-        if (user.deletionRequestedAt == scheduledAt.minus(GRACE_PERIOD_DAYS, ChronoUnit.DAYS)) {
+        if (!user.deactivated) {
             user.deletionRequestedAt = null
         }
         user.deletionScheduledAt = null

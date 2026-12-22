@@ -70,6 +70,7 @@ function UsersPanel() {
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -92,10 +93,25 @@ function UsersPanel() {
     loadUsers()
   }
 
-  const handleSoftDelete = async (userId: string) => {
-    if (!confirm('Soft delete this user? They will be marked for deletion.')) return
-    await adminApi.softDeleteUser(userId)
+  // Reloads after a failure too, in case the row was out of date.
+  const runAccessChange = async (change: () => Promise<unknown>) => {
+    setActionError('')
+    try {
+      await change()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Action failed')
+    }
     loadUsers()
+  }
+
+  const handleDeactivate = async (userId: string, email: string) => {
+    if (!confirm(`Deactivate ${email}? This signs them out and stops them signing in until reactivated.`)) return
+    await runAccessChange(() => adminApi.softDeleteUser(userId))
+  }
+
+  const handleReactivate = async (userId: string, email: string) => {
+    if (!confirm(`Reactivate ${email}? They can sign in again. A deletion they requested stays scheduled.`)) return
+    await runAccessChange(() => adminApi.reactivateUser(userId))
   }
 
   const handleHardDelete = async (userId: string, email: string) => {
@@ -116,6 +132,7 @@ function UsersPanel() {
         />
         <span className="admin-count">{loading ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
       </div>
+      {actionError && <p className="admin-error" role="alert">{actionError}</p>}
       <table className="admin-table">
         <thead>
           <tr>
@@ -131,7 +148,12 @@ function UsersPanel() {
         <tbody>
           {users.map((user) => (
             <tr key={user.id} className={user.deletionRequestedAt ? 'row-deleted' : ''}>
-              <td>{user.email}</td>
+              <td>
+                {user.email}
+                {user.deletionRequestedAt && (
+                  <> <small>({user.deactivated ? 'Deactivated' : 'Deletion requested'})</small></>
+                )}
+              </td>
               <td>
                 <select
                   value={user.role}
@@ -146,8 +168,10 @@ function UsersPanel() {
               <td>{user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleDateString() : 'Never'}</td>
               <td>{new Date(user.createdAt).toLocaleDateString()}</td>
               <td className="admin-actions">
-                {!user.deletionRequestedAt && (
-                  <button className="btn-warn" onClick={() => handleSoftDelete(user.id)}>Soft Delete</button>
+                {user.deactivated ? (
+                  <button className="btn-success" onClick={() => handleReactivate(user.id, user.email)}>Reactivate</button>
+                ) : (
+                  <button className="btn-warn" onClick={() => handleDeactivate(user.id, user.email)}>Deactivate</button>
                 )}
                 <button className="btn-danger" onClick={() => handleHardDelete(user.id, user.email)}>Delete</button>
               </td>
@@ -208,7 +232,8 @@ function AuditLogPanel() {
           <option value="CLAUDE_CHAT">Claude Chat</option>
           <option value="ERROR">Error</option>
           <option value="ADMIN_ROLE_CHANGE">Role Change</option>
-          <option value="ADMIN_SOFT_DELETE">Soft Delete</option>
+          <option value="ADMIN_SOFT_DELETE">Deactivate</option>
+          <option value="ADMIN_REACTIVATE">Reactivate</option>
           <option value="ADMIN_HARD_DELETE">Hard Delete</option>
           <option value="VALIDATION_ERROR">Validation Error</option>
           <option value="AUTH_FAILURE">Auth Failure</option>

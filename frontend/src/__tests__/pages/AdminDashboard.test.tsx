@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 import { logger } from '../../services/logger'
 
@@ -24,6 +24,7 @@ vi.mock('../../services/admin-api', () => ({
     }),
     updateUserRole: vi.fn(),
     softDeleteUser: vi.fn(),
+    reactivateUser: vi.fn(),
     hardDeleteUser: vi.fn(),
     updateReport: vi.fn(),
   },
@@ -269,7 +270,7 @@ describe('AdminDashboard', () => {
     })
   })
 
-  it('handles soft delete user action', async () => {
+  it('handles deactivate user action', async () => {
     vi.mocked(adminApi.listUsers).mockResolvedValue({
       users: [{
         id: 'u1', email: 'test@test.com', role: 'USER',
@@ -289,7 +290,7 @@ describe('AdminDashboard', () => {
       expect(screen.getByText('test@test.com')).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByText('Soft Delete'))
+    fireEvent.click(screen.getByText('Deactivate'))
     await waitFor(() => {
       expect(adminApi.softDeleteUser).toHaveBeenCalledWith('u1')
     })
@@ -419,7 +420,7 @@ describe('AdminDashboard', () => {
     })
   })
 
-  it('cancels soft delete when confirm returns false', async () => {
+  it('cancels deactivation when confirm returns false', async () => {
     vi.mocked(adminApi.listUsers).mockResolvedValue({
       users: [{
         id: 'u1', email: 'test@test.com', role: 'USER',
@@ -433,10 +434,10 @@ describe('AdminDashboard', () => {
 
     render(<AdminDashboard />)
     await waitFor(() => {
-      expect(screen.getByText('Soft Delete')).toBeInTheDocument()
+      expect(screen.getByText('Deactivate')).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByText('Soft Delete'))
+    fireEvent.click(screen.getByText('Deactivate'))
     expect(adminApi.softDeleteUser).not.toHaveBeenCalled()
 
     vi.mocked(globalThis.confirm).mockRestore()
@@ -620,5 +621,79 @@ describe('AdminDashboard', () => {
     expect(await row('r3')).not.toHaveClass('row-reports-repeat', 'row-reports-high')
     expect(await row('r3')).not.toHaveTextContent('1 reports')
     expect(await row('r3')).toHaveTextContent('Stem r3')
+  })
+
+  describe('account access', () => {
+    const user = (id: string, over: Record<string, unknown> = {}) => ({
+      id, email: `${id}@test.com`, role: 'USER',
+      createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
+      deletionRequestedAt: null, deactivated: false, lastActiveAt: null,
+      questionsAnswered: 0, readinessScore: 0, ...over,
+    })
+    const show = async (...users: ReturnType<typeof user>[]) => {
+      vi.mocked(adminApi.listUsers).mockResolvedValue({ users, totalPages: 1 })
+      render(<AdminDashboard />)
+      await screen.findByText(users[0].email, { exact: false })
+    }
+    const row = (email: string) => within(screen.getByRole('row', { name: new RegExp(email) }))
+    const requested = '2024-07-01T00:00:00Z'
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('labels each state and offers the matching button', async () => {
+      await show(
+        user('active'),
+        user('leaving', { deletionRequestedAt: requested }),
+        user('blocked', { deletionRequestedAt: requested, deactivated: true }),
+      )
+
+      expect(row('active@').getByRole('button', { name: 'Deactivate' })).toBeInTheDocument()
+      expect(row('active@').queryByText(/Deactivated|Deletion requested/)).not.toBeInTheDocument()
+      expect(row('leaving@').getByRole('button', { name: 'Deactivate' })).toBeInTheDocument()
+      expect(row('leaving@').getByText('(Deletion requested)')).toBeInTheDocument()
+      expect(row('blocked@').getByRole('button', { name: 'Reactivate' })).toBeInTheDocument()
+      expect(row('blocked@').queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument()
+      expect(row('blocked@').getByText('(Deactivated)')).toBeInTheDocument()
+      expect(screen.getByRole('row', { name: /leaving@/ })).toHaveClass('row-deleted')
+    })
+
+    it('reactivates after a confirmation that can be cancelled', async () => {
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
+      await show(user('blocked', { deletionRequestedAt: requested, deactivated: true }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }))
+      expect(adminApi.reactivateUser).not.toHaveBeenCalled()
+
+      confirm.mockReturnValue(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }))
+      await waitFor(() => expect(adminApi.reactivateUser).toHaveBeenCalledWith('blocked'))
+      await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(2))
+    })
+
+    it('says that deactivating stops sign-in', async () => {
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
+      await show(user('active'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('stops them signing in until reactivated'))
+    })
+
+    it('shows why an action failed and clears it on the next try', async () => {
+      vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
+      vi.mocked(adminApi.softDeleteUser)
+        .mockRejectedValueOnce(new Error('You cannot deactivate your own account'))
+        .mockRejectedValueOnce('x')
+        .mockResolvedValue(undefined as any)
+      await show(user('me'))
+      const deactivate = () => fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+
+      deactivate()
+      expect(await screen.findByRole('alert')).toHaveTextContent('You cannot deactivate your own account')
+      deactivate()
+      expect(await screen.findByText('Action failed')).toBeInTheDocument()
+      deactivate()
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    })
   })
 })

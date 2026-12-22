@@ -1,5 +1,6 @@
 package com.nclex.admin
 
+import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.repository.*
@@ -13,6 +14,7 @@ import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.*
 
 class AdminServiceTest {
@@ -239,6 +241,94 @@ class AdminServiceTest {
 
             assertThatThrownBy { service.softDeleteUser(userId) }
                 .isInstanceOf(NotFoundException::class.java)
+        }
+    }
+
+    // ── deactivation and reactivation ───────────────────────────────
+
+    @Nested
+    inner class Deactivation {
+
+        private val user = createUser()
+        private val scheduledAt = Instant.parse("2027-01-21T12:00:00Z")
+        private val requestedByStudent = scheduledAt.minus(30, ChronoUnit.DAYS)
+
+        @BeforeEach
+        fun found() {
+            every { userRepository.findByIdForUpdate(user.id) } returns user
+            every { userRepository.save(any()) } answers { firstArg() }
+            every { refreshTokenRepository.deleteByUserId(user.id) } just Runs
+        }
+
+        @Test
+        fun `only an admin's mark counts as deactivated`() {
+            assertThat(user.deactivated).isFalse()
+            user.deletionScheduledAt = scheduledAt
+            user.deletionRequestedAt = requestedByStudent
+            assertThat(user.deactivated).isFalse()
+            user.deletionRequestedAt = requestedByStudent.plusSeconds(1)
+            assertThat(user.deactivated).isTrue()
+            user.deletionScheduledAt = null
+            assertThat(user.deactivated).isTrue()
+        }
+
+        @Test
+        fun `deactivating again keeps the original date`() {
+            val original = Instant.parse("2026-01-01T00:00:00Z")
+            user.deletionRequestedAt = original
+
+            service.softDeleteUser(user.id)
+
+            assertThat(user.deletionRequestedAt).isEqualTo(original)
+        }
+
+        @Test
+        fun `deactivating overwrites the student's own request`() {
+            user.deletionScheduledAt = scheduledAt
+            user.deletionRequestedAt = requestedByStudent
+
+            service.softDeleteUser(user.id)
+
+            assertThat(user.deactivated).isTrue()
+            assertThat(user.deletionScheduledAt).isEqualTo(scheduledAt)
+        }
+
+        @Test
+        fun `reactivating clears the deactivation`() {
+            user.deletionRequestedAt = Instant.now()
+
+            service.reactivateUser(user.id)
+
+            assertThat(user.deletionRequestedAt).isNull()
+            verify { userRepository.save(user) }
+        }
+
+        @Test
+        fun `reactivating leaves the student's deletion scheduled`() {
+            user.deletionScheduledAt = scheduledAt
+            user.deletionRequestedAt = Instant.now()
+
+            service.reactivateUser(user.id)
+
+            assertThat(user.deletionRequestedAt).isEqualTo(requestedByStudent)
+            assertThat(user.deletionScheduledAt).isEqualTo(scheduledAt)
+        }
+
+        @Test
+        fun `reactivating a user who is not deactivated conflicts`() {
+            assertThatThrownBy { service.reactivateUser(user.id) }.isInstanceOf(ConflictException::class.java)
+            user.deletionScheduledAt = scheduledAt
+            user.deletionRequestedAt = requestedByStudent
+            assertThatThrownBy { service.reactivateUser(user.id) }.isInstanceOf(ConflictException::class.java)
+            verify(exactly = 0) { userRepository.save(any()) }
+        }
+
+        @Test
+        fun `reactivating an unknown user throws NotFoundException`() {
+            val unknown = UUID.randomUUID()
+            every { userRepository.findByIdForUpdate(unknown) } returns null
+
+            assertThatThrownBy { service.reactivateUser(unknown) }.isInstanceOf(NotFoundException::class.java)
         }
     }
 
