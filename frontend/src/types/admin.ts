@@ -32,6 +32,7 @@ export interface QuestionReportDto {
   reviewedAt: string | null
   createdAt: string
   updatedAt: string
+  matchingReports: number
 }
 
 export interface ContentCacheStatusDto {

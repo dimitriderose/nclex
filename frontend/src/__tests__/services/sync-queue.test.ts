@@ -10,6 +10,7 @@ vi.mock('../../services/api', () => ({
     updateFlag: vi.fn().mockResolvedValue({}),
     deleteFlag: vi.fn().mockResolvedValue(undefined),
     appendHistory: vi.fn().mockResolvedValue({}),
+    submitReport: vi.fn().mockResolvedValue({}),
   },
 }))
 
@@ -113,12 +114,72 @@ describe('syncQueue', () => {
     })
   })
 
+  describe('flush reliability', () => {
+    it('shares one run between concurrent calls', async () => {
+      syncQueue.enqueue('history_append', { topic: 'test' })
+
+      const [first, second] = await Promise.all([syncQueue.flush(), syncQueue.flush()])
+
+      expect(api.appendHistory).toHaveBeenCalledTimes(1)
+      expect(second).toEqual(first)
+      syncQueue.enqueue('history_append', { topic: 'next' })
+      await syncQueue.flush()
+      expect(api.appendHistory).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps items enqueued while it was sending', async () => {
+      syncQueue.enqueue('stats_update', { streak: 1 })
+      vi.mocked(api.updateStats).mockImplementationOnce(async () => {
+        syncQueue.enqueue('history_append', { topic: 'late' })
+        return {} as never
+      })
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()).toMatchObject([{ type: 'history_append', retries: 0 }])
+    })
+
+    it.each([
+      ['a network error', new TypeError('Failed to fetch')],
+      ['a 401', Object.assign(new Error('auth'), { status: 401 })],
+      ['a 403', Object.assign(new Error('forbidden'), { status: 403 })],
+      ['a 503', Object.assign(new Error('offline'), { status: 503 })],
+    ])('never counts %s toward the retry limit', async (_name, error) => {
+      syncQueue.enqueue('stats_update', {})
+      vi.mocked(api.updateStats).mockRejectedValue(error)
+
+      for (let i = 0; i < 4; i++) await syncQueue.flush()
+      vi.mocked(api.updateStats).mockResolvedValue({} as never)
+
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it('counts other server errors and drops the item on the third', async () => {
+      syncQueue.enqueue('stats_update', {})
+      vi.mocked(api.updateStats).mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
+
+      await syncQueue.flush()
+      await syncQueue.flush()
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 2 }])
+      await syncQueue.flush()
+      vi.mocked(api.updateStats).mockResolvedValue({} as never)
+
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+  })
+
   // ── processItem ─────────────────────────────────────────────
 
   describe('processItem', () => {
     it('routes stats_update to api.updateStats', async () => {
       await syncQueue.processItem({ id: '1', type: 'stats_update', payload: { streak: 1 }, createdAt: '', retries: 0 })
       expect(api.updateStats).toHaveBeenCalledWith({ streak: 1 })
+    })
+
+    it('routes report_create to api.submitReport', async () => {
+      const payload = { questionTopic: 'test', questionData: { stem: 'S' }, reportReason: 'Wrong rationale' }
+      await syncQueue.processItem({ id: '6', type: 'report_create', payload, createdAt: '', retries: 0 })
+      expect(api.submitReport).toHaveBeenCalledWith(payload)
     })
 
     it('routes flag_create to api.createFlag', async () => {
