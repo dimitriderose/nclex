@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 /**
  * Names the drug class a question is about, from the drug named in its stem.
  *
- * Questions are stored without a sub-topic, so the stem is the only stored evidence of one.
+ * Questions saved before the subtopic column (V10) have only their stem to go by.
  * nclex-drug-classes.json holds the drugs that have a subcategory in Prof. Linda's list
  * (frontend/src/data/nclex-drugs.ts); update both together.
  */

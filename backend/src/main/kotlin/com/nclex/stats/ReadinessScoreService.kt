@@ -61,9 +61,12 @@ class ReadinessScoreService {
      * Calculate readiness from a user's stats.
      * Returns a ReadinessResult with overall score, band, and breakdowns.
      */
-    fun calculateReadiness(userStats: UserStats): ReadinessResult {
+    fun calculateReadiness(
+        userStats: UserStats,
+        questionsAnswered: Int = userStats.history.size
+    ): ReadinessResult {
         val topicAccuracy = calculateTopicAccuracy(userStats.topicScores)
-        val volumeScore = calculateVolumeScore(userStats.history)
+        val volumeScore = calculateVolumeScore(questionsAnswered)
         val recencyScore = calculateRecencyScore(userStats.lastActiveAt)
         val ncjmmScore = calculateNcjmmScore(userStats.ncjmmScores)
 
@@ -84,7 +87,7 @@ class ReadinessScoreService {
             ncjmmBreakdown = ncjmmScore.breakdown,
             volumeScore = volumeScore * 100,
             recencyScore = recencyScore * 100,
-            questionsAnswered = userStats.history.size,
+            questionsAnswered = questionsAnswered,
             recommendation = generateRecommendation(band, topicAccuracy, ncjmmScore)
         )
     }
@@ -127,8 +130,8 @@ class ReadinessScoreService {
 
     // ── Volume Score (diminishing returns) ───────────────────────
 
-    private fun calculateVolumeScore(history: List<Map<String, Any>>): Double {
-        val total = history.size.toDouble()
+    private fun calculateVolumeScore(questionsAnswered: Int): Double {
+        val total = questionsAnswered.toDouble()
         if (total == 0.0) return 0.0
         // Logarithmic curve that plateaus around VOLUME_PLATEAU
         return min(1.0, Math.log(total + 1) / Math.log(VOLUME_PLATEAU.toDouble() + 1))

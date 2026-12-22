@@ -3,9 +3,10 @@ package com.nclex.studyplan
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ValidationException
 import com.nclex.model.UserStats
-import com.nclex.repository.QuestionAttemptRepository
+import com.nclex.repository.AttemptedQuestion
 import com.nclex.repository.UserStatsRepository
-import org.springframework.data.domain.PageRequest
+import com.nclex.stats.StudentAnswersLoader
+import com.nclex.stats.practiceTopicName
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -16,14 +17,14 @@ import java.util.UUID
 @Service
 class StudyPlanService(
     private val userStatsRepository: UserStatsRepository,
-    private val questionAttemptRepository: QuestionAttemptRepository,
+    private val studentAnswersLoader: StudentAnswersLoader,
     private val generator: StudyPlanGenerator,
     private val drugClassMatcher: DrugClassMatcher,
     private val auditLogger: AuditLogger
 ) {
     companion object {
         val STUDY_MINUTES = setOf(15, 30, 60, 90)
-        private const val MAX_ATTEMPTS = 1000
+        private const val PHARMACOLOGY = "Pharmacological Therapies"
     }
 
     @Transactional(readOnly = true)
@@ -56,23 +57,11 @@ class StudyPlanService(
         return buildPlan(saved, zone, now)
     }
 
-    /**
-     * Practice answers come from the history on user_stats, which has every one of them. Exam
-     * answers never reach that history, so they come from question_attempts. Practice rows there
-     * repeat the history, and are only used for the drug named in the question.
-     */
     private fun buildPlan(stats: UserStats, zone: ZoneId, now: Instant): StudyPlan {
-        val attempts = questionAttemptRepository.findRecentWithQuestion(stats.userId, PageRequest.of(0, MAX_ATTEMPTS))
-        val examAnswers = attempts
-            .filter { it.source == "exam" }
-            .map { AnsweredQuestion(it.topic, it.correct, it.attemptedAt, it.ncjmmStep) }
-        val drugClassAnswers = attempts
-            .filter { StudyPlanGenerator.practiceName(it.topic) == StudyPlanGenerator.PHARMACOLOGY }
-            .mapNotNull { attempt -> drugClassMatcher.classOf(attempt.stem)?.let { DrugClassAnswer(it, attempt.correct) } }
-
+        val answers = studentAnswersLoader.load(stats)
         return generator.generate(
-            answers = stats.history.mapNotNull(::toAnswer) + examAnswers,
-            drugClassAnswers = drugClassAnswers,
+            answers = answers.all,
+            focusAnswers = answers.attempts.mapNotNull(::toFocusAnswer),
             examDate = stats.examDate,
             dailyStudyMinutes = stats.dailyStudyMinutes,
             now = now,
@@ -80,11 +69,12 @@ class StudyPlanService(
         )
     }
 
-    /** History is free-form JSON sent by the client, so entries that don't fit are skipped. */
-    private fun toAnswer(entry: Map<String, Any?>): AnsweredQuestion? {
-        val topic = entry["topic"] as? String ?: return null
-        val correct = entry["correct"] as? Boolean ?: return null
-        val answeredAt = runCatching { Instant.parse(entry["timestamp"] as String) }.getOrNull() ?: return null
-        return AnsweredQuestion(topic, correct, answeredAt, entry["ncjmmStep"] as? String)
+    /** Questions saved before sub-topics were kept fall back to the drug named in a pharmacology stem. */
+    private fun toFocusAnswer(attempt: AttemptedQuestion): FocusAnswer? {
+        val topic = practiceTopicName(attempt.topic)
+        val area = attempt.subtopic
+            ?: drugClassMatcher.classOf(attempt.stem).takeIf { topic == PHARMACOLOGY }
+            ?: return null
+        return FocusAnswer(topic, area, attempt.correct)
     }
 }

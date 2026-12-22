@@ -1,6 +1,7 @@
 package com.nclex.repository
 
 import com.nclex.model.GeneratedQuestion
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -47,10 +48,10 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
     @Query(
         value = """
             INSERT INTO generated_questions
-                (id, topic, question_type, difficulty, ncjmm_step, stem, options, correct_answer,
+                (id, topic, subtopic, question_type, difficulty, ncjmm_step, stem, options, correct_answer,
                  rationale, source, content_hash, usage_count, created_at, last_used_at)
             VALUES
-                (:id, :topic, :questionType, :difficulty, :ncjmmStep, :stem,
+                (:id, :topic, :subtopic, :questionType, :difficulty, :ncjmmStep, :stem,
                  CAST(:options AS jsonb), CAST(:correctAnswer AS jsonb),
                  :rationale, :source, :contentHash, 0, NOW(), NULL)
             ON CONFLICT (content_hash) DO NOTHING
@@ -69,8 +70,20 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("correctAnswer") correctAnswer: String,
         @Param("rationale") rationale: String,
         @Param("source") source: String?,
-        @Param("contentHash") contentHash: String
+        @Param("contentHash") contentHash: String,
+        @Param("subtopic") subtopic: String?
     ): UUID?
+
+    /** Sub-topic names already used in a topic, most common first. */
+    @Query(
+        """
+        SELECT q.subtopic FROM GeneratedQuestion q
+        WHERE q.topic = :topic AND q.subtopic IS NOT NULL
+        GROUP BY q.subtopic
+        ORDER BY COUNT(q) DESC, q.subtopic
+        """
+    )
+    fun findSubtopics(topic: String, pageable: Pageable): List<String>
 
     /**
      * Atomic single-statement bump — avoids the read-then-write race that would lose

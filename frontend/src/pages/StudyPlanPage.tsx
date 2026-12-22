@@ -143,7 +143,7 @@ function PlanItem({ item }: { item: StudyPlanItem }) {
         </p>
         {item.focusAreas.length > 0 && (
           <p>
-            Weakest drug classes:{' '}
+            Weakest areas:{' '}
             {item.focusAreas.map((area) => `${area.name} (${area.correct} of ${area.answered} correct)`).join(', ')}
           </p>
         )}
