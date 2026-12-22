@@ -140,6 +140,69 @@ class NGNCaseStudyServiceTest {
         }
     }
 
+    // ── Answer keys ─────────────────────────────────────────────────
+
+    /** The frontend scores against data, so every keyed answer must be one of the choices. */
+    @Nested
+    inner class AnswerKeys {
+
+        private fun builtInQuestion(topic: String): CaseQuestionDTO {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { webClientBuilder.build() } throws RuntimeException("API down")
+            return service.generateCaseStudy(topic, listOf("bow_tie"), "medium", "user1").questions.single()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun CaseQuestionDTO.list(key: String) = data[key] as List<String>
+
+        @Test
+        @Suppress("UNCHECKED_CAST")
+        fun `built-in bow-tie links each keyed action to one condition and one parameter`() {
+            val question = builtInQuestion("heart failure")
+            val links = question.data["correctLinks"] as Map<String, List<String>>
+
+            assertThat(question.type).isEqualTo("bow_tie")
+            assertThat(question.list("actions")).containsAll(links.keys)
+            links.values.forEach { link ->
+                assertThat(link).hasSize(2)
+                assertThat(question.list("conditions")).contains(link[0])
+                assertThat(question.list("parameters")).contains(link[1])
+            }
+            assertThat(question.maxScore).isEqualTo(links.size * 2)
+        }
+
+        @Test
+        @Suppress("UNCHECKED_CAST")
+        fun `built-in matrices key every row to one of the columns`() {
+            listOf("diabetic ketoacidosis", "obscure rare topic xyz").forEach { topic ->
+                val question = builtInQuestion(topic)
+                val correct = question.data["correctSelections"] as Map<String, String>
+
+                assertThat(question.type).isEqualTo("matrix_multiple_choice")
+                assertThat(correct.keys).containsExactlyInAnyOrderElementsOf(question.list("rows"))
+                assertThat(question.list("columns")).containsAll(correct.values)
+                assertThat(question.maxScore).isEqualTo(correct.size)
+            }
+        }
+
+        @Test
+        fun `generation prompt describes the data of every type the frontend can score`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            mockClaudeCall("not json")
+            val bodies = mutableListOf<Any>()
+            every { requestBodySpec.bodyValue(capture(bodies)) } returns requestHeadersSpec
+
+            service.generateCaseStudy("heart failure", listOf("bow_tie"), "medium", "user1")
+
+            val prompt = (bodies.first() as Map<*, *>)["system"] as String
+            val formats = prompt.substringAfter("Question type formats:")
+            assertThat(formats).contains(
+                "matrix_multiple_choice: {", "matrix_multiple_response: {", "drop_down_cloze: {",
+                "cloze_drop_down", "highlight_text: {", "highlight_table: {", "bow_tie: {", "trend: {"
+            )
+        }
+    }
+
     // ── safetyValidate ──────────────────────────────────────────────
 
     @Nested

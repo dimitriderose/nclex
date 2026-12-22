@@ -100,7 +100,6 @@ describe('useFlipbook — gap coverage', () => {
   it('resize triggers re-paginate after debounce', () => {
     const { result } = renderFlipbook()
     act(() => result.current.paginate())
-    const pagesBefore = result.current.totalPages
 
     // Trigger resize
     act(() => {

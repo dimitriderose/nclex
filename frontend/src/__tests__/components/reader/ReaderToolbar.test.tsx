@@ -40,7 +40,7 @@ function renderToolbar(overrides = {}) {
     ...overrides,
   }
   render(<ReaderToolbar {...defaultProps} />)
-  return { prefs, ...defaultProps }
+  return defaultProps
 }
 
 describe('ReaderToolbar', () => {

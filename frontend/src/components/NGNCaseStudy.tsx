@@ -1,5 +1,23 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion } from '../types/content';
+import {
+  HIGHLIGHT_SLOT,
+  TREND_SLOT,
+  conditionSlot,
+  parameterSlot,
+  parseNGNQuestion,
+  scoreNGNQuestion,
+} from '../services/ngn-scoring';
+import type {
+  BowTieQuestion,
+  ClozeQuestion,
+  HighlightSegment,
+  HighlightTableQuestion,
+  HighlightTextQuestion,
+  MatrixQuestion,
+  NGNAnswers,
+  TrendQuestion,
+} from '../services/ngn-scoring';
 import './NGNCaseStudy.css';
 
 interface NGNCaseStudyProps {
@@ -9,6 +27,8 @@ interface NGNCaseStudyProps {
 
 export interface CaseQuestionResult {
   questionId: string;
+  /** False when the question couldn't be scored; score and maxScore are then 0. */
+  scored: boolean;
   score: number;
   maxScore: number;
   ncjmmStep: string;
@@ -42,12 +62,19 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
       <div className="ngn-case-study">
         <h2>{caseStudy.title} — Results</h2>
         <div className="case-summary">
-          <div className="summary-score">{totalScore} / {maxTotal} ({Math.round((totalScore / maxTotal) * 100)}%)</div>
+          <div className="summary-score">
+            {maxTotal > 0
+              ? `${totalScore} / ${maxTotal} (${Math.round((totalScore / maxTotal) * 100)}%)`
+              : 'No scored questions'}
+          </div>
           {results.map((r, i) => (
-            <div key={r.questionId} className="summary-row">
-              <span>Question {i + 1}</span>
-              <span>{r.score}/{r.maxScore}</span>
-              <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
+            <div key={i} className="summary-question">
+              <div className="summary-row">
+                <span>Question {i + 1}</span>
+                <span>{r.scored ? `${r.score}/${r.maxScore}` : 'Not scored'}</span>
+                <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
+              </div>
+              <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
             </div>
           ))}
         </div>
@@ -94,171 +121,270 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
       {/* Current question */}
       <div className="case-question-area">
         <div className="question-counter">Question {currentQuestion + 1} of {caseStudy.questions.length}</div>
-        {question && <NGNQuestionRenderer question={question} onComplete={handleQuestionComplete} />}
+        {question && <NGNQuestionRenderer key={currentQuestion} question={question} onComplete={handleQuestionComplete} />}
       </div>
     </div>
   );
 }
 
 function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuestion; onComplete: (r: CaseQuestionResult) => void }) {
-  const [submitted, setSubmitted] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [highlightedItems, setHighlightedItems] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<NGNAnswers>({});
+  const parsed = useMemo(() => parseNGNQuestion(question), [question]);
 
   function handleSubmit() {
-    setSubmitted(true);
-    // Basic scoring - compare answers to correctAnswer
-    let score = 0;
-    const data = question.data;
-
-    if (question.type === 'matrix_multiple_choice' || question.type === 'matrix_multiple_response') {
-      const correct = (data.correctSelections || {}) as Record<string, string>;
-      for (const [row, col] of Object.entries(correct)) {
-        if (answers[row] === col) score++;
-      }
-    } else if (question.type === 'highlight_text' || question.type === 'highlight_table') {
-      const correctHL = (data.correctHighlights || []) as string[];
-      for (const hl of correctHL) {
-        if (highlightedItems.includes(hl)) score++;
-      }
-    } else if (question.type === 'cloze_drop_down' || question.type === 'drop_down_cloze') {
-      const blanks = (data.blanks || {}) as Record<string, { correct: string }>;
-      for (const [blankId, blankData] of Object.entries(blanks)) {
-        if (answers[blankId] === blankData.correct) score++;
-      }
-    } else {
-      // Generic scoring for bow_tie, trend, etc.
-      score = Math.round(question.maxScore * 0.5); // Partial credit placeholder
-    }
-
+    const result = parsed ? scoreNGNQuestion(parsed, answers) : { score: 0, maxScore: 0 };
     onComplete({
       questionId: question.id,
-      score: Math.min(score, question.maxScore),
-      maxScore: question.maxScore,
+      scored: parsed !== null,
+      ...result,
       ncjmmStep: question.ncjmmStep,
     });
   }
+
+  const inputProps: AnswerProps = {
+    answers,
+    onSelect: (slot, value) => setAnswers((prev) => ({ ...prev, [slot]: value ? [value] : [] })),
+    onToggle: (slot, value) =>
+      setAnswers((prev) => {
+        const picks = prev[slot] ?? [];
+        return {
+          ...prev,
+          [slot]: picks.includes(value) ? picks.filter((p) => p !== value) : [...picks, value],
+        };
+      }),
+  };
 
   return (
     <div className="ngn-question">
       <p className="ngn-prompt">{question.prompt}</p>
       <span className="badge badge-ncjmm">{question.ncjmmStep.replace(/_/g, ' ')}</span>
 
-      {/* Matrix rendering */}
-      {(question.type === 'matrix_multiple_choice' || question.type === 'matrix_multiple_response') && (
-        <div className="matrix-container">
-          <table className="matrix-table">
-            <thead>
-              <tr>
-                <th></th>
-                {((question.data.columns || []) as string[]).map((col) => <th key={col}>{col}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {((question.data.rows || []) as string[]).map((row) => (
-                <tr key={row}>
-                  <td className="row-label">{row}</td>
-                  {((question.data.columns || []) as string[]).map((col) => (
-                    <td key={col} className="matrix-cell">
-                      <input
-                        type="radio"
-                        name={`matrix-${row}`}
-                        checked={answers[row] === col}
-                        onChange={() => setAnswers((prev) => ({ ...prev, [row]: col }))}
-                        disabled={submitted}
-                      />
-                    </td>
-                  ))}
-                </tr>
+      {parsed?.kind === 'matrix' && <MatrixInput question={parsed} {...inputProps} />}
+      {parsed?.kind === 'cloze' && <ClozeInput question={parsed} {...inputProps} />}
+      {parsed?.kind === 'highlight_text' && <HighlightTextInput question={parsed} {...inputProps} />}
+      {parsed?.kind === 'highlight_table' && <HighlightTableInput question={parsed} {...inputProps} />}
+      {parsed?.kind === 'bow_tie' && <BowTieInput question={parsed} {...inputProps} />}
+      {parsed?.kind === 'trend' && <TrendInput question={parsed} {...inputProps} />}
+      {!parsed && (
+        <p className="ngn-unscored">
+          This question can't be displayed or scored correctly, so it won't count toward your score.
+        </p>
+      )}
+
+      <button className="submit-btn" onClick={handleSubmit}>
+        {parsed ? 'Submit Answer' : 'Skip Question'}
+      </button>
+    </div>
+  );
+}
+
+interface AnswerProps {
+  answers: NGNAnswers;
+  /** Sets the only pick in a slot. An empty value clears it. */
+  onSelect: (slot: string, value: string) => void;
+  /** Adds or removes one of several picks in a slot. */
+  onToggle: (slot: string, value: string) => void;
+}
+
+function MatrixInput({ question, answers, onSelect, onToggle }: AnswerProps & { question: MatrixQuestion }) {
+  return (
+    <div className="matrix-container">
+      {question.multiple && <p className="ngn-hint">Select all that apply in each row.</p>}
+      <table className="matrix-table">
+        <thead>
+          <tr>
+            <th></th>
+            {question.columns.map((col) => <th key={col}>{col}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {question.rows.map((row) => (
+            <tr key={row}>
+              <td className="row-label">{row}</td>
+              {question.columns.map((col) => (
+                <td key={col} className="matrix-cell">
+                  <input
+                    type={question.multiple ? 'checkbox' : 'radio'}
+                    name={`matrix-${row}`}
+                    aria-label={`${row}: ${col}`}
+                    checked={answers[row]?.includes(col) ?? false}
+                    onChange={() => (question.multiple ? onToggle : onSelect)(row, col)}
+                  />
+                </td>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Cloze drop-down rendering */}
-      {(question.type === 'cloze_drop_down' || question.type === 'drop_down_cloze') && (
-        <div className="cloze-container">
-          {Object.entries((question.data.blanks || {}) as Record<string, { options: string[]; correct: string }>).map(
-            ([blankId, blankData]) => (
-              <div key={blankId} className="cloze-blank">
-                <label>{blankId}:</label>
-                <select
-                  value={answers[blankId] || ''}
-                  onChange={(e) => setAnswers((prev) => ({ ...prev, [blankId]: e.target.value }))}
-                  disabled={submitted}
-                >
-                  <option value="">Select...</option>
-                  {blankData.options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-              </div>
-            )
-          )}
-        </div>
-      )}
-
-      {/* Highlight text rendering */}
-      {(question.type === 'highlight_text' || question.type === 'highlight_table') && (
-        <div className="highlight-container">
-          {((question.data.correctHighlights || []) as string[]).map((phrase) => (
-            <button
-              key={phrase}
-              className={`highlight-phrase${highlightedItems.includes(phrase) ? ' highlighted' : ''}`}
-              onClick={() => {
-                if (!submitted) {
-                  setHighlightedItems((prev) =>
-                    prev.includes(phrase) ? prev.filter((p) => p !== phrase) : [...prev, phrase]
-                  );
-                }
-              }}
-              disabled={submitted}
-            >
-              {phrase}
-            </button>
+            </tr>
           ))}
-        </div>
-      )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
-      {/* Bow-tie rendering */}
-      {question.type === 'bow_tie' && (
-        <div className="bowtie-container">
-          <div className="bowtie-section">
-            <h4>Conditions</h4>
-            {((question.data.conditions || []) as string[]).map((c) => (
-              <label key={c} className="bowtie-item">
-                <input type="checkbox" disabled={submitted} /> {c}
-              </label>
-            ))}
-          </div>
-          <div className="bowtie-section">
-            <h4>Actions</h4>
-            {((question.data.actions || []) as string[]).map((a) => (
-              <label key={a} className="bowtie-item">
-                <input type="checkbox" disabled={submitted} /> {a}
-              </label>
-            ))}
-          </div>
-          <div className="bowtie-section">
-            <h4>Parameters</h4>
-            {((question.data.parameters || []) as string[]).map((p) => (
-              <label key={p} className="bowtie-item">
-                <input type="checkbox" disabled={submitted} /> {p}
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
+function OptionSelect({ id, label, slot, options, answers, onSelect }: Pick<AnswerProps, 'answers' | 'onSelect'> & {
+  id?: string;
+  label?: string;
+  slot: string;
+  options: string[];
+}) {
+  return (
+    <select
+      id={id}
+      aria-label={label}
+      value={answers[slot]?.[0] ?? ''}
+      onChange={(e) => onSelect(slot, e.target.value)}
+    >
+      <option value="">Select...</option>
+      {options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+    </select>
+  );
+}
 
-      {!submitted && (
-        <button className="submit-btn" onClick={handleSubmit}>Submit Answer</button>
-      )}
-
-      {submitted && (
-        <div className="rationale">
-          <h4>Rationale</h4>
-          <p>{question.rationale}</p>
+function ClozeInput({ question, answers, onSelect }: AnswerProps & { question: ClozeQuestion }) {
+  return (
+    <div className="cloze-container">
+      {question.text && <p className="cloze-text">{question.text}</p>}
+      {question.blanks.map((blank) => (
+        <div key={blank.id} className="cloze-blank">
+          <label htmlFor={`cloze-${blank.id}`}>{blank.id}:</label>
+          <OptionSelect
+            id={`cloze-${blank.id}`}
+            slot={blank.id}
+            options={blank.options}
+            answers={answers}
+            onSelect={onSelect}
+          />
         </div>
-      )}
+      ))}
+    </div>
+  );
+}
+
+function HighlightButton({ segment, answers, onToggle }: Pick<AnswerProps, 'answers' | 'onToggle'> & { segment: HighlightSegment }) {
+  const highlighted = answers[HIGHLIGHT_SLOT]?.includes(segment.id) ?? false;
+  return (
+    <button
+      type="button"
+      className={`highlight-phrase${highlighted ? ' highlighted' : ''}`}
+      aria-pressed={highlighted}
+      onClick={() => onToggle(HIGHLIGHT_SLOT, segment.id)}
+    >
+      {segment.text}
+    </button>
+  );
+}
+
+function HighlightTextInput({ question, answers, onToggle }: AnswerProps & { question: HighlightTextQuestion }) {
+  return (
+    <div className="highlight-container">
+      {question.segments.map((segment) => (
+        <HighlightButton key={segment.id} segment={segment} answers={answers} onToggle={onToggle} />
+      ))}
+    </div>
+  );
+}
+
+function HighlightTableInput({ question, answers, onToggle }: AnswerProps & { question: HighlightTableQuestion }) {
+  return (
+    <div className="matrix-container">
+      <table className="matrix-table">
+        <thead>
+          <tr>{question.columns.map((col, i) => <th key={i}>{col}</th>)}</tr>
+        </thead>
+        <tbody>
+          {question.rows.map((row, i) => (
+            <tr key={i}>
+              <td className="row-label">{row.label}</td>
+              {row.cells.map((cell) => (
+                <td key={cell.id}>
+                  {cell.text && <HighlightButton segment={cell} answers={answers} onToggle={onToggle} />}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BowTieInput({ question, answers, onSelect }: AnswerProps & { question: BowTieQuestion }) {
+  return (
+    <div className="matrix-container">
+      <p className="ngn-hint">
+        For each action the patient needs, choose the condition it addresses and the parameter to
+        monitor. Leave the other actions blank. Linking an action that isn't needed loses a point.
+      </p>
+      <table className="matrix-table">
+        <thead>
+          <tr>
+            <th>Conditions</th>
+            <th>Actions</th>
+            <th>Parameters</th>
+          </tr>
+        </thead>
+        <tbody>
+          {question.actions.map((action) => (
+            <tr key={action}>
+              <td>
+                <OptionSelect
+                  label={`Condition for ${action}`}
+                  slot={conditionSlot(action)}
+                  options={question.conditions}
+                  answers={answers}
+                  onSelect={onSelect}
+                />
+              </td>
+              <td className="bowtie-action">{action}</td>
+              <td>
+                <OptionSelect
+                  label={`Parameter for ${action}`}
+                  slot={parameterSlot(action)}
+                  options={question.parameters}
+                  answers={answers}
+                  onSelect={onSelect}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TrendInput({ question, answers, onSelect }: AnswerProps & { question: TrendQuestion }) {
+  return (
+    <div className="matrix-container">
+      <table className="matrix-table">
+        <thead>
+          <tr>
+            <th></th>
+            {question.times.map((time, i) => <th key={i}>{time}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {question.measures.map((measure) => (
+            <tr key={measure.name}>
+              <td className="row-label">{measure.name}</td>
+              {measure.values.map((value, i) => <td key={i}>{value}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <fieldset className="trend-options">
+        <legend>{question.question || 'Select one answer.'}</legend>
+        {question.options.map((option) => (
+          <label key={option} className="trend-option">
+            <input
+              type="radio"
+              name="trend"
+              checked={answers[TREND_SLOT]?.[0] === option}
+              onChange={() => onSelect(TREND_SLOT, option)}
+            />
+            {option}
+          </label>
+        ))}
+      </fieldset>
     </div>
   );
 }

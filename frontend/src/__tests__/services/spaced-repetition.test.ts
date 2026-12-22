@@ -410,6 +410,22 @@ describe('spacedRepetitionService', () => {
       expect(spacedRepetitionService.getDueCount(flags)).toBe(2)
     })
 
+    it('treats unreviewed flags as due even when the clock advances mid-call', () => {
+      const flags = [makeFlaggedQuestion('a'), makeFlaggedQuestion('b')]
+      let ms = 0
+      const clock = vi.spyOn(Date.prototype, 'toISOString').mockImplementation(() => {
+        ms += 1
+        return `2026-01-01T00:00:00.${String(ms).padStart(3, '0')}Z`
+      })
+
+      try {
+        expect(spacedRepetitionService.getDueCount(flags)).toBe(2)
+        expect(spacedRepetitionService.getDueItems(flags).map((i) => i.dueToday)).toEqual([true, true])
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
     it('returns 0 for empty flags', () => {
       expect(spacedRepetitionService.getDueCount([])).toBe(0)
     })

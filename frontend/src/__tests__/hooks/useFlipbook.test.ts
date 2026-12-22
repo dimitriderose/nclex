@@ -189,7 +189,6 @@ describe('useFlipbook', () => {
   it('resize event triggers re-pagination', () => {
     const { result } = renderFlipbook()
     act(() => result.current.paginate())
-    const initialTotal = result.current.totalPages
 
     // Change scrollWidth and trigger resize
     Object.defineProperty(mockContent, 'scrollWidth', { value: 6000, configurable: true })

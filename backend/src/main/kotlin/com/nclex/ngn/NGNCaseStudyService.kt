@@ -130,9 +130,18 @@ class NGNCaseStudyService(
             Question type formats:
             - bow_tie: {"conditions": [...], "actions": [...], "parameters": [...], "correctLinks": {"action": ["condition", "parameter"]}}
             - matrix_multiple_choice: {"rows": [...], "columns": [...], "correctSelections": {"row": "column"}}
-            - cloze_drop_down: {"text": "...[BLANK1]...[BLANK2]...", "blanks": {"BLANK1": {"options": [...], "correct": "..."}}} 
+            - matrix_multiple_response: {"rows": [...], "columns": [...], "correctSelections": {"row": ["column1", "column2"]}}
+            - cloze_drop_down or drop_down_cloze: {"text": "...[BLANK1]...[BLANK2]...", "blanks": {"BLANK1": {"options": [...], "correct": "..."}}} 
             - trend: {"timepoints": [{"time": "...", "data": {...}}], "question": "...", "options": [...], "correct": "..."}
             - highlight_text: {"text": "full text here", "correctHighlights": ["phrase1", "phrase2"]}
+            - highlight_table: {"columns": ["Assessment", "0800", "1200"], "rows": [["row label", "cell", "cell"]], "correctHighlights": ["cell text"]}
+            
+            Answer key rules (a question that breaks them cannot be scored):
+            - Copy every keyed answer exactly from the choices given in the same question.
+            - matrix_multiple_choice: give every row exactly one correct column.
+            - bow_tie: link each indicated action to one condition and one parameter. Include actions that are not indicated and leave them out of correctLinks.
+            - highlight_text and highlight_table: include clauses or cells that should not be highlighted. Each correct phrase must appear exactly once, and must never be a row label.
+            - maxScore is the number of keyed answers. For bow_tie, count the condition and the parameter of each link.
             
             Respond in JSON:
             {
