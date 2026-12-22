@@ -55,6 +55,7 @@ class AuthControllerTest {
             val user = User(email = "test@test.com", passwordHash = "hash", role = UserRole.USER)
             val refreshToken = RefreshToken(userId = user.id, token = "refresh-123", expiresAt = Instant.now().plusMillis(604800000))
             every { httpRequest.remoteAddr } returns "127.0.0.1"
+            every { httpRequest.cookies } returns null
             every { rateLimitService.tryConsumeRegister("127.0.0.1") } returns true
             every { authService.register("test@test.com", "password123") } returns user
             every { jwtUtil.createToken(user.id, user.email, "USER", 0) } returns "token123"
@@ -100,6 +101,7 @@ class AuthControllerTest {
             val user = User(email = "test@test.com", passwordHash = "hash", role = UserRole.ADMIN, tokenVersion = 3)
             val refreshToken = RefreshToken(userId = user.id, token = "refresh-admin", expiresAt = Instant.now().plusMillis(604800000))
             every { httpRequest.remoteAddr } returns "10.0.0.1"
+            every { httpRequest.cookies } returns null
             every { rateLimitService.tryConsumeLogin("10.0.0.1") } returns true
             every { authService.login("test@test.com", "password123") } returns user
             every { jwtUtil.createToken(user.id, user.email, "ADMIN", 3) } returns "admin-token"
@@ -132,6 +134,63 @@ class AuthControllerTest {
                 )
             }.isInstanceOf(RateLimitException::class.java)
                 .hasMessageContaining("Login rate limit")
+        }
+    }
+
+    // ── a session this browser already held ────────────────────────
+
+    @Nested
+    inner class ReplacedSession {
+
+        private val user = User(email = "test@test.com", passwordHash = "hash")
+
+        @BeforeEach
+        fun setUpClient() {
+            every { httpRequest.remoteAddr } returns "10.0.0.2"
+            every { httpRequest.cookies } returns arrayOf(Cookie("nclex_refresh", "old"))
+            every { rateLimitService.tryConsumeLogin(any()) } returns true
+            every { rateLimitService.tryConsumeRegister(any()) } returns true
+            every { jwtUtil.createToken(any(), any(), any(), any()) } returns "access"
+            every { jwtUtil.addTokenCookie(httpResponse, any()) } just Runs
+            every { jwtUtil.addRefreshCookie(httpResponse, any()) } just Runs
+            every { authService.createRefreshToken(user) } returns
+                RefreshToken(userId = user.id, token = "new", expiresAt = Instant.now().plusSeconds(60))
+            every { authService.deleteRefreshToken("old") } just Runs
+        }
+
+        @Test
+        fun `login ends it once the new session exists`() {
+            every { authService.login("test@test.com", "password123") } returns user
+
+            controller.login(LoginRequest("test@test.com", "password123"), httpRequest, httpResponse)
+
+            verifyOrder {
+                authService.createRefreshToken(user)
+                authService.deleteRefreshToken("old")
+                jwtUtil.addRefreshCookie(httpResponse, "new")
+            }
+        }
+
+        @Test
+        fun `register ends it once the new session exists`() {
+            every { authService.register("test@test.com", "password123") } returns user
+
+            controller.register(RegisterRequest("test@test.com", "password123"), httpRequest, httpResponse)
+
+            verifyOrder {
+                authService.createRefreshToken(user)
+                authService.deleteRefreshToken("old")
+            }
+        }
+
+        @Test
+        fun `refused credentials leave it alone`() {
+            every { authService.login(any(), any()) } throws UnauthorizedException("Invalid email or password")
+
+            assertThatThrownBy {
+                controller.login(LoginRequest("test@test.com", "wrong"), httpRequest, httpResponse)
+            }.isInstanceOf(UnauthorizedException::class.java)
+            verify(exactly = 0) { authService.deleteRefreshToken(any()) }
         }
     }
 

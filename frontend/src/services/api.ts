@@ -96,7 +96,7 @@ function timeZoneQuery(): string {
 export const api = {
   // Auth
   async register(email: string, password: string): Promise<AuthResponse> {
-    const res = await authedFetch('/auth/register', {
+    const res = await authedFetchOnce('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     })
@@ -104,7 +104,7 @@ export const api = {
   },
 
   async login(email: string, password: string): Promise<AuthResponse> {
-    const res = await authedFetch('/auth/login', {
+    const res = await authedFetchOnce('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     })

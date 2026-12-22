@@ -140,13 +140,40 @@ describe('apiFetch', () => {
     expect(ended).not.toHaveBeenCalled()
   })
 
+  // Makes one of the timeouts pass quickly.
+  const shorten = (timeout: number, to = 30) => {
+    const real = globalThis.setTimeout
+    return vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+      ((run: () => void, ms?: number) => real(run, ms === timeout ? to : ms)) as never
+    )
+  }
+
   it('gives the refresh a timeout', async () => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const timers = shorten(15_000)
+    server.use(http.post('/api/auth/refresh', () => delay('infinite')))
+    guard('get', '/api/thing')
+
+    expect((await apiFetch('/api/thing')).status).toBe(503)
+    expect(timers).toHaveBeenCalledWith(expect.any(Function), 15_000)
+    expect(ended).not.toHaveBeenCalled()
+  })
+
+  it('works without AbortSignal.timeout, and leaves no timer behind', async () => {
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => { throw new TypeError('not a function') })
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const cleared = vi.spyOn(globalThis, 'clearTimeout')
+    refreshStatus = 401
+    signedInElsewhere = true
+    server.use(http.post('/api/auth/logout', () => HttpResponse.json({})))
     guard('get', '/api/thing')
 
     await apiFetch('/api/thing')
+    await apiFetch('/api/auth/logout', { method: 'POST' })
 
-    expect(timeout).toHaveBeenCalledWith(15_000)
+    const limits = timers.mock.calls.flatMap(([, ms], i) =>
+      ms === 15_000 || ms === 20_000 ? [timers.mock.results[i].value] : [])
+    expect(limits).toHaveLength(3)
+    limits.forEach((timer) => expect(cleared).toHaveBeenCalledWith(timer))
   })
 
   it('treats the login as renewed if /me says it is still valid', async () => {
@@ -227,22 +254,95 @@ describe('apiFetch', () => {
     expect(ended).not.toHaveBeenCalled()
   })
 
-  it.each(['/api/auth/login', '/api/auth/logout', '/api/account/password'])(
-    'gives up on a stalled %s and frees the turn',
-    async (path) => {
-      const realTimeout = AbortSignal.timeout.bind(AbortSignal)
-      const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => realTimeout(ms === 20_000 ? 30 : ms))
-      server.use(http.all(path, () => delay('infinite')))
-      guard('get', '/api/thing')
+  const unreached = 'Could not reach the server. Please try again.'
+  const unconfirmed = 'The server took too long to answer. Reload the page to check whether the change was made.'
 
-      const [stalled, other] = await Promise.all([apiFetch(path, { method: 'POST' }), apiFetch('/api/thing')])
+  it.each([
+    ['/api/auth/login', unreached],
+    ['/api/auth/register', unreached],
+    ['/api/auth/logout', unreached],
+    ['/api/auth/reset-password', unconfirmed],
+    ['/api/account/password', unconfirmed],
+    ['/api/account/delete', unconfirmed],
+  ])('gives up on a stalled %s and frees the turn', async (path, message) => {
+    const timers = shorten(20_000)
+    server.use(http.all(path, () => delay('infinite')))
+    guard('get', '/api/thing')
 
-      expect(timeout).toHaveBeenCalledWith(20_000)
-      expect(stalled.status).toBe(503)
-      expect(await stalled.json()).toEqual({ error: 'offline', message: 'Could not reach the server. Please try again.' })
-      expect(other.status).toBe(200)
-    }
-  )
+    const [stalled, other] = await Promise.all([apiFetch(path, { method: 'POST' }), apiFetch('/api/thing')])
+
+    expect(timers).toHaveBeenCalledWith(expect.any(Function), 20_000)
+    expect(stalled.status).toBe(503)
+    expect(await stalled.json()).toEqual({ error: 'offline', message })
+    expect(other.status).toBe(200)
+  })
+
+  it.each([
+    ['login', () => api.login('a@b.com', 'password123')],
+    ['register', () => api.register('a@b.com', 'password123')],
+  ])('sends a %s only once, even when it times out', async (name, signIn) => {
+    shorten(20_000)
+    server.use(http.post(`/api/auth/${name}`, async () => {
+      calls.push(name)
+      await delay('infinite')
+    }))
+
+    await expect(signIn()).rejects.toMatchObject({ status: 503 })
+    expect(count(name)).toBe(1)
+  })
+
+  it.each([
+    ['login', () => api.login('a@b.com', 'password123')],
+    ['register', () => api.register('a@b.com', 'password123')],
+    ['logout', () => api.logout()],
+  ])('does not repeat a request after a %s made while it was out', async (name, change) => {
+    server.use(http.post(`/api/auth/${name}`, () => HttpResponse.json({})))
+    let answer!: () => void
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    server.use(http.put('/api/thing', async () => {
+      calls.push('/api/thing')
+      await held
+      return unauthorized()
+    }))
+
+    const request = apiFetch('/api/thing', { method: 'PUT' })
+    await change()
+    answer()
+
+    expect((await request).status).toBe(401)
+    expect(count('/api/thing')).toBe(1)
+    expect(ended).not.toHaveBeenCalled()
+  })
+
+  it('does not repeat a change behind a login that was waiting for its turn', async () => {
+    let login: Promise<unknown> | undefined
+    server.use(
+      http.post('/api/auth/refresh', async () => {
+        calls.push('refresh')
+        login = api.login('a@b.com', 'password123')
+        await delay(10)
+        expired = false
+        return new HttpResponse(null)
+      }),
+      http.post('/api/auth/login', () => HttpResponse.json({}))
+    )
+    guard('put', '/api/account/password')
+
+    expect((await apiFetch('/api/account/password', { method: 'PUT' })).status).toBe(401)
+    await login
+    expect(count('/api/account/password')).toBe(1)
+    expect(ended).not.toHaveBeenCalled()
+  })
+
+  it('still repeats a request after a login that failed', async () => {
+    server.use(http.post('/api/auth/login', unauthorized))
+    guard('get', '/api/thing')
+
+    const request = apiFetch('/api/thing')
+    await expect(api.login('a@b.com', 'wrong-password')).rejects.toThrow()
+
+    expect((await request).status).toBe(200)
+  })
 
   it('is not blocked by a request that failed', async () => {
     server.use(http.post('/api/auth/logout', () => HttpResponse.error()))
@@ -287,7 +387,7 @@ describe('turns across tabs', () => {
     let last: Promise<unknown> = Promise.resolve()
     vi.stubGlobal('navigator', {
       locks: {
-        request: (name: string, task: () => Promise<unknown>) => {
+        request: (name: string, _options: LockOptions, task: () => Promise<unknown>) => {
           names.push(name)
           const result = last.then(task)
           last = result.catch(() => {})
@@ -301,6 +401,65 @@ describe('turns across tabs', () => {
     await expect(apiFetch('/api/auth/logout', { method: 'POST' })).rejects.toThrow(TypeError)
     expect((await apiFetch('/api/thing')).status).toBe(200)
     expect(names).toEqual(['nclex-session', 'nclex-session'])
+  })
+
+  // Another tab never lets go: the wait ends only when its signal aborts it.
+  const heldElsewhere = () => {
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, { signal }: LockOptions) => new Promise((_resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        }),
+      },
+    })
+    const real = globalThis.setTimeout
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+      ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 10 : ms)) as never
+    )
+  }
+
+  it('gives up waiting for the lock', async () => {
+    heldElsewhere()
+    guard('get', '/api/thing')
+
+    await expect(renewSession()).resolves.toBe('unreachable')
+    expect((await apiFetch('/api/thing')).status).toBe(503)
+    const change = await apiFetch('/api/account/delete', { method: 'POST' })
+    expect(change.status).toBe(503)
+    expect(await change.json()).toMatchObject({ message: 'Could not reach the server. Please try again.' })
+    expect(count('refresh')).toBe(0)
+    expect(ended).not.toHaveBeenCalled()
+  })
+
+  it('keeps a logout pending when the wait for the lock expires', async () => {
+    heldElsewhere()
+    setLogoutPending(true)
+
+    await expect(resendPendingLogout()).resolves.toBeUndefined()
+    expect(isLogoutPending()).toBe(true)
+  })
+
+  it('does not limit a task once it has the lock', async () => {
+    let signal!: AbortSignal
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, options: LockOptions, task: () => Promise<unknown>) => {
+          signal = options.signal!
+          return task()
+        },
+      },
+    })
+    const real = globalThis.setTimeout
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+      ((run: () => void, ms?: number) => real(run, ms === 30_000 ? 5 : ms)) as never
+    )
+    server.use(http.post('/api/auth/logout', async () => {
+      await delay(30)
+      return HttpResponse.json({})
+    }))
+
+    expect((await apiFetch('/api/auth/logout', { method: 'POST' })).status).toBe(200)
+    expect(signal.aborted).toBe(false)
   })
 })
 

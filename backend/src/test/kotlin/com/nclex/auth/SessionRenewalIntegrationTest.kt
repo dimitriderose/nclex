@@ -318,6 +318,30 @@ class SessionRenewalIntegrationTest {
     }
 
     @Test
+    fun `signing in ends the session the browser held before`() {
+        val first = register()
+        val other = register()
+        val successor = rotate(first.refresh)
+        val credentials = mapOf("email" to other.email, "password" to "password123")
+
+        post("/api/auth/login", credentials + ("password" to "wrong-password"), successor)
+            .andExpect { status { isUnauthorized() } }
+        assertThat(tokens(first.email)).contains(successor.value)
+
+        post("/api/auth/login", credentials, successor).andExpect { status { isOk() } }
+
+        refused(successor)
+        // Its predecessor, though in the grace period, leads nowhere.
+        refused(first.refresh)
+        // Only the replaced session ends.
+        rotate(other.refresh)
+
+        val newAccount = mapOf("email" to "${UUID.randomUUID()}@example.com", "password" to "password123")
+        post("/api/auth/register", newAccount, other.refresh).andExpect { status { isOk() } }
+        refused(other.refresh)
+    }
+
+    @Test
     fun `no session is started for a user who changed after the password check`() {
         val session = register()
         val checked = authService.login(session.email, "password123")
