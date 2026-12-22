@@ -21,5 +21,12 @@ data class RefreshToken(
     val expiresAt: Instant,
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now()
+    val createdAt: Instant = Instant.now(),
+
+    /** Token value of the successor, set on rotation. */
+    @Column(name = "replaced_by")
+    var replacedBy: String? = null,
+
+    @Column(name = "replaced_at")
+    var replacedAt: Instant? = null
 )

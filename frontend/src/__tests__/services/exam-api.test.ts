@@ -134,7 +134,10 @@ describe('exam-api', () => {
     })
 
     it('throws on error', async () => {
-      mockFetch.mockResolvedValue(mockErrorResponse(401))
+      // The login is over: the request and the refresh get 401, and /me says so.
+      mockFetch.mockImplementation(async (url: string) =>
+        url === '/api/auth/me' ? mockOkResponse({ authenticated: false }) : mockErrorResponse(401)
+      )
       await expect(examApi.getExamHistory()).rejects.toThrow('Request failed')
     })
   })

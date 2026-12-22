@@ -4,11 +4,12 @@
  */
 
 import type { ContentCache } from '../types';
+import { apiFetch } from './session';
 
 const BASE_URL = '/api';
 
 async function authedFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     ...options,
     credentials: 'include',
     headers: {

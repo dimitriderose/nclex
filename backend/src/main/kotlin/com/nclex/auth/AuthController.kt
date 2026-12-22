@@ -5,9 +5,9 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.resolveClientIp
 import com.nclex.email.AccountEmails
-import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.UnauthorizedException
+import com.nclex.model.User
 import com.nclex.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -75,11 +75,7 @@ class AuthController(
         }
 
         val user = authService.register(request.email, request.password)
-        val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
-        jwtUtil.addTokenCookie(response, token)
-
-        val refreshToken = authService.createRefreshToken(user.id)
-        jwtUtil.addRefreshCookie(response, refreshToken.token)
+        startSession(user, httpRequest, response)
 
         auditLogger.log("USER_REGISTERED", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
 
@@ -98,11 +94,7 @@ class AuthController(
         }
 
         val user = authService.login(request.email, request.password)
-        val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
-        jwtUtil.addTokenCookie(response, token)
-
-        val refreshToken = authService.createRefreshToken(user.id)
-        jwtUtil.addRefreshCookie(response, refreshToken.token)
+        startSession(user, httpRequest, response)
 
         auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
 
@@ -114,11 +106,7 @@ class AuthController(
         httpRequest: HttpServletRequest,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> {
-        // Delete refresh token from DB if present
-        val refreshCookie = httpRequest.cookies?.find { it.name == JwtUtil.REFRESH_COOKIE_NAME }
-        if (refreshCookie != null) {
-            authService.deleteRefreshToken(refreshCookie.value)
-        }
+        httpRequest.refreshToken()?.let { authService.deleteRefreshToken(it) }
 
         jwtUtil.clearTokenCookie(response)
         jwtUtil.clearRefreshCookie(response)
@@ -130,22 +118,15 @@ class AuthController(
         httpRequest: HttpServletRequest,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> {
-        val refreshCookie = httpRequest.cookies?.find { it.name == JwtUtil.REFRESH_COOKIE_NAME }
+        val refreshToken = httpRequest.refreshToken()
             ?: throw UnauthorizedException("No refresh token provided")
 
-        val newRefreshToken = authService.validateAndRotateRefreshToken(refreshCookie.value)
-
-        val user = userRepository.findById(newRefreshToken.userId)
-            .orElseThrow { UnauthorizedException("User not found") }
-
-        user.deletionScheduledAt?.let {
-            authService.deleteAllRefreshTokens(user.id)
-            throw AccountPendingDeletionException.scheduledFor(it)
-        }
+        val session = authService.validateAndRotateRefreshToken(refreshToken)
+        val user = session.user
 
         val accessToken = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
         jwtUtil.addTokenCookie(response, accessToken)
-        jwtUtil.addRefreshCookie(response, newRefreshToken.token)
+        jwtUtil.addRefreshCookie(response, session.refreshToken.token)
 
         return ResponseEntity.ok(AuthResponse("Token refreshed", user.email))
     }
@@ -195,7 +176,13 @@ class AuthController(
     @GetMapping("/me")
     fun me(httpRequest: HttpServletRequest): ResponseEntity<Map<String, Any?>> {
         val userId = httpRequest.getAttribute("userId") as? java.util.UUID
-            ?: return ResponseEntity.ok(mapOf("authenticated" to false))
+            ?: return ResponseEntity.ok(
+                mapOf(
+                    "authenticated" to false,
+                    // Tells the client whether calling /refresh could help.
+                    "renewable" to (httpRequest.refreshToken() != null)
+                )
+            )
         val email = httpRequest.getAttribute("userEmail") as? String
         val role = httpRequest.getAttribute("userRole") as? String
         return ResponseEntity.ok(
@@ -207,4 +194,17 @@ class AuthController(
             )
         )
     }
+
+    private fun startSession(user: User, httpRequest: HttpServletRequest, response: HttpServletResponse) {
+        // First, as it refuses if the account changed since it was read.
+        val refreshToken = authService.createRefreshToken(user)
+        // The session this browser held is replaced, so it must not stay valid.
+        httpRequest.refreshToken()?.let { authService.deleteRefreshToken(it) }
+        val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
+        jwtUtil.addTokenCookie(response, token)
+        jwtUtil.addRefreshCookie(response, refreshToken.token)
+    }
+
+    private fun HttpServletRequest.refreshToken(): String? =
+        cookies?.find { it.name == JwtUtil.REFRESH_COOKIE_NAME }?.value
 }

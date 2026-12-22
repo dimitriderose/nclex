@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useSpeechRecognition, speak, stopSpeaking } from '../hooks/useSpeechRecognition';
+import { apiFetch } from '../services/session';
 import './VoiceAssistant.css';
 
 interface VoiceAssistantProps {
@@ -31,7 +32,7 @@ export function VoiceAssistant({ isQuestionActive, onResponse }: VoiceAssistantP
     setIsProcessing(true);
 
     try {
-      const res = await fetch('/api/voice/ask', {
+      const res = await apiFetch('/api/voice/ask', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -42,6 +43,7 @@ export function VoiceAssistant({ isQuestionActive, onResponse }: VoiceAssistantP
         }),
       });
 
+      if (!res.ok) throw new Error('Request failed');
       const data = await res.json();
       const assistantMsg: Message = {
         role: 'assistant',
