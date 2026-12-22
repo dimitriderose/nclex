@@ -328,6 +328,24 @@ class AdminServiceTest {
         }
 
         @Test
+        fun `metadata with quotes, a comma and a newline stays in one quoted field`() {
+            val metadata = mapOf("stem" to "The client says \"no\", then leaves.\nWhat next?")
+            every { auditLogRepository.findAllFiltered(any(), any(), any(), any()) } returns
+                listOf(AuditLog(eventType = "QUESTION_REJECTED", metadata = metadata))
+
+            val rows = service.exportAuditLogCsv(null, null, null, null).trimEnd().lines()
+
+            assertThat(rows).hasSize(2)
+            val field = rows[1].substring(rows[1].indexOf(",\"") + 1)
+            assertThat(field).startsWith("\"").endsWith("\"")
+            val inner = field.drop(1).dropLast(1)
+            // Every quote is doubled, so none of them ends the field early.
+            assertThat(inner.replace("\"\"", "")).doesNotContain("\"")
+            val json = inner.replace("\"\"", "\"")
+            assertThat(com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map::class.java)).isEqualTo(metadata)
+        }
+
+        @Test
         fun `handles null fields in CSV`() {
             val log = AuditLog(
                 eventType = "TEST",

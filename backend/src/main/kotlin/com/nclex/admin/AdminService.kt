@@ -1,5 +1,6 @@
 package com.nclex.admin
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.repository.*
@@ -23,6 +24,7 @@ class AdminService(
     private val refreshTokenRepository: RefreshTokenRepository
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
+    private val mapper = ObjectMapper()
 
     // ── User Management ──────────────────────────────────────────────
 
@@ -153,7 +155,9 @@ class AdminService(
         val sb = StringBuilder()
         sb.appendLine("id,event_type,user_id,actor_id,ip_address,created_at,metadata")
         for (log in logs) {
-            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"${log.metadata}\"")
+            // Metadata can hold quotes and line breaks; JSON escapes the breaks, CSV doubles the quotes.
+            val metadata = mapper.writeValueAsString(log.metadata).replace("\"", "\"\"")
+            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"$metadata\"")
         }
         return sb.toString()
     }
