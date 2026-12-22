@@ -237,7 +237,7 @@ class AnnotationsControllerTest {
         }
 
         @Test
-        fun `re-bookmark after soft-delete un-deletes and keeps clientId`() {
+        fun `re-bookmark after soft-delete un-deletes and updates clientId`() {
             mockAuth()
             val newClientId = "new-client"
             val softDeleted = makeBookmark(
@@ -262,7 +262,7 @@ class AnnotationsControllerTest {
             val result = controller.syncBookmarks(body, request)
 
             assertThat(result.body!!.bookmarks[0].deletedAt).isNull()
-            assertThat(result.body!!.bookmarks[0].clientId).isEqualTo("old-client")
+            assertThat(result.body!!.bookmarks[0].clientId).isEqualTo(newClientId)
         }
 
         @Test
@@ -283,7 +283,7 @@ class AnnotationsControllerTest {
             controller.syncBookmarks(body, request)
 
             verify(exactly = 1) { bookmarkRepository.save(live) }
-            assertThat(live.clientId).isEqualTo("first-client")
+            assertThat(live.clientId).isEqualTo("second-client")
             assertThat(live.label).isEqualTo("Second")
         }
 

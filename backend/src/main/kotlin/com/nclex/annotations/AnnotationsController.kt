@@ -178,10 +178,11 @@ class AnnotationsController(
                         val page = item.page
                             ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "page required for new bookmark")
 
-                        // A page has one row, deleted or not. It keeps its clientId, which other devices hold.
+                        // A page has one row, deleted or not, so an unknown clientId takes it over.
                         bookmarkRepository.findByUserIdAndContentKeyAndPage(userId, contentKey, page)
                             ?: Bookmark(userId = userId, contentKey = contentKey, page = page, clientId = item.clientId, createdAt = now)
                     }
+                    bookmark.clientId = item.clientId
                     bookmark.label = item.label
                     bookmark.deletedAt = null // Fix 4: un-soft-delete if re-bookmarking
                     bookmark.updatedAt = now

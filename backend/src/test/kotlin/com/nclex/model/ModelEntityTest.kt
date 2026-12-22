@@ -496,10 +496,12 @@ class ModelEntityTest {
                 clientId = "client-1"
             )
             b.label = "Chapter 5"
+            b.clientId = "client-2"
             b.updatedAt = Instant.now()
             b.deletedAt = Instant.now()
 
             assertThat(b.label).isEqualTo("Chapter 5")
+            assertThat(b.clientId).isEqualTo("client-2")
             assertThat(b.deletedAt).isNotNull()
         }
     }

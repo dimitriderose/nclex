@@ -63,15 +63,15 @@ class BookmarkSyncTest {
     }
 
     @Test
-    fun `a page deleted and added again under a new id keeps its first id`() {
+    fun `a page deleted and added again under a new id takes the new id`() {
         val userId = newStudent()
         sync(userId, add("first"))
         sync(userId, remove("first"))
 
         val returned = sync(userId, add("second"))
 
-        assertThat(returned.single().clientId).isEqualTo("first")
-        assertOneLiveRow(userId, "first", "second")
+        assertThat(returned.single().clientId).isEqualTo("second")
+        assertOneLiveRow(userId, "second", "second")
     }
 
     @Test
@@ -81,8 +81,8 @@ class BookmarkSyncTest {
 
         val returned = sync(userId, add("laptop"))
 
-        assertThat(returned.single().clientId).isEqualTo("phone")
-        assertOneLiveRow(userId, "phone", "laptop")
+        assertThat(returned.single().clientId).isEqualTo("laptop")
+        assertOneLiveRow(userId, "laptop", "laptop")
     }
 
     @Test
@@ -91,8 +91,8 @@ class BookmarkSyncTest {
 
         val returned = sync(userId, add("phone"), add("laptop"))
 
-        assertThat(returned.single().clientId).isEqualTo("phone")
-        assertOneLiveRow(userId, "phone", "laptop")
+        assertThat(returned.single().clientId).isEqualTo("laptop")
+        assertOneLiveRow(userId, "laptop", "laptop")
     }
 
     @Test
@@ -102,6 +102,40 @@ class BookmarkSyncTest {
 
         sync(userId, remove("first"), add("second"))
 
-        assertOneLiveRow(userId, "first", "second")
+        assertOneLiveRow(userId, "second", "second")
+    }
+
+    @Test
+    fun `a bookmark added again under a new id can be deleted by that id`() {
+        val userId = newStudent()
+        sync(userId, add("first"))
+        sync(userId, remove("first"))
+        sync(userId, add("second"))
+
+        sync(userId, remove("second"))
+
+        assertThat(rows(userId).single()["deleted_at"]).isNotNull()
+    }
+
+    @Test
+    fun `a late delete under the old id leaves the bookmark added again`() {
+        val userId = newStudent()
+        sync(userId, add("first"))
+        sync(userId, remove("first"))
+        sync(userId, add("second"))
+
+        sync(userId, remove("first"))
+
+        assertOneLiveRow(userId, "second", "second")
+    }
+
+    @Test
+    fun `a delete of the old id after the new id in one batch deletes the page`() {
+        val userId = newStudent()
+        sync(userId, add("first"))
+
+        sync(userId, add("second"), remove("first"))
+
+        assertThat(rows(userId).single()["deleted_at"]).isNotNull()
     }
 }

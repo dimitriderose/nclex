@@ -5,11 +5,13 @@ import { useBookmarks } from '../../hooks/useBookmarks'
 
 const mockEnqueueBookmark = vi.fn()
 const mockFullSync = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [] })
+const mockQueuedUpserts = vi.fn(() => new Set<string>())
 
 vi.mock('../../services/annotation-sync', () => ({
   annotationSync: {
     enqueueBookmark: (...args: unknown[]) => mockEnqueueBookmark(...args),
     fullSync: (...args: unknown[]) => mockFullSync(...args),
+    queuedBookmarkUpserts: () => mockQueuedUpserts(),
   },
 }))
 
@@ -22,6 +24,7 @@ describe('useBookmarks', () => {
     localStorage.clear()
     mockEnqueueBookmark.mockReset()
     mockFullSync.mockReset().mockResolvedValue({ bookmarks: [], highlights: [] })
+    mockQueuedUpserts.mockReset().mockReturnValue(new Set())
   })
 
   it('initializes empty when no localStorage', () => {
@@ -159,10 +162,23 @@ describe('useBookmarks', () => {
     expect(ids).toEqual(['other'])
   })
 
-  it('merge: a server deletion keeps a later, unsent bookmark of its page', async () => {
+  it('merge: a server deletion removes a sent copy even if the device clock is ahead', async () => {
     const ids = await syncedIds(
-      [local('unsent', 5, '2026-02-01T00:00:00Z')],
+      [local('sent', 5, '2026-02-01T00:00:00Z')],
       { clientId: 'server', page: 5, deletedAt: '2026-01-01T00:00:00Z' },
+    )
+    expect(ids).toEqual([])
+  })
+
+  // The device clock is slow: the unsent bookmark looks older than what the server did before it
+  it.each([
+    ['live item', null],
+    ['deletion', '2026-01-01T00:00:00Z'],
+  ])('merge: a queued bookmark stays over a server %s of its page', async (_, deletedAt) => {
+    mockQueuedUpserts.mockReturnValue(new Set(['unsent']))
+    const ids = await syncedIds(
+      [local('unsent', 5, '2020-01-01T00:00:00Z')],
+      { clientId: 'server', page: 5, deletedAt },
     )
     expect(ids).toEqual(['unsent'])
   })

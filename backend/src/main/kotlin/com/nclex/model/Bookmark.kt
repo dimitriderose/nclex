@@ -24,7 +24,7 @@ data class Bookmark(
     var label: String? = null,
 
     @Column(name = "client_id", nullable = false)
-    val clientId: String,
+    var clientId: String,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

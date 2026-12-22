@@ -226,6 +226,12 @@ export const annotationSync = {
     }
   },
 
+  /** clientIds of the student's bookmarks still waiting to be sent. */
+  queuedBookmarkUpserts(student: string | null): Set<string> {
+    const queue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
+    return new Set(queue.filter((e) => e.action === 'upsert').map((e) => e.clientId))
+  },
+
   /**
    * Enqueue a highlight change (upsert or delete).
    */

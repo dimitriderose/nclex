@@ -56,6 +56,16 @@ describe('annotationSync', () => {
     })
   })
 
+  describe('queuedBookmarkUpserts', () => {
+    it("returns the given student's queued upserts, not deletes", () => {
+      annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 5 })
+      annotationSync.enqueueBookmark('delete', { clientId: 'b2', contentKey: 'book1', page: 6 })
+      setStudyDataUser('u2')
+      expect(annotationSync.queuedBookmarkUpserts('u1')).toEqual(new Set(['b1']))
+      expect(annotationSync.queuedBookmarkUpserts('u2')).toEqual(new Set())
+    })
+  })
+
   describe('enqueueHighlight', () => {
     it('writes to queue', () => {
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: '#ffeb3b' })
