@@ -12,9 +12,11 @@ import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
@@ -179,18 +181,31 @@ class QuestionGenerationController(
 
 }
 
-private const val DIFFICULTY_PATTERN = "easy|medium|hard"
-private const val DIFFICULTY_MESSAGE = "difficulty must be easy, medium or hard"
+// Also used by the NGN case request.
+internal const val DIFFICULTY_PATTERN = "easy|medium|hard"
+internal const val DIFFICULTY_MESSAGE = "difficulty must be easy, medium or hard"
+
+// The size of the topic column.
+internal const val TOPIC_MAX_LENGTH = 255
+internal const val TOPIC_LENGTH_MESSAGE = "topic must be at most $TOPIC_MAX_LENGTH characters"
+
+private const val QUESTION_TYPE_MESSAGE = "questionType must be one of mc, sata, dosage, pharmacology"
 
 data class GenerateRequest(
-    @field:NotBlank val topic: String,
+    @field:NotBlank
+    @field:Size(max = TOPIC_MAX_LENGTH, message = TOPIC_LENGTH_MESSAGE)
+    val topic: String,
     val questionType: String = "mc",
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium",
     // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
     val context: Map<String, Any>? = null
-)
+) {
+    @get:AssertTrue(message = QUESTION_TYPE_MESSAGE)
+    val isQuestionTypeKnown: Boolean
+        get() = questionType in QuestionGenerationService.QUESTION_TYPES
+}
 
 data class BatchGenerateRequest(
     @field:Size(min = 1, message = "At least one topic is required")
@@ -198,10 +213,21 @@ data class BatchGenerateRequest(
     @field:Min(1, message = "count must be >= 1")
     @field:Max(20, message = "count must be <= 20")
     val count: Int = 5,
+    @field:NotEmpty(message = "At least one questionType is required")
     val questionTypes: List<String> = listOf("mc"),
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium"
-)
+) {
+    // Checked here because Kotlin drops annotations on list elements by default.
+    // A JSON null can reach these lists despite their type.
+    @get:AssertTrue(message = "each topic must be non-blank and at most $TOPIC_MAX_LENGTH characters")
+    val isEveryTopicValid: Boolean
+        get() = topics.all { !it.isNullOrBlank() && it.length <= TOPIC_MAX_LENGTH }
+
+    @get:AssertTrue(message = QUESTION_TYPE_MESSAGE)
+    val isEveryQuestionTypeKnown: Boolean
+        get() = questionTypes.all { it in QuestionGenerationService.QUESTION_TYPES }
+}
 
 data class RecordAttemptRequest(
     val correct: Boolean,
