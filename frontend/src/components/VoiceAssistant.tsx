@@ -53,13 +53,11 @@ export function VoiceAssistant({ isQuestionActive, onResponse }: VoiceAssistantP
       onResponse?.(assistantMsg.content);
 
       // TTS
-      if (handsFree || true) {
-        setIsSpeaking(true);
-        speak(assistantMsg.content, () => {
-          setIsSpeaking(false);
-          if (handsFree) startListening();
-        });
-      }
+      setIsSpeaking(true);
+      speak(assistantMsg.content, () => {
+        setIsSpeaking(false);
+        if (handsFree) startListening();
+      });
     } catch {
       setMessages((prev) => [
         ...prev,

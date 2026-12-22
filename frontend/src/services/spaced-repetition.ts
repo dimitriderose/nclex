@@ -93,6 +93,14 @@ function sm2FromFlag(flag: FlaggedQuestion): SM2Data {
   };
 }
 
+/**
+ * Reads the clock after `sm2` is resolved: an unreviewed flag defaults to "due now", so
+ * comparing it with a timestamp taken earlier could make it look like it's in the future.
+ */
+function isDueNow(sm2: SM2Data): boolean {
+  return sm2.nextReviewDate <= new Date().toISOString();
+}
+
 // Persistence layer — localStorage remains an offline-first cache, but the backend's
 // durable flagged_questions SM-2 columns (V8 migration) are now the source of truth.
 // Reads prefer backend-hydrated state once a flag has real progress there; writes go to
@@ -253,12 +261,11 @@ export const spacedRepetitionService = {
    * otherwise — see resolveSM2Data.
    */
   getDueItems(flags: FlaggedQuestion[]): ReviewItem[] {
-    const now = new Date().toISOString();
     const items: ReviewItem[] = [];
 
     for (const flag of flags) {
       const sm2 = this.resolveSM2Data(flag);
-      const isDue = sm2.nextReviewDate <= now;
+      const isDue = isDueNow(sm2);
 
       items.push({
         flagId: flag.id,
@@ -283,10 +290,9 @@ export const spacedRepetitionService = {
    * Get count of items due today
    */
   getDueCount(flags: FlaggedQuestion[]): number {
-    const now = new Date().toISOString();
     return flags.filter((flag) => {
       const sm2 = this.resolveSM2Data(flag);
-      return sm2.nextReviewDate <= now;
+      return isDueNow(sm2);
     }).length;
   },
 

@@ -183,7 +183,7 @@ describe('App', () => {
     // Make contentSetup.needsSetup return true
     const { contentSetup } = await import('../../services/content-setup')
     vi.mocked(contentSetup.needsSetup).mockReturnValue(true)
-    vi.mocked(contentSetup.runFullSetup).mockImplementation((cb: any) => {
+    vi.mocked(contentSetup.runFullSetup).mockImplementation(async (cb: any) => {
       cb({ phase: 'phase1', loaded: 5, total: 10, message: 'Loading modules...' })
     })
 

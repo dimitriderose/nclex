@@ -139,7 +139,7 @@ describe('FlipbookContainer — navigateToElement and handleContentClick', () =>
     )
 
     // Mock offsetWidth on viewport so navigateToElement doesn't bail out
-    const viewport = container.querySelector('.flipbook-viewport') as HTMLElement
+    const viewport = container.querySelector('.flipbook-viewport') as HTMLDivElement
     Object.defineProperty(viewport, 'offsetWidth', { value: 1000, configurable: true })
     // React sets viewportRef.current to the rendered element
     viewportRef.current = viewport
@@ -163,7 +163,7 @@ describe('FlipbookContainer — navigateToElement and handleContentClick', () =>
       />
     )
 
-    const viewport = container.querySelector('.flipbook-viewport') as HTMLElement
+    const viewport = container.querySelector('.flipbook-viewport') as HTMLDivElement
     Object.defineProperty(viewport, 'offsetWidth', { value: 1000, configurable: true })
     viewportRef.current = viewport
 
@@ -186,7 +186,7 @@ describe('FlipbookContainer — navigateToElement and handleContentClick', () =>
       />
     )
 
-    const viewport = container.querySelector('.flipbook-viewport') as HTMLElement
+    const viewport = container.querySelector('.flipbook-viewport') as HTMLDivElement
     Object.defineProperty(viewport, 'offsetWidth', { value: 1000, configurable: true })
     viewportRef.current = viewport
 

@@ -197,7 +197,6 @@ describe('annotationSync — gap coverage', () => {
   describe('enqueue error handling', () => {
     it('handles localStorage quota exceeded for bookmarks', () => {
       // Make writeQueue fail
-      const origSetItem = localStorage.setItem
       vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
         throw new DOMException('quota exceeded')
       })

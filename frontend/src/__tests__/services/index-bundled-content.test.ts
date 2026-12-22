@@ -10,7 +10,7 @@ describe('indexBundledContent', () => {
     vi.resetModules()
 
     // Clear the SHA env var so integrity check is skipped
-    import.meta.env.VITE_BUNDLED_CONTENT_SHA256 = ''
+    vi.stubEnv('VITE_BUNDLED_CONTENT_SHA256', '')
 
     vi.doMock('../../services/indexeddb-store', () => ({
       indexedDBStore: { bulkPut: mockBulkPut },
@@ -143,7 +143,7 @@ describe('indexBundledContent', () => {
   })
 
   it('throws on SHA-256 mismatch when hash is configured', async () => {
-    import.meta.env.VITE_BUNDLED_CONTENT_SHA256 = 'expectedhashvalue'
+    vi.stubEnv('VITE_BUNDLED_CONTENT_SHA256', 'expectedhashvalue')
 
     const bundled = { openrn: {}, openstax: { ngn: {} } }
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer

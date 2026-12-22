@@ -12,9 +12,11 @@ export default defineConfig({
       reporter: ['text', 'html', 'lcov'],
       exclude: [
         'node_modules/**',
+        'dist/**',
         'src/test/**',
         'public/sw.js',
         'src/main.tsx',
+        'eslint.config.js',
         'vite.config.ts',
         'vitest.config.ts',
         'src/vite-env.d.ts',

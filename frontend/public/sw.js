@@ -1,4 +1,3 @@
-/* eslint-disable no-restricted-globals */
 // NCLEX Trainer Service Worker - Offline App Shell
 
 const CACHE_NAME = 'nclex-v1';
