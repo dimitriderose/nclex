@@ -1,0 +1,330 @@
+/**
+ * NGN question parsing and scoring.
+ *
+ * Question data comes from an LLM, so it is validated before it is shown.
+ * parseNGNQuestion returns null for a type we can't render or an answer key that
+ * doesn't match the choices; such a question must be left out of the score.
+ *
+ * Every keyed answer is worth one point, so the maximum comes from the answer
+ * key and not from the maxScore supplied with the question.
+ *  - One choice per slot (matrix multiple choice, cloze, trend): 0/1 per slot.
+ *  - Open-ended selection (matrix multiple response, highlight): +1 per correct
+ *    pick, -1 per incorrect pick, never below zero.
+ *  - Bow-tie: 0/1 for each condition and parameter linked to an indicated
+ *    action, -1 for each action linked that is not indicated, never below zero.
+ */
+import type { NGNCaseQuestion } from '../types/content';
+
+export interface MatrixQuestion {
+  kind: 'matrix';
+  multiple: boolean;
+  rows: string[];
+  columns: string[];
+  correct: Record<string, string[]>;
+}
+
+export interface ClozeQuestion {
+  kind: 'cloze';
+  text: string;
+  blanks: { id: string; options: string[]; correct: string }[];
+}
+
+export interface HighlightSegment {
+  id: string;
+  text: string;
+  correct: boolean;
+}
+
+export interface HighlightTextQuestion {
+  kind: 'highlight_text';
+  segments: HighlightSegment[];
+}
+
+export interface HighlightTableQuestion {
+  kind: 'highlight_table';
+  columns: string[];
+  rows: { label: string; cells: HighlightSegment[] }[];
+}
+
+export interface BowTieQuestion {
+  kind: 'bow_tie';
+  conditions: string[];
+  actions: string[];
+  parameters: string[];
+  links: Record<string, { conditions: string[]; parameters: string[] }>;
+}
+
+export interface TrendQuestion {
+  kind: 'trend';
+  question: string;
+  times: string[];
+  measures: { name: string; values: string[] }[];
+  options: string[];
+  correct: string;
+}
+
+export type ParsedNGNQuestion =
+  | MatrixQuestion
+  | ClozeQuestion
+  | HighlightTextQuestion
+  | HighlightTableQuestion
+  | BowTieQuestion
+  | TrendQuestion;
+
+/** The student's picks, by slot: matrix row, cloze blank, or one of the keys below. */
+export type NGNAnswers = Record<string, string[]>;
+
+export const HIGHLIGHT_SLOT = 'highlights';
+export const TREND_SLOT = 'trend';
+export const conditionSlot = (action: string) => `condition:${action}`;
+export const parameterSlot = (action: string) => `parameter:${action}`;
+
+export interface NGNScore {
+  score: number;
+  maxScore: number;
+}
+
+// ── Reading untrusted data ──────────────────────────────────────────
+
+function toText(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+}
+
+function toList(value: unknown): string[] {
+  const items = Array.isArray(value) ? value : [value];
+  return [...new Set(items.map(toText).filter(Boolean))];
+}
+
+function toRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The option a key entry refers to, ignoring case and spacing. */
+function findOption(options: string[], entry: string): string | undefined {
+  return options.find((option) => normalize(option) === normalize(entry));
+}
+
+/** Key entries as options, or null if any entry isn't one of the options. */
+function resolveAll(options: string[], entries: string[]): string[] | null {
+  const resolved = entries.map((entry) => findOption(options, entry));
+  return resolved.every((r): r is string => r !== undefined) ? [...new Set(resolved)] : null;
+}
+
+// ── Parsing ─────────────────────────────────────────────────────────
+
+function parseMatrix(data: Record<string, unknown>, multiple: boolean): MatrixQuestion | null {
+  const rows = toList(data.rows);
+  const columns = toList(data.columns);
+  const correct: Record<string, string[]> = {};
+
+  for (const [key, value] of Object.entries(toRecord(data.correctSelections))) {
+    const row = findOption(rows, key);
+    const picks = resolveAll(columns, toList(value));
+    if (!row || !picks) return null;
+    correct[row] = picks;
+  }
+
+  const counts = rows.map((row) => correct[row]?.length ?? 0);
+  // In a multiple-response matrix a row may have no correct column
+  const complete = multiple ? counts.some((n) => n > 0) : counts.every((n) => n === 1);
+  if (rows.length === 0 || columns.length < 2 || !complete) return null;
+  return { kind: 'matrix', multiple, rows, columns, correct };
+}
+
+function parseCloze(data: Record<string, unknown>): ClozeQuestion | null {
+  const blanks: ClozeQuestion['blanks'] = [];
+  for (const [id, value] of Object.entries(toRecord(data.blanks))) {
+    const blank = toRecord(value);
+    const options = toList(blank.options);
+    const correct = findOption(options, toText(blank.correct));
+    if (!correct || options.length < 2) return null;
+    blanks.push({ id, options, correct });
+  }
+  return blanks.length > 0 ? { kind: 'cloze', text: toText(data.text), blanks } : null;
+}
+
+/**
+ * Splits the passage into clauses the student can pick. Splitting on punctuation
+ * and line breaks, not on the correct phrases, avoids giving the answers away.
+ */
+function parseHighlightText(data: Record<string, unknown>): HighlightTextQuestion | null {
+  const text = toText(data.text).replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+  const lower = text.toLowerCase();
+  const phrases = toList(data.correctHighlights).map(normalize);
+  if (!text || phrases.length === 0) return null;
+
+  const spans: { start: number; end: number }[] = [];
+  for (const phrase of phrases) {
+    const start = lower.indexOf(phrase);
+    // A phrase that is missing or appears twice doesn't identify one answer
+    if (start === -1 || lower.indexOf(phrase, start + 1) !== -1) return null;
+    spans.push({ start, end: start + phrase.length });
+  }
+
+  const segments: HighlightSegment[] = [];
+  let segmentStart = 0;
+  const addSegment = (end: number) => {
+    const from = segmentStart;
+    segments.push({
+      id: String(segments.length),
+      text: text.slice(from, end).trim(),
+      correct: spans.some((s) => s.start < end && s.end > from),
+    });
+    segmentStart = end;
+  };
+  for (const match of text.matchAll(/[.,;!?] |\n/g)) {
+    const boundary = match.index + 1;
+    // Keep a correct phrase that contains punctuation in one piece
+    if (!spans.some((s) => s.start < boundary && s.end > boundary)) addSegment(boundary);
+  }
+  addSegment(text.length);
+
+  // With no wrong choice there is nothing to test
+  return segments.some((s) => !s.correct) ? { kind: 'highlight_text', segments } : null;
+}
+
+function parseHighlightTable(data: Record<string, unknown>): HighlightTableQuestion | null {
+  const phrases = toList(data.correctHighlights).map(normalize);
+  const rawRows = Array.isArray(data.rows) ? data.rows : [];
+  const rows = rawRows.filter(Array.isArray).map((row: unknown[], r) => ({
+    label: toText(row[0]),
+    cells: row.slice(1).map((cell, c) => ({
+      id: `${r}-${c}`,
+      text: toText(cell),
+      correct: phrases.includes(normalize(toText(cell))),
+    })),
+  }));
+
+  const cells = rows.flatMap((row) => row.cells);
+  const eachFoundOnce = phrases.every(
+    (phrase) => cells.filter((cell) => normalize(cell.text) === phrase).length === 1
+  );
+  if (phrases.length === 0 || !eachFoundOnce || cells.every((c) => c.correct)) return null;
+  const columns = Array.isArray(data.columns) ? data.columns.map(toText) : [];
+  return { kind: 'highlight_table', columns, rows };
+}
+
+function parseBowTie(data: Record<string, unknown>): BowTieQuestion | null {
+  const conditions = toList(data.conditions);
+  const actions = toList(data.actions);
+  const parameters = toList(data.parameters);
+  const links: BowTieQuestion['links'] = {};
+
+  for (const [key, value] of Object.entries(toRecord(data.correctLinks))) {
+    const action = findOption(actions, key);
+    const entries = toList(value);
+    const linkedConditions = entries.flatMap((e) => findOption(conditions, e) ?? []);
+    const linkedParameters = entries.flatMap((e) => findOption(parameters, e) ?? []);
+    const allKnown = entries.every((e) => findOption([...conditions, ...parameters], e));
+    if (!action || !allKnown || linkedConditions.length === 0 || linkedParameters.length === 0) {
+      return null;
+    }
+    links[action] = { conditions: linkedConditions, parameters: linkedParameters };
+  }
+
+  return Object.keys(links).length > 0
+    ? { kind: 'bow_tie', conditions, actions, parameters, links }
+    : null;
+}
+
+function parseTrend(data: Record<string, unknown>): TrendQuestion | null {
+  const options = toList(data.options);
+  const correct = findOption(options, toText(data.correct));
+  const points = (Array.isArray(data.timepoints) ? data.timepoints : []).map(toRecord);
+  if (!correct || options.length < 2 || points.length === 0) return null;
+
+  const readings = points.map((point) => toRecord(point.data));
+  const names = [...new Set(readings.flatMap((reading) => Object.keys(reading)))];
+  return {
+    kind: 'trend',
+    question: toText(data.question),
+    times: points.map((point) => toText(point.time)),
+    measures: names.map((name) => ({ name, values: readings.map((r) => toText(r[name])) })),
+    options,
+    correct,
+  };
+}
+
+/** Returns null if the question can't be shown and scored fairly. */
+export function parseNGNQuestion(question: NGNCaseQuestion): ParsedNGNQuestion | null {
+  const data = toRecord(question.data);
+  switch (question.type) {
+    case 'matrix_multiple_choice':
+      return parseMatrix(data, false);
+    case 'matrix_multiple_response':
+      return parseMatrix(data, true);
+    case 'cloze_drop_down':
+    case 'drop_down_cloze':
+      return parseCloze(data);
+    case 'highlight_text':
+      return parseHighlightText(data);
+    case 'highlight_table':
+      return parseHighlightTable(data);
+    case 'bow_tie':
+      return parseBowTie(data);
+    case 'trend':
+      return parseTrend(data);
+    default:
+      return null;
+  }
+}
+
+// ── Scoring ─────────────────────────────────────────────────────────
+
+/** +1 per correct pick, -1 per incorrect pick. Can be negative. */
+function plusMinus(picks: string[], correct: string[]): number {
+  return picks.reduce((sum, pick) => sum + (correct.includes(pick) ? 1 : -1), 0);
+}
+
+function scoreBowTie(question: BowTieQuestion, answers: NGNAnswers): NGNScore {
+  let score = 0;
+  for (const action of question.actions) {
+    const condition = answers[conditionSlot(action)]?.[0];
+    const parameter = answers[parameterSlot(action)]?.[0];
+    const link = question.links[action];
+    if (link) {
+      if (condition && link.conditions.includes(condition)) score++;
+      if (parameter && link.parameters.includes(parameter)) score++;
+    } else if (condition || parameter) {
+      score--;
+    }
+  }
+  return { score: Math.max(0, score), maxScore: Object.keys(question.links).length * 2 };
+}
+
+export function scoreNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswers): NGNScore {
+  switch (question.kind) {
+    case 'matrix': {
+      const { rows, correct, multiple } = question;
+      const score = rows.reduce((sum, row) => {
+        const points = plusMinus(answers[row] ?? [], correct[row] ?? []);
+        return sum + (multiple ? points : Math.max(0, points));
+      }, 0);
+      const maxScore = Object.values(correct).reduce((sum, picks) => sum + picks.length, 0);
+      return { score: Math.max(0, score), maxScore };
+    }
+    case 'cloze':
+      return {
+        score: question.blanks.filter((b) => answers[b.id]?.[0] === b.correct).length,
+        maxScore: question.blanks.length,
+      };
+    case 'highlight_text':
+    case 'highlight_table': {
+      const segments =
+        question.kind === 'highlight_text'
+          ? question.segments
+          : question.rows.flatMap((row) => row.cells);
+      const correct = segments.filter((s) => s.correct).map((s) => s.id);
+      const score = plusMinus(answers[HIGHLIGHT_SLOT] ?? [], correct);
+      return { score: Math.max(0, score), maxScore: correct.length };
+    }
+    case 'bow_tie':
+      return scoreBowTie(question, answers);
+    case 'trend':
+      return { score: answers[TREND_SLOT]?.[0] === question.correct ? 1 : 0, maxScore: 1 };
+  }
+}
