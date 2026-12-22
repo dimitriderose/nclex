@@ -36,7 +36,7 @@ class ClaudeProxyControllerTest {
             auditLogger = auditLogger,
             apiKey = "test-key",
             apiUrl = "https://api.anthropic.com/v1/messages",
-            model = "claude-sonnet-4-20250514",
+            model = "claude-sonnet-5-6",
             maxTokens = 4096
         )
     }
@@ -107,6 +107,26 @@ class ClaudeProxyControllerTest {
             assertThatThrownBy { controller.chat(request, httpRequest) }
                 .isInstanceOf(ValidationException::class.java)
                 .hasMessageContaining("Invalid message role: tool")
+        }
+    }
+
+    // ── trailing assistant message ──────────────────────────────────
+
+    @Nested
+    inner class TrailingAssistantMessage {
+
+        @Test
+        fun `conversation ending with an assistant message is rejected`() {
+            every { httpRequest.getAttribute("userId") } returns userId
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+
+            val request = ClaudeRequest(listOf(
+                ClaudeMessage("user", "hello"),
+                ClaudeMessage("assistant", "hi there")
+            ))
+            assertThatThrownBy { controller.chat(request, httpRequest) }
+                .isInstanceOf(ValidationException::class.java)
+                .hasMessageContaining("Last message must be from the user")
         }
     }
 
@@ -184,7 +204,7 @@ class ClaudeProxyControllerTest {
             val mockResponse = mapOf<String, Any>(
                 "id" to "msg_123",
                 "content" to listOf(mapOf("type" to "text", "text" to "Hello!")),
-                "model" to "claude-sonnet-4-20250514",
+                "model" to "claude-sonnet-5-6",
                 "role" to "assistant"
             )
 
@@ -220,7 +240,7 @@ class ClaudeProxyControllerTest {
                     any(),
                     any(),
                     match<Map<String, Any>> {
-                        it["messageCount"] == 1 && it["model"] == "claude-sonnet-4-20250514"
+                        it["messageCount"] == 1 && it["model"] == "claude-sonnet-5-6"
                     }
                 )
             }
@@ -252,6 +272,34 @@ class ClaudeProxyControllerTest {
             assertThatThrownBy { controller.chat(request, httpRequest) }
                 .isInstanceOf(ExternalServiceException::class.java)
                 .hasMessageContaining("Empty response from Claude API")
+        }
+
+        @Test
+        fun `a refused reply is an error, not a blank success`() {
+            every { httpRequest.getAttribute("userId") } returns userId
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+
+            val webClientField = ClaudeProxyController::class.java.getDeclaredField("webClient")
+            webClientField.isAccessible = true
+
+            val mockWebClient = mockk<WebClient>()
+            val mockRequestBodyUriSpec = mockk<WebClient.RequestBodyUriSpec>()
+            val mockRequestBodySpec = mockk<WebClient.RequestBodySpec>()
+            val mockResponseSpec = mockk<WebClient.ResponseSpec>()
+            val mockMono = mockk<Mono<Map<String, Any>>>()
+
+            every { mockWebClient.post() } returns mockRequestBodyUriSpec
+            every { mockRequestBodyUriSpec.bodyValue(any()) } returns mockRequestBodySpec
+            every { mockRequestBodySpec.retrieve() } returns mockResponseSpec
+            every { mockResponseSpec.bodyToMono(any<ParameterizedTypeReference<Map<String, Any>>>()) } returns mockMono
+            every { mockMono.block() } returns mapOf("stop_reason" to "refusal", "content" to emptyList<Any>())
+
+            webClientField.set(controller, mockWebClient)
+
+            val request = ClaudeRequest(listOf(ClaudeMessage("user", "hello")))
+            assertThatThrownBy { controller.chat(request, httpRequest) }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .hasMessageContaining("declined")
         }
 
         @Test
