@@ -3,6 +3,7 @@ package com.nclex.flags
 import com.nclex.audit.AuditLogger
 import com.nclex.config.extractUserId
 import com.nclex.exception.NotFoundException
+import com.nclex.exception.ValidationException
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
 import com.nclex.repository.FlaggedQuestionRepository
@@ -75,6 +76,7 @@ class FlaggedQuestionsController(
         request: HttpServletRequest
     ): ResponseEntity<FlaggedQuestion> {
         val userId = extractUserId(request)
+        refuseFlashcardCategory(body.category)
         val flag = flaggedQuestionRepository.save(
             FlaggedQuestion(
                 userId = userId,
@@ -104,6 +106,12 @@ class FlaggedQuestionsController(
             .filter { it.userId == userId }
             .orElseThrow { NotFoundException("Flagged question not found") }
 
+        body.category?.let {
+            refuseFlashcardCategory(it)
+            if (flag.category == FlagCategory.FLASHCARD) {
+                throw ValidationException("A flashcard's category cannot be changed")
+            }
+        }
         body.category?.let { flag.category = it }
         body.notes?.let { flag.notes = it }
         flag.updatedAt = Instant.now()
@@ -156,7 +164,7 @@ class FlaggedQuestionsController(
     ): ResponseEntity<Map<String, String>> {
         val userId = extractUserId(request)
         val deleted = flaggedQuestionRepository.deleteByIdAndUserId(id, userId)
-        if (deleted == 0L) {
+        if (deleted == 0) {
             throw NotFoundException("Flagged question not found")
         }
         auditLogger.log(
@@ -167,4 +175,10 @@ class FlaggedQuestionsController(
         return ResponseEntity.ok(mapOf("message" to "Deleted successfully"))
     }
 
+    // Flashcards have their own question shape and are only made by POST /api/flashcards.
+    private fun refuseFlashcardCategory(category: FlagCategory) {
+        if (category == FlagCategory.FLASHCARD) {
+            throw ValidationException("Flashcards can only be created from a rationale")
+        }
+    }
 }

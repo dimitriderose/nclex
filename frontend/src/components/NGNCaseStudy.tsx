@@ -18,6 +18,7 @@ import type {
   NGNAnswers,
   TrendQuestion,
 } from '../services/ngn-scoring';
+import { AddFlashcardButton } from './AddFlashcardButton';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 
@@ -89,6 +90,12 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
                 <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
               </div>
               <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
+              <AddFlashcardButton
+                topic={caseStudy.topic}
+                rationale={caseStudy.questions[i].rationale}
+                stem={caseStudy.questions[i].prompt}
+                source={caseStudy.source}
+              />
               <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
             </div>
           ))}

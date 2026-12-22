@@ -8,6 +8,7 @@ import type {
   QuestionReviewEntry,
 } from '../services/exam-api'
 import { NCJMM_STEPS } from '../types/content'
+import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
 
@@ -457,6 +458,7 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
       {!entry.correct && entry.rationale && (
         <div className="review-rationale">
           <strong>Rationale:</strong> {entry.rationale}
+          <AddFlashcardButton topic={entry.topic} rationale={entry.rationale} stem={entry.stem} />
         </div>
       )}
 

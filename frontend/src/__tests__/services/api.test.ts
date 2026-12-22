@@ -204,14 +204,53 @@ describe('api service', () => {
   // ── Flags ─────────────────────────────────────────────────────
 
   describe('getFlags', () => {
-    it('calls GET /api/flags without params', async () => {
+    it('returns the content of the page as an array', async () => {
       const result = await api.getFlags()
-      expect(Array.isArray(result)).toBe(true)
+      expect(result).toEqual([])
     })
 
-    it('calls GET /api/flags with category and topic', async () => {
+    it('fetches size=100 pages until the last one, keeping the filters', async () => {
+      const queries: string[] = []
+      server.use(http.get('/api/flags', ({ request }) => {
+        const params = new URL(request.url).searchParams
+        queries.push(params.toString())
+        const page = Number(params.get('page'))
+        return HttpResponse.json({ content: [{ id: `f${page}` }], totalPages: 3, last: page === 2 })
+      }))
+
       const result = await api.getFlags({ category: 'REVIEW', topic: 'pharma' })
-      expect(Array.isArray(result)).toBe(true)
+
+      expect(result.map((f) => f.id)).toEqual(['f0', 'f1', 'f2'])
+      expect(queries).toEqual([0, 1, 2].map((p) => `category=REVIEW&topic=pharma&size=100&page=${p}`))
+    })
+  })
+
+  describe('createFlashcard', () => {
+    const request = { topic: 'pharma', rationale: 'Because.', stem: 'Why?', source: 'Book' }
+
+    it.each([[201, true], [200, false]])('reports status %i as created=%s', async (status, created) => {
+      let body: unknown
+      let timeZone: string | null = null
+      server.use(http.post('/api/flashcards', async ({ request: req }) => {
+        body = await req.json()
+        timeZone = new URL(req.url).searchParams.get('timeZone')
+        return HttpResponse.json({ id: 'c1' }, { status })
+      }))
+
+      expect(await api.createFlashcard(request)).toEqual({ card: { id: 'c1' }, created })
+      expect(body).toEqual(request)
+      expect(timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    })
+
+    it('does not retry a server error', async () => {
+      let calls = 0
+      server.use(http.post('/api/flashcards', () => {
+        calls++
+        return HttpResponse.json({ message: 'Claude failed' }, { status: 502 })
+      }))
+
+      await expect(api.createFlashcard(request)).rejects.toThrow('Claude failed')
+      expect(calls).toBe(1)
     })
   })
 

@@ -181,13 +181,15 @@ class QuestionGenerationController(
             FlaggedQuestion(
                 userId = userId,
                 topic = question.topic,
-                question = mapOf(
-                    "stem" to question.stem,
-                    "options" to question.options,
-                    "rationale" to question.rationale,
-                    "type" to question.questionType,
-                    "difficulty" to question.difficulty
-                ),
+                question = buildMap {
+                    put("stem", question.stem)
+                    put("options", question.options)
+                    put("rationale", question.rationale)
+                    put("type", question.questionType)
+                    put("difficulty", question.difficulty)
+                    // Dosage questions can't be shown or scored in review without it.
+                    question.correctAnswer["calculation"]?.let { put("calculation", it) }
+                },
                 category = FlagCategory.WRONG,
                 questionId = question.id
             )

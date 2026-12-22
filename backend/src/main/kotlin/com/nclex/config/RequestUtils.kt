@@ -1,7 +1,9 @@
 package com.nclex.config
 
 import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.ValidationException
 import jakarta.servlet.http.HttpServletRequest
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -32,3 +34,7 @@ fun extractUserId(request: HttpServletRequest): UUID {
         else -> throw UnauthorizedException()
     }
 }
+
+/** Parses the client's IANA time zone (e.g. America/New_York). */
+fun parseZone(value: String): ZoneId =
+    runCatching { ZoneId.of(value) }.getOrElse { throw ValidationException("Unknown time zone") }

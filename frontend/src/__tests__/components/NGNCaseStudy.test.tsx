@@ -47,6 +47,12 @@ describe('NGNCaseStudyComponent', () => {
     onComplete = vi.fn()
   })
 
+  it('offers a flashcard for each rationale in the results summary', () => {
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onComplete={onComplete} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+  })
+
   it('renders title, scenario, and tabs', () => {
     const cs = makeCaseStudy()
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)

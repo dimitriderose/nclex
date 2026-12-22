@@ -16,7 +16,9 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "192.168.1.1"
@@ -42,7 +44,9 @@ class RateLimitServiceTest {
             registerCapacity = capacity,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "10.0.0.1"
@@ -68,7 +72,9 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = capacity,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val userId = "user-123"
@@ -93,7 +99,9 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeLogin("ip1")).isTrue()
@@ -111,7 +119,9 @@ class RateLimitServiceTest {
             registerCapacity = 1,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeRegister("ip1")).isTrue()
@@ -128,7 +138,9 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 1,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeClaude("user-a")).isTrue()
@@ -145,7 +157,9 @@ class RateLimitServiceTest {
             registerCapacity = 1,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "shared-ip"
@@ -154,5 +168,27 @@ class RateLimitServiceTest {
 
         // Register bucket is independent
         assertThat(service.tryConsumeRegister(ip)).isTrue()
+    }
+
+    @Test
+    fun `flashcard bucket is per user and separate from the claude bucket`() {
+        val service = RateLimitService(
+            loginCapacity = 10,
+            loginRefillMinutes = 60,
+            registerCapacity = 10,
+            registerRefillMinutes = 60,
+            claudeCapacity = 1,
+            claudeRefillMinutes = 60,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
+        )
+
+        assertThat(service.tryConsumeClaude("user-a")).isTrue()
+        assertThat(service.tryConsumeClaude("user-a")).isFalse()
+
+        assertThat(service.tryConsumeFlashcard("user-a")).isTrue()
+        assertThat(service.tryConsumeFlashcard("user-a")).isTrue()
+        assertThat(service.tryConsumeFlashcard("user-a")).isFalse()
+        assertThat(service.tryConsumeFlashcard("user-b")).isTrue()
     }
 }

@@ -573,6 +573,19 @@ describe('ExamSimulation', () => {
       expect(row.querySelector('.review-answer-comparison .review-answer-value.correct')).toHaveTextContent('B. Assess the patient')
     })
 
+    it('offers a flashcard under the rationale of a miss', async () => {
+      await finishExamWithReview([incorrectEntry])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+
+      await waitFor(() => {
+        expect(screen.getByText('Review Answers')).toBeInTheDocument()
+      })
+
+      expect(screen.getByText('Rationale:')).toBeInTheDocument()
+      expect(screen.getByText(new RegExp(incorrectEntry.rationale))).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+    })
+
     it('renders the rationale for an incorrect entry', async () => {
       await finishExamWithReview([incorrectEntry])
       fireEvent.click(screen.getByRole('button', { name: /review answers/i }))

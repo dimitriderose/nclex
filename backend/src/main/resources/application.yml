@@ -55,6 +55,9 @@ nclex:
     claude:
       capacity: 50
       refill-minutes: 60
+    flashcard:
+      capacity: 30
+      refill-minutes: 60
   content-cache:
     refresh-cron: ${CACHE_REFRESH_CRON:0 0 3 * * ?}  # 3 AM daily
     retry-max-attempts: 3
