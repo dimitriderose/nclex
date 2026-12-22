@@ -38,7 +38,7 @@ class ClaudeProxyController(
     private val auditLogger: AuditLogger,
     @Value("\${nclex.claude.api-key}") private val apiKey: String,
     @Value("\${nclex.claude.api-url}") private val apiUrl: String,
-    @Value("\${nclex.claude.model}") private val model: String,
+    @Value("\${nclex.claude.models.chat}") private val model: String,
     @Value("\${nclex.claude.max-tokens}") private val maxTokens: Int
 ) {
 
@@ -75,11 +75,17 @@ class ClaudeProxyController(
             }
         }
 
-        val apiPayload = mapOf(
-            "model" to model,
-            "max_tokens" to maxTokens,
-            "system" to SYSTEM_PROMPT,
-            "messages" to request.messages.map { mapOf("role" to it.role, "content" to it.content) }
+        // A trailing assistant turn is a prefill, which the API rejects with a 400
+        if (request.messages.lastOrNull()?.role != "user") {
+            throw ValidationException("Last message must be from the user")
+        }
+
+        val apiPayload = claudeRequestBody(
+            model = model,
+            maxTokens = maxTokens,
+            system = SYSTEM_PROMPT,
+            messages = request.messages.map { mapOf("role" to it.role, "content" to it.content) },
+            effort = "medium"
         )
 
         val response = try {
@@ -88,6 +94,7 @@ class ClaudeProxyController(
                 .retrieve()
                 .bodyToMono<Map<String, Any>>()
                 .block()
+                ?.also { claudeReplyText(it) } // throws on a refused, cut-off or empty reply
                 ?: throw ExternalServiceException("Empty response from Claude API")
         } catch (e: ExternalServiceException) {
             throw e

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.web.reactive.function.client.WebClient
 import reactor.core.publisher.Mono
+import java.time.Duration
 import java.time.Instant
 import java.util.Collections
 import java.util.UUID
@@ -251,6 +252,36 @@ class QuestionGenerationServiceTest {
         }
     }
 
+    // ── unusable replies ────────────────────────────────────────────
+
+    @Nested
+    inner class UnusableReply {
+
+        private fun assertThrowsOn(stopReason: String, message: String) {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaudeCall("")
+            every { responseSpec.bodyToMono(Map::class.java) } returns Mono.just(
+                mapOf(
+                    "stop_reason" to stopReason,
+                    "content" to listOf(mapOf("type" to "text", "text" to """{"stem": "Half a ques"""))
+                )
+            )
+
+            // Must throw: a returned placeholder would be saved to the shared bank
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+            }.isInstanceOf(ExternalServiceException::class.java)
+                .hasMessageContaining(message)
+        }
+
+        @Test
+        fun `truncated reply throws`() = assertThrowsOn("max_tokens", "cut off")
+
+        @Test
+        fun `refused reply throws`() = assertThrowsOn("refusal", "declined")
+    }
+
     // ── generateBatch ───────────────────────────────────────────────
 
     @Nested
@@ -464,6 +495,23 @@ class QuestionGenerationServiceTest {
                 serviceNoKey.generateQuestion("topic", "mc", "medium", null, null, "user1")
             }.isInstanceOf(ExternalServiceException::class.java)
                 .hasMessageContaining("API key not configured")
+        }
+    }
+
+    @Nested
+    inner class CallTimeout {
+
+        @Test
+        fun `the Claude call is bounded`() {
+            val reply: Mono<Map<*, *>> = mockk()
+            every { reply.block(Duration.ofSeconds(90)) } returns
+                mapOf("content" to listOf(mapOf("type" to "text", "text" to validationOk)))
+            mockClaudeCall("")
+            every { responseSpec.bodyToMono(Map::class.java) } returns reply
+
+            assertThat(service.validateNCJMMTag("stem", "take_action", "rationale").confidence).isEqualTo(0.9)
+
+            verify { reply.block(Duration.ofSeconds(90)) }
         }
     }
 

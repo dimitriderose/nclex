@@ -41,6 +41,21 @@ Add these environment variables in the Railway dashboard:
 
 **Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent.
 
+Optionally, choose which Claude models are used. Leave these unset to get the defaults:
+
+| Variable | Used for | Default |
+|----------|----------|---------|
+| `CLAUDE_MODEL_SONNET` | Shared default for questions, NGN case studies and voice | `claude-sonnet-5-6` |
+| `CLAUDE_MODEL_HAIKU` | Shared default for flashcards | `claude-haiku-5-5` |
+| `CLAUDE_MODEL` | Shared default for chat | `claude-sonnet-5-6` |
+| `CLAUDE_MODEL_QUESTIONS` | Question generation and validation | `CLAUDE_MODEL_SONNET` |
+| `CLAUDE_MODEL_NGN` | NGN case studies and safety check | `CLAUDE_MODEL_SONNET` |
+| `CLAUDE_MODEL_FLASHCARDS` | Flashcards | `CLAUDE_MODEL_HAIKU` |
+| `CLAUDE_MODEL_VOICE` | Voice assistant | `CLAUDE_MODEL_SONNET` |
+| `CLAUDE_MODEL_CHAT` | Chat | `CLAUDE_MODEL` |
+
+Any `CLAUDE_MODEL*` value already set on Railway overrides these defaults. `claude-sonnet-4-20250514` was retired on 2026-06-15, so remove or update variables that still name it.
+
 Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
 
 ### 4. Deploy the frontend
@@ -102,6 +117,6 @@ See `.env.example` for all available variables with descriptions.
 
 **Frontend shows blank page:** Make sure the backend is running and the nginx `proxy_pass` can reach it.
 
-**Claude API errors:** Verify your `CLAUDE_API_KEY` is valid and has sufficient credits.
+**Claude API errors:** Verify your `CLAUDE_API_KEY` is valid and has sufficient credits, and that no `CLAUDE_MODEL*` variable names a retired model (`claude-sonnet-4-20250514` was retired on 2026-06-15; a set variable overrides the default).
 
 **Database migrations fail:** Flyway runs automatically on startup. Check the backend logs for migration errors. You can manually run migrations by connecting to the database and checking the `flyway_schema_history` table.

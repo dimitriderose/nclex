@@ -2,6 +2,7 @@ package com.nclex.question
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.exception.ExternalServiceException
 import org.springframework.stereotype.Component
 import kotlin.math.abs
 import kotlin.math.min
@@ -36,6 +37,9 @@ class AnswerChecker {
 
         val reply = try {
             ask(SYSTEM_PROMPT, buildUserPrompt(question))
+        } catch (e: ExternalServiceException) {
+            // A refused, cut-off or empty reply: counts as an attempt so one row can't stall the bank job.
+            return unusable(e.message ?: e.javaClass.simpleName)
         } catch (e: Exception) {
             return AnswerCheckResult.Unavailable(e.message ?: e.javaClass.simpleName, replied = false)
         }

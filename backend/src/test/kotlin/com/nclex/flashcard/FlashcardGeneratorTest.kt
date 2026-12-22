@@ -43,7 +43,7 @@ class FlashcardGeneratorTest {
     }
 
     @Test
-    fun `parses a card and sends the stem and rationale in tags to the haiku model`() {
+    fun `parses a card and sends the stem and rationale in tags to the configured model`() {
         mockReply("""{"front": " Heparin antidote? ", "back": "Protamine sulfate"}""")
 
         val content = generator.generate("Protamine reverses heparin.", "Which antidote?")
@@ -51,7 +51,7 @@ class FlashcardGeneratorTest {
         assertThat(content).isEqualTo(FlashcardContent("Heparin antidote?", "Protamine sulfate"))
         val body = requestBody.captured as Map<*, *>
         assertThat(body["model"]).isEqualTo("test-model")
-        assertThat(body["max_tokens"]).isEqualTo(2048)
+        assertThat(body["max_tokens"]).isEqualTo(4096)
         assertThat(body["messages"].toString())
             .contains("<question_stem>\nWhich antidote?\n</question_stem>")
             .contains("<rationale>\nProtamine reverses heparin.\n</rationale>")
@@ -103,7 +103,8 @@ class FlashcardGeneratorTest {
             Mono.error(RuntimeException("500 from Claude")),
             Mono.empty(),
             Mono.just(mapOf("error" to "x")),
-            Mono.just(mapOf("content" to emptyList<Any>()))
+            Mono.just(mapOf("content" to emptyList<Any>())),
+            Mono.just(mapOf("stop_reason" to "refusal", "content" to emptyList<Any>()))
         ).forEach {
             mockResponse(it)
             assertFails()

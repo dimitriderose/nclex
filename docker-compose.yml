@@ -31,8 +31,17 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       CLAUDE_API_KEY: ${CLAUDE_API_KEY}
-      CLAUDE_MODEL_SONNET: ${CLAUDE_MODEL_SONNET:-claude-sonnet-4-20250514}
-      CLAUDE_MODEL_HAIKU: ${CLAUDE_MODEL_HAIKU:-claude-haiku-4-5-20251001}
+      # No values: an unset variable stays unset, so application.yml's default applies
+      CLAUDE_MODEL:
+      CLAUDE_MODEL_SONNET:
+      CLAUDE_MODEL_HAIKU:
+      CLAUDE_MODEL_QUESTIONS:
+      CLAUDE_MODEL_NGN:
+      CLAUDE_MODEL_FLASHCARDS:
+      CLAUDE_MODEL_VOICE:
+      CLAUDE_MODEL_CHAT:
+      ANSWER_CHECK_INTERVAL_MS:
+      ANSWER_CHECK_BATCH_SIZE:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       EMAIL_FROM: ${EMAIL_FROM:-}

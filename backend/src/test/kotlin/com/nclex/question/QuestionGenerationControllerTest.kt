@@ -39,7 +39,7 @@ class QuestionGenerationControllerTest {
         // "UPDATE" list (constructor wiring + bank-first assertions) — this stub only
         // restores compilation/non-throwing defaults, not full bank-first coverage.
         every {
-            questionBankService.getQuestions(any(), any(), any(), any(), any())
+            questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
         } returns emptyList()
     }
 
@@ -165,10 +165,10 @@ class QuestionGenerationControllerTest {
             // (was: stubbing service.generateBatch, which the controller never invokes now).
             mockAuth()
             every {
-                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1)
+                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any())
             } returns listOf(createQuestionResponse(topic = "Pharm"))
             every {
-                questionBankService.getQuestions("Cardio", "mc", "medium", userId, 1)
+                questionBankService.getQuestions("Cardio", "mc", "medium", userId, 1, any())
             } returns listOf(createQuestionResponse(topic = "Cardio"))
 
             val body = BatchGenerateRequest(topics = listOf("Pharm", "Cardio"), count = 2)
@@ -182,13 +182,31 @@ class QuestionGenerationControllerTest {
         fun `null difficulty defaults to medium`() {
             mockAuth()
             every {
-                questionBankService.getQuestions(any(), any(), eq("medium"), any(), any())
+                questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any())
             } returns emptyList()
 
             val body = BatchGenerateRequest(topics = listOf("t"), difficulty = null)
             controller.generateBatch(body, httpRequest)
 
-            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any()) }
+            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any()) }
+        }
+
+        @Test
+        fun `all groups share one generation deadline 60 seconds out`() {
+            mockAuth()
+            val deadlines = mutableListOf<java.time.Instant?>()
+            every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) } answers {
+                deadlines.add(arg(5))
+                emptyList()
+            }
+
+            val before = java.time.Instant.now()
+            controller.generateBatch(BatchGenerateRequest(topics = listOf("a", "b"), count = 2), httpRequest)
+            val after = java.time.Instant.now()
+
+            assertThat(deadlines).hasSize(2)
+            assertThat(deadlines.toSet()).hasSize(1)
+            assertThat(deadlines.first()).isBetween(before.plusSeconds(60), after.plusSeconds(60))
         }
     }
 

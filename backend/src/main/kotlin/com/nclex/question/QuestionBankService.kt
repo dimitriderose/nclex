@@ -55,13 +55,15 @@ class QuestionBankService(
      * Returns up to [count] questions for (topic, questionType, difficulty), bank-first.
      * May return fewer than [count] if generation of the shortfall fails for some items
      * (mirrors generateBatch's per-item error swallowing) — callers must handle a short list.
+     * No generation starts after [generateUntil]; bank rows are served regardless.
      */
     fun getQuestions(
         topic: String,
         questionType: String,
         difficulty: String,
         userId: UUID,
-        count: Int
+        count: Int,
+        generateUntil: Instant? = null
     ): List<GeneratedQuestionResponse> {
         val effectiveCount = count.coerceAtLeast(1)
         // ceil (not truncating toInt) so small/single-question requests aren't crushed to zero —
@@ -85,7 +87,7 @@ class QuestionBankService(
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall))
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, generateUntil))
         }
 
         return results
@@ -102,8 +104,10 @@ class QuestionBankService(
         questionType: String,
         difficulty: String,
         userId: UUID,
-        shortfall: Int
+        shortfall: Int,
+        generateUntil: Instant?
     ): List<GeneratedQuestionResponse> {
+        fun outOfTime() = generateUntil != null && Instant.now().isAfter(generateUntil)
         val generated = mutableListOf<GeneratedQuestionResponse>()
         // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
         // which would split a student's results between the two.
@@ -112,6 +116,7 @@ class QuestionBankService(
             .toMutableSet()
 
         for (i in 0 until shortfall) {
+            if (outOfTime()) break
             try {
                 fun generate() = questionGenerationService.generateQuestion(
                     topic = topic,
@@ -125,6 +130,7 @@ class QuestionBankService(
                 val response = try {
                     generate()
                 } catch (e: AnswerCheckFailedException) {
+                    if (outOfTime()) throw e
                     generate()
                 }
                 generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response))))

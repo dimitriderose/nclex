@@ -18,6 +18,7 @@ import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
+import java.time.Instant
 import java.util.UUID
 
 @RestController
@@ -75,6 +76,8 @@ class QuestionGenerationController(
         val userId = extractUserId(request)
         val difficulty = body.difficulty ?: "medium"
         val effectiveCount = body.count.coerceAtMost(20)
+        // nginx cuts the request at 120s, so stop starting questions well before then.
+        val generateUntil = Instant.now().plusSeconds(60)
 
         val questions = mutableListOf<GeneratedQuestionResponse>()
         var i = 0
@@ -97,7 +100,8 @@ class QuestionGenerationController(
                     questionType = qType,
                     difficulty = difficulty,
                     userId = userId,
-                    count = groupSize
+                    count = groupSize,
+                    generateUntil = generateUntil
                 )
             )
             i += groupSize

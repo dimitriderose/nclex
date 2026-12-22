@@ -1,5 +1,6 @@
 package com.nclex.question
 
+import com.nclex.exception.ExternalServiceException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -167,6 +168,13 @@ class AnswerCheckerTest {
             val result = checker.check(question()) { _, _ -> throw RuntimeException("429") }
 
             assertThat(result).isEqualTo(AnswerCheckResult.Unavailable("429", replied = false))
+        }
+
+        @Test
+        fun `a refused or cut-off reply counts as replied`() {
+            val result = checker.check(question()) { _, _ -> throw ExternalServiceException("declined") }
+
+            assertThat(result).isEqualTo(AnswerCheckResult.Unavailable("declined", replied = true))
         }
     }
 

@@ -45,10 +45,17 @@ nclex:
   claude:
     api-key: ${CLAUDE_API_KEY:}
     api-url: ${CLAUDE_API_URL:https://api.anthropic.com/v1/messages}
-    model: ${CLAUDE_MODEL:claude-sonnet-4-20250514}
-    model-sonnet: ${CLAUDE_MODEL_SONNET:claude-sonnet-4-20250514}
-    model-haiku: ${CLAUDE_MODEL_HAIKU:claude-haiku-4-5-20251001}
-    max-tokens: ${CLAUDE_MAX_TOKENS:4096}
+    model: ${CLAUDE_MODEL:claude-sonnet-5-6}
+    model-sonnet: ${CLAUDE_MODEL_SONNET:claude-sonnet-5-6}
+    model-haiku: ${CLAUDE_MODEL_HAIKU:claude-haiku-5-5}
+    # Per-task overrides; each falls back to one of the defaults above
+    models:
+      questions: ${CLAUDE_MODEL_QUESTIONS:${nclex.claude.model-sonnet}}
+      ngn: ${CLAUDE_MODEL_NGN:${nclex.claude.model-sonnet}}
+      flashcards: ${CLAUDE_MODEL_FLASHCARDS:${nclex.claude.model-haiku}}
+      voice: ${CLAUDE_MODEL_VOICE:${nclex.claude.model-sonnet}}
+      chat: ${CLAUDE_MODEL_CHAT:${nclex.claude.model}}
+    max-tokens: ${CLAUDE_MAX_TOKENS:16000}  # chat; includes thinking tokens
   rate-limit:
     login:
       capacity: 5

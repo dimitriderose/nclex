@@ -1,6 +1,8 @@
 package com.nclex.question
 
 import com.nclex.audit.AuditLogger
+import com.nclex.claude.claudeReplyText
+import com.nclex.claude.claudeRequestBody
 import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
@@ -10,6 +12,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -28,7 +31,7 @@ class QuestionGenerationService(
     private val answerChecker: AnswerChecker,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
-    @Value("\${nclex.claude.model-sonnet}") private val model: String
+    @Value("\${nclex.claude.models.questions}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -71,7 +74,7 @@ class QuestionGenerationService(
         val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty)
 
         // Step 1: Generate question with NCJMM tag
-        val rawResponse = callClaude(systemPrompt, userPrompt)
+        val rawResponse = callClaude(systemPrompt, userPrompt, "medium")
         val question = parseQuestionResponse(rawResponse, topic, questionType)
 
         answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
@@ -102,7 +105,7 @@ class QuestionGenerationService(
     }
 
     fun checkAnswer(question: GeneratedQuestionResponse): AnswerCheckResult =
-        answerChecker.check(question, ::callClaude)
+        answerChecker.check(question) { system, user -> callClaude(system, user, "medium") }
 
     private fun requirePassedAnswerCheck(question: GeneratedQuestionResponse, userId: String) {
         var result = checkAnswer(question)
@@ -178,7 +181,8 @@ class QuestionGenerationService(
         return try {
             val response = callClaude(
                 "You are an NCLEX NCJMM validation expert. Respond only with valid JSON.",
-                validationPrompt
+                validationPrompt,
+                "low"
             )
             parseValidationResponse(response)
         } catch (e: Exception) {
@@ -327,18 +331,17 @@ class QuestionGenerationService(
         """.trimIndent()
     }
 
-    private fun callClaude(systemPrompt: String, userPrompt: String): String {
+    private fun callClaude(systemPrompt: String, userPrompt: String, effort: String): String {
         if (apiKey.isBlank()) {
             throw ExternalServiceException("Claude API key not configured")
         }
 
-        val requestBody = mapOf(
-            "model" to model,
-            "max_tokens" to 2048,
-            "system" to systemPrompt,
-            "messages" to listOf(
-                mapOf("role" to "user", "content" to userPrompt)
-            )
+        val requestBody = claudeRequestBody(
+            model = model,
+            maxTokens = 16000,
+            system = systemPrompt,
+            messages = listOf(mapOf("role" to "user", "content" to userPrompt)),
+            effort = effort
         )
 
         val response = webClient.build()
@@ -350,14 +353,9 @@ class QuestionGenerationService(
             .bodyValue(requestBody)
             .retrieve()
             .bodyToMono(Map::class.java)
-            .block() ?: throw ExternalServiceException("Empty response from Claude API")
+            .block(Duration.ofSeconds(90)) ?: throw ExternalServiceException("Empty response from Claude API")
 
-        @Suppress("UNCHECKED_CAST")
-        val content = response["content"] as? List<Map<String, Any>>
-            ?: throw ExternalServiceException("Invalid response format")
-
-        return content.firstOrNull { it["type"] == "text" }?.get("text") as? String
-            ?: throw ExternalServiceException("No text content in response")
+        return claudeReplyText(response)
     }
 
     private fun parseQuestionResponse(json: String, topic: String, questionType: String): GeneratedQuestionResponse {

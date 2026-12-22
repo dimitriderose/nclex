@@ -4,6 +4,7 @@ import com.nclex.exception.ExternalServiceException
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
 import io.mockk.every
+import io.mockk.MockKMatcherScope
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
@@ -651,6 +652,63 @@ class QuestionBankServiceTest {
             @Suppress("UNCHECKED_CAST")
             val calculation = result["calculation"] as Map<String, Any>
             assertThat(calculation["tolerance"]).isEqualTo(0.5)
+        }
+    }
+
+    @Nested
+    inner class GenerationDeadline {
+
+        private fun MockKMatcherScope.generate() =
+            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+
+        private fun getQuestions(count: Int, millisFromNow: Long) = service.getQuestions(
+            "Pharmacology", "mc", "medium", userId, count, Instant.now().plusMillis(millisFromNow)
+        )
+
+        private fun stubInsert() {
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } answers { firstArg() }
+        }
+
+        @Test
+        fun `a passed deadline still serves bank rows but generates nothing`() {
+            val row = bankRow()
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any())
+            } returns listOf(row)
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            assertThat(getQuestions(3, -1).map { it.id }).containsExactly(row.id.toString())
+
+            verify(exactly = 0) { generate() }
+        }
+
+        @Test
+        fun `no further question is started once the deadline passes`() {
+            stubNoBankRows()
+            stubInsert()
+            every { generate() } answers {
+                Thread.sleep(600)
+                generatedResponse()
+            }
+
+            assertThat(getQuestions(3, 500)).hasSize(1)
+
+            verify(exactly = 1) { generate() }
+        }
+
+        @Test
+        fun `a rejected question is not replaced after the deadline`() {
+            stubNoBankRows()
+            every { generate() } answers {
+                Thread.sleep(600)
+                throw AnswerCheckFailedException()
+            }
+
+            assertThat(getQuestions(1, 500)).isEmpty()
+
+            verify(exactly = 1) { generate() }
         }
     }
 }

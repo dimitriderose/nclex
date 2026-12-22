@@ -1,5 +1,7 @@
 package com.nclex.voice
 
+import com.nclex.claude.claudeReplyText
+import com.nclex.claude.claudeRequestBody
 import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
@@ -20,7 +22,7 @@ class VoiceAssistantController(
     private val rateLimitService: RateLimitService,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
-    @Value("\${nclex.claude.model-sonnet}") private val model: String
+    @Value("\${nclex.claude.models.voice}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -89,7 +91,8 @@ class VoiceAssistantController(
             $context
         """.trimIndent()
 
-        val conversationMessages = body.conversationHistory.map {
+        // The API also accepts role "system" here, which would let a caller override the rules above
+        val conversationMessages = body.conversationHistory.filter { it["role"] in listOf("user", "assistant") }.map {
             mapOf("role" to it["role"], "content" to it["content"])
         }.toMutableList()
         conversationMessages.add(mapOf("role" to "user", "content" to body.question))
@@ -153,11 +156,13 @@ class VoiceAssistantController(
     private fun callClaude(systemPrompt: String, messages: List<Map<String, Any?>>): String {
         if (apiKey.isBlank()) throw ExternalServiceException("Claude API key not configured")
 
-        val requestBody = mapOf(
-            "model" to model,
-            "max_tokens" to 512,
-            "system" to systemPrompt,
-            "messages" to messages
+        // Low effort: a spoken reply has to be quick, and the prompt already limits its length
+        val requestBody = claudeRequestBody(
+            model = model,
+            maxTokens = 4096,
+            system = systemPrompt,
+            messages = messages,
+            effort = "low"
         )
 
         val response = webClient.build()
@@ -170,12 +175,7 @@ class VoiceAssistantController(
             .bodyToMono(Map::class.java)
             .block() ?: throw ExternalServiceException("Empty response")
 
-        @Suppress("UNCHECKED_CAST")
-        val content = response["content"] as? List<Map<String, Any>>
-            ?: throw ExternalServiceException("Invalid format")
-
-        return content.firstOrNull { it["type"] == "text" }?.get("text") as? String
-            ?: throw ExternalServiceException("No text")
+        return claudeReplyText(response)
     }
 }
 

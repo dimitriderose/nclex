@@ -22,10 +22,10 @@ const BANK_TOPICS = [
   'Health Promotion and Maintenance', 'Psychosocial Integrity',
 ];
 
-// generateBatch caps `count` at 20 server-side, so spreading BANK_SIZE across topics in
-// chunks (round-robin across BANK_TOPICS per request) keeps each request within that limit
-// while still reaching ~100 questions total.
-const POPULATE_BATCH_SIZE = 20;
+// The server writes a batch's new questions one after another, two Claude calls each, and nginx
+// gives up on a request after 120s. Small chunks (round-robin across BANK_TOPICS per request)
+// stay inside that while still reaching ~100 questions total.
+const POPULATE_BATCH_SIZE = 5;
 
 interface BankMeta {
   generatedAt: string;
@@ -121,7 +121,7 @@ export const offlineBank = {
    * via setBank(). Intended to run on session end when shouldRegenerateBank() is true
    * (see useOnlineStatus's session-end trigger).
    *
-   * Requests are chunked at POPULATE_BATCH_SIZE (the server-side generateBatch cap) and
+   * Requests are chunked at POPULATE_BATCH_SIZE and
    * round-robin across BANK_TOPICS so every category gets representation. Failures on
    * individual chunks are swallowed (best-effort) — a partially-filled bank from whatever
    * succeeded is still more useful offline than none, and shouldRegenerateBank() will
