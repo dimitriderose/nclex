@@ -8,16 +8,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockSyncBookmarks = vi.fn().mockResolvedValue({ bookmarks: [], serverTime: new Date().toISOString() })
 const mockSyncHighlights = vi.fn().mockResolvedValue({ highlights: [], serverTime: new Date().toISOString() })
-const mockGetBookmarks = vi.fn().mockResolvedValue([])
-const mockGetHighlights = vi.fn().mockResolvedValue([])
 const mockGetAnnotationChanges = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [], serverTime: new Date().toISOString() })
+
+const mockGetMe = vi.fn()
 
 vi.mock('../../services/api', () => ({
   api: {
+    getMe: (...args: unknown[]) => mockGetMe(...args),
     syncBookmarks: (...args: unknown[]) => mockSyncBookmarks(...args),
     syncHighlights: (...args: unknown[]) => mockSyncHighlights(...args),
-    getBookmarks: (...args: unknown[]) => mockGetBookmarks(...args),
-    getHighlights: (...args: unknown[]) => mockGetHighlights(...args),
     getAnnotationChanges: (...args: unknown[]) => mockGetAnnotationChanges(...args),
   },
 }))
@@ -27,11 +26,14 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 
 import { annotationSync } from '../../services/annotation-sync'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 describe('annotationSync — gap coverage', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.clearAllMocks()
+    mockGetMe.mockResolvedValue({ authenticated: true, userId: 'u1' })
+    setStudyDataUser('u1')
   })
 
   describe('pushChanges — highlight failures', () => {
@@ -51,7 +53,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].retries).toBe(1)
     })
@@ -65,12 +67,12 @@ describe('annotationSync — gap coverage', () => {
         retries: 5,
         timestamp: new Date().toISOString(),
       }
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify([entry]))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify([entry]))
       mockSyncHighlights.mockRejectedValueOnce(new Error('network'))
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -84,7 +86,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -97,14 +99,14 @@ describe('annotationSync — gap coverage', () => {
         retries: 0,
         timestamp: new Date().toISOString(),
       }))
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify(entries))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify(entries))
 
       await annotationSync.pushChanges()
 
       expect(mockSyncHighlights).toHaveBeenCalledTimes(2)
     })
 
-    it('updates lastSync with serverTime from highlight sync', async () => {
+    it('does not update lastSync from a highlight push', async () => {
       const serverTime = '2026-04-01T12:00:00Z'
       mockSyncHighlights.mockResolvedValueOnce({ highlights: [], serverTime })
 
@@ -116,20 +118,20 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBeNull()
     })
   })
 
   describe('pullChanges — edge cases', () => {
-    it('passes contentKey to getBookmarks and getHighlights on first sync', async () => {
-      await annotationSync.pullChanges('my-book')
+    it('keeps only the open book on first sync', async () => {
+      const item = { contentKey: 'my-book' }
+      mockGetAnnotationChanges.mockResolvedValueOnce({ bookmarks: [item, { contentKey: 'other' }], highlights: [] })
 
-      expect(mockGetBookmarks).toHaveBeenCalledWith('my-book')
-      expect(mockGetHighlights).toHaveBeenCalledWith('my-book')
+      expect(await annotationSync.pullChanges('my-book')).toEqual({ bookmarks: [item], highlights: [] })
     })
 
     it('returns null on pull failure', async () => {
-      mockGetBookmarks.mockRejectedValueOnce(new Error('network'))
+      mockGetAnnotationChanges.mockRejectedValueOnce(new Error('network'))
 
       const result = await annotationSync.pullChanges()
 
@@ -137,7 +139,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('returns server data with bookmarks and highlights', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       const mockData = {
         bookmarks: [{ id: 'b1' }],
         highlights: [{ id: 'h1' }],
@@ -154,7 +156,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('updates lastSync on pullChanges with since', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       const serverTime = '2026-04-01T13:00:00Z'
       mockGetAnnotationChanges.mockResolvedValueOnce({
         bookmarks: [],
@@ -164,7 +166,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pullChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(JSON.stringify({ '': serverTime }))
     })
   })
 

@@ -6,7 +6,8 @@
 import type { SM2Data, ReviewItem, GeneratedQuestion } from '../types/content';
 import type { FlaggedQuestion } from '../types';
 import { api } from './api';
-import { watchForStudyDataClear } from './user-study-data';
+import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
+import { isSignedInAs } from './sync-queue';
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
@@ -107,9 +108,9 @@ function isDueNow(sm2: SM2Data): boolean {
 // Reads prefer backend-hydrated state once a flag has real progress there; writes go to
 // both (cache immediately, sync through PATCH /api/flags/{id}/review).
 export const spacedRepetitionService = {
-  getAllSM2Data(): Record<string, SM2Data> {
+  getAllSM2Data(student = getStudyDataUser()): Record<string, SM2Data> {
     try {
-      const raw = localStorage.getItem(SM2_STORAGE_KEY);
+      const raw = localStorage.getItem(studyKey(SM2_STORAGE_KEY, student));
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
@@ -121,10 +122,10 @@ export const spacedRepetitionService = {
     return all[flagId] || createInitialSM2();
   },
 
-  saveSM2Data(flagId: string, data: SM2Data): void {
-    const all = this.getAllSM2Data();
+  saveSM2Data(flagId: string, data: SM2Data, student = getStudyDataUser()): void {
+    const all = this.getAllSM2Data(student);
     all[flagId] = data;
-    localStorage.setItem(SM2_STORAGE_KEY, JSON.stringify(all));
+    localStorage.setItem(studyKey(SM2_STORAGE_KEY, student), JSON.stringify(all));
   },
 
   /**
@@ -204,9 +205,10 @@ export const spacedRepetitionService = {
    * double-applied or corrupted by running this more than once.
    */
   async reconcileWithBackend(flags: FlaggedQuestion[]): Promise<void> {
-    if (localStorage.getItem(RECONCILED_KEY)) return;
+    const student = getStudyDataUser();
+    if (localStorage.getItem(studyKey(RECONCILED_KEY, student))) return;
 
-    const localEntries = this.getAllSM2Data();
+    const localEntries = this.getAllSM2Data(student);
     const flagsById = new Map(flags.map((f) => [f.id, f]));
     const claimed = new Set<string>();
     const pending: { flagId: string; sm2: SM2Data }[] = [];
@@ -238,14 +240,15 @@ export const spacedRepetitionService = {
 
     const cleared = watchForStudyDataClear();
     let allPushed = true;
+    if (student !== null && !(await isSignedInAs(student))) return;
     for (const { flagId, sm2 } of pending) {
-      if (cleared()) return;
+      if (cleared() || getStudyDataUser() !== student) return;
       try {
         await this.pushReviewState(flagId, sm2);
         if (cleared()) return;
         // Re-key the cache entry to the resolved flagId so future loads direct-match
         // without re-running content matching.
-        this.saveSM2Data(flagId, sm2);
+        this.saveSM2Data(flagId, sm2, student);
       } catch (e) {
         allPushed = false;
         console.warn(`Reconciliation: failed to push SM-2 state for flag ${flagId}:`, e);
@@ -260,7 +263,7 @@ export const spacedRepetitionService = {
     // entry as localStorage-only (it'd keep working locally, but never sync — quietly
     // defeating the "survives cache-clear/device-switch" goal of this cutover).
     if (allPushed && !cleared()) {
-      localStorage.setItem(RECONCILED_KEY, new Date().toISOString());
+      localStorage.setItem(studyKey(RECONCILED_KEY, student), new Date().toISOString());
     }
   },
 
@@ -316,7 +319,7 @@ export const spacedRepetitionService = {
    * Clear all SM2 data
    */
   clearAll(): void {
-    localStorage.removeItem(SM2_STORAGE_KEY);
-    localStorage.removeItem(RECONCILED_KEY);
+    localStorage.removeItem(studyKey(SM2_STORAGE_KEY));
+    localStorage.removeItem(studyKey(RECONCILED_KEY));
   },
 };

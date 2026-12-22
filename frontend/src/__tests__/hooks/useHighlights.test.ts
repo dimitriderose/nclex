@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import { setStudyDataUser } from '../../services/user-study-data'
 import { useHighlights, resolveXPath } from '../../hooks/useHighlights'
 
 const mockEnqueueHighlight = vi.fn()
@@ -298,5 +299,37 @@ describe('useHighlights hook', () => {
     act(() => result.current.removeHighlight('nonexistent'))
     // Should not throw, and enqueueHighlight should not be called for delete of non-existing
     expect(mockEnqueueHighlight).not.toHaveBeenCalledWith('delete', expect.any(Object))
+  })
+})
+
+describe('useHighlights with several students', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mockFullSync.mockReset().mockResolvedValue({ bookmarks: [], highlights: [] })
+  })
+
+  afterEach(() => setStudyDataUser(null))
+
+  it("does not show one student's highlights to another", () => {
+    setStudyDataUser('u1')
+    localStorage.setItem('reader-highlights-book:user:u1', JSON.stringify([{ clientId: 'a1', color: 'yellow', text: 't', note: '', startXpath: '', startOffset: 0, endXpath: '', endOffset: 1, createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z', deletedAt: null }]))
+    expect(renderHook(() => useHighlights('book')).result.current.highlights).toHaveLength(1)
+
+    setStudyDataUser('u2')
+    expect(renderHook(() => useHighlights('book')).result.current.highlights).toEqual([])
+  })
+
+  it('saves what a sync returns for the student who started it', async () => {
+    let answer!: (result: unknown) => void
+    mockFullSync.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    setStudyDataUser('u1')
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    renderHook(() => useHighlights('book'))
+
+    setStudyDataUser('u2')
+    await act(async () => { answer({ bookmarks: [], highlights: [{ clientId: 'a1', color: 'yellow', text: 't', note: '', startXpath: '', startOffset: 0, endXpath: '', endOffset: 1, createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z', deletedAt: null }] }) })
+
+    expect(localStorage.getItem('reader-highlights-book:user:u1')).toContain('a1')
+    expect(localStorage.getItem('reader-highlights-book:user:u2')).toBeNull()
   })
 })

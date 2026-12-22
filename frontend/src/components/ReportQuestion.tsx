@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../services/api';
 import { syncQueue } from '../services/sync-queue';
+import { getStudyDataUser } from '../services/user-study-data';
 import './ReportQuestion.css';
 
 const REASONS = [
@@ -54,6 +55,7 @@ export function ReportQuestion({ topic, questionData }: ReportQuestionProps) {
     inFlight.current = true;
     setSending(true);
     setError('');
+    const student = getStudyDataUser();
 
     const report = {
       questionTopic: topic,
@@ -75,7 +77,7 @@ export function ReportQuestion({ topic, questionData }: ReportQuestionProps) {
           if (navigator.onLine && !unreachable) throw err;
         }
       }
-      syncQueue.enqueue('report_create', report);
+      syncQueue.enqueue('report_create', report, student);
       dialogRef.current?.close();
       setConfirmation(QUEUED);
     } catch (err) {
