@@ -338,4 +338,32 @@ describe('api service', () => {
       expect(result).toHaveProperty('serverTime')
     })
   })
+
+  // ── Question reports ──────────────────────────────────────────
+
+  describe('submitReport', () => {
+    it('calls POST /api/reports with the report', async () => {
+      const data = { questionTopic: 'pharm', questionData: { stem: 'Q1' }, reportReason: 'Other', userNotes: 'see line 5' }
+      let body: unknown
+      server.use(
+        http.post('/api/reports', async ({ request }) => {
+          body = await request.json()
+          return HttpResponse.json({ id: 'r1' })
+        })
+      )
+
+      await expect(api.submitReport(data)).resolves.toEqual({ id: 'r1' })
+      expect(body).toEqual(data)
+    })
+
+    it('rejects with the server message without redirecting on 403', async () => {
+      server.use(
+        http.post('/api/reports', () => HttpResponse.json({ message: 'Forbidden' }, { status: 403 }))
+      )
+
+      await expect(
+        api.submitReport({ questionTopic: 'pharm', questionData: { stem: 'Q1' }, reportReason: 'Other' })
+      ).rejects.toThrow('Forbidden')
+    })
+  })
 })

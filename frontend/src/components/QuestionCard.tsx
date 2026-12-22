@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GeneratedQuestion, NCJMMStep } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
+import { ReportQuestion } from './ReportQuestion';
 
 interface QuestionCardProps {
   question: GeneratedQuestion;
@@ -185,6 +186,8 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
           </span>
         </div>
       )}
+
+      <ReportQuestion topic={question.topic} questionData={{ ...question }} />
     </div>
   );
 }

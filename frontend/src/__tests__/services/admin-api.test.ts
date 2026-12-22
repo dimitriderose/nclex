@@ -259,23 +259,4 @@ describe('admin-api', () => {
     })
   })
 
-  // ---- submitReport ----
-  describe('submitReport', () => {
-    it('sends POST to /reports endpoint', async () => {
-      const data = { questionTopic: 'pharm', questionData: { stem: 'Q1' }, reportReason: 'wrong answer' }
-      mockFetch.mockResolvedValue(mockOkResponse({ id: 'r1' }))
-      await adminApi.submitReport(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/reports', expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify(data),
-      }))
-    })
-
-    it('sends POST with optional userNotes', async () => {
-      const data = { questionTopic: 'pharm', questionData: {}, reportReason: 'error', userNotes: 'see line 5' }
-      mockFetch.mockResolvedValue(mockOkResponse({ id: 'r2' }))
-      const result = await adminApi.submitReport(data)
-      expect(result).toEqual({ id: 'r2' })
-    })
-  })
 })

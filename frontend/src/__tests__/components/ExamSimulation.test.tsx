@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ExamSimulation } from '../../components/ExamSimulation'
+import { api } from '../../services/api'
 
 // Mock CSS import
 vi.mock('../../components/ExamSimulation.css', () => ({}))
@@ -61,6 +62,15 @@ describe('ExamSimulation', () => {
     expect(screen.getByText(/75–145/)).toBeInTheDocument()
     expect(screen.getByText(/5 hours/)).toBeInTheDocument()
     expect(screen.getByText(/Adaptive/)).toBeInTheDocument()
+  })
+
+  it('has no report button during the timed exam', async () => {
+    mockStartExam.mockResolvedValue(mockExamStart)
+    render(<ExamSimulation />)
+    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+
+    await screen.findByText(mockExamStart.currentQuestion.stem)
+    expect(screen.queryByRole('button', { name: 'Report question' })).not.toBeInTheDocument()
   })
 
   it('renders Begin Exam button', () => {
@@ -643,6 +653,31 @@ describe('ExamSimulation', () => {
       const row = yourAnswerLabel.closest('.review-answer-row') as HTMLElement
       expect(row.querySelector('.review-badge-topic')).toBeNull()
       expect(row.querySelector('.review-badge-ncjmm')).toBeNull()
+    })
+
+    it('offers a report button that sends the question without the student answer', async () => {
+      const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
+      await finishExamWithReview([incorrectEntry])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Report question' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
+
+      expect(await screen.findByRole('status')).toBeInTheDocument()
+      const { questionId, stem, options, correctAnswer, rationale, topic, ncjmmStep } = incorrectEntry
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+        questionTopic: topic,
+        questionData: { id: questionId, stem, options, correctAnswer, rationale, topic, ncjmmStep },
+      }))
+      submit.mockRestore()
+    })
+
+    it('has no report button for an entry without a stem', async () => {
+      await finishExamWithReview([degradedEntry])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+
+      await screen.findByText('Question 1')
+      expect(screen.queryByRole('button', { name: 'Report question' })).not.toBeInTheDocument()
     })
 
     it('navigates back to results via "Back to Results"', async () => {
