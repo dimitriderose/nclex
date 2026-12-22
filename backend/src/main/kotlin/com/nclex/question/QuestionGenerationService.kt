@@ -5,12 +5,19 @@ import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.repository.ContentCacheRepository
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+
+/** The question's marked answer didn't hold up, so it must not be served or saved. */
+class AnswerCheckFailedException :
+    ExternalServiceException("The generated question did not pass its answer check. Please try again.")
 
 @Service
 class QuestionGenerationService(
@@ -18,11 +25,22 @@ class QuestionGenerationService(
     private val contentCacheRepository: ContentCacheRepository,
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
+    private val answerChecker: AnswerChecker,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.model-sonnet}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
+
+    // Its own pool: these threads block on Claude, which would starve the common pool.
+    private val checkExecutor = Executors.newCachedThreadPool { task ->
+        Thread(task, "question-check").apply { isDaemon = true }
+    }
+
+    @PreDestroy
+    fun shutdownCheckExecutor() {
+        checkExecutor.shutdown()
+    }
 
     companion object {
         val NCJMM_STEPS = listOf(
@@ -56,8 +74,15 @@ class QuestionGenerationService(
         val rawResponse = callClaude(systemPrompt, userPrompt)
         val question = parseQuestionResponse(rawResponse, topic, questionType)
 
-        // Step 2: Validate NCJMM tag
-        val validation = validateNCJMMTag(question.stem, question.ncjmmStep, question.rationale)
+        answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
+
+        // Step 2: Validate NCJMM tag and check the answer, side by side so the student waits once
+        val tagValidation = CompletableFuture.supplyAsync(
+            { validateNCJMMTag(question.stem, question.ncjmmStep, question.rationale) },
+            checkExecutor
+        )
+        requirePassedAnswerCheck(question, userId)
+        val validation = tagValidation.join()
 
         auditLogger.log(
             eventType = "QUESTION_GENERATED",
@@ -74,6 +99,32 @@ class QuestionGenerationService(
                 ncjmmValidated = true
             )
         }
+    }
+
+    fun checkAnswer(question: GeneratedQuestionResponse): AnswerCheckResult =
+        answerChecker.check(question, ::callClaude)
+
+    private fun requirePassedAnswerCheck(question: GeneratedQuestionResponse, userId: String) {
+        var result = checkAnswer(question)
+        if (result is AnswerCheckResult.Unavailable) result = checkAnswer(question)
+
+        when (result) {
+            is AnswerCheckResult.Passed -> Unit
+            is AnswerCheckResult.Failed -> reject(question, result.reason, userId)
+            is AnswerCheckResult.Unavailable -> {
+                logger.warn("Answer check unavailable for topic='{}': {}", question.topic, result.reason)
+                throw ExternalServiceException("Could not check the generated question. Please try again.")
+            }
+        }
+    }
+
+    private fun reject(question: GeneratedQuestionResponse, reason: String, userId: String): Nothing {
+        auditLogger.log(
+            eventType = "QUESTION_REJECTED",
+            userId = runCatching { UUID.fromString(userId) }.getOrNull(),
+            metadata = rejectionMetadata(question, reason)
+        )
+        throw AnswerCheckFailedException()
     }
 
     fun generateBatch(
@@ -338,9 +389,10 @@ class QuestionGenerationService(
             GeneratedQuestionResponse(
                 id = UUID.randomUUID().toString(),
                 type = questionType,
-                stem = tree["stem"]?.asText() ?: "Question generation failed",
+                stem = tree["stem"]?.takeIf { it.isTextual }?.asText()
+                    ?: throw IllegalArgumentException("Reply has no stem"),
                 options = options,
-                rationale = tree["rationale"]?.asText() ?: "",
+                rationale = tree["rationale"]?.takeUnless { it.isNull }?.asText() ?: "",
                 ncjmmStep = tree["ncjmmStep"]?.asText() ?: "recognize_cues",
                 ncjmmValidated = false,
                 topic = topic,
@@ -354,29 +406,7 @@ class QuestionGenerationService(
             )
         } catch (e: Exception) {
             logger.error("Failed to parse question response: ${e.message}")
-            // Return a fallback question
-            GeneratedQuestionResponse(
-                id = UUID.randomUUID().toString(),
-                type = questionType,
-                stem = "Error generating question. Please try again.",
-                options = listOf(
-                    QuestionOptionDTO("A", "Option A", true),
-                    QuestionOptionDTO("B", "Option B", false),
-                    QuestionOptionDTO("C", "Option C", false),
-                    QuestionOptionDTO("D", "Option D", false)
-                ),
-                rationale = "Question generation encountered an error: ${e.message}",
-                ncjmmStep = "recognize_cues",
-                ncjmmValidated = false,
-                topic = topic,
-                subtopic = null,
-                difficulty = "medium",
-                source = "Error",
-                sourceKey = topic,
-                partialCredit = null,
-                calculation = null,
-                createdAt = Instant.now().toString()
-            )
+            throw ExternalServiceException("Could not read the generated question. Please try again.", e)
         }
     }
 

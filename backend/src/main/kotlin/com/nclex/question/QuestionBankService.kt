@@ -113,7 +113,7 @@ class QuestionBankService(
 
         for (i in 0 until shortfall) {
             try {
-                val response = questionGenerationService.generateQuestion(
+                fun generate() = questionGenerationService.generateQuestion(
                     topic = topic,
                     questionType = questionType,
                     difficulty = difficulty,
@@ -121,6 +121,12 @@ class QuestionBankService(
                     context = knownSubtopics.takeIf { it.isNotEmpty() }?.let { mapOf("existingSubtopics" to it.toList()) },
                     userId = userId.toString()
                 )
+                // A rejected question gets one replacement; other failures don't.
+                val response = try {
+                    generate()
+                } catch (e: AnswerCheckFailedException) {
+                    generate()
+                }
                 generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response))))
                 generated.last().subtopic?.let { knownSubtopics.add(it) }
             } catch (e: Exception) {
@@ -149,7 +155,9 @@ class QuestionBankService(
      * exists in the DB has a *different* id than the one on the response we just generated.
      * Returning the generated response's id in that case would hand the frontend an id with
      * no matching generated_questions row, breaking the FK when an attempt is later submitted.
-     * So: always resolve and return the persisted/existing row's real id.
+     * So: on a collision return the existing row itself, since its options and answer key may
+     * differ from the generated ones. A row that hasn't passed the answer check is not served:
+     * this throws, so the item is skipped.
      */
     private fun persistGenerated(response: GeneratedQuestionResponse): GeneratedQuestionResponse {
         val contentHash = computeContentHash(response.topic, response.type, response.stem)
@@ -173,15 +181,17 @@ class QuestionBankService(
             subtopic = response.subtopic
         )
 
-        // null => content_hash collision; the row that exists has a different (real) id.
-        val realId: UUID = if (persistedId != null) {
-            persistedId
-        } else {
-            generatedQuestionRepository.findByContentHash(contentHash)?.id
-                ?: throw IllegalStateException("insertIfAbsent returned null but no row found for content_hash=$contentHash")
+        if (persistedId != null) {
+            return if (persistedId.toString() == response.id) response else response.copy(id = persistedId.toString())
         }
 
-        return if (realId.toString() == response.id) response else response.copy(id = realId.toString())
+        // null => content_hash collision
+        val existing = generatedQuestionRepository.findByContentHash(contentHash)
+            ?: throw IllegalStateException("insertIfAbsent returned null but no row found for content_hash=$contentHash")
+        check(existing.answerCheck == GeneratedQuestion.ANSWER_CHECK_PASSED) {
+            "Bank question ${existing.id} has the same content but has not passed its answer check"
+        }
+        return existing.toResponse()
     }
 
     /**
@@ -272,42 +282,42 @@ class QuestionBankService(
         val collapsedWhitespace = foldedQuotes.replace(Regex("\\s+"), " ").trim()
         return collapsedWhitespace.trimEnd('.', '!', '?', ',', ';', ':', ' ')
     }
+}
 
-    private fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {
-        val options = this.options.map {
-            QuestionOptionDTO(
-                id = (it["id"] as? String) ?: "",
-                text = (it["text"] as? String) ?: "",
-                isCorrect = (it["isCorrect"] as? Boolean) ?: false
-            )
-        }
-        @Suppress("UNCHECKED_CAST")
-        val calculation = (this.correctAnswer["calculation"] as? Map<String, Any>)?.let { calc ->
-            CalculationDTO(
-                formula = (calc["formula"] as? String) ?: "",
-                correctAnswer = (calc["correctAnswer"] as? Number)?.toDouble() ?: 0.0,
-                unit = (calc["unit"] as? String) ?: "",
-                tolerance = (calc["tolerance"] as? Number)?.toDouble()
-            )
-        }
-        return GeneratedQuestionResponse(
-            id = this.id.toString(),
-            type = this.questionType,
-            stem = this.stem,
-            options = options,
-            rationale = this.rationale,
-            ncjmmStep = this.ncjmmStep ?: "recognize_cues",
-            ncjmmValidated = true,
-            topic = this.topic,
-            subtopic = this.subtopic,
-            difficulty = this.difficulty,
-            source = this.source ?: "Bank",
-            sourceKey = this.topic,
-            partialCredit = if (this.questionType == "sata") true else null,
-            calculation = calculation,
-            createdAt = this.createdAt.toString()
+internal fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {
+    val options = this.options.map {
+        QuestionOptionDTO(
+            id = (it["id"] as? String) ?: "",
+            text = (it["text"] as? String) ?: "",
+            isCorrect = (it["isCorrect"] as? Boolean) ?: false
         )
     }
+    @Suppress("UNCHECKED_CAST")
+    val calculation = (this.correctAnswer["calculation"] as? Map<String, Any>)?.let { calc ->
+        CalculationDTO(
+            formula = (calc["formula"] as? String) ?: "",
+            correctAnswer = (calc["correctAnswer"] as? Number)?.toDouble() ?: 0.0,
+            unit = (calc["unit"] as? String) ?: "",
+            tolerance = (calc["tolerance"] as? Number)?.toDouble()
+        )
+    }
+    return GeneratedQuestionResponse(
+        id = this.id.toString(),
+        type = this.questionType,
+        stem = this.stem,
+        options = options,
+        rationale = this.rationale,
+        ncjmmStep = this.ncjmmStep ?: "recognize_cues",
+        ncjmmValidated = true,
+        topic = this.topic,
+        subtopic = this.subtopic,
+        difficulty = this.difficulty,
+        source = this.source ?: "Bank",
+        sourceKey = this.topic,
+        partialCredit = if (this.questionType == "sata") true else null,
+        calculation = calculation,
+        createdAt = this.createdAt.toString()
+    )
 }
 
 /**

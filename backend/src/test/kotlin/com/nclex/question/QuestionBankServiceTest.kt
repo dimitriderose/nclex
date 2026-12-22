@@ -1,5 +1,6 @@
 package com.nclex.question
 
+import com.nclex.exception.ExternalServiceException
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
 import io.mockk.every
@@ -190,6 +191,49 @@ class QuestionBankServiceTest {
         }
     }
 
+    // ── Rejected questions ──────────────────────────────────────────
+
+    @Nested
+    inner class RejectedQuestions {
+
+        @BeforeEach
+        fun emptyBank() {
+            stubNoBankRows()
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns UUID.randomUUID()
+        }
+
+        private fun generation() = every {
+            questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+        }
+
+        @Test
+        fun `a rejected question is generated once more`() {
+            var calls = 0
+            generation() answers { if (calls++ == 0) throw AnswerCheckFailedException() else generatedResponse() }
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).hasSize(1)
+            assertThat(calls).isEqualTo(2)
+        }
+
+        @Test
+        fun `a second rejection skips the item`() {
+            generation() throws AnswerCheckFailedException()
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
+            verify(exactly = 2) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `other failures are not retried`() {
+            generation() throws ExternalServiceException("down")
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
+            verify(exactly = 1) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
+        }
+    }
+
     // ── Sub-topics ──────────────────────────────────────────────────
 
     @Nested
@@ -269,11 +313,50 @@ class QuestionBankServiceTest {
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns null
-            every { generatedQuestionRepository.findByContentHash(any()) } returns bankRow(id = existingRowId)
+            every { generatedQuestionRepository.findByContentHash(any()) } returns
+                bankRow(id = existingRowId).copy(answerCheck = "passed")
 
             val result = service.getQuestions("Pharmacology", "mc", "medium", userId, 1)
 
             assertThat(result.single().id).isEqualTo(existingRowId.toString())
+        }
+
+        @Test
+        fun `a collision serves the existing row's answer key, not the regenerated one`() {
+            stubNoBankRows()
+            val existing = bankRow().copy(answerCheck = "passed")
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+            } returns generatedResponse(
+                options = listOf(QuestionOptionDTO("A", "Other", false), QuestionOptionDTO("B", "New key", true))
+            )
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns null
+            every { generatedQuestionRepository.findByContentHash(any()) } returns existing
+
+            val served = service.getQuestions("Pharmacology", "mc", "medium", userId, 1).single()
+
+            assertThat(served.stem).isEqualTo(existing.stem)
+            assertThat(served.options.filter { it.isCorrect }.map { it.id }).containsExactly("A")
+        }
+
+        @Test
+        fun `a collision with a row that hasn't passed the check serves nothing`() {
+            stubNoBankRows()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+            } returns generatedResponse()
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns null
+
+            listOf("unchecked", "failed").forEach { status ->
+                every { generatedQuestionRepository.findByContentHash(any()) } returns
+                    bankRow().copy(answerCheck = status)
+
+                assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
+            }
         }
 
         @Test

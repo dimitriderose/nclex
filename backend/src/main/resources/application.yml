@@ -79,6 +79,9 @@ nclex:
       port: ${SMTP_PORT:587}
       user: ${SMTP_USER:}
       password: ${SMTP_PASSWORD:}
+  answer-check:  # background check of bank questions saved without one
+    interval-ms: ${ANSWER_CHECK_INTERVAL_MS:60000}
+    batch-size: ${ANSWER_CHECK_BATCH_SIZE:20}  # 0 turns it off
   account-deletion:
     cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
   cache:

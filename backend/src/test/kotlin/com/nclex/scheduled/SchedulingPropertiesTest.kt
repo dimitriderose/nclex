@@ -32,6 +32,18 @@ class SchedulingPropertiesTest {
     }
 
     @Test
+    fun `ANSWER_CHECK_INTERVAL_MS reaches the answer check job`() {
+        val scheduled = BankAnswerCheckJob::class.java.declaredMethods
+            .firstNotNullOf { it.getAnnotation(Scheduled::class.java) }
+        assertThat(environment.resolveRequiredPlaceholders(scheduled.fixedDelayString)).isEqualTo("60000")
+
+        environment.setProperty("ANSWER_CHECK_INTERVAL_MS", "5000")
+
+        assertThat(environment.resolveRequiredPlaceholders(scheduled.fixedDelayString)).isEqualTo("5000")
+        assertThat(environment.resolveRequiredPlaceholders(scheduled.initialDelayString)).isEqualTo("5000")
+    }
+
+    @Test
     fun `READINESS_SNAPSHOT_CRON reaches the snapshot job`() {
         environment.setProperty("READINESS_SNAPSHOT_CRON", "0 30 5 * * *")
 
