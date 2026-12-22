@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
 import { ProgressDashboard } from '../../components/ProgressDashboard'
+import type { Progress } from '../../types'
 
 // Mock CSS import
 vi.mock('../../components/ProgressDashboard.css', () => ({}))
@@ -15,158 +16,100 @@ vi.mock('../../services/logger', () => ({
 }))
 
 // Mock api
-const mockGetStats = vi.fn()
+const mockGetProgress = vi.fn()
 vi.mock('../../services/api', () => ({
   api: {
-    getStats: (...args: unknown[]) => mockGetStats(...args),
+    getProgress: () => mockGetProgress(),
   },
 }))
 
+function makeProgress(overrides: Partial<Progress> = {}): Progress {
+  return {
+    readiness: { score: 63.4, band: 'Borderline', recommendation: 'Keep going.' },
+    questionsAnswered: 42,
+    streak: 3,
+    topics: [
+      { topic: 'Management of Care', correct: 9, total: 10 },
+      { topic: 'Pharmacological Therapies', correct: 6.5, total: 10 },
+      { topic: 'Physiological Adaptation', correct: 2.6666666666666665, total: 7 },
+    ],
+    ncjmmSteps: [
+      { step: 'recognize_cues', correct: 3, total: 4 },
+      { step: 'analyze_cues', correct: 0, total: 0 },
+    ],
+    activity: [{ date: '2026-12-22', count: 7 }],
+    ...overrides,
+  }
+}
+
+async function renderProgress(progress: Progress) {
+  mockGetProgress.mockResolvedValue(progress)
+  render(<ProgressDashboard />)
+  await screen.findByText('Progress Dashboard')
+}
+
+const texts = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.textContent)
+
 describe('ProgressDashboard', () => {
   beforeEach(() => {
-    mockGetStats.mockReset()
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
+    mockGetProgress.mockReset()
   })
 
   it('shows loading state initially', () => {
-    mockGetStats.mockReturnValue(new Promise(() => {})) // never resolves
+    mockGetProgress.mockReturnValue(new Promise(() => {})) // never resolves
     render(<ProgressDashboard />)
     expect(screen.getByText(/loading progress/i)).toBeInTheDocument()
   })
 
-  it('shows empty state when no stats', async () => {
-    mockGetStats.mockResolvedValue(null)
+  it('shows the empty state when nothing has been answered', async () => {
+    mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
     render(<ProgressDashboard />)
-    await waitFor(() => {
-      expect(screen.getByText(/no study data yet/i)).toBeInTheDocument()
-    })
+    expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
   })
 
-  it('renders dashboard with zero readiness when stats have no history', async () => {
-    mockGetStats.mockResolvedValue({
-      topicScores: {},
-      history: [],
-      streak: 0,
-      readinessScore: 0,
-      ncjmmScores: {},
-    })
+  it('says when progress could not be loaded', async () => {
+    mockGetProgress.mockRejectedValue(new Error('Network error'))
     render(<ProgressDashboard />)
-    await waitFor(() => {
-      // With empty history, analysis still returns but with 0% readiness
-      // The dashboard renders with 0 questions answered
-      expect(screen.getByText('Progress Dashboard')).toBeInTheDocument()
-    })
-    // Multiple stat cards show 0 (questions, streak, topics)
-    const zeros = screen.getAllByText('0')
-    expect(zeros.length).toBeGreaterThanOrEqual(1)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your progress. Please try again.')
+    expect(screen.queryByText(/no study data yet/i)).not.toBeInTheDocument()
   })
 
-  it('renders dashboard with stats data', async () => {
-    mockGetStats.mockResolvedValue({
-      topicScores: { 'Pharmacological Therapies': 80 },
-      history: [
-        { topic: 'Pharmacological Therapies', correct: true, timestamp: '2026-01-15T10:00:00Z', ncjmmStep: 'recognize_cues' },
-        { topic: 'Pharmacological Therapies', correct: false, timestamp: '2026-01-15T11:00:00Z', ncjmmStep: 'analyze_cues' },
-        { topic: 'Management of Care', correct: true, timestamp: '2026-01-16T10:00:00Z', ncjmmStep: 'take_action' },
-      ],
-      streak: 5,
-      readinessScore: 75,
-      ncjmmScores: {},
-    })
-
-    render(<ProgressDashboard />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Progress Dashboard')).toBeInTheDocument()
-    })
-
-    // Check readiness score is displayed (use class selector since multiple % exist)
-    const readinessEl = document.querySelector('.readiness-score')
-    expect(readinessEl).toBeInTheDocument()
-    expect(readinessEl!.textContent).toMatch(/\d+%/)
-
-    // Check quick stats
-    expect(screen.getByText('3')).toBeInTheDocument() // total questions
-    expect(screen.getByText('5')).toBeInTheDocument() // streak
-
-    // Check topic accuracy section
-    expect(screen.getByText('Topic Accuracy')).toBeInTheDocument()
-    expect(screen.getByText(/Pharmacological Therapies/)).toBeInTheDocument()
-    expect(screen.getByText(/Management of Care/)).toBeInTheDocument()
-
-    // Check NCJMM section
-    expect(screen.getByText(/Clinical Judgment/)).toBeInTheDocument()
+  it('shows the readiness and quick stats from the server', async () => {
+    await renderProgress(makeProgress())
+    expect(texts('.readiness-score')).toEqual(['63%'])
+    expect(screen.getByText('Borderline (60-74)')).toBeInTheDocument()
+    expect(screen.getByText('Keep going.')).toBeInTheDocument()
+    expect(texts('.stat-value')).toEqual(['42', '3', '3'])
   })
 
-  it('displays correct readiness band label', async () => {
-    mockGetStats.mockResolvedValue({
-      topicScores: {},
-      history: [
-        { topic: 'Pharmacological Therapies', correct: true, timestamp: '2026-01-15T10:00:00Z' },
-        { topic: 'Pharmacological Therapies', correct: true, timestamp: '2026-01-15T11:00:00Z' },
-      ],
-      streak: 10,
-      readinessScore: 95,
-      ncjmmScores: {},
-    })
-
-    render(<ProgressDashboard />)
-
-    await waitFor(() => {
-      // 100% accuracy on one topic = very high or high
-      expect(screen.getByText(/Very High|High/)).toBeInTheDocument()
-    })
+  it.each([
+    [59.9, 'Low', '59%', 'Low (<60)'],
+    [74.9, 'Borderline', '74%', 'Borderline (60-74)'],
+    [89.5, 'High', '89%', 'High (75-89)'],
+    [90, 'Very High', '90%', 'Very High (90+)'],
+  ] as const)('rounds %s down so it stays within the %s band', async (score, band, shown, label) => {
+    await renderProgress(makeProgress({ readiness: { score, band, recommendation: 'R' } }))
+    expect(texts('.readiness-score')).toEqual([shown])
+    expect(screen.getByText(label)).toBeInTheDocument()
   })
 
-  it('handles API error gracefully', async () => {
-    mockGetStats.mockRejectedValue(new Error('Network error'))
-    render(<ProgressDashboard />)
-
-    await waitFor(() => {
-      // Should show empty state after error
-      expect(screen.getByText(/no study data yet/i)).toBeInTheDocument()
-    })
+  it('lists topics weakest first, with at most one decimal of credit', async () => {
+    await renderProgress(makeProgress())
+    expect(texts('.topic-name')).toEqual(['Physiological Adaptation', 'Pharmacological Therapies', 'Management of Care'])
+    expect(texts('.topic-count')).toEqual(['(2.7/7)', '(6.5/10)', '(9/10)'])
+    expect(texts('.topic-pct')).toEqual(['38%', '65%', '90%'])
   })
 
-  it('renders study activity section', async () => {
-    mockGetStats.mockResolvedValue({
-      topicScores: {},
-      history: [
-        { topic: 'Safety', correct: true, timestamp: '2026-03-01T10:00:00Z' },
-      ],
-      streak: 1,
-      readinessScore: 50,
-      ncjmmScores: {},
-    })
-
-    render(<ProgressDashboard />)
-
-    await waitFor(() => {
-      expect(screen.getByText(/Study Activity/i)).toBeInTheDocument()
-    })
+  it('shows each clinical judgment step, and a dash for one with no answers', async () => {
+    await renderProgress(makeProgress())
+    expect(texts('.ncjmm-label')).toEqual(['Recognize Cues', 'Analyze Cues'])
+    expect(texts('.ncjmm-pct')).toEqual(['75%', '--'])
+    expect(texts('.ncjmm-count')).toEqual(['3/4', '0/0'])
   })
 
-  it('shows recommendation text based on readiness band', async () => {
-    mockGetStats.mockResolvedValue({
-      topicScores: {},
-      history: [
-        { topic: 'Unknown Topic', correct: false, timestamp: '2026-01-15T10:00:00Z' },
-        { topic: 'Unknown Topic', correct: false, timestamp: '2026-01-15T11:00:00Z' },
-        { topic: 'Unknown Topic', correct: false, timestamp: '2026-01-15T12:00:00Z' },
-      ],
-      streak: 0,
-      readinessScore: 20,
-      ncjmmScores: {},
-    })
-
-    render(<ProgressDashboard />)
-
-    await waitFor(() => {
-      // Low band recommendation
-      expect(screen.getByText(/more study time needed/i)).toBeInTheDocument()
-    })
+  it('charts the daily activity', async () => {
+    await renderProgress(makeProgress())
+    expect(screen.getByTitle('2026-12-22: 7 questions')).toBeInTheDocument()
+    expect(screen.getByText('12-22')).toBeInTheDocument()
   })
 })

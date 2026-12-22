@@ -23,7 +23,7 @@ class StudyPlanGeneratorTest {
         total: Int,
         at: Instant = yesterday,
         step: String? = null
-    ) = List(total) { AnsweredQuestion(topic, it < correct, at, step) }
+    ) = List(total) { AnsweredQuestion(topic, if (it < correct) 1.0 else 0.0, at, step) }
 
     private fun plan(
         answers: List<AnsweredQuestion> = emptyList(),
@@ -186,7 +186,7 @@ class StudyPlanGeneratorTest {
                 answers("Management of Care", 0, 10, step = "not_a_step")
         )
 
-        assertThat(plan.weakestStep).isEqualTo(Accuracy("prioritize_hypotheses", 4, 10))
+        assertThat(plan.weakestStep).isEqualTo(Accuracy("prioritize_hypotheses", 4.0, 10))
         assertThat(plan.weakestStep!!.percent).isEqualTo(40)
     }
 
@@ -220,7 +220,7 @@ class StudyPlanGeneratorTest {
                 List(2) { FocusAnswer("Management of Care", "beta blockers", true) }
         )
 
-        assertThat(plan.items.first().focusAreas).containsExactly(Accuracy("Beta-Blockers", 2, 5))
+        assertThat(plan.items.first().focusAreas).containsExactly(Accuracy("Beta-Blockers", 2.0, 5))
     }
 
     @Test
@@ -231,11 +231,11 @@ class StudyPlanGeneratorTest {
 
         assertThat(plan(focus = focus).items.first().focusAreas).isEmpty()
         assertThat(plan(focus = focus.reversed()).items.first().focusAreas)
-            .containsExactly(Accuracy("Delegation", 0, 20))
+            .containsExactly(Accuracy("Delegation", 0.0, 20))
     }
 
     @Test
     fun `accuracy of nothing is zero percent`() {
-        assertThat(Accuracy("Management of Care", 0, 0).percent).isZero()
+        assertThat(Accuracy("Management of Care", 0.0, 0).percent).isZero()
     }
 }

@@ -1356,7 +1356,7 @@ class ExamSimulationServiceTest {
             assertThat(session.passPrediction).isNotNull()
             assertThat(session.confidenceLevel).isNotNull()
             assertThat(result["examContinues"]).isEqualTo(false)
-            verify { readinessUpdater.recordExam(userId) }
+            verify { readinessUpdater.recordActivity(userId) }
         }
 
         @Test

@@ -2,6 +2,7 @@ package com.nclex.stats
 
 import com.nclex.model.UserStats
 import com.nclex.repository.AttemptedQuestion
+import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import io.mockk.every
@@ -17,11 +18,16 @@ import java.util.UUID
 class ReadinessUpdaterTest {
 
     private val userStatsRepository: UserStatsRepository = mockk()
+    private val ngnResultRepository: NgnResultRepository = mockk()
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
     private val updater = ReadinessUpdater(
-        StudentAnswersLoader(questionAttemptRepository), ReadinessScoreService(), userStatsRepository
+        StudentAnswersLoader(questionAttemptRepository, ngnResultRepository), ReadinessScoreService(), userStatsRepository
     )
     private val userId = UUID.randomUUID()
+
+    init {
+        every { ngnResultRepository.findByUserId(userId) } returns emptyList()
+    }
 
     private data class Attempt(
         override val topic: String,
@@ -59,9 +65,9 @@ class ReadinessUpdaterTest {
 
         val result = updater.refresh(stats)
 
-        assertThat(stats.topicScores["Management of Care"]).isEqualTo(mapOf("correct" to 7, "total" to 10))
-        assertThat(stats.ncjmmScores["Recognize Cues"]).isEqualTo(mapOf("correct" to 6, "total" to 9))
-        assertThat(stats.ncjmmScores["Take Action"]).isEqualTo(mapOf("correct" to 1, "total" to 1))
+        assertThat(stats.topicScores["Management of Care"]).isEqualTo(mapOf("correct" to 7.0, "total" to 10))
+        assertThat(stats.ncjmmScores["Recognize Cues"]).isEqualTo(mapOf("correct" to 6.0, "total" to 9))
+        assertThat(stats.ncjmmScores["Take Action"]).isEqualTo(mapOf("correct" to 1.0, "total" to 1))
         assertThat(result.topicBreakdown["Management of Care"]!!.accuracy).isEqualTo(70.0)
         assertThat(result.questionsAnswered).isEqualTo(10)
         assertThat(stats.readinessScore).isEqualTo(result.score)
@@ -74,7 +80,7 @@ class ReadinessUpdaterTest {
 
         updater.refresh(stats)
 
-        assertThat(stats.topicScores["Pharmacological and Parenteral Therapies"]).isEqualTo(mapOf("correct" to 2, "total" to 3))
+        assertThat(stats.topicScores["Pharmacological and Parenteral Therapies"]).isEqualTo(mapOf("correct" to 2.0, "total" to 3))
     }
 
     @Test
@@ -97,7 +103,7 @@ class ReadinessUpdaterTest {
         every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
         every { userStatsRepository.save(stats) } returns stats
 
-        updater.recordExam(userId)
+        updater.recordActivity(userId)
 
         assertThat(stats.readinessScore).isPositive()
         assertThat(stats.lastActiveAt).isAfter(Instant.now().minusSeconds(60))
@@ -108,7 +114,7 @@ class ReadinessUpdaterTest {
     fun `finishing an exam without a stats row does nothing`() {
         every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
-        updater.recordExam(userId)
+        updater.recordActivity(userId)
 
         verify(exactly = 0) { userStatsRepository.save(any()) }
     }

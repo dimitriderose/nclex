@@ -13,6 +13,7 @@ vi.mock('../../services/api', () => ({
     updateFlag: vi.fn().mockResolvedValue({}),
     deleteFlag: vi.fn().mockResolvedValue(undefined),
     appendHistory: vi.fn().mockResolvedValue({}),
+    saveCaseResult: vi.fn().mockResolvedValue(undefined),
     submitReport: vi.fn().mockResolvedValue({}),
   },
 }))
@@ -210,6 +211,11 @@ describe('syncQueue', () => {
     it('routes history_append to api.appendHistory', async () => {
       await syncQueue.processItem({ id: '5', type: 'history_append', payload: { topic: 'test' }, createdAt: '', retries: 0 })
       expect(api.appendHistory).toHaveBeenCalledWith({ topic: 'test' })
+    })
+
+    it('routes case_result to api.saveCaseResult', async () => {
+      await syncQueue.processItem({ id: '7', type: 'case_result', payload: { caseId: 'c1' }, createdAt: '', retries: 0 })
+      expect(api.saveCaseResult).toHaveBeenCalledWith({ caseId: 'c1' })
     })
 
     it('logs warning for unknown type', async () => {

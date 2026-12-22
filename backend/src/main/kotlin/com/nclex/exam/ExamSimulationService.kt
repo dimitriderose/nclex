@@ -245,7 +245,7 @@ class ExamSimulationService(
         session.confidenceLevel = calculateConfidence(session)
 
         examSessionRepository.save(session)
-        readinessUpdater.recordExam(userId)
+        readinessUpdater.recordActivity(userId)
 
         val results = buildExamResults(session)
 

@@ -185,6 +185,34 @@ describe('api service', () => {
     })
   })
 
+  describe('progress', () => {
+    it('asks for progress in the browser time zone', async () => {
+      let timeZone: string | null = null
+      server.use(http.get('/api/progress', ({ request }) => {
+        timeZone = new URL(request.url).searchParams.get('timeZone')
+        return HttpResponse.json({ readiness: null })
+      }))
+
+      expect(await api.getProgress()).toEqual({ readiness: null })
+      expect(timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    })
+
+    it('posts a case result and accepts an empty reply', async () => {
+      let body: unknown
+      server.use(http.post('/api/ngn/results', async ({ request }) => {
+        body = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }))
+
+      const result = {
+        caseId: 'c1', questionId: 'q1', topic: 'Sepsis', ncjmmStep: 'take_action',
+        score: 1, maxScore: 2, answeredAt: '2026-12-22T15:00:00.000Z',
+      }
+      await api.saveCaseResult(result)
+      expect(body).toEqual(result)
+    })
+  })
+
   describe('updateStats', () => {
     it('calls PUT /api/stats with data', async () => {
       const result = await api.updateStats({ streak: 10 })

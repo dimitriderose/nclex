@@ -161,6 +161,9 @@ export const syncQueue = {
       case 'report_create':
         await api.submitReport(item.payload as Parameters<typeof api.submitReport>[0]);
         break;
+      case 'case_result':
+        await api.saveCaseResult(item.payload as Parameters<typeof api.saveCaseResult>[0]);
+        break;
       default:
         console.warn('Unknown sync queue item type:', item.type);
     }

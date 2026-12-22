@@ -82,6 +82,13 @@ describe('StudyPlanPage', () => {
     expect(screen.queryByText(/haven't answered enough/)).not.toBeInTheDocument()
   })
 
+  it('shows partial credit in a focus area with at most one decimal', async () => {
+    await renderPlan({
+      items: [makeItem({ focusAreas: [{ name: 'Sepsis', correct: 1.6666666666666667, answered: 4, percent: 42 }] })],
+    })
+    expect(screen.getByText(/Sepsis \(1\.7 of 4 correct\)/)).toBeInTheDocument()
+  })
+
   it('links each topic to practice with its question count', async () => {
     await renderPlan()
     expect(screen.getByRole('link', { name: 'Start practice: Management of Care' }))

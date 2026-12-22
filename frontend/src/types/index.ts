@@ -1,3 +1,5 @@
+import type { NCJMMStep } from './content'
+
 // Auth types
 export interface AuthUser {
   authenticated: true
@@ -44,6 +46,30 @@ export interface HistoryEntry {
   correct: boolean
   timestamp: string
   [key: string]: unknown
+}
+
+// Progress
+export type ReadinessBand = 'Low' | 'Borderline' | 'High' | 'Very High'
+
+// `correct` can be fractional: a case question is worth its score out of its maximum.
+export interface Progress {
+  readiness: { score: number; band: ReadinessBand; recommendation: string } | null
+  questionsAnswered: number
+  streak: number
+  topics: { topic: string; correct: number; total: number }[]
+  ncjmmSteps: { step: NCJMMStep; correct: number; total: number }[]
+  activity: { date: string; count: number }[]
+}
+
+// One scored case study question. A type, not an interface, so it can go in the sync queue.
+export type CaseResultSubmission = {
+  caseId: string
+  questionId: string
+  topic: string
+  ncjmmStep: string
+  score: number
+  maxScore: number
+  answeredAt: string
 }
 
 // Study plan
