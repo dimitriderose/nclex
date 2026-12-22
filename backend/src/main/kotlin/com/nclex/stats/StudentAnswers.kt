@@ -14,14 +14,22 @@ data class AnsweredQuestion(
     val ncjmmStep: String? = null
 )
 
+private const val PRACTICE_PHARMACOLOGY = "Pharmacological Therapies"
+private const val EXAM_PHARMACOLOGY = "Pharmacological and Parenteral Therapies"
+
 /**
  * Practice stores the pharmacology category under a shorter name than the exam and the NCLEX
  * test plan do. This gives the short name for both.
  */
 fun practiceTopicName(topic: String): String =
-    if (topic == "Pharmacological and Parenteral Therapies") "Pharmacological Therapies" else topic
+    if (topic == EXAM_PHARMACOLOGY) PRACTICE_PHARMACOLOGY else topic
 
-/** Everything a student has answered, in practice and in exams. */
+/** Every name the category is stored under. */
+fun topicNames(topic: String): List<String> =
+    if (practiceTopicName(topic) == PRACTICE_PHARMACOLOGY) listOf(PRACTICE_PHARMACOLOGY, EXAM_PHARMACOLOGY)
+    else listOf(topic)
+
+/** Everything a student has answered in [all]; [attempts] is only the newest, newest first. */
 class StudentAnswers(val all: List<AnsweredQuestion>, val attempts: List<AttemptedQuestion>)
 
 /**
@@ -38,8 +46,7 @@ class StudentAnswersLoader(private val questionAttemptRepository: QuestionAttemp
 
     fun load(stats: UserStats): StudentAnswers {
         val attempts = questionAttemptRepository.findRecentWithQuestion(stats.userId, PageRequest.of(0, MAX_ATTEMPTS))
-        val examAnswers = attempts
-            .filter { it.source == "exam" }
+        val examAnswers = questionAttemptRepository.findExamWithQuestion(stats.userId)
             .map { AnsweredQuestion(practiceTopicName(it.topic), it.correct, it.attemptedAt, it.ncjmmStep) }
         return StudentAnswers(stats.history.mapNotNull(::toAnswer) + examAnswers, attempts)
     }

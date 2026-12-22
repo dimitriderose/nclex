@@ -48,10 +48,19 @@ class StudyPlanServiceTest {
     fun setUp() {
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns emptyList()
+        every { questionAttemptRepository.findExamWithQuestion(userId) } returns emptyList()
         every { userStatsRepository.save(any<UserStats>()) } answers { firstArg() }
     }
 
-    private fun givenStats(stats: UserStats?) = every { userStatsRepository.findByUserId(userId) } returns stats
+    private fun givenStats(stats: UserStats?) {
+        every { userStatsRepository.findByUserId(userId) } returns stats
+        every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
+    }
+
+    private fun givenAttempts(attempts: List<AttemptedQuestion>) {
+        every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns attempts
+        every { questionAttemptRepository.findExamWithQuestion(userId) } returns attempts.filter { it.source == "exam" }
+    }
 
     private fun entry(correct: Boolean = false): Map<String, Any> = mapOf(
         "topic" to "Management of Care",
@@ -77,9 +86,10 @@ class StudyPlanServiceTest {
     @Test
     fun `practice history and exam attempts both count, and practice attempts are not counted twice`() {
         givenStats(UserStats(userId = userId, history = List(6) { entry() }))
-        every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns
+        givenAttempts(
             List(6) { Attempt("Management of Care", correct = false, source = "practice") } +
             List(4) { Attempt("Management of Care", correct = true, source = "exam") }
+        )
 
         val plan = service.getPlan(userId, utc, now)
 
@@ -112,11 +122,12 @@ class StudyPlanServiceTest {
     fun `drug classes come from pharmacology questions of both practice and exams`() {
         givenStats(UserStats(userId = userId))
         val stem = "A client takes metoprolol."
-        every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns
+        givenAttempts(
             List(3) { Attempt("Pharmacological Therapies", correct = false, source = "practice", stem = stem) } +
             List(2) { Attempt("Pharmacological and Parenteral Therapies", correct = true, source = "exam", stem = stem) } +
             Attempt("Pharmacological Therapies", correct = false, source = "practice", stem = "No drug here") +
             Attempt("Management of Care", correct = false, source = "practice", stem = stem)
+        )
 
         val pharmacology = service.getPlan(userId, utc, now).items.single { it.topic == "Pharmacological Therapies" }
 
@@ -128,9 +139,10 @@ class StudyPlanServiceTest {
         givenStats(UserStats(userId = userId))
         fun missed(topic: String, subtopic: String, stem: String = "Stem") =
             List(5) { Attempt(topic, correct = false, source = "practice", stem = stem, subtopic = subtopic) }
-        every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns
+        givenAttempts(
             missed("Management of Care", "Delegation") +
             missed("Pharmacological Therapies", "Heart failure drugs", stem = "A client takes metoprolol.")
+        )
 
         val areas = service.getPlan(userId, utc, now).items.associate { item -> item.topic to item.focusAreas.map { it.name } }
 

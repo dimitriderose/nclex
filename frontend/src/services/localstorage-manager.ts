@@ -3,8 +3,15 @@
  * Layer 1 of ContentDB - instant access, bundled statics
  */
 
+import { isStudyDataKey } from './user-study-data';
+
 const STORAGE_PREFIX = 'nclex:';
 const META_KEY = 'db:meta';
+
+// Study data shares the prefix, but is not content.
+function isContentKey(key: string): boolean {
+  return key.startsWith(STORAGE_PREFIX) && !isStudyDataKey(key);
+}
 
 export interface DBMeta {
   version: number;
@@ -118,7 +125,7 @@ export const localStorageManager = {
 
     for (let i = 0; i < localStorage.length; i++) {
       const fullKey = localStorage.key(i);
-      if (!fullKey || !fullKey.startsWith(STORAGE_PREFIX)) continue;
+      if (!fullKey || !isContentKey(fullKey)) continue;
 
       const key = fullKey.slice(STORAGE_PREFIX.length);
       if (key.toLowerCase().includes(q)) {
@@ -146,7 +153,7 @@ export const localStorageManager = {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const fullKey = localStorage.key(i);
-      if (fullKey && fullKey.startsWith(STORAGE_PREFIX)) {
+      if (fullKey && isContentKey(fullKey)) {
         keys.push(fullKey.slice(STORAGE_PREFIX.length));
       }
     }
@@ -172,7 +179,7 @@ export const localStorageManager = {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && key.startsWith(STORAGE_PREFIX)) {
+      if (key && isContentKey(key)) {
         keysToRemove.push(key);
       }
     }

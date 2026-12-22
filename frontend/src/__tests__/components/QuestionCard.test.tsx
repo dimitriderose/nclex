@@ -114,10 +114,14 @@ describe('QuestionCard', () => {
     expect(screen.queryByTitle('NCJMM tag validated')).not.toBeInTheDocument()
   })
 
-  it('renders topic and subtopic', () => {
-    render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
-    expect(screen.getByText(/Cardiovascular/)).toBeInTheDocument()
-    expect(screen.getByText(/Vital Signs/)).toBeInTheDocument()
+  it('shows the subtopic only after the answer is submitted', () => {
+    const { container } = render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} showRationale />)
+    const topicEl = container.querySelector('.question-topic')!
+    expect(topicEl.textContent).toBe('Cardiovascular')
+    fireEvent.click(container.querySelector('.question-option')!)
+    expect(topicEl.textContent).toBe('Cardiovascular')
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(topicEl.textContent).toBe('Cardiovascular \u203A Vital Signs')
   })
 
   it('renders topic without subtopic when subtopic is undefined', () => {

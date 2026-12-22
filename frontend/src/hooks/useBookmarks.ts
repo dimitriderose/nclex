@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { annotationSync } from '../services/annotation-sync'
+import { getStudyDataUser, studyKey } from '../services/user-study-data'
 import { readerLog } from '../reader/readerLogger'
 import type { BookmarkDTO } from '../types'
 
@@ -11,9 +12,9 @@ export interface Bookmark {
   updatedAt: string
 }
 
-function loadFromStorage(contentKey: string): Bookmark[] {
+function loadFromStorage(contentKey: string, student = getStudyDataUser()): Bookmark[] {
   try {
-    const raw = localStorage.getItem(`reader-bookmarks-${contentKey}`)
+    const raw = localStorage.getItem(studyKey(`reader-bookmarks-${contentKey}`, student))
     if (!raw) return []
     return JSON.parse(raw) as Bookmark[]
   } catch (err) {
@@ -22,10 +23,10 @@ function loadFromStorage(contentKey: string): Bookmark[] {
   }
 }
 
-function saveToStorage(contentKey: string, bookmarks: Bookmark[]): void {
+function saveToStorage(contentKey: string, bookmarks: Bookmark[], student = getStudyDataUser()): void {
   try {
     localStorage.setItem(
-      `reader-bookmarks-${contentKey}`,
+      studyKey(`reader-bookmarks-${contentKey}`, student),
       JSON.stringify(bookmarks),
     )
   } catch (err) {
@@ -97,14 +98,15 @@ export function useBookmarks(contentKey: string) {
 
     // Background server sync
     if (navigator.onLine) {
+      const student = getStudyDataUser()
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.bookmarks.length > 0) {
-          const current = loadFromStorage(contentKey) // re-read in case of concurrent writes
+          const current = loadFromStorage(contentKey, student) // re-read in case of concurrent writes
           const merged = mergeBookmarks(current, result.bookmarks)
           readerLog.info('bookmarks.merged', { localCount: current.length, serverCount: result.bookmarks.length, mergedCount: merged.length })
           setBookmarks(merged)
           bookmarksRef.current = merged
-          saveToStorage(contentKey, merged)
+          saveToStorage(contentKey, merged, student)
         }
       }).catch(err => readerLog.warn('bookmarks.sync_failed', { error: String(err) }))
     }
@@ -113,14 +115,15 @@ export function useBookmarks(contentKey: string) {
   // Listen for online event to trigger sync
   useEffect(() => {
     const handleOnline = () => {
+      const student = getStudyDataUser()
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.bookmarks.length > 0) {
-          const current = loadFromStorage(contentKey)
+          const current = loadFromStorage(contentKey, student)
           const merged = mergeBookmarks(current, result.bookmarks)
           readerLog.info('bookmarks.merged', { localCount: current.length, serverCount: result.bookmarks.length, mergedCount: merged.length })
           setBookmarks(merged)
           bookmarksRef.current = merged
-          saveToStorage(contentKey, merged)
+          saveToStorage(contentKey, merged, student)
         }
       }).catch(err => readerLog.warn('bookmarks.sync_failed', { error: String(err) }))
     }

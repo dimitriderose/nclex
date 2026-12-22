@@ -67,6 +67,9 @@ class StudyPlanGenerator {
         private const val BLOCK = 5
 
         private const val RECENT_ANSWERS = 50
+
+        /** Fewer than [RECENT_ANSWERS], or a drug class would take too long to show improvement. */
+        private const val RECENT_FOCUS_ANSWERS = 20
         private const val MIN_ANSWERS = 10
         private const val MIN_FOCUS_ANSWERS = 5
         private const val MAX_FOCUS_AREAS = 2
@@ -76,6 +79,7 @@ class StudyPlanGenerator {
         private const val STRONG_FROM = 80
     }
 
+    /** [focusAnswers] must be newest first; [answers] may be in any order. */
     fun generate(
         answers: List<AnsweredQuestion>,
         focusAnswers: List<FocusAnswer>,
@@ -168,10 +172,14 @@ class StudyPlanGenerator {
         answers
             .groupBy { areaKey(it.area) }
             .values
-            .map { inArea -> Accuracy(inArea.first().area, inArea.count { it.correct }, inArea.size) }
+            // Newest first, so this is the latest answers.
+            .map { inArea -> recentAreaAccuracy(inArea.take(RECENT_FOCUS_ANSWERS)) }
             .filter { it.answered >= MIN_FOCUS_ANSWERS && it.percent < STRONG_FROM }
             .sortedBy { it.percent }
             .take(MAX_FOCUS_AREAS)
+
+    private fun recentAreaAccuracy(recent: List<FocusAnswer>) =
+        Accuracy(recent.first().area, recent.count { it.correct }, recent.size)
 
     /** "Beta-Blockers" and "beta blockers" are the same area. */
     private fun areaKey(area: String) = area.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()

@@ -111,7 +111,7 @@ class UserStatsControllerTest {
         fun `updates all provided fields`() {
             mockAuth()
             val stats = createStats()
-            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             val body = UpdateStatsRequest(
@@ -137,7 +137,7 @@ class UserStatsControllerTest {
             mockAuth()
             val stats = createStats()
             val originalHistory = stats.history
-            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             val body = UpdateStatsRequest(streak = 10) // only streak
@@ -151,7 +151,7 @@ class UserStatsControllerTest {
         @Test
         fun `not found throws NotFoundException`() {
             mockAuth()
-            every { userStatsRepository.findByUserId(userId) } returns null
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
             assertThatThrownBy {
                 controller.updateStats(UpdateStatsRequest(), httpRequest)
@@ -168,7 +168,7 @@ class UserStatsControllerTest {
         fun `updates streak value`() {
             mockAuth()
             val stats = createStats()
-            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             val result = controller.updateStreak(mapOf("streak" to 7), httpRequest)
@@ -182,7 +182,7 @@ class UserStatsControllerTest {
         fun `missing streak key does not change streak`() {
             mockAuth()
             val stats = createStats()
-            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             controller.updateStreak(emptyMap(), httpRequest)
@@ -193,7 +193,7 @@ class UserStatsControllerTest {
         @Test
         fun `not found throws NotFoundException`() {
             mockAuth()
-            every { userStatsRepository.findByUserId(userId) } returns null
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
             assertThatThrownBy {
                 controller.updateStreak(mapOf("streak" to 1), httpRequest)
@@ -211,7 +211,7 @@ class UserStatsControllerTest {
             mockAuth()
             val stats = createStats()
             val originalSize = stats.history.size
-            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             val entry = mapOf<String, Any>("question" to "q2", "correct" to true)
@@ -230,7 +230,7 @@ class UserStatsControllerTest {
         @Test
         fun `not found throws NotFoundException`() {
             mockAuth()
-            every { userStatsRepository.findByUserId(userId) } returns null
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
             assertThatThrownBy {
                 controller.appendHistory(mapOf<String, Any>("q" to 1), httpRequest)

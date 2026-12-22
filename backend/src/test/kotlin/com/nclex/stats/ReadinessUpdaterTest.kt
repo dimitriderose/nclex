@@ -39,8 +39,10 @@ class ReadinessUpdaterTest {
         )
     }
 
-    private fun givenAttempts(vararg attempts: AttemptedQuestion) =
+    private fun givenAttempts(vararg attempts: AttemptedQuestion) {
         every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns attempts.toList()
+        every { questionAttemptRepository.findExamWithQuestion(userId) } returns attempts.filter { it.source == "exam" }
+    }
 
     @BeforeEach
     fun setUp() {
@@ -92,7 +94,7 @@ class ReadinessUpdaterTest {
     fun `finishing an exam saves the new scores and counts as activity`() {
         givenAttempts(Attempt("Management of Care", correct = true, source = "exam"))
         val stats = UserStats(userId = userId, lastActiveAt = Instant.now().minus(30, ChronoUnit.DAYS))
-        every { userStatsRepository.findByUserId(userId) } returns stats
+        every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
         every { userStatsRepository.save(stats) } returns stats
 
         updater.recordExam(userId)
@@ -104,7 +106,7 @@ class ReadinessUpdaterTest {
 
     @Test
     fun `finishing an exam without a stats row does nothing`() {
-        every { userStatsRepository.findByUserId(userId) } returns null
+        every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
         updater.recordExam(userId)
 
