@@ -62,7 +62,7 @@ class NGNCaseStudyService(
         return result
     }
 
-    fun safetyValidate(caseStudy: CaseStudyResponse): SafetyValidationResult {
+    internal fun safetyValidate(caseStudy: CaseStudyResponse): SafetyValidationResult {
         val validationPrompt = """
             You are a clinical safety reviewer for NCLEX nursing questions.
             Review the following case study for clinical accuracy and safety.
