@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { NGNCaseStudyComponent } from '../../components/NGNCaseStudy'
+import { api } from '../../services/api'
 import type { NGNCaseStudy, NGNQuestionType } from '../../types/content'
 
 vi.mock('../../components/NGNCaseStudy.css', () => ({}))
@@ -439,5 +440,67 @@ describe('NGNCaseStudyComponent', () => {
     expect(onComplete).toHaveBeenCalledWith([
       expect.objectContaining({ score: 2, maxScore: 2 }),
     ])
+  })
+
+  it('reports the current question with its case context, and each summary row', () => {
+    const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
+    const cs = makeCaseStudy()
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      questionTopic: cs.topic,
+      questionData: {
+        ...cs.questions[0],
+        stem: cs.questions[0].prompt,
+        scenario: cs.scenario,
+        caseTitle: cs.title,
+        tabs: cs.tabs,
+      },
+    }))
+    submit.mockRestore()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(screen.getAllByRole('button', { name: 'Report question' })).toHaveLength(cs.questions.length)
+  })
+
+  it.each([
+    ['data.question', { question: 'From question', text: 'From text' }, 'From question'],
+    ['data.text', { question: '  ', text: 'From text' }, 'From text'],
+    ['the case title', {}, null],
+  ])('uses %s as the reported stem when the prompt is blank', async (_name, data, expected) => {
+    const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
+    const base = makeCaseStudy()
+    const cs = makeCaseStudy({ questions: [{ ...base.questions[0], prompt: ' ', data }] })
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
+
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      questionData: expect.objectContaining({ stem: expected ?? cs.title }),
+    }))
+    await screen.findByRole('status')
+    submit.mockRestore()
+  })
+
+  it('resets the report state for the next question', async () => {
+    const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
+    const base = makeCaseStudy()
+    const cs = makeCaseStudy({ questions: [base.questions[0], { ...base.questions[0], id: 'q2' }] })
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
+    expect(await screen.findByRole('status')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
+    submit.mockRestore()
   })
 })

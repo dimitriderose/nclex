@@ -10,6 +10,7 @@ import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.ReadinessUpdater
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -63,6 +64,8 @@ class ExamSimulationServiceTest {
         contentHash = "hash-${id}"
     )
 
+    private val readinessUpdater: ReadinessUpdater = mockk(relaxed = true)
+
     @BeforeEach
     fun setUp() {
         service = ExamSimulationService(
@@ -71,7 +74,8 @@ class ExamSimulationServiceTest {
             auditLogger,
             questionBankService,
             generatedQuestionRepository,
-            questionAttemptRepository
+            questionAttemptRepository,
+            readinessUpdater
         )
         every { auditLogger.logUserAction(any(), any(), any(), any()) } returns AuditLog(eventType = "TEST")
         // Phase 5: submitAnswer resolves request.questionId against generated_questions for
@@ -1347,6 +1351,7 @@ class ExamSimulationServiceTest {
             assertThat(session.passPrediction).isNotNull()
             assertThat(session.confidenceLevel).isNotNull()
             assertThat(result["examContinues"]).isEqualTo(false)
+            verify { readinessUpdater.recordExam(userId) }
         }
 
         @Test

@@ -32,6 +32,7 @@ class QuestionBankServiceTest {
             questionGenerationService = questionGenerationService,
             persistence = persistence
         )
+        every { generatedQuestionRepository.findSubtopics(any(), any()) } returns emptyList()
     }
 
     // ── helpers ─────────────────────────────────────────────────────
@@ -73,7 +74,8 @@ class QuestionBankServiceTest {
             QuestionOptionDTO("B", "Call MD", false)
         ),
         calculation: CalculationDTO? = null,
-        difficulty: String = "medium"
+        difficulty: String = "medium",
+        subtopic: String? = null
     ): GeneratedQuestionResponse = GeneratedQuestionResponse(
         id = id,
         type = type,
@@ -83,7 +85,7 @@ class QuestionBankServiceTest {
         ncjmmStep = "recognize_cues",
         ncjmmValidated = true,
         topic = topic,
-        subtopic = null,
+        subtopic = subtopic,
         difficulty = difficulty,
         source = "Generated",
         sourceKey = topic,
@@ -132,7 +134,7 @@ class QuestionBankServiceTest {
             every {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
-            every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
+            every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
 
             service.getQuestions("Pharmacology", "mc", "medium", userId, 5)
 
@@ -149,7 +151,7 @@ class QuestionBankServiceTest {
             every {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
-            every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
+            every { persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns UUID.randomUUID()
 
             service.getQuestions("Pharmacology", "mc", "medium", userId, 20)
 
@@ -174,7 +176,7 @@ class QuestionBankServiceTest {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns UUID.randomUUID()
 
             val result = service.getQuestions("Pharmacology", "mc", "medium", userId, 5)
@@ -183,8 +185,69 @@ class QuestionBankServiceTest {
             // shortfall = 5 - 2 = 3
             verify(exactly = 3) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any()) }
             verify(exactly = 3) {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             }
+        }
+    }
+
+    // ── Sub-topics ──────────────────────────────────────────────────
+
+    @Nested
+    inner class Subtopics {
+
+        private fun savedSubtopicFor(generated: String?): String? {
+            stubNoBankRows()
+            val saved = mutableListOf<String?>()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+            } returns generatedResponse(subtopic = generated)
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), captureNullable(saved))
+            } returns UUID.randomUUID()
+
+            val returned = service.getQuestions("Pharmacology", "mc", "medium", userId, 1).single().subtopic
+            assertThat(saved.single()).isEqualTo(returned)
+            return returned
+        }
+
+        @Test
+        fun `the sub-topic is tidied, saved and returned`() {
+            assertThat(savedSubtopicFor("  Beta-blockers\n therapy ")).isEqualTo("Beta-blockers therapy")
+            assertThat(savedSubtopicFor("x".repeat(150))).hasSize(100)
+        }
+
+        @Test
+        fun `a missing sub-topic or one that repeats the category is not saved`() {
+            listOf(null, " ", "null", "pharmacology").forEach { assertThat(savedSubtopicFor(it)).isNull() }
+        }
+
+        @Test
+        fun `a bank question is served with its sub-topic`() {
+            every { generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any()) } returns
+                listOf(bankRow().copy(subtopic = "Insulin"))
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1).single().subtopic).isEqualTo("Insulin")
+        }
+
+        @Test
+        fun `the generator is offered known names, including ones from the same batch`() {
+            stubNoBankRows()
+            every { generatedQuestionRepository.findSubtopics("Pharmacology", any()) } returns listOf("Insulin")
+            val contexts = mutableListOf<Map<String, Any>?>()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any())
+            } returns generatedResponse(subtopic = "Diuretics")
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns UUID.randomUUID()
+
+            service.getQuestions("Pharmacology", "mc", "medium", userId, 2)
+
+            assertThat(contexts).containsExactly(
+                mapOf("existingSubtopics" to listOf("Insulin")),
+                mapOf("existingSubtopics" to listOf("Insulin", "Diuretics"))
+            )
         }
     }
 
@@ -204,7 +267,7 @@ class QuestionBankServiceTest {
             } returns generatedResponse(id = generatedId)
 
             every {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns null
             every { generatedQuestionRepository.findByContentHash(any()) } returns bankRow(id = existingRowId)
 
@@ -221,7 +284,7 @@ class QuestionBankServiceTest {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns null
             every { generatedQuestionRepository.findByContentHash(any()) } returns null
 
@@ -241,7 +304,7 @@ class QuestionBankServiceTest {
             // IllegalStateException itself (not just its swallowed effect) is asserted,
             // matching plan item 5 precisely.
             every {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns null
             every { generatedQuestionRepository.findByContentHash(any()) } returns null
 
@@ -288,7 +351,7 @@ class QuestionBankServiceTest {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
             } returns generatedResponse()
             every {
-                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } returns UUID.randomUUID()
 
             service.getQuestions("Pharmacology", "mc", "medium", userId, 1)

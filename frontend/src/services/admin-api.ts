@@ -112,13 +112,4 @@ export const adminApi = {
     const res = await adminFetch('/admin/kpis')
     return res.json()
   },
-
-  // Question reports (user-facing)
-  async submitReport(data: { questionTopic: string; questionData: Record<string, unknown>; reportReason: string; userNotes?: string }) {
-    const res = await adminFetch('/reports', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-    return res.json()
-  },
 }

@@ -18,6 +18,7 @@ import type {
   NGNAnswers,
   TrendQuestion,
 } from '../services/ngn-scoring';
+import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 
 interface NGNCaseStudyProps {
@@ -46,6 +47,15 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
   const safetyWarning = !caseStudy.safetyValidated && (
     <div className="safety-warning">This case study has not been safety-validated. Content may contain inaccuracies.</div>
   );
+
+  function reportData(q: NGNCaseQuestion) {
+    const { scenario, title: caseTitle, tabs } = caseStudy;
+    // A report needs a stem, and the prompt can be blank.
+    const stem = [q.prompt, q.data?.question, q.data?.text].find(
+      (s): s is string => typeof s === 'string' && s.trim() !== '',
+    ) ?? caseTitle;
+    return { ...q, stem, scenario, caseTitle, tabs };
+  }
 
   function handleQuestionComplete(result: CaseQuestionResult) {
     const newResults = [...results, result];
@@ -79,6 +89,7 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
                 <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
               </div>
               <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
+              <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
             </div>
           ))}
         </div>
@@ -126,6 +137,7 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
       <div className="case-question-area">
         <div className="question-counter">Question {currentQuestion + 1} of {caseStudy.questions.length}</div>
         {question && <NGNQuestionRenderer key={currentQuestion} question={question} onComplete={handleQuestionComplete} />}
+        {question && <ReportQuestion key={`report-${currentQuestion}`} topic={caseStudy.topic} questionData={reportData(question)} />}
       </div>
     </div>
   );

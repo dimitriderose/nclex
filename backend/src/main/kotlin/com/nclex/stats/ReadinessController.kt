@@ -11,7 +11,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/readiness")
 class ReadinessController(
-    private val readinessScoreService: ReadinessScoreService,
+    private val readinessUpdater: ReadinessUpdater,
     private val userStatsRepository: UserStatsRepository,
     private val readinessSnapshotRepository: ReadinessSnapshotRepository
 ) {
@@ -30,7 +30,7 @@ class ReadinessController(
                 "message" to "No study data yet. Start practicing to see your readiness score."
             ))
 
-        val result = readinessScoreService.calculateReadiness(stats)
+        val result = readinessUpdater.refresh(stats)
         return ResponseEntity.ok(result)
     }
 

@@ -6,6 +6,8 @@ import com.nclex.model.ReadinessSnapshot
 import com.nclex.model.UserStats
 import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.ReadinessScoreService
+import com.nclex.stats.ReadinessUpdater
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -21,6 +23,8 @@ class ReadinessSnapshotServiceTest {
     private val readinessSnapshotRepository: ReadinessSnapshotRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
 
+    private val readinessUpdater: ReadinessUpdater = mockk()
+
     private lateinit var service: ReadinessSnapshotService
 
     @BeforeEach
@@ -29,8 +33,23 @@ class ReadinessSnapshotServiceTest {
         service = ReadinessSnapshotService(
             userStatsRepository,
             readinessSnapshotRepository,
-            auditLogger
+            auditLogger,
+            readinessUpdater
         )
+        // Stands in for the real calculation: the score each test sets on the stats.
+        every { readinessUpdater.refresh(any()) } answers {
+            val stats = firstArg<UserStats>()
+            ReadinessScoreService.ReadinessResult(
+                score = stats.readinessScore,
+                band = ReadinessScoreService().classifyBand(stats.readinessScore),
+                topicBreakdown = emptyMap(),
+                ncjmmBreakdown = emptyMap(),
+                volumeScore = 0.0,
+                recencyScore = 0.0,
+                questionsAnswered = stats.history.size,
+                recommendation = ""
+            )
+        }
     }
 
     private fun createStats(

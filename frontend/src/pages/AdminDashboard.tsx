@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { adminApi } from '../services/admin-api'
 import { logger } from '../services/logger'
+import { ReportedQuestion } from '../components/ReportedQuestion'
 import type {
   AdminUserDto, AuditLogEntry, QuestionReportDto,
   ContentCacheStatusDto, KpiDto
@@ -11,6 +12,19 @@ type Tab = 'users' | 'audit' | 'reports' | 'content' | 'kpis'
 
 export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<Tab>('users')
+  const [unreviewed, setUnreviewed] = useState(0)
+
+  const loadUnreviewed = useCallback(async () => {
+    try {
+      const data = await adminApi.getReports('PENDING', 0)
+      setUnreviewed(data.totalElements ?? 0)
+    } catch (err) {
+      logger.error('Failed to load unreviewed report count', { error: String(err) })
+      setUnreviewed(0)
+    }
+  }, [])
+
+  useEffect(() => { loadUnreviewed() }, [loadUnreviewed])
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'users', label: 'Users' },
@@ -31,13 +45,16 @@ export function AdminDashboard() {
             onClick={() => setActiveTab(tab.key)}
           >
             {tab.label}
+            {tab.key === 'reports' && unreviewed > 0 && (
+              <> <span className="admin-tab-badge">{unreviewed} unreviewed</span></>
+            )}
           </button>
         ))}
       </div>
       <div className="admin-panel">
         {activeTab === 'users' && <UsersPanel />}
         {activeTab === 'audit' && <AuditLogPanel />}
-        {activeTab === 'reports' && <ReportsPanel />}
+        {activeTab === 'reports' && <ReportsPanel onUpdated={loadUnreviewed} />}
         {activeTab === 'content' && <ContentCachePanel />}
         {activeTab === 'kpis' && <KpiPanel />}
       </div>
@@ -237,7 +254,7 @@ function AuditLogPanel() {
 
 // ── Reports Panel ────────────────────────────────────────────
 
-function ReportsPanel() {
+function ReportsPanel({ onUpdated }: { onUpdated: () => void }) {
   const [reports, setReports] = useState<QuestionReportDto[]>([])
   const [status, setStatus] = useState('PENDING')
   const [page, setPage] = useState(0)
@@ -259,6 +276,7 @@ function ReportsPanel() {
     const notes = newStatus === 'DISMISSED' ? prompt('Dismissal reason (optional):') : null
     await adminApi.updateReport(reportId, newStatus, notes || undefined)
     loadReports()
+    onUpdated()
   }
 
   return (
@@ -278,17 +296,22 @@ function ReportsPanel() {
             <th>Topic</th>
             <th>Reason</th>
             <th>User Notes</th>
+            <th>Question</th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           {reports.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} className={r.matchingReports >= 3 ? 'row-reports-high' : r.matchingReports === 2 ? 'row-reports-repeat' : ''}>
               <td>{new Date(r.createdAt).toLocaleDateString()}</td>
               <td>{r.questionTopic}</td>
-              <td>{r.reportReason}</td>
+              <td>
+                {r.reportReason}
+                {r.matchingReports >= 2 && <> <span className="report-count">{r.matchingReports} reports</span></>}
+              </td>
               <td>{r.userNotes || '-'}</td>
+              <td><ReportedQuestion data={r.questionData} /></td>
               <td><span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span></td>
               <td className="admin-actions">
                 {r.status === 'PENDING' && (

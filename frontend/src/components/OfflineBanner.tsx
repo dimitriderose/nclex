@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import './OfflineBanner.css';
 
@@ -39,7 +40,12 @@ export function OfflineBanner() {
 }
 
 export function SyncStatusIndicator() {
-  const { isOnline, queueLength } = useOnlineStatus();
+  const { isOnline, queueLength, triggerSync } = useOnlineStatus();
+
+  // Only rendered when logged in, so it is safe to send what was left queued last time.
+  useEffect(() => {
+    if (navigator.onLine) triggerSync();
+  }, [triggerSync]);
 
   return (
     <div className={`sync-indicator ${isOnline ? 'online' : 'offline'}`}>

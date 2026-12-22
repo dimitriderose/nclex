@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -44,6 +45,10 @@ class QuestionBankService(
         // bank-sourced so high-traffic topics keep generating fresh variety instead of
         // converging on "the same handful of questions" — see plan's "Quality/freshness".
         const val MAX_BANK_FRACTION = 0.7
+
+        /** How many existing sub-topic names the generator is offered for reuse. */
+        private const val MAX_KNOWN_SUBTOPICS = 40
+        private const val MAX_SUBTOPIC_LENGTH = 100
     }
 
     /**
@@ -100,6 +105,11 @@ class QuestionBankService(
         shortfall: Int
     ): List<GeneratedQuestionResponse> {
         val generated = mutableListOf<GeneratedQuestionResponse>()
+        // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
+        // which would split a student's results between the two.
+        val knownSubtopics = generatedQuestionRepository
+            .findSubtopics(topic, PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
+            .toMutableSet()
 
         for (i in 0 until shortfall) {
             try {
@@ -108,10 +118,11 @@ class QuestionBankService(
                     questionType = questionType,
                     difficulty = difficulty,
                     ncjmmStep = null,
-                    context = null,
+                    context = knownSubtopics.takeIf { it.isNotEmpty() }?.let { mapOf("existingSubtopics" to it.toList()) },
                     userId = userId.toString()
                 )
-                generated.add(persistGenerated(response))
+                generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response))))
+                generated.last().subtopic?.let { knownSubtopics.add(it) }
             } catch (e: Exception) {
                 logger.warn("Failed to generate/persist bank question $i for topic='$topic': ${e.message}")
             }
@@ -119,6 +130,14 @@ class QuestionBankService(
 
         return generated
     }
+
+    /** Null when the generator gave no sub-topic, or only repeated the category. */
+    private fun cleanSubtopic(response: GeneratedQuestionResponse): String? =
+        response.subtopic
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(MAX_SUBTOPIC_LENGTH)
+            ?.takeUnless { it.isEmpty() || it == "null" || it.equals(response.topic, ignoreCase = true) }
 
     /**
      * Persists a freshly-generated response and returns the response rebuilt around the
@@ -150,7 +169,8 @@ class QuestionBankService(
             correctAnswerJson = correctAnswerJson,
             rationale = response.rationale,
             source = response.source,
-            contentHash = contentHash
+            contentHash = contentHash,
+            subtopic = response.subtopic
         )
 
         // null => content_hash collision; the row that exists has a different (real) id.
@@ -279,7 +299,7 @@ class QuestionBankService(
             ncjmmStep = this.ncjmmStep ?: "recognize_cues",
             ncjmmValidated = true,
             topic = this.topic,
-            subtopic = null,
+            subtopic = this.subtopic,
             difficulty = this.difficulty,
             source = this.source ?: "Bank",
             sourceKey = this.topic,
@@ -317,7 +337,8 @@ class QuestionBankPersistence(
         correctAnswerJson: String,
         rationale: String,
         source: String?,
-        contentHash: String
+        contentHash: String,
+        subtopic: String?
     ): UUID? = generatedQuestionRepository.insertIfAbsent(
         id = id,
         topic = topic,
@@ -329,7 +350,8 @@ class QuestionBankPersistence(
         correctAnswer = correctAnswerJson,
         rationale = rationale,
         source = source,
-        contentHash = contentHash
+        contentHash = contentHash,
+        subtopic = subtopic
     )
 
     /**

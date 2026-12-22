@@ -7,6 +7,7 @@ import com.nclex.model.UserStats
 import com.nclex.repository.AttemptedQuestion
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.StudentAnswersLoader
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -26,7 +27,7 @@ class StudyPlanServiceTest {
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
     private val service = StudyPlanService(
-        userStatsRepository, questionAttemptRepository, StudyPlanGenerator(), DrugClassMatcher(), auditLogger
+        userStatsRepository, StudentAnswersLoader(questionAttemptRepository), StudyPlanGenerator(), DrugClassMatcher(), auditLogger
     )
 
     private val userId = UUID.randomUUID()
@@ -39,6 +40,7 @@ class StudyPlanServiceTest {
         override val source: String,
         override val stem: String = "Stem",
         override val ncjmmStep: String? = "take_action",
+        override val subtopic: String? = null,
         override val attemptedAt: Instant = Instant.parse("2026-12-20T12:00:00Z")
     ) : AttemptedQuestion
 
@@ -119,6 +121,21 @@ class StudyPlanServiceTest {
         val pharmacology = service.getPlan(userId, utc, now).items.single { it.topic == "Pharmacological Therapies" }
 
         assertThat(pharmacology.focusAreas).containsExactly(Accuracy("Beta-Blockers", 2, 5))
+    }
+
+    @Test
+    fun `the saved sub-topic names the area in any category, ahead of a drug in the stem`() {
+        givenStats(UserStats(userId = userId))
+        fun missed(topic: String, subtopic: String, stem: String = "Stem") =
+            List(5) { Attempt(topic, correct = false, source = "practice", stem = stem, subtopic = subtopic) }
+        every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns
+            missed("Management of Care", "Delegation") +
+            missed("Pharmacological Therapies", "Heart failure drugs", stem = "A client takes metoprolol.")
+
+        val areas = service.getPlan(userId, utc, now).items.associate { item -> item.topic to item.focusAreas.map { it.name } }
+
+        assertThat(areas["Management of Care"]).containsExactly("Delegation")
+        assertThat(areas["Pharmacological Therapies"]).containsExactly("Heart failure drugs")
     }
 
     // ── updatePreferences ───────────────────────────────────────────

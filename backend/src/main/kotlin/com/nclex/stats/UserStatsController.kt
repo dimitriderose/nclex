@@ -12,19 +12,18 @@ import org.springframework.web.bind.annotation.*
 import java.time.Instant
 import java.util.UUID
 
+/** Scores are worked out on the server, so a client that still sends them is ignored. */
 data class UpdateStatsRequest(
-    val topicScores: Map<String, Any>? = null,
     val history: List<Map<String, Any>>? = null,
-    val streak: Int? = null,
-    val readinessScore: Double? = null,
-    val ncjmmScores: Map<String, Any>? = null
+    val streak: Int? = null
 )
 
 @RestController
 @RequestMapping("/api/stats")
 class UserStatsController(
     private val userStatsRepository: UserStatsRepository,
-    private val auditLogger: AuditLogger
+    private val auditLogger: AuditLogger,
+    private val readinessUpdater: ReadinessUpdater
 ) {
 
     @GetMapping
@@ -45,13 +44,11 @@ class UserStatsController(
         val stats = userStatsRepository.findByUserId(userId)
             ?: throw NotFoundException("Stats not found for user")
 
-        body.topicScores?.let { stats.topicScores = it }
         body.history?.let { stats.history = it }
         body.streak?.let { stats.streak = it }
-        body.readinessScore?.let { stats.readinessScore = it }
-        body.ncjmmScores?.let { stats.ncjmmScores = it }
         stats.lastActiveAt = Instant.now()
         stats.updatedAt = Instant.now()
+        readinessUpdater.refresh(stats)
 
         auditLogger.log(eventType = "STATS_UPDATED", userId = userId)
         return ResponseEntity.ok(userStatsRepository.save(stats))
@@ -87,6 +84,7 @@ class UserStatsController(
         stats.history = stats.history + entry
         stats.lastActiveAt = Instant.now()
         stats.updatedAt = Instant.now()
+        readinessUpdater.refresh(stats)
 
         auditLogger.log(eventType = "HISTORY_APPENDED", userId = userId)
         return ResponseEntity.ok(userStatsRepository.save(stats))
