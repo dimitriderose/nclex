@@ -1,0 +1,162 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import App from '../../App'
+
+vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../components/OfflineBanner', () => ({
+  OfflineBanner: () => null,
+  SyncStatusIndicator: () => null,
+}))
+vi.mock('../../services/content-setup', () => ({
+  contentSetup: { needsSetup: () => false, runFullSetup: vi.fn() },
+}))
+
+const mockApi = vi.hoisted(() => ({
+  getMe: vi.fn(),
+  login: vi.fn(),
+  register: vi.fn(),
+  logout: vi.fn(),
+  getStudyPlan: vi.fn(),
+  deleteAccount: vi.fn(),
+  cancelDeletion: vi.fn(),
+  resetPassword: vi.fn(),
+}))
+vi.mock('../../services/api', () => ({ api: mockApi }))
+
+const me = { authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' }
+
+function apiError(message: string, status: number, code?: string) {
+  return Object.assign(new Error(message), { status, code })
+}
+
+function renderApp(url: string) {
+  window.history.replaceState(null, '', url)
+  render(<MemoryRouter initialEntries={[url.split('#')[0]]}><App /></MemoryRouter>)
+}
+
+async function logIn() {
+  fireEvent.change(await screen.findByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
+  fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+}
+
+const pendingMessage = 'This account is scheduled for deletion on January 21, 2027.'
+const pendingError = () => apiError(pendingMessage, 403, 'AccountPendingDeletionException')
+
+describe('account flows', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    mockApi.getMe.mockResolvedValue({ authenticated: false })
+    mockApi.getStudyPlan.mockRejectedValue(new Error('offline'))
+  })
+
+  it('shows the confirmation, not the login page, after deleting the account', async () => {
+    mockApi.getMe.mockResolvedValue(me)
+    mockApi.deleteAccount.mockResolvedValue({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false })
+    renderApp('/')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
+
+    expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
+    expect(mockApi.logout).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+  })
+
+  it('links to forgot password in login mode only', async () => {
+    renderApp('/login')
+    expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password')
+
+    fireEvent.click(screen.getByText(/need an account/i))
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText(/already have an account/i))
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }))
+    expect(screen.getByRole('heading', { name: 'Forgot password' })).toBeInTheDocument()
+  })
+
+  it('words a wrong password clearly', async () => {
+    mockApi.login.mockRejectedValue(apiError('Authentication required', 401))
+    renderApp('/login')
+    await logIn()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password.')
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
+  it('cancels a pending deletion from the login page and signs in', async () => {
+    mockApi.login.mockRejectedValueOnce(pendingError()).mockResolvedValueOnce({ message: 'ok' })
+    mockApi.getMe.mockResolvedValueOnce({ authenticated: false }).mockResolvedValue(me)
+    mockApi.cancelDeletion.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await logIn()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(pendingMessage)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' }))
+
+    expect(await screen.findByText('PracticePage')).toBeInTheDocument()
+    expect(mockApi.cancelDeletion).toHaveBeenCalledWith({ email: 'user@test.com', password: 'password123' })
+  })
+
+  it('shows why cancelling from the login page failed', async () => {
+    mockApi.login.mockRejectedValue(pendingError())
+    mockApi.cancelDeletion.mockRejectedValueOnce(apiError('The deadline has passed', 410)).mockRejectedValue('x')
+    renderApp('/login')
+    await logIn()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion' }))
+    expect(await screen.findByText('The deadline has passed')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel deletion' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' }))
+    expect(await screen.findByText('An error occurred')).toBeInTheDocument()
+  })
+
+  it('reports a sign-in failure after the deletion was cancelled', async () => {
+    mockApi.login.mockRejectedValueOnce(pendingError()).mockRejectedValue(apiError('Authentication required', 401))
+    mockApi.cancelDeletion.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await logIn()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion' }))
+
+    expect(await screen.findByText('Incorrect email or password.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+  })
+
+  it.each(['Email', 'Password'])('forgets the pending deletion when %s is edited', async (field) => {
+    mockApi.login.mockRejectedValue(pendingError())
+    renderApp('/login')
+    await logIn()
+    await screen.findByRole('button', { name: 'Cancel deletion' })
+
+    fireEvent.change(screen.getByPlaceholderText(field), { target: { value: 'changed@test.com' } })
+
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('signs out locally after a password reset while signed in', async () => {
+    mockApi.getMe.mockResolvedValue(me)
+    mockApi.resetPassword.mockResolvedValue({ message: 'ok' })
+    renderApp('/reset-password#token=abc')
+
+    fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'new-password' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'new-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+  })
+
+  it.each(['/cancel-deletion#token=abc', '/forgot-password'])('opens %s when signed out', async (url) => {
+    renderApp(url)
+    expect(await screen.findByRole('heading', { name: 'NCLEX Trainer v5' })).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Password')).not.toBeInTheDocument()
+  })
+})

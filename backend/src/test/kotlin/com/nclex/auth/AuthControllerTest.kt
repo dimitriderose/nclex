@@ -1,7 +1,10 @@
 package com.nclex.auth
 
+import com.nclex.account.AccountService
 import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
+import com.nclex.email.AccountEmails
+import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.model.AuditLog
@@ -29,6 +32,8 @@ class AuthControllerTest {
     private val rateLimitService: RateLimitService = mockk()
     private val auditLogger: AuditLogger = mockk()
     private val userRepository: UserRepository = mockk()
+    private val accountService: AccountService = mockk()
+    private val accountEmails: AccountEmails = mockk()
     private val httpRequest: HttpServletRequest = mockk()
     private val httpResponse: HttpServletResponse = mockk()
 
@@ -36,7 +41,7 @@ class AuthControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository)
+        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails)
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { httpRequest.getHeader("X-Forwarded-For") } returns null
     }
@@ -312,6 +317,76 @@ class AuthControllerTest {
         fun `AuthResponse with email`() {
             val resp = AuthResponse("msg", "e@e.com")
             assertThat(resp.email).isEqualTo("e@e.com")
+        }
+    }
+
+    // ── pending deletion and password reset ───────────────────────
+
+    @Nested
+    inner class AccountRecovery {
+
+        private val user = User(email = "test@test.com", passwordHash = "hash", tokenVersion = 4)
+
+        @BeforeEach
+        fun setUpClient() {
+            every { httpRequest.remoteAddr } returns "10.0.0.9"
+            every { authService.normalizeEmail("Test@Test.com") } returns "test@test.com"
+            every { rateLimitService.tryConsumeForgotPasswordIp("10.0.0.9") } returns true
+            every { rateLimitService.tryConsumeForgotPasswordEmail("test@test.com") } returns true
+            every { accountEmails.available } returns true
+        }
+
+        @Test
+        fun `refresh refuses an account awaiting deletion and drops its tokens`() {
+            user.deletionScheduledAt = Instant.parse("2027-01-21T12:00:00Z")
+            every { httpRequest.cookies } returns arrayOf(Cookie("nclex_refresh", "old"))
+            every { authService.validateAndRotateRefreshToken("old") } returns
+                RefreshToken(userId = user.id, token = "new", expiresAt = Instant.now().plusSeconds(60))
+            every { userRepository.findById(user.id) } returns Optional.of(user)
+            every { authService.deleteAllRefreshTokens(user.id) } just Runs
+
+            assertThatThrownBy { controller.refresh(httpRequest, httpResponse) }
+                .isInstanceOf(AccountPendingDeletionException::class.java)
+                .hasMessage("This account is scheduled for deletion on January 21, 2027.")
+            verify { authService.deleteAllRefreshTokens(user.id) }
+            verify(exactly = 0) { jwtUtil.createToken(any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `forgot password answers the same for known and unknown accounts`() {
+            every { userRepository.findByEmail("test@test.com") } returnsMany listOf(user, null)
+            every { accountEmails.sendPasswordReset(user.id, user.email, 4) } just Runs
+
+            val known = controller.forgotPassword(ForgotPasswordRequest("Test@Test.com"), httpRequest)
+            val unknown = controller.forgotPassword(ForgotPasswordRequest("Test@Test.com"), httpRequest)
+
+            assertThat(known.body).isEqualTo(unknown.body)
+            assertThat(known.body!!.emailAvailable).isTrue()
+            verify(exactly = 1) { accountEmails.sendPasswordReset(any(), any(), any()) }
+        }
+
+        @Test
+        fun `forgot password is limited before the account is looked up`() {
+            every { rateLimitService.tryConsumeForgotPasswordEmail("test@test.com") } returns false
+
+            assertThatThrownBy {
+                controller.forgotPassword(ForgotPasswordRequest("Test@Test.com"), httpRequest)
+            }.isInstanceOf(RateLimitException::class.java)
+            verify(exactly = 0) { userRepository.findByEmail(any()) }
+        }
+
+        @Test
+        fun `reset password clears both cookies`() {
+            every { accountService.resetPassword("tok", "newPassword1") } returns user
+            every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
+            every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
+
+            val result = controller.resetPassword(ResetPasswordRequest("tok", "newPassword1"), httpRequest, httpResponse)
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            verify { jwtUtil.clearTokenCookie(httpResponse) }
+            verify { jwtUtil.clearRefreshCookie(httpResponse) }
+            verify { auditLogger.log("AUTH_PASSWORD_RESET", user.id, any(), eq("10.0.0.9"), any()) }
         }
     }
 }

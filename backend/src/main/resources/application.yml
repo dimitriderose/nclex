@@ -55,6 +55,25 @@ nclex:
     claude:
       capacity: 50
       refill-minutes: 60
+    forgot-password:  # applied per IP and per email address
+      capacity: 3
+      refill-minutes: 60
+    password-check:  # current-password attempts per user
+      capacity: 5
+      refill-minutes: 15
+  app:
+    base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links
+  email:
+    from: ${EMAIL_FROM:}  # falls back to SMTP_USER
+    admin: ${ADMIN_EMAIL:}
+    resend-api-key: ${RESEND_API_KEY:}
+    smtp:
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      user: ${SMTP_USER:}
+      password: ${SMTP_PASSWORD:}
+  account-deletion:
+    cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
   content-cache:
     refresh-cron: ${CACHE_REFRESH_CRON:0 0 3 * * ?}  # 3 AM daily
     retry-max-attempts: 3

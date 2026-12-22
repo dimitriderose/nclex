@@ -11,6 +11,20 @@ export interface AuthResponse {
   email?: string
 }
 
+// Account
+export interface ForgotPasswordResponse {
+  message: string
+  // False when the server has no email provider, so nothing was sent.
+  emailAvailable: boolean
+}
+
+export interface AccountDeletion {
+  deletionScheduledAt: string
+  emailAvailable: boolean
+}
+
+export type CancelDeletionRequest = { token: string } | { email: string; password: string }
+
 // Stats types
 export interface UserStats {
   id: string

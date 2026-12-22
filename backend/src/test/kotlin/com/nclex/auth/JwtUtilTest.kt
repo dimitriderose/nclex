@@ -226,4 +226,27 @@ class JwtUtilTest {
     fun `getRefreshExpirationMs returns configured value`() {
         assertThat(jwtUtil.getRefreshExpirationMs()).isEqualTo(604800000L)
     }
+
+    // -- emailed link tokens --
+
+    @Test
+    fun `reset and cancel tokens are rejected as access tokens`() {
+        val reset = jwtUtil.createPasswordResetToken(UUID.randomUUID(), 0)
+        val cancel = jwtUtil.createCancelDeletionToken(UUID.randomUUID(), java.time.Instant.now().plusSeconds(60))
+
+        assertThat(jwtUtil.validateToken(reset)).isNull()
+        assertThat(jwtUtil.validateToken(cancel)).isNull()
+    }
+
+    @Test
+    fun `link validators require their own purpose`() {
+        val access = jwtUtil.createToken(UUID.randomUUID(), "a@b.com", "USER", 0)
+        val reset = jwtUtil.createPasswordResetToken(UUID.randomUUID(), 7)
+        val cancel = jwtUtil.createCancelDeletionToken(UUID.randomUUID(), java.time.Instant.now().plusSeconds(60))
+
+        assertThat(jwtUtil.validatePasswordResetToken(reset)!![JwtUtil.RESET_VERSION_CLAIM]).isEqualTo(7)
+        assertThat(jwtUtil.validateCancelDeletionToken(cancel)).isNotNull
+        listOf(access, cancel).forEach { assertThat(jwtUtil.validatePasswordResetToken(it)).isNull() }
+        listOf(access, reset).forEach { assertThat(jwtUtil.validateCancelDeletionToken(it)).isNull() }
+    }
 }

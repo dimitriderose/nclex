@@ -364,4 +364,15 @@ class GlobalExceptionHandlerTest {
 
         assertThat(response.body!!.requestId).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
+
+    @Test
+    fun `handleNclexException - account deletion exceptions map to 403 and 410`() {
+        val pending = handler.handleNclexException(AccountPendingDeletionException("pending"))
+        val gone = handler.handleNclexException(GoneException("too late"))
+
+        assertThat(pending.statusCode.value()).isEqualTo(403)
+        assertThat(pending.body!!.error).isEqualTo("AccountPendingDeletionException")
+        assertThat(gone.statusCode.value()).isEqualTo(410)
+        assertThat(gone.body!!.error).isEqualTo("GoneException")
+    }
 }

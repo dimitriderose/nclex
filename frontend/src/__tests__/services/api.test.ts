@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
-import { api } from '../../services/api'
+import { api, ApiError } from '../../services/api'
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -337,5 +337,39 @@ describe('api service', () => {
       expect(result).toHaveProperty('highlights')
       expect(result).toHaveProperty('serverTime')
     })
+  })
+})
+
+describe('account endpoints', () => {
+  it.each([
+    ['post', '/api/auth/forgot-password', () => api.forgotPassword('a@b.com'), { email: 'a@b.com' }],
+    ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password'), { token: 't', newPassword: 'new-password' }],
+    ['put', '/api/account/password', () => api.changePassword('old', 'new-password'), { currentPassword: 'old', newPassword: 'new-password' }],
+    ['post', '/api/account/delete', () => api.deleteAccount('a@b.com'), { confirmEmail: 'a@b.com' }],
+    ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' }), { token: 't' }],
+  ] as const)('%s %s', async (method, path, call, body) => {
+    let sent: unknown
+    server.use(
+      http[method](path, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ message: 'ok' })
+      })
+    )
+
+    await expect(call()).resolves.toEqual({ message: 'ok' })
+    expect(sent).toEqual(body)
+  })
+
+  it('puts the error name from the body on ApiError.code', async () => {
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json({ error: 'AccountPendingDeletionException', message: 'Scheduled' }, { status: 403 })
+      )
+    )
+
+    const error = await api.login('a@b.com', 'password123').catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 403, code: 'AccountPendingDeletionException', message: 'Scheduled' })
   })
 })

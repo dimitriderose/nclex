@@ -1,0 +1,120 @@
+package com.nclex.account
+
+import com.nclex.auth.AuthService
+import com.nclex.auth.JwtUtil
+import com.nclex.exception.ConflictException
+import com.nclex.exception.GoneException
+import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.ValidationException
+import com.nclex.model.User
+import com.nclex.repository.UserRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+private const val INVALID_RESET_LINK = "This reset link is invalid or has expired. Request a new one."
+private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or has expired."
+private const val GRACE_PERIOD_DAYS = 30L
+
+/**
+ * Every method locks the user row first, so concurrent changes (two uses of one reset link,
+ * a cancellation racing the deletion job) are applied one at a time.
+ */
+@Service
+class AccountService(
+    private val userRepository: UserRepository,
+    private val authService: AuthService,
+    private val jwtUtil: JwtUtil
+) {
+
+    @Transactional
+    fun changePassword(userId: UUID, currentPassword: String, newPassword: String): User {
+        val user = lockSignedInUser(userId)
+        if (!authService.passwordMatches(currentPassword, user)) {
+            throw ValidationException("Current password is incorrect")
+        }
+        authService.validatePasswordLength(newPassword)
+        if (authService.passwordMatches(newPassword, user)) {
+            throw ValidationException("New password must be different from the current password")
+        }
+        user.passwordHash = authService.encodePassword(newPassword)
+        return revokeSessions(user)
+    }
+
+    @Transactional
+    fun resetPassword(token: String, newPassword: String): User {
+        val claims = jwtUtil.validatePasswordResetToken(token) ?: throw ValidationException(INVALID_RESET_LINK)
+        val user = userRepository.findByIdForUpdate(UUID.fromString(claims.subject))
+        // A reset bumps tokenVersion, which makes the link single use.
+        if (user == null || (claims[JwtUtil.RESET_VERSION_CLAIM] as? Number)?.toInt() != user.tokenVersion) {
+            throw ValidationException(INVALID_RESET_LINK)
+        }
+        authService.validatePasswordLength(newPassword)
+        user.passwordHash = authService.encodePassword(newPassword)
+        return revokeSessions(user)
+    }
+
+    @Transactional
+    fun requestDeletion(userId: UUID, confirmEmail: String): User {
+        val user = lockSignedInUser(userId)
+        if (!confirmEmail.trim().equals(user.email, ignoreCase = true)) {
+            throw ValidationException("The email you typed does not match your account")
+        }
+        if (user.deletionScheduledAt != null) {
+            throw ConflictException("This account is already scheduled for deletion")
+        }
+        // Millisecond precision survives the database round trip and matches the cancel link's claim.
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+        user.deletionRequestedAt = now
+        user.deletionScheduledAt = now.plus(GRACE_PERIOD_DAYS, ChronoUnit.DAYS)
+        return revokeSessions(user)
+    }
+
+    @Transactional
+    fun cancelDeletion(token: String): User {
+        val claims = jwtUtil.validateCancelDeletionToken(token) ?: throw ValidationException(INVALID_CANCEL_LINK)
+        val user = userRepository.findByIdForUpdate(UUID.fromString(claims.subject))
+            ?: throw ValidationException(INVALID_CANCEL_LINK)
+        val scheduledAt = pendingDeletionDate(user)
+        // A link from an earlier, already cancelled request must not cancel a newer one.
+        if ((claims[JwtUtil.DELETION_AT_CLAIM] as? Number)?.toLong() != scheduledAt.toEpochMilli()) {
+            throw ValidationException(INVALID_CANCEL_LINK)
+        }
+        return restore(user, scheduledAt)
+    }
+
+    @Transactional
+    fun cancelDeletion(email: String, password: String): User {
+        val user = userRepository.findIdByEmail(authService.normalizeEmail(email))
+            ?.let { userRepository.findByIdForUpdate(it) }
+        if (user == null || !authService.passwordMatches(password, user)) {
+            throw ValidationException("Invalid email or password")
+        }
+        return restore(user, pendingDeletionDate(user))
+    }
+
+    private fun lockSignedInUser(userId: UUID): User =
+        userRepository.findByIdForUpdate(userId) ?: throw UnauthorizedException()
+
+    private fun pendingDeletionDate(user: User): Instant =
+        user.deletionScheduledAt ?: throw ConflictException("This account is not scheduled for deletion")
+
+    private fun restore(user: User, scheduledAt: Instant): User {
+        if (!scheduledAt.isAfter(Instant.now())) {
+            throw GoneException("The deadline to cancel this deletion has passed")
+        }
+        user.deletionRequestedAt = null
+        user.deletionScheduledAt = null
+        user.updatedAt = Instant.now()
+        return userRepository.save(user)
+    }
+
+    private fun revokeSessions(user: User): User {
+        user.tokenVersion++
+        user.updatedAt = Instant.now()
+        authService.deleteAllRefreshTokens(user.id)
+        return userRepository.save(user)
+    }
+}

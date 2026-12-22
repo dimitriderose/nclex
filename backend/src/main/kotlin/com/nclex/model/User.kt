@@ -27,6 +27,9 @@ data class User(
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,
 
+    @Column(name = "deletion_scheduled_at")
+    var deletionScheduledAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

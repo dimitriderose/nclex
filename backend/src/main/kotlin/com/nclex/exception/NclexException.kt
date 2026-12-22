@@ -1,6 +1,8 @@
 package com.nclex.exception
 
+import com.nclex.account.formatDeletionDate
 import org.springframework.http.HttpStatus
+import java.time.Instant
 
 sealed class NclexException(
     override val message: String,
@@ -32,6 +34,21 @@ class ConflictException(
     message: String,
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.CONFLICT, cause)
+
+class AccountPendingDeletionException(
+    message: String,
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.FORBIDDEN, cause) {
+    companion object {
+        fun scheduledFor(deletionAt: Instant) =
+            AccountPendingDeletionException("This account is scheduled for deletion on ${formatDeletionDate(deletionAt)}.")
+    }
+}
+
+class GoneException(
+    message: String,
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.GONE, cause)
 
 class RateLimitException(
     message: String = "Too many requests. Please try again later.",

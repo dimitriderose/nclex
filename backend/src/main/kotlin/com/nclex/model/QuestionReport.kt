@@ -13,8 +13,9 @@ data class QuestionReport(
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID = UUID.randomUUID(),
 
-    @Column(name = "user_id", nullable = false)
-    val userId: UUID,
+    // Null once the author's account has been purged.
+    @Column(name = "user_id")
+    val userId: UUID?,
 
     @Column(name = "question_topic", nullable = false)
     val questionTopic: String,

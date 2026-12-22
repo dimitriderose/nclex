@@ -16,7 +16,11 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         val ip = "192.168.1.1"
@@ -42,7 +46,11 @@ class RateLimitServiceTest {
             registerCapacity = capacity,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         val ip = "10.0.0.1"
@@ -68,7 +76,11 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = capacity,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         val userId = "user-123"
@@ -93,7 +105,11 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         assertThat(service.tryConsumeLogin("ip1")).isTrue()
@@ -111,7 +127,11 @@ class RateLimitServiceTest {
             registerCapacity = 1,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         assertThat(service.tryConsumeRegister("ip1")).isTrue()
@@ -128,7 +148,11 @@ class RateLimitServiceTest {
             registerCapacity = 10,
             registerRefillMinutes = 60,
             claudeCapacity = 1,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         assertThat(service.tryConsumeClaude("user-a")).isTrue()
@@ -145,7 +169,11 @@ class RateLimitServiceTest {
             registerCapacity = 1,
             registerRefillMinutes = 60,
             claudeCapacity = 10,
-            claudeRefillMinutes = 60
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15
         )
 
         val ip = "shared-ip"
@@ -154,5 +182,22 @@ class RateLimitServiceTest {
 
         // Register bucket is independent
         assertThat(service.tryConsumeRegister(ip)).isTrue()
+    }
+
+    // -- forgot password and current-password checks --
+
+    @Test
+    fun `forgot password limits IPs and emails separately and password checks per user`() {
+        val service = RateLimitService(10, 60, 10, 60, 10, 60, 2, 60, 1, 15)
+
+        repeat(2) { assertThat(service.tryConsumeForgotPasswordIp("ip1")).isTrue() }
+        assertThat(service.tryConsumeForgotPasswordIp("ip1")).isFalse()
+        repeat(2) { assertThat(service.tryConsumeForgotPasswordEmail("a@b.com")).isTrue() }
+        assertThat(service.tryConsumeForgotPasswordEmail("a@b.com")).isFalse()
+        assertThat(service.tryConsumeForgotPasswordEmail("c@d.com")).isTrue()
+
+        assertThat(service.tryConsumePasswordCheck("user-a")).isTrue()
+        assertThat(service.tryConsumePasswordCheck("user-a")).isFalse()
+        assertThat(service.tryConsumePasswordCheck("user-b")).isTrue()
     }
 }

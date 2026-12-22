@@ -12,19 +12,25 @@ import type {
   HighlightSyncItem,
   StudyPlan,
   StudyPreferences,
+  ForgotPasswordResponse,
+  AccountDeletion,
+  CancelDeletionRequest,
 } from '../types'
 
 const BASE_URL = '/api'
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number
   requestId?: string
+  // The server's exception class name.
+  code?: string
 
-  constructor(message: string, status: number, requestId?: string) {
+  constructor(message: string, status: number, requestId?: string, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.requestId = requestId
+    this.code = code
   }
 }
 
@@ -70,7 +76,7 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: 'Request failed' }))
-    throw new ApiError(body.message || 'Request failed', response.status, body.requestId)
+    throw new ApiError(body.message || 'Request failed', response.status, body.requestId, body.error)
   }
 
   return response
@@ -106,6 +112,47 @@ export const api = {
 
   async getMe(): Promise<Record<string, unknown>> {
     const res = await authedFetch('/auth/me')
+    return res.json()
+  },
+
+  // Account
+  async forgotPassword(email: string): Promise<ForgotPasswordResponse> {
+    const res = await authedFetch('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    })
+    return res.json()
+  },
+
+  async resetPassword(token: string, newPassword: string): Promise<AuthResponse> {
+    const res = await authedFetch('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    })
+    return res.json()
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
+    const res = await authedFetch('/account/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    })
+    return res.json()
+  },
+
+  async deleteAccount(confirmEmail: string): Promise<AccountDeletion> {
+    const res = await authedFetch('/account/delete', {
+      method: 'POST',
+      body: JSON.stringify({ confirmEmail }),
+    })
+    return res.json()
+  },
+
+  async cancelDeletion(request: CancelDeletionRequest): Promise<AuthResponse> {
+    const res = await authedFetch('/account/cancel-deletion', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
     return res.json()
   },
 
