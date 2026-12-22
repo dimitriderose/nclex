@@ -12,5 +12,5 @@ if (!globalThis.crypto?.randomUUID) {
 
 // CSS.escape polyfill
 if (!globalThis.CSS?.escape) {
-  globalThis.CSS = { escape: (s: string) => s.replace(/[!"#$%&'()*+,.\/:;<=>?@[\\\]^`{|}~]/g, '\\$&') } as typeof CSS
+  globalThis.CSS = { escape: (s: string) => s.replace(/[!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~]/g, '\\$&') } as typeof CSS
 }

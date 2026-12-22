@@ -230,7 +230,7 @@ describe('FlipbookContainer', () => {
     />)
 
     // Mock offsetWidth on the rendered viewport so navigateToElement doesn't bail
-    const viewport = container.querySelector('.flipbook-viewport') as HTMLElement
+    const viewport = container.querySelector('.flipbook-viewport') as HTMLDivElement
     Object.defineProperty(viewport, 'offsetWidth', { value: 1000, configurable: true })
     viewportRef.current = viewport
 

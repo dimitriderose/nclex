@@ -37,7 +37,7 @@ function readQueue(key: string): SyncQueueEntry[] {
     const raw = localStorage.getItem(key)
     if (!raw) return []
     return JSON.parse(raw) as SyncQueueEntry[]
-  } catch (err) {
+  } catch {
     readerLog.warn('sync.queue_read_failed', { key })
     return []
   }
@@ -47,7 +47,7 @@ function writeQueue(key: string, entries: SyncQueueEntry[]): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(entries))
     return true
-  } catch (err) {
+  } catch {
     readerLog.warn('sync.queue_write_failed', { key })
     return false
   }
@@ -56,7 +56,7 @@ function writeQueue(key: string, entries: SyncQueueEntry[]): boolean {
 function getLastSync(): string | null {
   try {
     return localStorage.getItem(LAST_SYNC_KEY)
-  } catch (err) {
+  } catch {
     readerLog.warn('sync.last_sync_read_failed', { key: LAST_SYNC_KEY })
     return null
   }
@@ -65,7 +65,7 @@ function getLastSync(): string | null {
 function setLastSync(ts: string): void {
   try {
     localStorage.setItem(LAST_SYNC_KEY, ts)
-  } catch (err) {
+  } catch {
     readerLog.warn('sync.last_sync_write_failed', { key: LAST_SYNC_KEY })
   }
 }
