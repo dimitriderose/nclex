@@ -237,7 +237,7 @@ class AnnotationsControllerTest {
         }
 
         @Test
-        fun `re-bookmark after soft-delete un-deletes and updates clientId`() {
+        fun `re-bookmark after soft-delete un-deletes and keeps clientId`() {
             mockAuth()
             val newClientId = "new-client"
             val softDeleted = makeBookmark(
@@ -262,7 +262,29 @@ class AnnotationsControllerTest {
             val result = controller.syncBookmarks(body, request)
 
             assertThat(result.body!!.bookmarks[0].deletedAt).isNull()
-            assertThat(result.body!!.bookmarks[0].clientId).isEqualTo(newClientId)
+            assertThat(result.body!!.bookmarks[0].clientId).isEqualTo("old-client")
+        }
+
+        @Test
+        fun `upsert of an already bookmarked page updates that row`() {
+            mockAuth()
+            val live = makeBookmark(clientId = "first-client", contentKey = "book-1", page = 5, label = "First")
+            every { bookmarkRepository.findAllByUserIdAndClientIdIn(userId, listOf("second-client")) } returns emptyList()
+            every { bookmarkRepository.findByUserIdAndContentKeyAndPage(userId, "book-1", 5) } returns live
+            every { bookmarkRepository.save(any()) } answers { firstArg() }
+            every { bookmarkRepository.findByUserIdAndContentKey(userId, "book-1") } returns listOf(live)
+
+            val body = BookmarkSyncRequest(
+                items = listOf(
+                    BookmarkSyncItem(action = "upsert", clientId = "second-client", contentKey = "book-1", page = 5, label = "Second")
+                )
+            )
+
+            controller.syncBookmarks(body, request)
+
+            verify(exactly = 1) { bookmarkRepository.save(live) }
+            assertThat(live.clientId).isEqualTo("first-client")
+            assertThat(live.label).isEqualTo("Second")
         }
 
         @Test

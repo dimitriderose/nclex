@@ -172,40 +172,20 @@ class AnnotationsController(
         for (item in body.items) {
             when (item.action) {
                 "upsert" -> {
-                    val existing = existingMap[item.clientId]
-                    if (existing != null) {
-                        existing.label = item.label
-                        existing.deletedAt = null // Fix 4: un-soft-delete if re-bookmarking
-                        existing.updatedAt = now
-                        bookmarkRepository.save(existing)
-                    } else {
+                    val bookmark = existingMap[item.clientId] ?: run {
                         val contentKey = item.contentKey
                             ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "contentKey required for new bookmark")
                         val page = item.page
                             ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "page required for new bookmark")
 
-                        // Fix 4: Check for soft-deleted bookmark with same (userId, contentKey, page)
-                        val softDeleted = bookmarkRepository.findByUserIdAndContentKeyAndPage(userId, contentKey, page)
-                        if (softDeleted != null && softDeleted.deletedAt != null) {
-                            softDeleted.clientId = item.clientId
-                            softDeleted.label = item.label
-                            softDeleted.deletedAt = null
-                            softDeleted.updatedAt = now
-                            bookmarkRepository.save(softDeleted)
-                        } else {
-                            bookmarkRepository.save(
-                                Bookmark(
-                                    userId = userId,
-                                    contentKey = contentKey,
-                                    page = page,
-                                    label = item.label,
-                                    clientId = item.clientId,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                            )
-                        }
+                        // A page has one row, deleted or not. It keeps its clientId, which other devices hold.
+                        bookmarkRepository.findByUserIdAndContentKeyAndPage(userId, contentKey, page)
+                            ?: Bookmark(userId = userId, contentKey = contentKey, page = page, clientId = item.clientId, createdAt = now)
                     }
+                    bookmark.label = item.label
+                    bookmark.deletedAt = null // Fix 4: un-soft-delete if re-bookmarking
+                    bookmark.updatedAt = now
+                    bookmarkRepository.save(bookmark)
                 }
                 "delete" -> {
                     val existing = existingMap[item.clientId]

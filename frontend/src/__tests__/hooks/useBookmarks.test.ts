@@ -127,6 +127,45 @@ describe('useBookmarks', () => {
     const { result } = renderHook(() => useBookmarks('test-book'))
     await vi.waitFor(() => expect(result.current.bookmarks).toHaveLength(0))
   })
+
+  const local = (clientId: string, page: number, updatedAt: string) =>
+    ({ clientId, page, label: '', createdAt: updatedAt, updatedAt })
+
+  async function syncedIds(localBookmarks: unknown[], server: object) {
+    localStorage.setItem('reader-bookmarks-test-book', JSON.stringify(localBookmarks))
+    mockFullSync.mockResolvedValue({
+      bookmarks: [{ contentKey: 'test-book', label: '', createdAt: '2025-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', ...server }],
+      highlights: [],
+    })
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+    const { result } = renderHook(() => useBookmarks('test-book'))
+    await act(async () => {})
+    return result.current.bookmarks.map((b) => b.clientId)
+  }
+
+  it('merge: a live server item replaces the old copy of its page', async () => {
+    const ids = await syncedIds(
+      [local('old', 5, '2025-01-01T00:00:00Z'), local('other', 6, '2025-01-01T00:00:00Z')],
+      { clientId: 'server', page: 5, deletedAt: null },
+    )
+    expect(ids).toEqual(['other', 'server'])
+  })
+
+  it('merge: a server deletion removes a leftover copy of its page', async () => {
+    const ids = await syncedIds(
+      [local('leftover', 5, '2025-01-01T00:00:00Z'), local('other', 6, '2025-01-01T00:00:00Z')],
+      { clientId: 'server', page: 5, deletedAt: '2026-01-01T00:00:00Z' },
+    )
+    expect(ids).toEqual(['other'])
+  })
+
+  it('merge: a server deletion keeps a later, unsent bookmark of its page', async () => {
+    const ids = await syncedIds(
+      [local('unsent', 5, '2026-02-01T00:00:00Z')],
+      { clientId: 'server', page: 5, deletedAt: '2026-01-01T00:00:00Z' },
+    )
+    expect(ids).toEqual(['unsent'])
+  })
 })
 
 describe('useBookmarks with several students', () => {

@@ -277,11 +277,9 @@ class ModelTest {
             b.label = "Chapter 1"
             b.deletedAt = Instant.now()
             b.updatedAt = Instant.now()
-            b.clientId = "c2"
 
             assertThat(b.label).isEqualTo("Chapter 1")
             assertThat(b.deletedAt).isNotNull
-            assertThat(b.clientId).isEqualTo("c2")
         }
     }
 

@@ -43,6 +43,7 @@ function generateClientId(): string {
  * - Server items with newer updatedAt win over local items with same clientId.
  * - New server items are added.
  * - Server items marked deleted are removed locally.
+ * - A page has at most one bookmark: the server's clientId for it wins.
  */
 function mergeBookmarks(local: Bookmark[], serverItems: BookmarkDTO[]): Bookmark[] {
   const merged = new Map<string, Bookmark>()
@@ -56,7 +57,17 @@ function mergeBookmarks(local: Bookmark[], serverItems: BookmarkDTO[]): Bookmark
     if (srv.deletedAt) {
       // Remove locally if server says deleted
       merged.delete(srv.clientId)
+      // An older copy of the page under another clientId goes too; a later one isn't sent yet
+      for (const bm of merged.values()) {
+        if (bm.page === srv.page && new Date(bm.updatedAt) <= new Date(srv.deletedAt)) {
+          merged.delete(bm.clientId)
+        }
+      }
       continue
+    }
+
+    for (const bm of merged.values()) {
+      if (bm.page === srv.page && bm.clientId !== srv.clientId) merged.delete(bm.clientId)
     }
 
     const existing = merged.get(srv.clientId)

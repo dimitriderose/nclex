@@ -83,17 +83,11 @@ function setLastSync(ts: string, student: string | null, contentKey: string): vo
 }
 
 /**
- * Coalesce a new entry into the queue: if the same clientId already exists,
- * replace it; otherwise append.
+ * Coalesce a new entry into the queue: it replaces any entry with the same clientId, and goes
+ * last, because changes under different clientIds can be about the same page.
  */
 function coalesce(queue: SyncQueueEntry[], entry: SyncQueueEntry): SyncQueueEntry[] {
-  const idx = queue.findIndex((e) => e.clientId === entry.clientId)
-  if (idx >= 0) {
-    const next = [...queue]
-    next[idx] = entry
-    return next
-  }
-  return [...queue, entry]
+  return [...queue.filter((e) => e.clientId !== entry.clientId), entry]
 }
 
 /**
