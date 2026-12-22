@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { NGNCaseStudyComponent } from '../../components/NGNCaseStudy'
-import type { NGNCaseStudy } from '../../types/content'
+import type { NGNCaseStudy, NGNQuestionType } from '../../types/content'
 
 vi.mock('../../components/NGNCaseStudy.css', () => ({}))
 
@@ -170,76 +170,169 @@ describe('NGNCaseStudyComponent', () => {
     ])
   })
 
-  it('renders highlight text question', () => {
+  function renderQuestion(type: NGNQuestionType, data: Record<string, unknown>) {
     const cs = makeCaseStudy({
       questions: [
         {
-          id: 'q-hl',
-          type: 'highlight_text',
-          prompt: 'Highlight the relevant findings.',
-          data: {
-            correctHighlights: ['Shortness of breath', 'Edema', 'Fatigue'],
-          },
-          correctAnswer: null,
-          rationale: 'All three are signs of heart failure.',
-          ncjmmStep: 'recognize_cues',
-          maxScore: 3,
+          id: 'q', type, prompt: 'Prompt', data, correctAnswer: null,
+          rationale: 'Because.', ncjmmStep: 'analyze_cues', maxScore: 1,
         },
       ],
     })
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+  }
 
-    expect(screen.getByText('Highlight the relevant findings.')).toBeInTheDocument()
-
-    const phrases = screen.getAllByRole('button', { name: /Shortness of breath|Edema|Fatigue/ })
-    expect(phrases).toHaveLength(3)
-
-    // Click to highlight
-    fireEvent.click(screen.getByText('Shortness of breath'))
-    fireEvent.click(screen.getByText('Edema'))
-
-    // Toggle off
-    fireEvent.click(screen.getByText('Shortness of breath'))
-
+  function submitAndExpect(score: number, maxScore: number) {
     fireEvent.click(screen.getByText('Submit Answer'))
     expect(onComplete).toHaveBeenCalledWith([
-      expect.objectContaining({ questionId: 'q-hl', score: 1, maxScore: 3 }),
+      expect.objectContaining({ questionId: 'q', scored: true, score, maxScore }),
     ])
+  }
+
+  const highlightText = {
+    text: 'Client is alert. Has 3+ edema. Denies pain.',
+    correctHighlights: ['3+ edema'],
+  }
+
+  it('highlight text offers the whole passage and records toggled picks', () => {
+    renderQuestion('highlight_text', highlightText)
+    fireEvent.click(screen.getByRole('button', { name: 'Client is alert.' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Client is alert.' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Has 3+ edema.' }))
+    expect(screen.getByRole('button', { name: 'Has 3+ edema.' })).toHaveAttribute('aria-pressed', 'true')
+    submitAndExpect(1, 1)
   })
 
-  it('renders bow_tie question with conditions, actions, parameters', () => {
+  it('highlight text gives nothing for a wrong clause', () => {
+    renderQuestion('highlight_text', highlightText)
+    fireEvent.click(screen.getByRole('button', { name: 'Denies pain.' }))
+    submitAndExpect(0, 1)
+  })
+
+  it('highlight table records picked cells', () => {
+    renderQuestion('highlight_table', {
+      columns: ['Assessment', '0800', '1200'],
+      rows: [['BP', '120/80', '88/50'], ['HR', '', '124']],
+      correctHighlights: ['88/50', '124'],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '88/50' }))
+    submitAndExpect(1, 2)
+  })
+
+  it('matrix multiple response accepts several answers per row', () => {
+    renderQuestion('matrix_multiple_response', {
+      rows: ['Dyspnea', 'Fever'],
+      columns: ['HF', 'Pneumonia'],
+      correctSelections: { Dyspnea: ['HF', 'Pneumonia'], Fever: ['Pneumonia'] },
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dyspnea: HF' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dyspnea: Pneumonia' }))
+    expect(screen.getByRole('checkbox', { name: 'Dyspnea: HF' })).toBeChecked()
+    submitAndExpect(2, 3)
+  })
+
+  it('cloze shows the sentence the blanks belong to', () => {
+    renderQuestion('drop_down_cloze', {
+      text: 'The client is at risk for [BLANK1].',
+      blanks: { BLANK1: { options: ['shock', 'fever'], correct: 'shock' } },
+    })
+    expect(screen.getByText('The client is at risk for [BLANK1].')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('BLANK1:'), { target: { value: 'fever' } })
+    submitAndExpect(0, 1)
+  })
+
+  const bowTie = {
+    conditions: ['Fluid overload', 'Pneumonia'],
+    actions: ['Give furosemide', 'Give antibiotics'],
+    parameters: ['Weight', 'Temperature'],
+    correctLinks: { 'Give furosemide': ['Fluid overload', 'Weight'] },
+  }
+
+  function choose(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+
+  it('bow-tie records links and scores a right answer', () => {
+    renderQuestion('bow_tie', bowTie)
+    choose('Condition for Give furosemide', 'Fluid overload')
+    choose('Parameter for Give furosemide', 'Weight')
+    // A cleared link must not count against the student
+    choose('Condition for Give antibiotics', 'Pneumonia')
+    choose('Condition for Give antibiotics', '')
+    submitAndExpect(2, 2)
+  })
+
+  it('bow-tie gives one point for a half-right link', () => {
+    renderQuestion('bow_tie', bowTie)
+    choose('Condition for Give furosemide', 'Fluid overload')
+    choose('Parameter for Give furosemide', 'Temperature')
+    submitAndExpect(1, 2)
+  })
+
+  it('bow-tie gives nothing for a blank answer', () => {
+    renderQuestion('bow_tie', bowTie)
+    submitAndExpect(0, 2)
+  })
+
+  const trend = {
+    timepoints: [
+      { time: '0800', data: { BP: '120/80' } },
+      { time: '1000', data: { BP: '88/50' } },
+    ],
+    question: 'What is developing?',
+    options: ['Shock', 'Recovery'],
+    correct: 'Shock',
+  }
+
+  it.each([['Shock', 1], ['Recovery', 0]])('trend shows the readings and scores %s as %i', (option, score) => {
+    renderQuestion('trend', trend)
+    expect(screen.getByText('88/50')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: option }))
+    submitAndExpect(score, 1)
+  })
+
+  it('trend falls back to a generic instruction without a question', () => {
+    renderQuestion('trend', { ...trend, question: undefined })
+    expect(screen.getByText('Select one answer.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['an unsupported type', 'enhanced_hot_spot', {}],
+    ['a missing answer key', 'bow_tie', { conditions: [], actions: [], parameters: [] }],
+  ] as const)('does not award or count points for %s', (_name, type, data) => {
+    renderQuestion(type, data)
+    expect(screen.getByText(/won't count toward your score/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Skip Question'))
+    expect(onComplete).toHaveBeenCalledWith([
+      expect.objectContaining({ scored: false, score: 0, maxScore: 0 }),
+    ])
+    expect(screen.getByText('No scored questions')).toBeInTheDocument()
+    expect(screen.getByText('Not scored')).toBeInTheDocument()
+  })
+
+  it('works through several questions and totals only the scored ones', () => {
+    const matrix = makeCaseStudy().questions[0]
     const cs = makeCaseStudy({
       questions: [
-        {
-          id: 'q-bt',
-          type: 'bow_tie',
-          prompt: 'Select the relevant conditions, actions, and parameters.',
-          data: {
-            conditions: ['Heart Failure', 'COPD'],
-            actions: ['Administer diuretic', 'Elevate HOB'],
-            parameters: ['SpO2 > 94%', 'Urine output > 30mL/hr'],
-          },
-          correctAnswer: null,
-          rationale: 'These are the correct clinical elements.',
-          ncjmmStep: 'generate_solutions',
-          maxScore: 4,
-        },
+        matrix,
+        { ...matrix, id: 'q2', type: 'enhanced_hot_spot', data: {} },
+        { ...matrix, id: 'q3', rationale: 'Third rationale' },
       ],
     })
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
 
-    expect(screen.getByText('Conditions')).toBeInTheDocument()
-    expect(screen.getByText('Actions')).toBeInTheDocument()
-    expect(screen.getByText('Parameters')).toBeInTheDocument()
-    expect(screen.getByText('Heart Failure')).toBeInTheDocument()
-    expect(screen.getByText('Administer diuretic')).toBeInTheDocument()
-    expect(screen.getByText(/SpO2 > 94%/)).toBeInTheDocument()
-
+    fireEvent.click(screen.getByRole('radio', { name: 'Elevated BNP: Expected' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Normal SpO2: Unexpected' }))
     fireEvent.click(screen.getByText('Submit Answer'))
-    // bow_tie gets partial credit: Math.round(maxScore * 0.5) = 2
-    expect(onComplete).toHaveBeenCalledWith([
-      expect.objectContaining({ questionId: 'q-bt', score: 2, maxScore: 4 }),
-    ])
+    fireEvent.click(screen.getByText('Skip Question'))
+
+    // The same rows again: the first question's picks must not carry over
+    screen.getAllByRole('radio').forEach((radio) => expect(radio).not.toBeChecked())
+    fireEvent.click(screen.getByRole('radio', { name: 'Elevated BNP: Expected' }))
+    fireEvent.click(screen.getByText('Submit Answer'))
+
+    expect(screen.getByText('3 / 4 (75%)')).toBeInTheDocument()
+    expect(screen.getByText('Third rationale')).toBeInTheDocument()
   })
 
   it('question counter shows correct position', () => {
@@ -248,43 +341,15 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.getByText('Question 1 of 1')).toBeInTheDocument()
   })
 
-  it('summary shows scores for each question', () => {
-    const cs = makeCaseStudy({
-      safetyValidated: true,
-      questions: [
-        {
-          id: 'q1',
-          type: 'bow_tie',
-          prompt: 'Q1',
-          data: { conditions: [], actions: [], parameters: [] },
-          correctAnswer: null,
-          rationale: 'R1',
-          ncjmmStep: 'recognize_cues',
-          maxScore: 4,
-        },
-      ],
-    })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
-
-    fireEvent.click(screen.getByText('Submit Answer'))
-
-    // Summary: 2/4 (50%)
-    expect(screen.getByText('Heart Failure Case — Results')).toBeInTheDocument()
-    expect(screen.getByText(/2 \/ 4/)).toBeInTheDocument()
-    expect(screen.getByText(/50%/)).toBeInTheDocument()
-    expect(screen.getByText('Question 1')).toBeInTheDocument()
-    expect(screen.getByText('2/4')).toBeInTheDocument()
-  })
-
   it('shows safety warning when not validated', () => {
     const cs = makeCaseStudy({
       safetyValidated: false,
       questions: [
         {
           id: 'q1',
-          type: 'bow_tie',
+          type: 'trend',
           prompt: 'Q1',
-          data: { conditions: [], actions: [], parameters: [] },
+          data: { timepoints: [{ time: '0800', data: { HR: 80 } }], options: ['A', 'B'], correct: 'A' },
           correctAnswer: null,
           rationale: 'R1',
           ncjmmStep: 'recognize_cues',
@@ -305,9 +370,9 @@ describe('NGNCaseStudyComponent', () => {
       questions: [
         {
           id: 'q1',
-          type: 'bow_tie',
+          type: 'trend',
           prompt: 'Q1',
-          data: { conditions: [], actions: [], parameters: [] },
+          data: { timepoints: [{ time: '0800', data: { HR: 80 } }], options: ['A', 'B'], correct: 'A' },
           correctAnswer: null,
           rationale: 'R1',
           ncjmmStep: 'recognize_cues',
@@ -320,29 +385,6 @@ describe('NGNCaseStudyComponent', () => {
     fireEvent.click(screen.getByText('Submit Answer'))
 
     expect(screen.queryByText(/safety-validated/)).not.toBeInTheDocument()
-  })
-
-  it('disables inputs after submission for multi-question case', () => {
-    // Use 2 questions so submit doesn't go to summary immediately
-    const cs = makeCaseStudy({
-      questions: [
-        {
-          id: 'q1', type: 'bow_tie', prompt: 'Q1',
-          data: { conditions: ['C1'], actions: [], parameters: [] },
-          correctAnswer: null, rationale: 'R1', ncjmmStep: 'recognize_cues', maxScore: 1,
-        },
-        {
-          id: 'q2', type: 'bow_tie', prompt: 'Q2',
-          data: { conditions: ['C2'], actions: [], parameters: [] },
-          correctAnswer: null, rationale: 'R2', ncjmmStep: 'take_action', maxScore: 1,
-        },
-      ],
-    })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
-
-    // Submit q1 -> advances to q2
-    fireEvent.click(screen.getByText('Submit Answer'))
-    expect(screen.getByText('Question 2 of 2')).toBeInTheDocument()
   })
 
   it('shows ncjmm step badge with underscores replaced by spaces', () => {
