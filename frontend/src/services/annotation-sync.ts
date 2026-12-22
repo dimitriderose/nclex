@@ -30,6 +30,8 @@ const BOOKMARK_QUEUE_KEY = 'nclex:bookmark_queue'
 const HIGHLIGHT_QUEUE_KEY = 'nclex:highlight_queue'
 const LAST_SYNC_KEY = 'nclex:last_annotation_sync'
 
+const EPOCH = new Date(0).toISOString()
+
 // ──────────────────────────────────────────────
 // Internal helpers
 // ──────────────────────────────────────────────
@@ -132,6 +134,61 @@ async function pushQueue(
   writeQueue(key, kept)
 }
 
+// Pushes of one student take turns: they all send the same queues, so a retried older
+// change could otherwise arrive after a newer one.
+const lastPushes = new Map<string, Promise<void>>()
+
+async function pushQueues(student: string, cleared: () => boolean): Promise<void> {
+  // Either may have happened while waiting for an earlier push.
+  if (cleared() || getStudyDataUser() !== student) return
+  const bQueue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
+  const hQueue = readQueue(studyKey(HIGHLIGHT_QUEUE_KEY, student))
+  readerLog.info('sync.push_start', { bookmarkQueueSize: bQueue.length, highlightQueueSize: hQueue.length })
+  if (bQueue.length === 0 && hQueue.length === 0) return
+  if (!(await isSignedInAs(student))) return
+
+  // Push bookmarks
+  try {
+    if (bQueue.length > 0) {
+      await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch) => {
+        const items: BookmarkSyncItem[] = batch.map((e) => ({
+          clientId: e.clientId,
+          contentKey: e.contentKey,
+          page: (e.data.page as number) ?? 0,
+          label: (e.data.label as string) ?? '',
+          action: e.action,
+        }))
+        return api.syncBookmarks(items)
+      }, cleared)
+    }
+  } catch (err) {
+    readerLog.error('sync.push_bookmarks_queue_failed', err)
+  }
+
+  // Push highlights
+  try {
+    if (hQueue.length > 0) {
+      await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch) => {
+        const items: HighlightSyncItem[] = batch.map((e) => ({
+          clientId: e.clientId,
+          contentKey: e.contentKey,
+          color: (e.data.color as string) ?? 'yellow',
+          text: (e.data.text as string) ?? '',
+          note: (e.data.note as string) ?? '',
+          startXpath: (e.data.startXpath as string) ?? '',
+          startOffset: (e.data.startOffset as number) ?? 0,
+          endXpath: (e.data.endXpath as string) ?? '',
+          endOffset: (e.data.endOffset as number) ?? 0,
+          action: e.action,
+        }))
+        return api.syncHighlights(items)
+      }, cleared)
+    }
+  } catch (err) {
+    readerLog.error('sync.push_highlights_queue_failed', err)
+  }
+}
+
 // ──────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────
@@ -203,52 +260,9 @@ export const annotationSync = {
     if (student === null) return
     // Checked after every request: once the data is cleared, nothing here may write it back.
     const cleared = watchForStudyDataClear()
-    const bQueue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
-    const hQueue = readQueue(studyKey(HIGHLIGHT_QUEUE_KEY, student))
-    readerLog.info('sync.push_start', { bookmarkQueueSize: bQueue.length, highlightQueueSize: hQueue.length })
-    if (bQueue.length === 0 && hQueue.length === 0) return
-    if (!(await isSignedInAs(student))) return
-
-    // Push bookmarks
-    try {
-      if (bQueue.length > 0) {
-        await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch) => {
-          const items: BookmarkSyncItem[] = batch.map((e) => ({
-            clientId: e.clientId,
-            contentKey: e.contentKey,
-            page: (e.data.page as number) ?? 0,
-            label: (e.data.label as string) ?? '',
-            action: e.action,
-          }))
-          return api.syncBookmarks(items)
-        }, cleared)
-      }
-    } catch (err) {
-      readerLog.error('sync.push_bookmarks_queue_failed', err)
-    }
-
-    // Push highlights
-    try {
-      if (hQueue.length > 0) {
-        await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch) => {
-          const items: HighlightSyncItem[] = batch.map((e) => ({
-            clientId: e.clientId,
-            contentKey: e.contentKey,
-            color: (e.data.color as string) ?? 'yellow',
-            text: (e.data.text as string) ?? '',
-            note: (e.data.note as string) ?? '',
-            startXpath: (e.data.startXpath as string) ?? '',
-            startOffset: (e.data.startOffset as number) ?? 0,
-            endXpath: (e.data.endXpath as string) ?? '',
-            endOffset: (e.data.endOffset as number) ?? 0,
-            action: e.action,
-          }))
-          return api.syncHighlights(items)
-        }, cleared)
-      }
-    } catch (err) {
-      readerLog.error('sync.push_highlights_queue_failed', err)
-    }
+    const push = (lastPushes.get(student) ?? Promise.resolve()).then(() => pushQueues(student, cleared))
+    lastPushes.set(student, push.catch(() => {}))
+    return push
   },
 
   /**
@@ -267,32 +281,20 @@ export const annotationSync = {
       if (student !== null && !(await isSignedInAs(student))) return null
       if (stale()) return null
       const book = contentKey ?? ''
-      const since = readLastSyncs(student)[book]
+      // A first pull also asks for changes: unlike the lists, they include deletions.
+      const since = readLastSyncs(student)[book] ?? EPOCH
       readerLog.info('sync.pull_start', { since, contentKey })
-      if (since) {
-        const result = await api.getAnnotationChanges(since)
-        if (stale()) return null
-        if (result.serverTime) {
-          setLastSync(result.serverTime, student, book)
-        }
-        // The changes cover every book.
-        const inBook = (item: { contentKey: string }) => !contentKey || item.contentKey === contentKey
-        const bookmarks = result.bookmarks.filter(inBook)
-        const highlights = result.highlights.filter(inBook)
-        readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
-        return { bookmarks, highlights }
-      } else {
-        // First sync — pull everything (optionally scoped by contentKey)
-        const beforeFetch = new Date().toISOString()
-        const [bookmarks, highlights] = await Promise.all([
-          api.getBookmarks(contentKey),
-          api.getHighlights(contentKey),
-        ])
-        if (stale()) return null
-        setLastSync(beforeFetch, student, book)
-        readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
-        return { bookmarks, highlights }
+      const result = await api.getAnnotationChanges(since)
+      if (stale()) return null
+      if (result.serverTime) {
+        setLastSync(result.serverTime, student, book)
       }
+      // The changes cover every book.
+      const inBook = (item: { contentKey: string }) => !contentKey || item.contentKey === contentKey
+      const bookmarks = result.bookmarks.filter(inBook)
+      const highlights = result.highlights.filter(inBook)
+      readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
+      return { bookmarks, highlights }
     } catch (err) {
       readerLog.error('sync.pull_failed', err)
       return null

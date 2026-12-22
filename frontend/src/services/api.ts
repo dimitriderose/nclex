@@ -363,14 +363,6 @@ export const api = {
   },
 
   // Annotations - Bookmarks
-  async getBookmarks(contentKey?: string): Promise<BookmarkDTO[]> {
-    const url = contentKey
-      ? `/annotations/bookmarks?contentKey=${encodeURIComponent(contentKey)}`
-      : '/annotations/bookmarks'
-    const res = await authedFetch(url)
-    return res.json()
-  },
-
   async syncBookmarks(items: BookmarkSyncItem[]): Promise<{ bookmarks: BookmarkDTO[]; serverTime: string }> {
     const res = await authedFetch('/annotations/bookmarks/sync', {
       method: 'POST',
@@ -381,14 +373,6 @@ export const api = {
   },
 
   // Annotations - Highlights
-  async getHighlights(contentKey?: string): Promise<HighlightDTO[]> {
-    const url = contentKey
-      ? `/annotations/highlights?contentKey=${encodeURIComponent(contentKey)}`
-      : '/annotations/highlights'
-    const res = await authedFetch(url)
-    return res.json()
-  },
-
   async syncHighlights(items: HighlightSyncItem[]): Promise<{ highlights: HighlightDTO[]; serverTime: string }> {
     const res = await authedFetch('/annotations/highlights/sync', {
       method: 'POST',

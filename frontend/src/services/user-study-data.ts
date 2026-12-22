@@ -4,8 +4,8 @@
  * the write follows an await, for the student captured before it. App sets the student before
  * any signed-in component renders. Logout keeps the data, so unsent changes are sent when
  * that student is next signed in here. Study-plan practice counts are the exception: they
- * are cleared at logout, or browser Back would show them to the next person. Deleting the
- * account clears that student's data only.
+ * are cleared at logout, and when a tab's next sign-in is someone else's, or browser Back
+ * would show them to the next person. Deleting the account clears that student's data only.
  *
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
  * annotation sync time of each book, spaced-repetition progress, each book's highlights and
@@ -13,7 +13,8 @@
  * and NGN progress are not stored in the browser.)
  *
  * Data saved before keys named a student is moved to the student whom the page load finds
- * still signed in. A sign-in with the login form removes it, as it could be anyone's.
+ * still signed in, and combined with what they already have. A sign-in with the login form
+ * removes it, as it could be anyone's.
  *
  * Tabs share cookies, so each sign-in is also announced to the other tabs.
  *
@@ -33,6 +34,8 @@ const KEYS = [
 const KEY_PREFIXES = ['reader-highlights-', 'reader-bookmarks-']
 
 const PLANNED_PREFIX = 'nclex:planned:'
+// In sessionStorage: the student who last signed in in this tab.
+const TAB_STUDENT_KEY = 'nclex:tab_student'
 // Comes between a key and its student. Book keys may contain a colon, so a colon is not enough.
 const USER_MARK = ':user:'
 // The student of the latest sign-in in any tab.
@@ -61,6 +64,7 @@ export function setStudyDataUser(userId: string | null, freshSignIn = false): vo
   if (userId === currentUser) return
   currentUser = userId
   if (userId) {
+    noteTabStudent(userId)
     settleUnnamedData(userId, !freshSignIn)
     announceSignIn(userId)
   }
@@ -79,6 +83,35 @@ function isUnnamedKey(key: string): boolean {
   return KEYS.includes(key) || (KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) && !key.includes(USER_MARK))
 }
 
+function tabStudent(): string | null {
+  try {
+    return sessionStorage.getItem(TAB_STUDENT_KEY)
+  } catch (e) {
+    console.warn('Could not read who last signed in:', e)
+    return null
+  }
+}
+
+function noteTabStudent(userId: string): void {
+  const last = tabStudent()
+  if (last !== null && last !== userId) clearPlannedProgress()
+  try {
+    sessionStorage.setItem(TAB_STUDENT_KEY, userId)
+  } catch (e) {
+    console.warn('Could not save who signed in:', e)
+  }
+}
+
+// Lists are joined by clientId or id, objects by key. The student's own entry wins.
+function combine(unnamed: string, own: string): string {
+  const older = JSON.parse(unnamed)
+  const newer = JSON.parse(own)
+  if (!Array.isArray(newer)) return JSON.stringify({ ...older, ...newer })
+  const idOf = (entry: { clientId?: string; id?: string }) => entry.clientId ?? entry.id
+  const ids = new Set(newer.map(idOf))
+  return JSON.stringify([...older.filter((entry: object) => !ids.has(idOf(entry))), ...newer])
+}
+
 // Never throws.
 function settleUnnamedData(userId: string, theirs: boolean): void {
   try {
@@ -86,13 +119,19 @@ function settleUnnamedData(userId: string, theirs: boolean): void {
       try {
         const value = localStorage.getItem(key) as string
         const target = studyKey(key, userId)
+        const own = localStorage.getItem(target)
+        let next: string | null = null
         // The old sync time covered books that were never fetched.
-        const move = theirs && key !== 'nclex:last_annotation_sync' && localStorage.getItem(target) === null
+        if (theirs && key !== 'nclex:last_annotation_sync') {
+          if (own === null) next = value
+          // A date, not a list or an object: the student's own stays.
+          else if (key !== 'nclex:sm2_reconciled') next = combine(value, own)
+        }
         // Removed first, so that moving takes no extra space.
         localStorage.removeItem(key)
-        if (!move) continue
+        if (next === null) continue
         try {
-          localStorage.setItem(target, value)
+          localStorage.setItem(target, next)
         } catch (e) {
           localStorage.setItem(key, value)
           throw e
@@ -166,7 +205,8 @@ export function clearPlannedProgress(): void {
   plannedClearCount++
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(PLANNED_PREFIX)) sessionStorage.removeItem(key)
+      // With no counts left, there is also no need to remember whose they were.
+      if (key.startsWith(PLANNED_PREFIX) || key === TAB_STUDENT_KEY) sessionStorage.removeItem(key)
     }
   } catch (e) {
     console.warn('Could not clear study plan progress:', e)
@@ -174,19 +214,20 @@ export function clearPlannedProgress(): void {
 }
 
 // Never throws: a storage error must not break account deletion.
-export function clearUserStudyData(): void {
-  clearCounts.set(currentUser, (clearCounts.get(currentUser) ?? 0) + 1)
-  clearPlannedProgress()
-  if (!currentUser) return
+export function clearUserStudyData(userId: string): void {
+  clearCounts.set(userId, (clearCounts.get(userId) ?? 0) + 1)
+  // Unless someone else has signed in here since, in which case the counts are theirs.
+  const last = tabStudent()
+  if (last === null || last === userId) clearPlannedProgress()
   let perBook: string[] = []
   try {
     perBook = Object.keys(localStorage).filter(
-      (key) => KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) && key.endsWith(USER_MARK + currentUser),
+      (key) => KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) && key.endsWith(USER_MARK + userId),
     )
   } catch (e) {
     console.warn('Could not list study data:', e)
   }
-  for (const key of [...KEYS.map((base) => studyKey(base)), ...perBook]) {
+  for (const key of [...KEYS.map((base) => studyKey(base, userId)), ...perBook]) {
     try {
       localStorage.removeItem(key)
     } catch (e) {

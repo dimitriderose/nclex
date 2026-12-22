@@ -54,7 +54,7 @@ describe('clearUserStudyData', () => {
     localStorage.clear()
     for (const key of [...PERSONAL.map((k) => studyKey(k)), ...SHARED]) localStorage.setItem(key, 'x')
 
-    clearUserStudyData()
+    clearUserStudyData('u1')
 
     expect(Object.keys(localStorage).sort()).toEqual([...SHARED].sort())
   })
@@ -66,14 +66,15 @@ describe('clearUserStudyData', () => {
       throw new Error('denied')
     })
 
-    expect(() => clearUserStudyData()).not.toThrow()
+    expect(() => clearUserStudyData('u1')).not.toThrow()
     expect(remove.mock.calls.length).toBeGreaterThan(1)
   })
 
   it('tells work already in progress that the data was cleared', () => {
+    setStudyDataUser('u1')
     const cleared = watchForStudyDataClear()
     expect(cleared()).toBe(false)
-    clearUserStudyData()
+    clearUserStudyData('u1')
     expect(cleared()).toBe(true)
   })
 
@@ -82,9 +83,29 @@ describe('clearUserStudyData', () => {
     const cleared = watchForStudyDataClear()
 
     setStudyDataUser('u2')
-    clearUserStudyData()
+    clearUserStudyData('u2')
 
     expect(cleared()).toBe(false)
+  })
+
+  it('clears the student asked for, not the one now signed in', () => {
+    setStudyDataUser('u1')
+    const cleared = watchForStudyDataClear()
+    setStudyDataUser('u2')
+    plannedProgress('a').save(3)
+    for (const student of ['u1', 'u2']) {
+      localStorage.setItem(`nclex:sync_queue:user:${student}`, '[]')
+      localStorage.setItem(`reader-bookmarks-book-1:user:${student}`, '[]')
+    }
+
+    clearUserStudyData('u1')
+
+    expect(cleared()).toBe(true)
+    setStudyDataUser(null)
+    expect(Object.keys(localStorage).filter((k) => k.endsWith(':user:u1'))).toEqual([])
+    expect(localStorage.getItem('nclex:sync_queue:user:u2')).toBe('[]')
+    expect(localStorage.getItem('reader-bookmarks-book-1:user:u2')).toBe('[]')
+    expect(plannedProgress('a').read()).toBe(3)
   })
 })
 
@@ -98,7 +119,7 @@ describe('deleting one of several accounts', () => {
       localStorage.setItem(key, 'x')
     }
 
-    clearUserStudyData()
+    clearUserStudyData('u1')
 
     // Unnamed keys are nobody's, so deletion leaves them.
     expect(Object.keys(localStorage).filter((k) => k !== 'nclex:signed_in_user').sort()).toEqual(
@@ -137,14 +158,46 @@ describe('data saved before keys named a student', () => {
     expect(stored('nclex:sm2_data:user:u1')).toBeNull()
   })
 
-  it('gives way to what the student already has', () => {
-    save('nclex:sync_queue', [item('old')])
-    save('nclex:sync_queue:user:u1', [item('new')])
+  it("is combined with what the student already has, the student's own winning", () => {
+    save('nclex:sync_queue', [item('old'), { id: 'both', from: 'unnamed' }])
+    save('nclex:sync_queue:user:u1', [{ id: 'both', from: 'own' }, item('new')])
+    save('nclex:bookmark_queue', [{ clientId: 'old' }])
+    save('nclex:bookmark_queue:user:u1', [])
+    save('reader-highlights-book-1', [item('old')])
+    save('reader-highlights-book-1:user:u1', [])
+    save('nclex:sm2_data', { old: 1, both: 1 })
+    save('nclex:sm2_data:user:u1', { both: 2, new: 2 })
+    localStorage.setItem('nclex:sm2_reconciled', '2025-01-01T00:00:00Z')
+    localStorage.setItem('nclex:sm2_reconciled:user:u1', '2026-01-01T00:00:00Z')
 
     setStudyDataUser('u1')
 
-    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('new')])
-    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('old'), { id: 'both', from: 'own' }, item('new')])
+    expect(stored('nclex:bookmark_queue:user:u1')).toEqual([{ clientId: 'old' }])
+    expect(stored('reader-highlights-book-1:user:u1')).toEqual([item('old')])
+    expect(stored('nclex:sm2_data:user:u1')).toEqual({ old: 1, both: 2, new: 2 })
+    expect(localStorage.getItem('nclex:sm2_reconciled:user:u1')).toBe('2026-01-01T00:00:00Z')
+    expect(Object.keys(localStorage).filter((k) => !k.includes('user'))).toEqual([])
+  })
+
+  it('keeps both sides when they cannot be combined and saved', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    save('nclex:sync_queue', [item('old')])
+    save('nclex:sync_queue:user:u1', [item('own')])
+    localStorage.setItem('nclex:bookmark_queue', 'not json')
+    save('nclex:bookmark_queue:user:u1', [])
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.includes(':user:')) throw new Error('quota')
+      setItem.call(this, key, value)
+    })
+
+    expect(() => setStudyDataUser('u1')).not.toThrow()
+
+    expect(stored('nclex:sync_queue')).toEqual([item('old')])
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('own')])
+    expect(localStorage.getItem('nclex:bookmark_queue')).toBe('not json')
+    expect(stored('nclex:bookmark_queue:user:u1')).toEqual([])
   })
 
   it('moves without needing twice the space', () => {
@@ -259,7 +312,7 @@ describe('plannedProgress', () => {
 
   it.each([
     ['logout', clearPlannedProgress],
-    ['account deletion', clearUserStudyData],
+    ['account deletion', () => clearUserStudyData('u1')],
   ])('is cleared at %s, and a late save is dropped', (_name, clear) => {
     const run = plannedProgress('a')
     run.save(6)
@@ -270,20 +323,33 @@ describe('plannedProgress', () => {
 
     expect(Object.keys(sessionStorage)).toEqual(['other'])
   })
+
+  it('is kept for the same student and cleared for another', () => {
+    setStudyDataUser('u1')
+    plannedProgress('a').save(6)
+
+    setStudyDataUser(null)
+    setStudyDataUser('u1', true)
+    expect(plannedProgress('a').read()).toBe(6)
+
+    setStudyDataUser(null)
+    setStudyDataUser('u2', true)
+    expect(plannedProgress('a').read()).toBe(0)
+  })
 })
 
 // Requests still in flight when the account is deleted must not write the data back.
 describe('work in flight during deletion', () => {
   function clearThen<T>(result: T) {
     return async () => {
-      clearUserStudyData()
+      clearUserStudyData('u1')
       return result
     }
   }
 
   function clearThenFail() {
     return async (): Promise<never> => {
-      clearUserStudyData()
+      clearUserStudyData('u1')
       throw new Error('gone')
     }
   }
@@ -320,7 +386,7 @@ describe('work in flight during deletion', () => {
     annotationSync.enqueueHighlight('upsert', { id: 'h', contentKey: 'k' })
     vi.spyOn(api, 'syncBookmarks').mockImplementation(push)
     const highlights = vi.spyOn(api, 'syncHighlights')
-    const pull = vi.spyOn(api, 'getBookmarks')
+    const pull = vi.spyOn(api, 'getAnnotationChanges')
 
     expect(await annotationSync.fullSync('k')).toBeNull()
 
@@ -342,8 +408,9 @@ describe('work in flight during deletion', () => {
   })
 
   it('discards a first pull', async () => {
-    vi.spyOn(api, 'getBookmarks').mockImplementation(clearThen([]))
-    vi.spyOn(api, 'getHighlights').mockResolvedValue([])
+    vi.spyOn(api, 'getAnnotationChanges').mockImplementation(
+      clearThen({ bookmarks: [], highlights: [], serverTime: 'now' }),
+    )
 
     expect(await annotationSync.pullChanges()).toBeNull()
 

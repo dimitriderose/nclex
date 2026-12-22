@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockSyncBookmarks = vi.fn().mockResolvedValue({ bookmarks: [], serverTime: new Date().toISOString() })
 const mockSyncHighlights = vi.fn().mockResolvedValue({ highlights: [], serverTime: new Date().toISOString() })
-const mockGetBookmarks = vi.fn().mockResolvedValue([])
-const mockGetHighlights = vi.fn().mockResolvedValue([])
 const mockGetAnnotationChanges = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [], serverTime: new Date().toISOString() })
 
 const mockGetMe = vi.fn()
@@ -13,8 +11,6 @@ vi.mock('../../services/api', () => ({
     getMe: (...args: unknown[]) => mockGetMe(...args),
     syncBookmarks: (...args: unknown[]) => mockSyncBookmarks(...args),
     syncHighlights: (...args: unknown[]) => mockSyncHighlights(...args),
-    getBookmarks: (...args: unknown[]) => mockGetBookmarks(...args),
-    getHighlights: (...args: unknown[]) => mockGetHighlights(...args),
     getAnnotationChanges: (...args: unknown[]) => mockGetAnnotationChanges(...args),
   },
 }))
@@ -135,10 +131,16 @@ describe('annotationSync', () => {
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-01-01T00:00:00Z')
     })
 
-    it('calls getBookmarks + getHighlights on first sync', async () => {
-      await annotationSync.pullChanges()
-      expect(mockGetBookmarks).toHaveBeenCalled()
-      expect(mockGetHighlights).toHaveBeenCalled()
+    it('asks for every change, deletions included, on first sync', async () => {
+      const deleted = { clientId: 'b1', contentKey: 'book1', deletedAt: '2025-01-01T00:00:00Z' }
+      mockGetAnnotationChanges.mockResolvedValueOnce({ bookmarks: [deleted], highlights: [], serverTime: '2025-02-01T00:00:00Z' })
+
+      expect(await annotationSync.pullChanges('book1')).toEqual({ bookmarks: [deleted], highlights: [] })
+
+      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('1970-01-01T00:00:00.000Z')
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(
+        JSON.stringify({ book1: '2025-02-01T00:00:00Z' }),
+      )
     })
 
     it('updates lastSync on success', async () => {
@@ -169,8 +171,6 @@ describe('annotationSync', () => {
 
     it('returns null when _doFullSync throws', async () => {
       mockSyncBookmarks.mockRejectedValue(new Error('push failed'))
-      mockGetBookmarks.mockRejectedValue(new Error('pull failed'))
-      mockGetHighlights.mockRejectedValue(new Error('pull failed'))
       mockGetAnnotationChanges.mockRejectedValue(new Error('pull failed'))
 
       const result = await annotationSync.fullSync()
@@ -220,14 +220,8 @@ describe('annotationSync', () => {
   })
 
   describe('pullChanges - edge cases', () => {
-    it('passes contentKey to getBookmarks and getHighlights on first sync', async () => {
-      await annotationSync.pullChanges('my-book')
-      expect(mockGetBookmarks).toHaveBeenCalledWith('my-book')
-      expect(mockGetHighlights).toHaveBeenCalledWith('my-book')
-    })
-
     it('returns null on pull error', async () => {
-      mockGetBookmarks.mockRejectedValueOnce(new Error('fail'))
+      mockGetAnnotationChanges.mockRejectedValueOnce(new Error('fail'))
       const result = await annotationSync.pullChanges()
       expect(result).toBeNull()
     })
@@ -248,8 +242,6 @@ describe('annotationSync', () => {
       localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ 'book-key': '2025-03-01T00:00:00Z' }))
       await annotationSync.pullChanges('book-key')
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-03-01T00:00:00Z')
-      // Should NOT call getBookmarks/getHighlights
-      expect(mockGetBookmarks).not.toHaveBeenCalled()
     })
   })
 
@@ -269,22 +261,23 @@ describe('annotationSync', () => {
   describe('several books', () => {
     const item = (contentKey: string) => ({ clientId: contentKey, contentKey })
 
+    const changes = { bookmarks: [], highlights: [], serverTime: '2025-02-01T00:00:00Z' }
+
     beforeEach(() => {
       // Earlier tests leave their failures on the mocks.
-      mockGetBookmarks.mockReset().mockResolvedValue([])
-      mockGetHighlights.mockReset().mockResolvedValue([])
+      mockGetAnnotationChanges.mockReset().mockResolvedValue(changes)
     })
 
     it('pulls everything of a book the first time it is opened', async () => {
       await annotationSync.pullChanges('book1')
       await annotationSync.pullChanges('book2')
-
-      expect(mockGetBookmarks.mock.calls).toEqual([['book1'], ['book2']])
-      expect(mockGetHighlights.mock.calls).toEqual([['book1'], ['book2']])
-      expect(mockGetAnnotationChanges).not.toHaveBeenCalled()
-
       await annotationSync.pullChanges('book1')
-      expect(mockGetAnnotationChanges).toHaveBeenCalledTimes(1)
+
+      expect(mockGetAnnotationChanges.mock.calls).toEqual([
+        ['1970-01-01T00:00:00.000Z'],
+        ['1970-01-01T00:00:00.000Z'],
+        ['2025-02-01T00:00:00Z'],
+      ])
     })
 
     it('returns only the changes to the open book', async () => {
@@ -302,7 +295,7 @@ describe('annotationSync', () => {
     })
 
     it('does not give one book the result of another', async () => {
-      mockGetBookmarks.mockImplementation(async (contentKey: string) => [item(contentKey)])
+      mockGetAnnotationChanges.mockResolvedValue({ ...changes, bookmarks: [item('book1'), item('book2')] })
 
       const [first, second] = await Promise.all([
         annotationSync.fullSync('book1'),
@@ -354,7 +347,7 @@ describe('annotationSync', () => {
       expect(await annotationSync.fullSync('book1')).toBeNull()
 
       expect(mockSyncBookmarks).not.toHaveBeenCalled()
-      expect(mockGetBookmarks).not.toHaveBeenCalled()
+      expect(mockGetAnnotationChanges).not.toHaveBeenCalled()
       expect(queued('u1')).toEqual(['a'])
     })
 
@@ -385,10 +378,43 @@ describe('annotationSync', () => {
       expect(queued('u1')).toEqual(['late'])
     })
 
+    it('pushes one at a time, so an older change cannot land after a newer one', async () => {
+      let fail!: (error: Error) => void
+      mockSyncBookmarks.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      enqueue('a')
+      const first = annotationSync.pushChanges()
+      await vi.waitFor(() => expect(mockSyncBookmarks).toHaveBeenCalled())
+
+      annotationSync.enqueueBookmark('delete', { clientId: 'a', contentKey: 'book1' })
+      const second = annotationSync.pushChanges()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(mockSyncBookmarks).toHaveBeenCalledTimes(1)
+
+      fail(new Error('refused'))
+      await Promise.all([first, second])
+
+      expect(mockSyncBookmarks.mock.calls.map(([items]) => items[0].action)).toEqual(['upsert', 'delete'])
+      expect(queued('u1')).toEqual([])
+    })
+
+    it('keeps an entry that changed while it was being sent', async () => {
+      enqueue('a')
+      mockSyncBookmarks.mockImplementationOnce(async () => {
+        annotationSync.enqueueBookmark('delete', { clientId: 'a', contentKey: 'book1' })
+        return {}
+      })
+
+      await annotationSync.pushChanges()
+
+      expect(JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1')!)).toEqual([
+        expect.objectContaining({ clientId: 'a', action: 'delete' }),
+      ])
+    })
+
     it('discards a pull that arrives after the student has changed', async () => {
-      mockGetBookmarks.mockImplementationOnce(async () => {
+      mockGetAnnotationChanges.mockImplementationOnce(async () => {
         signedInAs('u2')
-        return []
+        return { bookmarks: [], highlights: [], serverTime: 'now' }
       })
 
       expect(await annotationSync.pullChanges()).toBeNull()

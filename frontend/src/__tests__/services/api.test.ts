@@ -330,35 +330,11 @@ describe('api service', () => {
 
   // ── Annotation sync ──────────────────────────────────────────────
 
-  describe('getBookmarks', () => {
-    it('calls GET /api/annotations/bookmarks', async () => {
-      const result = await api.getBookmarks()
-      expect(Array.isArray(result)).toBe(true)
-    })
-
-    it('calls GET /api/annotations/bookmarks with contentKey', async () => {
-      const result = await api.getBookmarks('my-book')
-      expect(Array.isArray(result)).toBe(true)
-    })
-  })
-
   describe('syncBookmarks', () => {
     it('calls POST /api/annotations/bookmarks/sync', async () => {
       const result = await api.syncBookmarks([{ clientId: 'b1', contentKey: 'book1', page: 1, label: '', action: 'upsert' }])
       expect(result).toHaveProperty('bookmarks')
       expect(result).toHaveProperty('serverTime')
-    })
-  })
-
-  describe('getHighlights', () => {
-    it('calls GET /api/annotations/highlights', async () => {
-      const result = await api.getHighlights()
-      expect(Array.isArray(result)).toBe(true)
-    })
-
-    it('calls GET /api/annotations/highlights with contentKey', async () => {
-      const result = await api.getHighlights('my-book')
-      expect(Array.isArray(result)).toBe(true)
     })
   })
 

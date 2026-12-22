@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
 import { syncQueue } from '../../services/sync-queue'
@@ -93,6 +93,30 @@ describe('account flows', () => {
     expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
     expect(localStorage.getItem('nclex:sync_queue:user:1')).toBeNull()
     expect(localStorage.getItem('reader-fs')).toBe('22')
+  })
+
+  it('clears the data of the student who asked, even after the session has ended', async () => {
+    localStorage.clear()
+    localStorage.setItem('nclex:sync_queue:user:1', '[]')
+    localStorage.setItem('reader-bookmarks-book:user:1', '[]')
+    mockApi.getMe.mockResolvedValue(me)
+    let answer!: (result: unknown) => void
+    mockApi.deleteAccount.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    renderApp('/')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))
+    })
+    await screen.findByPlaceholderText('Email')
+
+    await act(async () => answer({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false }))
+
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBeNull()
+    expect(localStorage.getItem('reader-bookmarks-book:user:1')).toBeNull()
   })
 
   it("never sends one student's queued work to the next", async () => {

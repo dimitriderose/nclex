@@ -131,7 +131,7 @@ function App() {
                       changeUser(null)
                     }}
                     onAccountDeleted={(result) => {
-                      clearUserStudyData()
+                      clearUserStudyData(user.userId)
                       setDeletion(result)
                       changeUser(null)
                       setSessionEnded(false)

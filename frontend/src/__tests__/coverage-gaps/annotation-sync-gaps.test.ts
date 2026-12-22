@@ -8,8 +8,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockSyncBookmarks = vi.fn().mockResolvedValue({ bookmarks: [], serverTime: new Date().toISOString() })
 const mockSyncHighlights = vi.fn().mockResolvedValue({ highlights: [], serverTime: new Date().toISOString() })
-const mockGetBookmarks = vi.fn().mockResolvedValue([])
-const mockGetHighlights = vi.fn().mockResolvedValue([])
 const mockGetAnnotationChanges = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [], serverTime: new Date().toISOString() })
 
 const mockGetMe = vi.fn()
@@ -19,8 +17,6 @@ vi.mock('../../services/api', () => ({
     getMe: (...args: unknown[]) => mockGetMe(...args),
     syncBookmarks: (...args: unknown[]) => mockSyncBookmarks(...args),
     syncHighlights: (...args: unknown[]) => mockSyncHighlights(...args),
-    getBookmarks: (...args: unknown[]) => mockGetBookmarks(...args),
-    getHighlights: (...args: unknown[]) => mockGetHighlights(...args),
     getAnnotationChanges: (...args: unknown[]) => mockGetAnnotationChanges(...args),
   },
 }))
@@ -127,15 +123,15 @@ describe('annotationSync — gap coverage', () => {
   })
 
   describe('pullChanges — edge cases', () => {
-    it('passes contentKey to getBookmarks and getHighlights on first sync', async () => {
-      await annotationSync.pullChanges('my-book')
+    it('keeps only the open book on first sync', async () => {
+      const item = { contentKey: 'my-book' }
+      mockGetAnnotationChanges.mockResolvedValueOnce({ bookmarks: [item, { contentKey: 'other' }], highlights: [] })
 
-      expect(mockGetBookmarks).toHaveBeenCalledWith('my-book')
-      expect(mockGetHighlights).toHaveBeenCalledWith('my-book')
+      expect(await annotationSync.pullChanges('my-book')).toEqual({ bookmarks: [item], highlights: [] })
     })
 
     it('returns null on pull failure', async () => {
-      mockGetBookmarks.mockRejectedValueOnce(new Error('network'))
+      mockGetAnnotationChanges.mockRejectedValueOnce(new Error('network'))
 
       const result = await annotationSync.pullChanges()
 
