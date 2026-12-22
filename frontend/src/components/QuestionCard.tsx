@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GeneratedQuestion, NCJMMStep } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
+import { AddFlashcardButton } from './AddFlashcardButton';
 import { ReportQuestion } from './ReportQuestion';
 
 interface QuestionCardProps {
@@ -174,6 +175,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
         <div className="rationale">
           <h4>Rationale</h4>
           <p>{question.rationale}</p>
+          <AddFlashcardButton topic={question.topic} rationale={question.rationale} stem={question.stem} source={question.source} />
         </div>
       )}
 

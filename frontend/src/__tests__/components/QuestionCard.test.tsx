@@ -79,6 +79,11 @@ describe('QuestionCard', () => {
 
   // ── Rendering ────────────────────────────────────────────────
 
+  it('offers a flashcard with the rationale', () => {
+    render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} showRationale />)
+    expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+  })
+
   it('renders question stem', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
     expect(screen.getByText('What is the normal adult heart rate?')).toBeInTheDocument()

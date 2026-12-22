@@ -22,7 +22,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "192.168.1.1"
@@ -52,7 +54,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "10.0.0.1"
@@ -82,7 +86,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val userId = "user-123"
@@ -111,7 +117,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeLogin("ip1")).isTrue()
@@ -133,7 +141,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeRegister("ip1")).isTrue()
@@ -154,7 +164,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         assertThat(service.tryConsumeClaude("user-a")).isTrue()
@@ -175,7 +187,9 @@ class RateLimitServiceTest {
             forgotPasswordCapacity = 3,
             forgotPasswordRefillMinutes = 60,
             passwordCheckCapacity = 5,
-            passwordCheckRefillMinutes = 15
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
         )
 
         val ip = "shared-ip"
@@ -190,7 +204,7 @@ class RateLimitServiceTest {
 
     @Test
     fun `forgot password limits IPs and emails separately and password checks per user`() {
-        val service = RateLimitService(10, 60, 10, 60, 10, 60, 2, 60, 1, 15)
+        val service = RateLimitService(10, 60, 10, 60, 10, 60, 2, 60, 1, 15, 2, 60)
 
         repeat(2) { assertThat(service.tryConsumeForgotPasswordIp("ip1")).isTrue() }
         assertThat(service.tryConsumeForgotPasswordIp("ip1")).isFalse()
@@ -208,7 +222,7 @@ class RateLimitServiceTest {
     @Test
     fun `a bucket is dropped only after a whole refill window without access`() {
         var nanos = 0L
-        val service = RateLimitService(1, 15, 1, 60, 1, 60, 1, 60, 1, 15, Ticker { nanos })
+        val service = RateLimitService(1, 15, 1, 60, 1, 60, 1, 60, 1, 15, 1, 60, Ticker { nanos })
 
         assertThat(service.tryConsumeLogin("ip1")).isTrue()
         nanos += Duration.ofMinutes(14).toNanos()
@@ -225,7 +239,7 @@ class RateLimitServiceTest {
 
     @Test
     fun `every bucket cache is capped and expires after its own window`() {
-        val service = RateLimitService(1, 1, 1, 2, 1, 3, 1, 4, 1, 5)
+        val service = RateLimitService(1, 1, 1, 2, 1, 3, 1, 4, 1, 5, 1, 6)
 
         listOf(
             service.loginBuckets to 1L,
@@ -233,11 +247,38 @@ class RateLimitServiceTest {
             service.claudeBuckets to 3L,
             service.forgotPasswordIpBuckets to 4L,
             service.forgotPasswordEmailBuckets to 4L,
-            service.passwordCheckBuckets to 5L
+            service.passwordCheckBuckets to 5L,
+            service.flashcardBuckets to 6L
         ).forEach { (cache, minutes) ->
             assertThat(cache.policy().eviction().orElseThrow().maximum).isEqualTo(100_000L)
             assertThat(cache.policy().expireAfterAccess().orElseThrow().expiresAfter)
                 .isEqualTo(Duration.ofMinutes(minutes))
         }
+    }
+
+    @Test
+    fun `flashcard bucket is per user and separate from the claude bucket`() {
+        val service = RateLimitService(
+            loginCapacity = 10,
+            loginRefillMinutes = 60,
+            registerCapacity = 10,
+            registerRefillMinutes = 60,
+            claudeCapacity = 1,
+            claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
+            flashcardCapacity = 2,
+            flashcardRefillMinutes = 60
+        )
+
+        assertThat(service.tryConsumeClaude("user-a")).isTrue()
+        assertThat(service.tryConsumeClaude("user-a")).isFalse()
+
+        assertThat(service.tryConsumeFlashcard("user-a")).isTrue()
+        assertThat(service.tryConsumeFlashcard("user-a")).isTrue()
+        assertThat(service.tryConsumeFlashcard("user-a")).isFalse()
+        assertThat(service.tryConsumeFlashcard("user-b")).isTrue()
     }
 }

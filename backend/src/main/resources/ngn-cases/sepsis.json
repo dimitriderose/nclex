@@ -1,0 +1,345 @@
+{
+  "id": "sepsis-case-1",
+  "title": "Adult with fever, flank pain and new drowsiness",
+  "topic": "Sepsis",
+  "source": "Surviving Sepsis Campaign 2026; OpenRN Nursing",
+  "references": [
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "9.4 Infection",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/9-4-infection/",
+      "supports": "SIRS criteria; sepsis is SIRS caused by infection; urinary tract as a common source; diabetes as a risk factor (q1-q3)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "9.7 Applying the Nursing Process (Infection)",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/9-7-applying-the-nursing-process/",
+      "supports": "Lactate and blood cultures when sepsis is suspected; cultures before antibiotics; antibiotics within an hour; new mental status change as a perfusion sign (q2, q4, q6)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "16.3 Urinary Tract Infection",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/16-3-urinary-tract-infection/",
+      "supports": "Fever, chills, flank pain and nausea in kidney infection (q2)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "16.2 Basic Concepts",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/16-2-basic-concepts/",
+      "supports": "Oliguria is under 0.5 mL/kg/hr (q5, q6)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "15.6 Applying the Nursing Process (Fluids and Electrolytes)",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/15-6-applying-the-nursing-process/",
+      "supports": "Sluggish capillary refill, low urine output; crackles as a sign of fluid overload; sodium range (q1, q6)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "15.8 Learning Activities",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/15-8-learning-activities/",
+      "supports": "Reference ranges for creatinine (0.5-1.5 mg/dL) and fasting glucose (70-99 mg/dL)"
+    },
+    {
+      "title": "Surviving Sepsis Campaign Adult Guidelines 2026",
+      "section": "Recommendations",
+      "url": "https://survivingsepsis.org/survivingsepsiscampaign/guidelines-and-resources/surviving-sepsis-campaign-adult-guidelines",
+      "supports": "Lactate, blood cultures before antimicrobials, antimicrobials within 1 hour, at least 30 mL/kg crystalloid in 3 hours, initial MAP target 65 mm Hg, norepinephrine first, serial lactate and capillary refill to guide resuscitation (q3-q6)"
+    },
+    {
+      "title": "Prioritizing the patient through a continuum of personalized care: insights from the 2026 Surviving Sepsis Campaign guidelines (PMC)",
+      "section": "Table of recommendations",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13268726/",
+      "supports": "Capillary refill time to guide resuscitation; MAP 60-65 mm Hg range applies to age 65 and over (q6)"
+    },
+    {
+      "title": "Surviving Sepsis Campaign Hour-1 Bundle",
+      "section": "Bundle elements",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6304323/table/T2",
+      "supports": "Remeasure lactate if the first is above 2 mmol/L; vasopressors if hypotensive during or after fluids to keep MAP at least 65 (q4, q5)"
+    },
+    {
+      "title": "StatPearls: Lactic Acidosis (PubMed abstract)",
+      "section": "Definition",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29262026/",
+      "supports": "Lactate above 2 mmol/L is raised; above 4 mmol/L is markedly raised (q2, q6)"
+    },
+    {
+      "title": "OpenRN Nursing Pharmacology",
+      "section": "6.10 Antihypertensives",
+      "url": "https://wtcs.pressbooks.pub/pharmacology/chapter/6-10-antihypertensives/",
+      "supports": "ACE inhibitors lower blood pressure and can cause hypotension (q4)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 58-year-old client arrives at the emergency department at 1400. A family member says the client has had urinary symptoms for 3 days and today is not acting like themselves.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1400: Client reports burning and frequency with urination for 3 days. Today has shaking chills, right flank pain and nausea, and has not been able to keep fluids down.\nDrowsy and slow to answer; oriented to name only. Family member says this is new.\nSkin clammy. Capillary refill 4 seconds. Lung sounds clear.\nRight flank tender to percussion. Abdomen soft.\nLast voided about 8 hours ago. Urine now collected is a small amount, cloudy and foul-smelling."
+    },
+    {
+      "id": "2",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "1400\nTemperature: 39.1 °C (102.4 °F)\nHeart rate: 118/min\nRespiratory rate: 24/min\nBlood pressure: 88/52 mm Hg\nMean arterial pressure (MAP): 64 mm Hg\nSpO2: 95% on room air\nWeight: 70 kg"
+    },
+    {
+      "id": "3",
+      "label": "History",
+      "type": "history",
+      "content": "58-year-old client.\nMedical history: type 2 diabetes, hypertension.\nNo history of heart failure or kidney disease.\nAllergies: none known."
+    },
+    {
+      "id": "4",
+      "label": "Medication List",
+      "type": "medication_list",
+      "content": "Metformin 500 mg by mouth twice daily\nLisinopril 10 mg by mouth once daily (not yet taken today)"
+    },
+    {
+      "id": "5",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "1420\nWBC: 18,400/µL (4,500-11,000)\nLactate: 4.1 mmol/L (raised if above 2)\nCreatinine: 1.6 mg/dL (0.5-1.5)\nSodium: 136 mEq/L (135-145)\nGlucose: 212 mg/dL (fasting 70-99)\nUrinalysis: nitrites positive, leukocyte esterase positive, many white blood cells and bacteria"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_text",
+      "prompt": "Highlight the findings that suggest the infection may be causing sepsis (a body-wide response or poor perfusion), not only a local urinary infection.",
+      "data": {
+        "text": "Burning with urination for 3 days. Temperature 39.1 °C. Heart rate 118/min. Respiratory rate 24/min. Blood pressure 88/52 mm Hg. SpO2 95% on room air. New drowsiness with orientation to name only. Lung sounds clear. Capillary refill 4 seconds. Abdomen soft. Urine cloudy and foul-smelling.",
+        "correctHighlights": [
+          "Temperature 39.1 °C",
+          "Heart rate 118/min",
+          "Respiratory rate 24/min",
+          "Blood pressure 88/52 mm Hg",
+          "New drowsiness with orientation to name only",
+          "Capillary refill 4 seconds"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "Fever, fast heart rate and fast breathing are body-wide inflammatory signs. Low blood pressure, new drowsiness and slow capillary refill suggest the organs are not getting enough blood. Burning and cloudy, foul-smelling urine fit a urinary infection alone, and the oxygen saturation, lungs and abdomen are not concerning.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each finding, select what it mainly indicates.",
+      "data": {
+        "rows": [
+          "Temperature 39.1 °C",
+          "Positive urine nitrites and leukocyte esterase",
+          "Lactate 4.1 mmol/L",
+          "Capillary refill 4 seconds",
+          "Right flank tenderness",
+          "WBC 18,400/µL",
+          "MAP 64 mm Hg"
+        ],
+        "columns": [
+          "Likely source of infection",
+          "Body-wide inflammatory response",
+          "Poor tissue perfusion"
+        ],
+        "correctSelections": {
+          "Temperature 39.1 °C": "Body-wide inflammatory response",
+          "Positive urine nitrites and leukocyte esterase": "Likely source of infection",
+          "Lactate 4.1 mmol/L": "Poor tissue perfusion",
+          "Capillary refill 4 seconds": "Poor tissue perfusion",
+          "Right flank tenderness": "Likely source of infection",
+          "WBC 18,400/µL": "Body-wide inflammatory response",
+          "MAP 64 mm Hg": "Poor tissue perfusion"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "The urine results and flank tenderness point to where the infection is, most likely the kidney. Fever and a high WBC count are part of the systemic inflammatory response. A raised lactate, slow capillary refill and low MAP show that tissues are not receiving enough blood and oxygen.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 7
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's condition.",
+      "data": {
+        "text": "The findings are most consistent with [BLANK1], so the priority is to [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "a bladder infection only",
+              "dehydration without infection",
+              "inflammation without infection",
+              "sepsis with poor tissue perfusion"
+            ],
+            "correct": "sepsis with poor tissue perfusion"
+          },
+          "BLANK2": {
+            "options": [
+              "relieve the flank pain",
+              "restore perfusion and treat the infection",
+              "bring the temperature down",
+              "bring the blood glucose to the fasting range"
+            ],
+            "correct": "restore perfusion and treat the infection"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "A urinary source plus fever, fast heart and breathing rates, a high WBC count, new drowsiness, low blood pressure and a lactate of 4.1 mmol/L indicate sepsis with hypoperfusion. A bladder infection would not explain the organ effects, and the urine results and fever show infection is present. Pain, fever and glucose need care, but poor perfusion and untreated infection can quickly become fatal.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "The nurse is preparing to start the sepsis protocol. For each action, select whether to include it in the plan of care.",
+      "data": {
+        "rows": [
+          "Draw blood cultures before the first antibiotic dose",
+          "Wait for the urine culture result before starting antibiotics",
+          "Give the ordered broad-spectrum IV antibiotic within 1 hour",
+          "Infuse the ordered 30 mL/kg (2,100 mL) of IV crystalloid",
+          "Give the scheduled dose of lisinopril",
+          "Repeat the lactate level after the initial fluids",
+          "Measure urine output every hour"
+        ],
+        "columns": [
+          "Include",
+          "Do not include"
+        ],
+        "correctSelections": {
+          "Draw blood cultures before the first antibiotic dose": "Include",
+          "Wait for the urine culture result before starting antibiotics": "Do not include",
+          "Give the ordered broad-spectrum IV antibiotic within 1 hour": "Include",
+          "Infuse the ordered 30 mL/kg (2,100 mL) of IV crystalloid": "Include",
+          "Give the scheduled dose of lisinopril": "Do not include",
+          "Repeat the lactate level after the initial fluids": "Include",
+          "Measure urine output every hour": "Include"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Cultures are drawn first because antibiotics can change the results, but the antibiotic should still be given within an hour. The low blood pressure and lactate of 4 mmol/L or more call for 30 mL/kg of crystalloid, followed by a repeat lactate and close output monitoring. Waiting days for culture results delays treatment, and lisinopril would lower an already low blood pressure, so the nurse holds it and tells the provider.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 7
+    },
+    {
+      "id": "q5",
+      "type": "trend",
+      "prompt": "Blood cultures were drawn, the antibiotic was given at 1445 and the 2,100 mL of IV crystalloid has finished. Review the trend. What should the nurse do next?",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1400",
+            "data": {
+              "BP": "88/52 mm Hg",
+              "MAP": "64 mm Hg",
+              "Heart rate": "118/min",
+              "Temperature": "39.1 °C",
+              "Urine output": "Not yet measured"
+            }
+          },
+          {
+            "time": "1500",
+            "data": {
+              "BP": "86/50 mm Hg",
+              "MAP": "62 mm Hg",
+              "Heart rate": "120/min",
+              "Temperature": "38.9 °C",
+              "Urine output": "20 mL in the past hour"
+            }
+          },
+          {
+            "time": "1600",
+            "data": {
+              "BP": "82/48 mm Hg",
+              "MAP": "59 mm Hg",
+              "Heart rate": "124/min",
+              "Temperature": "38.6 °C",
+              "Urine output": "15 mL in the past hour"
+            }
+          }
+        ],
+        "question": "Select the best next action.",
+        "options": [
+          "Recheck the vital signs in 4 hours because the temperature is falling",
+          "Slow any further IV fluid to a keep-open rate and continue routine monitoring",
+          "Notify the provider now and prepare to start norepinephrine as ordered",
+          "Give the ordered acetaminophen and recheck the blood pressure in 1 hour"
+        ],
+        "correct": "Notify the provider now and prepare to start norepinephrine as ordered"
+      },
+      "correctAnswer": null,
+      "rationale": "The MAP has fallen below the target of 65 mm Hg and urine output is under 0.5 mL/kg/hr (35 mL/hr) even after 30 mL/kg of fluid, so the client needs a vasopressor promptly; norepinephrine is the first choice. A small fall in temperature does not mean the client is improving. Waiting, or treating the fever first, delays care while the organs are poorly perfused.",
+      "ncjmmStep": "take_action",
+      "maxScore": 1
+    },
+    {
+      "id": "q6",
+      "type": "highlight_table",
+      "prompt": "Norepinephrine was started at 1615. Select the 2000 findings that show tissue perfusion is improving.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "1600",
+          "2000"
+        ],
+        "rows": [
+          [
+            "MAP",
+            "59 mm Hg",
+            "70 mm Hg"
+          ],
+          [
+            "Lactate",
+            "3.8 mmol/L",
+            "1.8 mmol/L"
+          ],
+          [
+            "Capillary refill",
+            "5 seconds",
+            "2 seconds"
+          ],
+          [
+            "Urine output (past hour)",
+            "15 mL",
+            "45 mL"
+          ],
+          [
+            "Mental status",
+            "Drowsy, oriented to name only",
+            "Alert and fully oriented"
+          ],
+          [
+            "Temperature",
+            "38.6 °C",
+            "38.4 °C"
+          ],
+          [
+            "Blood glucose",
+            "228 mg/dL",
+            "236 mg/dL"
+          ],
+          [
+            "Lung sounds",
+            "Clear",
+            "New crackles at both bases"
+          ]
+        ],
+        "correctHighlights": [
+          "70 mm Hg",
+          "1.8 mmol/L",
+          "2 seconds",
+          "45 mL",
+          "Alert and fully oriented"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "A MAP of at least 65, a lactate back under 2, brisk capillary refill, urine output above 35 mL/hr and clear thinking all show the organs are getting more blood. The temperature is still high and does not measure perfusion, and the glucose is still raised. New crackles are not an improvement; they may mean fluid overload and should be reported.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 5
+    }
+  ]
+}

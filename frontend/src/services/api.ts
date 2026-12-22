@@ -211,9 +211,30 @@ export const api = {
     const searchParams = new URLSearchParams()
     if (params?.category) searchParams.set('category', params.category)
     if (params?.topic) searchParams.set('topic', params.topic)
-    const query = searchParams.toString()
-    const res = await authedFetch(`/flags${query ? `?${query}` : ''}`)
-    return res.json()
+    searchParams.set('size', '100') // the server's maximum page size
+    const flags: FlaggedQuestion[] = []
+    for (let page = 0; ; page++) {
+      searchParams.set('page', String(page))
+      const res = await authedFetch(`/flags?${searchParams.toString()}`)
+      const body: { content: FlaggedQuestion[]; last: boolean } = await res.json()
+      flags.push(...body.content)
+      if (body.last || body.content.length === 0) return flags
+    }
+  },
+
+  // Makes a flashcard from a rationale. A single attempt: each try can be a paid Claude call
+  // that the student waits on.
+  async createFlashcard(data: {
+    topic: string
+    rationale: string
+    stem?: string
+    source?: string
+  }): Promise<{ card: FlaggedQuestion; created: boolean }> {
+    const res = await authedFetch(`/flashcards?${timeZoneQuery()}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }, 1)
+    return { card: await res.json(), created: res.status === 201 }
   },
 
   async createFlag(data: {

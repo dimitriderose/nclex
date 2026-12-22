@@ -65,6 +65,9 @@ nclex:
     password-check:  # current-password attempts per user
       capacity: 5
       refill-minutes: 15
+    flashcard:
+      capacity: 30
+      refill-minutes: 60
   app:
     base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links
   email:

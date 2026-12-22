@@ -1,12 +1,12 @@
 package com.nclex.studyplan
 
 import com.nclex.config.extractUserId
+import com.nclex.config.parseZone
 import com.nclex.exception.ValidationException
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import java.time.LocalDate
-import java.time.ZoneId
 
 data class StudyPreferencesRequest(
     /** ISO date, or null to clear it. */
@@ -45,7 +45,4 @@ class StudyPlanController(private val studyPlanService: StudyPlanService) {
 
     private fun parseDate(value: String): LocalDate =
         runCatching { LocalDate.parse(value) }.getOrElse { throw ValidationException("Exam date must be a valid date") }
-
-    private fun parseZone(value: String): ZoneId =
-        runCatching { ZoneId.of(value) }.getOrElse { throw ValidationException("Unknown time zone") }
 }

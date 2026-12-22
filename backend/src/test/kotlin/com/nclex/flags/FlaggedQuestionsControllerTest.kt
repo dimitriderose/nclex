@@ -3,6 +3,7 @@ package com.nclex.flags
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.NotFoundException
 import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
@@ -388,6 +389,55 @@ class FlaggedQuestionsControllerTest {
         }
     }
 
+    // ── flashcards ──────────────────────────────────────────────────
+
+    @Nested
+    inner class FlashcardGuards {
+
+        @Test
+        fun `create with FLASHCARD category is refused`() {
+            mockAuth()
+            val body = CreateFlagRequest(topic = "Pharm", question = emptyMap(), category = FlagCategory.FLASHCARD)
+
+            assertThatThrownBy { controller.createFlag(body, httpRequest) }
+                .isInstanceOf(ValidationException::class.java)
+
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+        }
+
+        @Test
+        fun `update cannot turn a flag into a flashcard or a flashcard into a flag`() {
+            mockAuth()
+            val flagId = UUID.randomUUID()
+            listOf(
+                createFlag(FlagCategory.REVIEW) to FlagCategory.FLASHCARD,
+                createFlag(FlagCategory.FLASHCARD) to FlagCategory.HARD
+            ).forEach { (flag, target) ->
+                every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+                val original = flag.category
+
+                assertThatThrownBy {
+                    controller.updateFlag(flagId, UpdateFlagRequest(category = target), httpRequest)
+                }.isInstanceOf(ValidationException::class.java)
+
+                assertThat(flag.category).isEqualTo(original)
+            }
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+        }
+
+        @Test
+        fun `notes on a flashcard can still be updated`() {
+            mockAuth()
+            val flagId = UUID.randomUUID()
+            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(createFlag(FlagCategory.FLASHCARD))
+            every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
+
+            val result = controller.updateFlag(flagId, UpdateFlagRequest(notes = "mnemonic"), httpRequest)
+
+            assertThat(result.body!!.notes).isEqualTo("mnemonic")
+        }
+    }
+
     // ── deleteFlag ──────────────────────────────────────────────────
 
     @Nested
@@ -398,7 +448,7 @@ class FlaggedQuestionsControllerTest {
             mockAuth()
             val flagId = UUID.randomUUID()
 
-            every { flaggedQuestionRepository.deleteByIdAndUserId(flagId, userId) } returns 1L
+            every { flaggedQuestionRepository.deleteByIdAndUserId(flagId, userId) } returns 1
 
             val result = controller.deleteFlag(flagId, httpRequest)
 
@@ -412,7 +462,7 @@ class FlaggedQuestionsControllerTest {
             mockAuth()
             val flagId = UUID.randomUUID()
 
-            every { flaggedQuestionRepository.deleteByIdAndUserId(flagId, userId) } returns 0L
+            every { flaggedQuestionRepository.deleteByIdAndUserId(flagId, userId) } returns 0
 
             assertThatThrownBy {
                 controller.deleteFlag(flagId, httpRequest)

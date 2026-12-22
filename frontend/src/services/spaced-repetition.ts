@@ -129,14 +129,17 @@ export const spacedRepetitionService = {
 
   /**
    * Resolve the SM2 state to use for a flag: prefer the backend's durable columns once
-   * they carry real progress, else fall back to the localStorage cache (covers brand-new
-   * flags and the pre-reconciliation window where backend columns still hold defaults).
+   * they carry real progress, else fall back to the localStorage cache (covers the
+   * pre-reconciliation window and reviews that haven't reached the server). With neither,
+   * honour a scheduled first review (a new flashcard); otherwise the flag is due now.
    */
   resolveSM2Data(flag: FlaggedQuestion): SM2Data {
     if (hasBackendProgress(flag)) {
       return sm2FromFlag(flag);
     }
-    return this.getSM2Data(flag.id);
+    const cached = this.getAllSM2Data()[flag.id];
+    if (cached) return cached;
+    return flag.nextReviewDate ? sm2FromFlag(flag) : createInitialSM2();
   },
 
   /**
@@ -158,11 +161,11 @@ export const spacedRepetitionService = {
    * Process a review grade for a flagged question. Writes through to both the localStorage
    * cache (immediate, always succeeds, keeps the queue responsive offline) and the backend
    * (durable — survives refresh/cache-clear/device switch): cache-then-sync, not
-   * cache-instead-of-sync.
+   * cache-instead-of-sync. Pass the resolved state as `current` so progress made on another
+   * device (or before the cache was cleared) carries on.
    */
-  reviewQuestion(flagId: string, grade: number): SM2Data {
-    const current = this.getSM2Data(flagId);
-    const updated = calculateSM2(current, grade);
+  reviewQuestion(flagId: string, grade: number, current?: SM2Data): SM2Data {
+    const updated = calculateSM2(current ?? this.getSM2Data(flagId), grade);
     this.saveSM2Data(flagId, updated);
     this.pushReviewState(flagId, updated).catch((e) => {
       console.warn('Failed to sync review state to backend (will retry on next review/reconciliation):', e);
@@ -224,7 +227,9 @@ export const spacedRepetitionService = {
 
     // Pass 2: narrow content-match fallback (see doc comment for why this stays conservative)
     if (orphaned.length === 1) {
-      const legacyCandidates = flags.filter((f) => f.questionId == null && !hasBackendProgress(f) && !claimed.has(f.id));
+      const legacyCandidates = flags.filter(
+        (f) => f.category !== 'FLASHCARD' && f.questionId == null && !hasBackendProgress(f) && !claimed.has(f.id)
+      );
       if (legacyCandidates.length === 1) {
         pending.push({ flagId: legacyCandidates[0].id, sm2: orphaned[0].sm2 });
         claimed.add(legacyCandidates[0].id);

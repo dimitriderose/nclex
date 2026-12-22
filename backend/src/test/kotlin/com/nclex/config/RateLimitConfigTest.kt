@@ -16,7 +16,9 @@ class RateLimitConfigTest {
         forgotPasswordCapacity = 3,
         forgotPasswordRefillMinutes = 60,
         passwordCheckCapacity = 5,
-        passwordCheckRefillMinutes = 15
+        passwordCheckRefillMinutes = 15,
+        flashcardCapacity = 2,
+        flashcardRefillMinutes = 60
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────

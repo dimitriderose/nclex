@@ -14,7 +14,7 @@ export const handlers = [
   http.patch('/api/stats/history', () => HttpResponse.json({ history: [{}] })),
 
   // Flags
-  http.get('/api/flags', () => HttpResponse.json([])),
+  http.get('/api/flags', () => HttpResponse.json({ content: [], totalPages: 0, last: true })),
   http.post('/api/flags', () => HttpResponse.json({ id: '1', topic: 'test', category: 'REVIEW' })),
   http.put('/api/flags/:id', () => HttpResponse.json({ id: '1', category: 'HARD' })),
   http.delete('/api/flags/:id', () => new HttpResponse(null, { status: 204 })),

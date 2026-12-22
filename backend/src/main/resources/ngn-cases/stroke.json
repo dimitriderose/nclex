@@ -1,0 +1,326 @@
+{
+  "id": "stroke-case-1",
+  "title": "Sudden Change at Breakfast",
+  "topic": "Stroke",
+  "source": "AHA/ASA acute ischemic stroke guidance",
+  "references": [
+    {
+      "title": "CDC: Signs and Symptoms of Stroke",
+      "section": "Signs of stroke and noting the time",
+      "url": "https://www.cdc.gov/stroke/signs-symptoms/index.html",
+      "supports": "Sudden one-sided face or arm weakness and trouble speaking are stroke signs (q1, q3)"
+    },
+    {
+      "title": "Key updates and clinical implications of the 2026 AHA/ASA acute ischemic stroke guideline",
+      "section": "Blood pressure and intravenous thrombolysis",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13832830",
+      "supports": "2026 targets: 185/110 mm Hg or lower before and 180/105 mm Hg or lower after IV thrombolysis; alteplase or tenecteplase within 4.5 hours (q2, q4, q5)"
+    },
+    {
+      "title": "Top Take-Home Messages for the Emergency Physician (2026 AHA/ASA guideline)",
+      "section": "Thrombolytic choice",
+      "url": "https://professional.heart.org/en/-/media/PHD-Files-2/Science-News/t/Top-Take-Home-Messages-for-the-Emergency-Physician.pdf?sc_lang=en",
+      "supports": "Alteplase or tenecteplase within 4.5 hours without waiting for extra imaging (q4)"
+    },
+    {
+      "title": "AHA/ASA Guidelines for Managing Patients With Acute Ischemic Stroke: 2019 update to the 2018 guidelines (summary)",
+      "section": "Imaging, eligibility, monitoring and complications",
+      "url": "https://www.stroke.org/-/media/Stroke-Files/Ischemic-Stroke-Professional-Materials/AIS-Toolkit/Guidelines-for-Mangaging-Patients-with-AIS-2019-Update-to-2018-Guidelines.pdf",
+      "supports": "Last known normal; noncontrast CT; glucose over 50 mg/dL; BP below 185/110; hemorrhage as contraindication; BP and neuro checks every 15 minutes; delaying tubes and catheters; antiplatelets only after 24-hour scan; emergency CT for headache, hypertension, nausea or vomiting (q2-q6). The 2026 guideline supersedes this document."
+    },
+    {
+      "title": "Nursing Care of the Patient With Acute Ischemic Stroke (AHA scientific statement, 2021)",
+      "section": "Swallow screening and monitoring",
+      "url": "https://www.heart.org/-/media/Files/Professional/Quality-Improvement/Stroke-Month-2021/Nursing-Guides/Nursing-Care-of-the-Patient-With-Acute-Ischemic-StrokeMArch-2021.pdf",
+      "supports": "Nothing by mouth, including medicines, until a dysphagia screen is passed; signs of neurological worsening (q4-q6)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 68-year-old client is brought to the emergency department at 0915 by their spouse because of a sudden change in movement and speech noticed at home this morning.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "0915: Spouse states the client was talking and walking normally at breakfast at 0800. At 0830 the spouse found the client unable to hold a coffee cup and speaking unclearly.\nClient is awake and follows one-step commands. Right side of the lower face droops with smiling. Right arm drifts down to the bed within 5 seconds; left arm holds steady. Speech is slurred with trouble finding words. Pupils equal and reactive. Denies headache. Weight 80 kg."
+    },
+    {
+      "id": "2",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "0915: BP 196/112 mm Hg, HR 84/min and regular, RR 18/min, SpO2 96% on room air, temperature 98.4°F (36.9°C)."
+    },
+    {
+      "id": "3",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "0920: Fingerstick glucose 118 mg/dL (fasting normal 70-99). Platelets 232,000/mm3 (150,000-400,000). INR 1.0 (0.8-1.1)."
+    },
+    {
+      "id": "4",
+      "label": "History",
+      "type": "history",
+      "content": "Hypertension (ran out of lisinopril last week), type 2 diabetes, high cholesterol. No previous stroke, bleeding problem, recent surgery or head injury."
+    },
+    {
+      "id": "5",
+      "label": "Medication List",
+      "type": "medication_list",
+      "content": "Lisinopril 20 mg by mouth daily (not taken for 6 days). Metformin 500 mg by mouth twice daily. Atorvastatin 40 mg by mouth daily. No anticoagulant or antiplatelet medicines."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_table",
+      "prompt": "Select the 0915 findings that require immediate follow-up.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "0915"
+        ],
+        "rows": [
+          [
+            "Face",
+            "Right lower face droops with smiling"
+          ],
+          [
+            "Arms",
+            "Right arm drifts to the bed within 5 seconds"
+          ],
+          [
+            "Speech",
+            "Slurred, with trouble finding words"
+          ],
+          [
+            "Pupils",
+            "Equal and reactive"
+          ],
+          [
+            "Blood pressure",
+            "196/112 mm Hg"
+          ],
+          [
+            "Heart rate",
+            "84/min, regular"
+          ],
+          [
+            "Oxygen saturation",
+            "96% on room air"
+          ],
+          [
+            "Temperature",
+            "98.4°F (36.9°C)"
+          ],
+          [
+            "Fingerstick glucose",
+            "118 mg/dL"
+          ]
+        ],
+        "correctHighlights": [
+          "Right lower face droops with smiling",
+          "Right arm drifts to the bed within 5 seconds",
+          "Slurred, with trouble finding words",
+          "196/112 mm Hg"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "Sudden one-sided face and arm weakness with speech change are warning signs of stroke. A BP of 196/112 mm Hg is above the 185/110 limit for giving a clot-dissolving drug. The pupils, heart rate, oxygen saturation and temperature are normal, and a glucose of 118 mg/dL is not low enough or high enough to explain these signs.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 4
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "The team is considering IV thrombolytic (clot-dissolving) therapy. Classify each item as it stands at 0920.",
+      "data": {
+        "rows": [
+          "Last known well 1 hour 20 minutes ago",
+          "Blood pressure 196/112 mm Hg",
+          "Glucose 118 mg/dL",
+          "Platelets 232,000/mm3",
+          "Head CT not yet done",
+          "INR 1.0"
+        ],
+        "columns": [
+          "Must be resolved before the drug can be given",
+          "Does not stand in the way"
+        ],
+        "correctSelections": {
+          "Last known well 1 hour 20 minutes ago": "Does not stand in the way",
+          "Blood pressure 196/112 mm Hg": "Must be resolved before the drug can be given",
+          "Glucose 118 mg/dL": "Does not stand in the way",
+          "Platelets 232,000/mm3": "Does not stand in the way",
+          "Head CT not yet done": "Must be resolved before the drug can be given",
+          "INR 1.0": "Does not stand in the way"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "The BP must be lowered to 185/110 mm Hg or less, and brain imaging must rule out bleeding, before a thrombolytic is given. Time is counted from when the client was last known to be well (0800), not from when symptoms were found (0830), and this is well inside the 4.5-hour window. The glucose, platelet count and INR do not prevent treatment.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the statement.",
+      "data": {
+        "text": "The findings point most strongly to [BLANK1]. Before clot-dissolving treatment, the client needs a [BLANK2] to rule out [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "low blood glucose",
+              "a migraine",
+              "an acute stroke",
+              "Bell palsy"
+            ],
+            "correct": "an acute stroke"
+          },
+          "BLANK2": {
+            "options": [
+              "noncontrast head CT",
+              "carotid ultrasound",
+              "electroencephalogram",
+              "lumbar puncture"
+            ],
+            "correct": "noncontrast head CT"
+          },
+          "BLANK3": {
+            "options": [
+              "narrowing of a neck artery",
+              "a seizure disorder",
+              "dementia",
+              "bleeding in the brain"
+            ],
+            "correct": "bleeding in the brain"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Sudden weakness on one side of the face and body with speech change suggests stroke. A clot and a bleed can look the same at the bedside, so a noncontrast CT is done first because a thrombolytic would worsen bleeding. Glucose is normal, Bell palsy does not weaken an arm, and the other tests do not quickly rule out hemorrhage.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 3
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "The CT result is pending. For each action, choose whether the nurse should include it in the plan right now.",
+      "data": {
+        "rows": [
+          "Record 0800 as the time last known well",
+          "Give the missed lisinopril tablet by mouth",
+          "Place IV access",
+          "Lower the BP to below 120/80 mm Hg",
+          "Give a prescribed IV antihypertensive and recheck the BP",
+          "Keep the client NPO until a swallow screen is passed",
+          "Start a heparin infusion"
+        ],
+        "columns": [
+          "Include",
+          "Do not include"
+        ],
+        "correctSelections": {
+          "Record 0800 as the time last known well": "Include",
+          "Give the missed lisinopril tablet by mouth": "Do not include",
+          "Place IV access": "Include",
+          "Lower the BP to below 120/80 mm Hg": "Do not include",
+          "Give a prescribed IV antihypertensive and recheck the BP": "Include",
+          "Keep the client NPO until a swallow screen is passed": "Include",
+          "Start a heparin infusion": "Do not include"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "The treatment window starts at the last known well time, and IV access is needed for imaging follow-up and medicines. A prescribed IV drug is used to bring the BP to 185/110 mm Hg or less; dropping it to normal can reduce blood flow to the injured brain. Nothing is given by mouth before a swallow screen, and an anticoagulant is not started when bleeding has not been ruled out and a thrombolytic may be given.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 7
+    },
+    {
+      "id": "q5",
+      "type": "matrix_multiple_choice",
+      "prompt": "The CT shows no bleeding. After a prescribed IV antihypertensive, the BP is 172/98 mm Hg, and IV tenecteplase is given at 0950. For each action during the first 2 hours after the drug, choose whether the nurse should do it or avoid it.",
+      "data": {
+        "rows": [
+          "Check BP and neurological status every 15 minutes",
+          "Give aspirin now to prevent another clot",
+          "Insert a nasogastric tube for oral medicines",
+          "Report a BP above 180/105 mm Hg",
+          "Insert a urinary catheter for routine output measurement",
+          "Watch IV sites, gums and urine for bleeding"
+        ],
+        "columns": [
+          "Do",
+          "Avoid"
+        ],
+        "correctSelections": {
+          "Check BP and neurological status every 15 minutes": "Do",
+          "Give aspirin now to prevent another clot": "Avoid",
+          "Insert a nasogastric tube for oral medicines": "Avoid",
+          "Report a BP above 180/105 mm Hg": "Do",
+          "Insert a urinary catheter for routine output measurement": "Avoid",
+          "Watch IV sites, gums and urine for bleeding": "Do"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "After a thrombolytic, BP and neurological checks are done every 15 minutes for the first 2 hours, and BP is kept at 180/105 mm Hg or less to limit bleeding risk. Aspirin and other antithrombotics wait until a follow-up scan at about 24 hours shows no bleeding. Tubes and catheters that are not essential are delayed because insertion can cause bleeding.",
+      "ncjmmStep": "take_action",
+      "maxScore": 6
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "Review the client's trend after tenecteplase.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1005",
+            "data": {
+              "BP": "168/96 mm Hg",
+              "Level of consciousness": "Awake",
+              "NIHSS score (higher is worse)": "8",
+              "Headache or nausea": "None"
+            }
+          },
+          {
+            "time": "1020",
+            "data": {
+              "BP": "166/94 mm Hg",
+              "Level of consciousness": "Awake",
+              "NIHSS score (higher is worse)": "6",
+              "Headache or nausea": "None"
+            }
+          },
+          {
+            "time": "1035",
+            "data": {
+              "BP": "164/92 mm Hg",
+              "Level of consciousness": "Awake",
+              "NIHSS score (higher is worse)": "5",
+              "Headache or nausea": "None"
+            }
+          },
+          {
+            "time": "1050",
+            "data": {
+              "BP": "202/114 mm Hg",
+              "Level of consciousness": "Hard to keep awake",
+              "NIHSS score (higher is worse)": "13",
+              "Headache or nausea": "Severe headache, vomited once"
+            }
+          }
+        ],
+        "question": "How should the nurse interpret and respond to the 1050 findings?",
+        "options": [
+          "Expected fatigue after treatment: let the client rest and recheck at the next scheduled time",
+          "Possible bleeding in the brain: call the stroke team now and prepare for an emergency head CT",
+          "Medicine-related nausea: give a prescribed antiemetic and reassess in 1 hour",
+          "Expected recovery: continue the current monitoring schedule"
+        ],
+        "correct": "Possible bleeding in the brain: call the stroke team now and prepare for an emergency head CT"
+      },
+      "correctAnswer": null,
+      "rationale": "The client was improving, then developed severe headache, vomiting, a sharp rise in BP and a fall in alertness. These are warning signs of intracranial hemorrhage after a thrombolytic and need immediate provider notification and an emergency CT. Waiting, or treating only the nausea, delays care for a life-threatening complication.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}

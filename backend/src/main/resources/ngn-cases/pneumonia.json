@@ -1,0 +1,336 @@
+{
+  "id": "pneumonia-case-1",
+  "title": "Older adult with cough and new confusion",
+  "topic": "Pneumonia",
+  "source": "OpenRN Nursing Fundamentals 2e",
+  "references": [
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "8.2 Oxygenation Basic Concepts",
+      "url": "https://openwa.pressbooks.pub/nursingfundamentals/chapter/8-2-basic-oxygenation-concepts/",
+      "supports": "Adult SpO2 target 94-98%; confusion as a sign of hypoxia; fine crackles in pneumonia; signs of respiratory distress; high Fowler's position; coughing, deep breathing and incentive spirometry (q1-q6)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "9.7 Applying the Nursing Process (Infection)",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/9-7-applying-the-nursing-process/",
+      "supports": "Older adults may show new confusion with infection; fever over 38 C, heart rate over 90, respiratory rate over 20 and WBC over 12,000 as warning signs; purulent cough and crackles as infection findings; cultures before antibiotics (q1, q2, q4)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "15.6 Applying the Nursing Process (Fluids and Electrolytes)",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/15-6-applying-the-nursing-process/",
+      "supports": "Signs of deficient fluid volume (dry mucous membranes, fast heart rate, low urine output); report urine output under 0.5 mL/kg/hr; BUN 7-20 mg/dL; sodium 135-145 mEq/L (q2, q5, q6)"
+    },
+    {
+      "title": "OpenRN Nursing Fundamentals 2e",
+      "section": "15.8 Learning Activities",
+      "url": "https://wtcs.pressbooks.pub/nursingfundamentals/chapter/15-8-learning-activities/",
+      "supports": "Reference ranges for creatinine (0.5-1.5 mg/dL) and fasting glucose (70-99 mg/dL)"
+    },
+    {
+      "title": "OpenRN Health Alterations",
+      "section": "6.7 Pneumonia",
+      "url": "https://wtcs.pressbooks.pub/healthalts/chapter/6-7-pneumonia/",
+      "supports": "Manifestations, chest X-ray and sputum culture, hydration unless restricted, new confusion in older adults (q1, q4)"
+    },
+    {
+      "title": "StatPearls: Community-Acquired Pneumonia (NCBI Bookshelf)",
+      "section": "Evaluation; Treatment; Complications",
+      "url": "https://www.ncbi.nlm.nih.gov/books/NBK430749/",
+      "supports": "Collect cultures before antibiotics without delaying treatment; signs of clinical improvement; complications such as empyema (q4, q6)"
+    },
+    {
+      "title": "American Family Physician: Community-Acquired Pneumonia, Updated Recommendations from the ATS and IDSA",
+      "section": "Inpatient treatment table",
+      "url": "https://www.aafp.org/pubs/afp/issues/2020/0715/p121.html",
+      "supports": "Ceftriaxone plus azithromycin as an inpatient regimen for non-severe pneumonia (q5)"
+    },
+    {
+      "title": "StatPearls: Lactic Acidosis (PubMed abstract)",
+      "section": "Definition",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29262026/",
+      "supports": "Lactate above 2 mmol/L is raised"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 78-year-old client is brought to the emergency department at 0900 by a family member. The client has had a cough and fatigue for 2 days and became confused this morning.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "0900: Family member reports 2 days of cough and fatigue. The client has taken only a few sips of fluid and very little food since yesterday.\nAt baseline the client is independent and fully oriented. This morning the client does not know the date or where they are.\nCough is productive of thick yellow sputum. Reports right-sided chest pain, 4/10, that is worse with a deep breath.\nUsing neck muscles to breathe. Fine crackles and diminished breath sounds in the right lower lobe; left lung clear.\nOral mucous membranes dry. Urine sample is dark amber.\nAbdomen soft and nontender with bowel sounds present. Pedal pulses 2+. No edema. No neck vein distention. Skin intact."
+    },
+    {
+      "id": "2",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "0900\nTemperature: 38.4 °C (101.1 °F)\nHeart rate: 108/min, regular\nRespiratory rate: 28/min\nBlood pressure: 118/70 mm Hg\nSpO2: 88% on room air\nWeight: 68 kg"
+    },
+    {
+      "id": "3",
+      "label": "History",
+      "type": "history",
+      "content": "78-year-old client.\nMedical history: hypertension, osteoarthritis.\nNo history of chronic lung disease, heart failure, kidney disease or diabetes. Has never smoked.\nAllergies: none known.\nLives with a family member."
+    },
+    {
+      "id": "4",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "0930\nWBC: 15,200/µL (4,500-11,000)\nNeutrophils: 84%\nSodium: 138 mEq/L (135-145)\nBUN: 28 mg/dL (7-20)\nCreatinine: 1.1 mg/dL (0.5-1.5)\nGlucose: 112 mg/dL (fasting 70-99)\nLactate: 1.6 mmol/L (raised if above 2)"
+    },
+    {
+      "id": "5",
+      "label": "Imaging",
+      "type": "imaging",
+      "content": "Chest X-ray, 0940: New area of consolidation in the right lower lobe. No pleural effusion. Heart size normal."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_table",
+      "prompt": "Select the 0900 findings that are of concern and need follow-up.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "0900 finding"
+        ],
+        "rows": [
+          [
+            "Mental status",
+            "New confusion about date and place"
+          ],
+          [
+            "Temperature",
+            "38.4 °C (101.1 °F)"
+          ],
+          [
+            "Heart rate",
+            "108/min, regular"
+          ],
+          [
+            "Respiratory rate",
+            "28/min"
+          ],
+          [
+            "Blood pressure",
+            "118/70 mm Hg"
+          ],
+          [
+            "Oxygen saturation",
+            "88% on room air"
+          ],
+          [
+            "Breath sounds",
+            "Fine crackles in the right lower lobe"
+          ],
+          [
+            "Cough",
+            "Productive of thick yellow sputum"
+          ],
+          [
+            "Abdomen",
+            "Soft, nontender, bowel sounds present"
+          ],
+          [
+            "Extremities",
+            "Pedal pulses 2+, no edema"
+          ],
+          [
+            "Skin",
+            "Intact"
+          ]
+        ],
+        "correctHighlights": [
+          "New confusion about date and place",
+          "38.4 °C (101.1 °F)",
+          "108/min, regular",
+          "28/min",
+          "88% on room air",
+          "Fine crackles in the right lower lobe",
+          "Productive of thick yellow sputum"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "Fever, fast heart and breathing rates, low oxygen saturation, crackles and purulent sputum point to a lung infection that is affecting oxygenation. New confusion is a warning sign in an older adult and can come from low oxygen or infection. The blood pressure, abdomen, pulses, lack of edema and intact skin are expected findings.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 7
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each finding, select the problem it most directly points to.",
+      "data": {
+        "rows": [
+          "SpO2 88% on room air",
+          "WBC 15,200/µL with 84% neutrophils",
+          "Dry oral mucous membranes",
+          "Use of neck muscles to breathe",
+          "Only sips of fluid since yesterday",
+          "Thick yellow sputum"
+        ],
+        "columns": [
+          "Infection",
+          "Impaired gas exchange",
+          "Deficient fluid volume"
+        ],
+        "correctSelections": {
+          "SpO2 88% on room air": "Impaired gas exchange",
+          "WBC 15,200/µL with 84% neutrophils": "Infection",
+          "Dry oral mucous membranes": "Deficient fluid volume",
+          "Use of neck muscles to breathe": "Impaired gas exchange",
+          "Only sips of fluid since yesterday": "Deficient fluid volume",
+          "Thick yellow sputum": "Infection"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "A high WBC count with many neutrophils and thick yellow sputum are signs of infection, most often bacterial. A low SpO2 and use of accessory muscles show the client is struggling to get oxygen. Dry mucous membranes and very low intake show fluid loss or too little fluid; they do not measure infection or oxygenation.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority.",
+      "data": {
+        "text": "The priority problem to address first is [BLANK1], as shown most clearly by the [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "deficient fluid volume",
+              "acute pain",
+              "impaired gas exchange",
+              "impaired physical mobility"
+            ],
+            "correct": "impaired gas exchange"
+          },
+          "BLANK2": {
+            "options": [
+              "temperature of 38.4 °C",
+              "SpO2 of 88% on room air",
+              "dry oral mucous membranes",
+              "chest pain rated 4/10"
+            ],
+            "correct": "SpO2 of 88% on room air"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Airway and breathing come first, and an SpO2 of 88% is well below the usual adult target of 94-98%. Fluid volume and pain need care but are not an immediate threat here. Fever supports infection but does not show how well the client is oxygenating, and nothing in the chart shows a mobility problem.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "The nurse is planning care. For each action, select whether it is indicated or not indicated for this client.",
+      "data": {
+        "rows": [
+          "Raise the head of the bed to high Fowler's position",
+          "Hold the ordered antibiotic until the sputum culture result is final",
+          "Apply oxygen per protocol to reach an SpO2 of 94% to 98%",
+          "Collect the ordered sputum specimen before the first antibiotic dose, without delaying the dose",
+          "Keep the client lying flat to save energy",
+          "Coach coughing, deep breathing and incentive spirometer use",
+          "Limit total fluids to 500 mL per day"
+        ],
+        "columns": [
+          "Indicated",
+          "Not indicated"
+        ],
+        "correctSelections": {
+          "Raise the head of the bed to high Fowler's position": "Indicated",
+          "Hold the ordered antibiotic until the sputum culture result is final": "Not indicated",
+          "Apply oxygen per protocol to reach an SpO2 of 94% to 98%": "Indicated",
+          "Collect the ordered sputum specimen before the first antibiotic dose, without delaying the dose": "Indicated",
+          "Keep the client lying flat to save energy": "Not indicated",
+          "Coach coughing, deep breathing and incentive spirometer use": "Indicated",
+          "Limit total fluids to 500 mL per day": "Not indicated"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Sitting upright and oxygen improve oxygenation, and coughing and deep breathing help open alveoli and clear mucus. The specimen is collected first so the antibiotic does not alter the result, but treatment must not wait for the final report, which takes days. Lying flat makes breathing harder, and a strict fluid limit would worsen the fluid deficit in a client with no heart or kidney disease.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 7
+    },
+    {
+      "id": "q5",
+      "type": "bow_tie",
+      "prompt": "The provider orders oxygen by nasal cannula, ceftriaxone IV, azithromycin IV and 0.9% sodium chloride at 100 mL/hr. The sputum specimen has been collected. For each action the nurse should take, choose the condition it addresses and the finding to monitor.",
+      "data": {
+        "conditions": [
+          "Low blood glucose",
+          "Bacterial lung infection",
+          "Fluid volume overload",
+          "Low blood oxygen level",
+          "Deficient fluid volume"
+        ],
+        "actions": [
+          "Start a 500 mL per day fluid restriction",
+          "Infuse the ordered IV fluid",
+          "Apply the ordered oxygen",
+          "Give oral glucose gel",
+          "Give the ordered IV antibiotics"
+        ],
+        "parameters": [
+          "Temperature and WBC count",
+          "Blood glucose level",
+          "Urine output and moisture of mucous membranes",
+          "Bowel movement pattern",
+          "SpO2 and work of breathing"
+        ],
+        "correctLinks": {
+          "Apply the ordered oxygen": [
+            "Low blood oxygen level",
+            "SpO2 and work of breathing"
+          ],
+          "Give the ordered IV antibiotics": [
+            "Bacterial lung infection",
+            "Temperature and WBC count"
+          ],
+          "Infuse the ordered IV fluid": [
+            "Deficient fluid volume",
+            "Urine output and moisture of mucous membranes"
+          ]
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Oxygen treats the low saturation, antibiotics treat the lung infection, and IV fluid replaces the fluid deficit; each is judged by the finding it should change. A fluid restriction is not indicated because the client is dry and has no sign of overload. Glucose gel is not indicated with a glucose of 112 mg/dL.",
+      "ncjmmStep": "take_action",
+      "maxScore": 6
+    },
+    {
+      "id": "q6",
+      "type": "matrix_multiple_choice",
+      "prompt": "It is now 48 hours later. For each finding, select whether it shows improvement or is a concern to report to the provider.",
+      "data": {
+        "rows": [
+          "SpO2 96% on 2 L/min oxygen (was 88% on room air)",
+          "Urine output averaging 20 mL/hr over the last 4 hours",
+          "Respiratory rate 20/min",
+          "Temperature 37.3 °C (99.1 °F)",
+          "Breath sounds now absent at the right base with worse pain on breathing in",
+          "Fully oriented to person, place and time"
+        ],
+        "columns": [
+          "Shows improvement",
+          "Concern to report"
+        ],
+        "correctSelections": {
+          "SpO2 96% on 2 L/min oxygen (was 88% on room air)": "Shows improvement",
+          "Urine output averaging 20 mL/hr over the last 4 hours": "Concern to report",
+          "Respiratory rate 20/min": "Shows improvement",
+          "Temperature 37.3 °C (99.1 °F)": "Shows improvement",
+          "Breath sounds now absent at the right base with worse pain on breathing in": "Concern to report",
+          "Fully oriented to person, place and time": "Shows improvement"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Better oxygen saturation, a slower breathing rate, no fever and a return to baseline thinking show the treatment is working. Urine output of 20 mL/hr is below 0.5 mL/kg/hr (34 mL/hr for 68 kg) and may mean poor kidney perfusion or ongoing fluid deficit. Newly absent breath sounds with more pain may mean a complication such as fluid or pus around the lung.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 6
+    }
+  ]
+}

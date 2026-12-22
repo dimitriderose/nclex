@@ -18,6 +18,7 @@ import type {
   NGNAnswers,
   TrendQuestion,
 } from '../services/ngn-scoring';
+import { AddFlashcardButton } from './AddFlashcardButton';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 
@@ -43,6 +44,10 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
 
   const tab = caseStudy.tabs.find((t) => t.id === activeTab);
   const question = caseStudy.questions[currentQuestion];
+
+  const safetyWarning = !caseStudy.safetyValidated && (
+    <div className="safety-warning">This case study has not been safety-validated. Content may contain inaccuracies.</div>
+  );
 
   function reportData(q: NGNCaseQuestion) {
     const { scenario, title: caseTitle, tabs } = caseStudy;
@@ -85,13 +90,17 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
                 <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
               </div>
               <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
+              <AddFlashcardButton
+                topic={caseStudy.topic}
+                rationale={caseStudy.questions[i].rationale}
+                stem={caseStudy.questions[i].prompt}
+                source={caseStudy.source}
+              />
               <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
             </div>
           ))}
         </div>
-        {!caseStudy.safetyValidated && (
-          <div className="safety-warning">This case study has not been safety-validated. Content may contain inaccuracies.</div>
-        )}
+        {safetyWarning}
       </div>
     );
   }
@@ -107,6 +116,8 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
           <span className="case-source">Source: {caseStudy.source}</span>
         </div>
       </div>
+
+      {safetyWarning}
 
       <div className="case-scenario">
         <p>{caseStudy.scenario}</p>

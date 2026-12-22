@@ -384,6 +384,28 @@ class QuestionGenerationControllerTest {
         }
 
         @Test
+        fun `wrong dosage answer keeps the calculation on the flag`() {
+            mockAuth()
+            val calculation = mapOf("formula" to "D/H x Q", "correctAnswer" to 2.5, "unit" to "mL")
+            val question = createGeneratedQuestion().copy(
+                questionType = "dosage",
+                correctAnswer = mapOf("calculation" to calculation)
+            )
+            val flagSlot = slot<FlaggedQuestion>()
+
+            every { generatedQuestionRepository.findById(questionId) } returns java.util.Optional.of(question)
+            every { questionAttemptRepository.save(any()) } returns createAttempt(correct = false)
+            every {
+                flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, question.id, FlagCategory.WRONG)
+            } returns false
+            every { flaggedQuestionRepository.save(capture(flagSlot)) } answers { firstArg() }
+
+            controller.recordAttempt(questionId, RecordAttemptRequest(correct = false), httpRequest)
+
+            assertThat(flagSlot.captured.question["calculation"]).isEqualTo(calculation)
+        }
+
+        @Test
         fun `wrong answer does not duplicate flag when one already exists`() {
             mockAuth()
             val question = createGeneratedQuestion()

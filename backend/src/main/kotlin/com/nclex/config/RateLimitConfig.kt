@@ -23,6 +23,8 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.forgot-password.refill-minutes}") private val forgotPasswordRefillMinutes: Long,
     @Value("\${nclex.rate-limit.password-check.capacity}") private val passwordCheckCapacity: Long,
     @Value("\${nclex.rate-limit.password-check.refill-minutes}") private val passwordCheckRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.flashcard.capacity}") private val flashcardCapacity: Long,
+    @Value("\${nclex.rate-limit.flashcard.refill-minutes}") private val flashcardRefillMinutes: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -33,6 +35,7 @@ class RateLimitService(
     internal val forgotPasswordIpBuckets = bucketCache(forgotPasswordRefillMinutes)
     internal val forgotPasswordEmailBuckets = bucketCache(forgotPasswordRefillMinutes)
     internal val passwordCheckBuckets = bucketCache(passwordCheckRefillMinutes)
+    internal val flashcardBuckets = bucketCache(flashcardRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
@@ -51,6 +54,10 @@ class RateLimitService(
 
     fun tryConsumePasswordCheck(userId: String): Boolean =
         tryConsume(passwordCheckBuckets, userId, passwordCheckCapacity, passwordCheckRefillMinutes)
+
+    // Separate from the Claude bucket, which background question fetching can use up.
+    fun tryConsumeFlashcard(userId: String): Boolean =
+        tryConsume(flashcardBuckets, userId, flashcardCapacity, flashcardRefillMinutes)
 
     // A bucket idle for a whole refill window is full again, so dropping it changes nothing.
     // The size cap bounds memory when callers send endless new keys.

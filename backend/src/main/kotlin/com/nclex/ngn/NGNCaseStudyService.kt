@@ -18,12 +18,14 @@ class NGNCaseStudyService(
     private val contentCacheRepository: ContentCacheRepository,
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
+    caseLibrary: NGNCaseLibrary,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.model-haiku}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
+    private val builtInCases = CASE_TEMPLATES + caseLibrary.cases
 
     fun generateCaseStudy(
         topic: String,
@@ -35,7 +37,7 @@ class NGNCaseStudyService(
             throw com.nclex.exception.RateLimitException("Rate limit exceeded")
         }
 
-        // Try template first, then LLM generation, then fallback
+        // Try Claude first, then a built-in case
         val result = try {
             val r = generateFromLLM(topic, questionTypes, difficulty)
             auditLogger.log(
@@ -45,25 +47,15 @@ class NGNCaseStudyService(
             )
             r
         } catch (e: Exception) {
-            logger.warn("LLM generation failed, trying template fallback: ${e.message}")
-            try {
-                val r = generateFromTemplate(topic)
-                auditLogger.log(
-                    eventType = "NGN_CASE_GENERATED",
-                    userId = runCatching { UUID.fromString(userId) }.getOrNull(),
-                    metadata = mapOf("topic" to topic, "source" to "template")
-                )
-                r
-            } catch (e2: Exception) {
-                logger.warn("Template fallback failed, returning MC fallback: ${e2.message}")
-                val r = generateMCFallback(topic)
-                auditLogger.log(
-                    eventType = "NGN_CASE_GENERATED",
-                    userId = runCatching { UUID.fromString(userId) }.getOrNull(),
-                    metadata = mapOf("topic" to topic, "source" to "fallback")
-                )
-                r
-            }
+            logger.warn("LLM generation failed, trying a built-in case: ${e.message}")
+            val r = generateFromTemplate(topic)
+                ?: throw ExternalServiceException("No case study is available for this topic right now", e)
+            auditLogger.log(
+                eventType = "NGN_CASE_GENERATED",
+                userId = runCatching { UUID.fromString(userId) }.getOrNull(),
+                metadata = mapOf("topic" to topic, "source" to "template")
+            )
+            r
         }
         return result
     }
@@ -106,7 +98,7 @@ class NGNCaseStudyService(
     }
 
     fun getAvailableTemplates(): List<CaseTemplateInfo> {
-        return CASE_TEMPLATES.map {
+        return builtInCases.map {
             CaseTemplateInfo(it.id, it.title, it.topic, it.questionTypes)
         }
     }
@@ -161,10 +153,10 @@ class NGNCaseStudyService(
         return caseStudy.copy(safetyValidated = safety.safe)
     }
 
-    private fun generateFromTemplate(topic: String): CaseStudyResponse {
-        val template = CASE_TEMPLATES.find { it.topic.equals(topic, ignoreCase = true) }
-            ?: CASE_TEMPLATES.find { it.topic.contains(topic, ignoreCase = true) }
-            ?: throw Exception("No template found for topic: $topic")
+    private fun generateFromTemplate(topic: String): CaseStudyResponse? {
+        val template = builtInCases.find { it.topic.equals(topic, ignoreCase = true) }
+            ?: builtInCases.find { it.topic.contains(topic, ignoreCase = true) }
+            ?: return null
 
         return CaseStudyResponse(
             id = UUID.randomUUID().toString(),
@@ -173,39 +165,8 @@ class NGNCaseStudyService(
             tabs = template.tabs,
             questions = template.questions,
             topic = topic,
-            source = "OpenStax Template",
-            safetyValidated = true, // Templates are pre-validated
-            createdAt = Instant.now().toString()
-        )
-    }
-
-    private fun generateMCFallback(topic: String): CaseStudyResponse {
-        return CaseStudyResponse(
-            id = UUID.randomUUID().toString(),
-            title = "Clinical Scenario: $topic",
-            scenario = "A patient presents with concerns related to $topic. Review the available information and answer the following questions.",
-            tabs = listOf(
-                CaseTabDTO("1", "Nurses Notes", "Patient assessment data related to $topic. Refer to your study materials for detailed clinical information.", "nurses_notes")
-            ),
-            questions = listOf(
-                CaseQuestionDTO(
-                    id = UUID.randomUUID().toString(),
-                    type = "matrix_multiple_choice",
-                    prompt = "Based on the patient scenario, identify the priority nursing assessment findings.",
-                    data = mapOf(
-                        "rows" to listOf("Finding 1", "Finding 2", "Finding 3"),
-                        "columns" to listOf("Expected", "Unexpected", "Requires Follow-up"),
-                        "correctSelections" to mapOf("Finding 1" to "Expected", "Finding 2" to "Unexpected", "Finding 3" to "Requires Follow-up")
-                    ),
-                    correctAnswer = null,
-                    rationale = "This is a fallback question. Generate a new case study with an active internet connection for full NGN questions.",
-                    ncjmmStep = "recognize_cues",
-                    maxScore = 3
-                )
-            ),
-            topic = topic,
-            source = "Offline Fallback",
-            safetyValidated = true,
+            source = template.source,
+            safetyValidated = template.safetyValidated,
             createdAt = Instant.now().toString()
         )
     }
@@ -289,17 +250,7 @@ class NGNCaseStudyService(
     }
 }
 
-// Pre-built OpenStax-sourced case study templates
-private data class CaseTemplate(
-    val id: String,
-    val title: String,
-    val topic: String,
-    val scenario: String,
-    val tabs: List<CaseTabDTO>,
-    val questions: List<CaseQuestionDTO>,
-    val questionTypes: List<String>
-)
-
+// Pre-built OpenStax-sourced case study templates; the other topics are in NGNCaseLibrary
 private val CASE_TEMPLATES = listOf(
     CaseTemplate(
         id = "hf-case-1",
