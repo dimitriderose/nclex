@@ -154,6 +154,36 @@ class QuestionGenerationServiceTest {
         }
     }
 
+    // ── unusable replies ────────────────────────────────────────────
+
+    @Nested
+    inner class UnusableReply {
+
+        private fun assertThrowsOn(stopReason: String, message: String) {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaudeCall("")
+            every { responseSpec.bodyToMono(Map::class.java) } returns Mono.just(
+                mapOf(
+                    "stop_reason" to stopReason,
+                    "content" to listOf(mapOf("type" to "text", "text" to """{"stem": "Half a ques"""))
+                )
+            )
+
+            // Must throw: a returned placeholder would be saved to the shared bank
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+            }.isInstanceOf(ExternalServiceException::class.java)
+                .hasMessageContaining(message)
+        }
+
+        @Test
+        fun `truncated reply throws`() = assertThrowsOn("max_tokens", "cut off")
+
+        @Test
+        fun `refused reply throws`() = assertThrowsOn("refusal", "declined")
+    }
+
     // ── generateBatch ───────────────────────────────────────────────
 
     @Nested
