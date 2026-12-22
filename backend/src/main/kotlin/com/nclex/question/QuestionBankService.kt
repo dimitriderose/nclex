@@ -3,6 +3,7 @@ package com.nclex.question
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
+import com.nclex.stats.topicNames
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
@@ -108,7 +109,7 @@ class QuestionBankService(
         // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
         // which would split a student's results between the two.
         val knownSubtopics = generatedQuestionRepository
-            .findSubtopics(topic, PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
+            .findSubtopics(topicNames(topic), PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
             .toMutableSet()
 
         for (i in 0 until shortfall) {
@@ -137,7 +138,9 @@ class QuestionBankService(
             ?.replace(Regex("\\s+"), " ")
             ?.trim()
             ?.take(MAX_SUBTOPIC_LENGTH)
-            ?.takeUnless { it.isEmpty() || it == "null" || it.equals(response.topic, ignoreCase = true) }
+            ?.takeUnless { name ->
+                name.isEmpty() || name == "null" || topicNames(response.topic).any { it.equals(name, ignoreCase = true) }
+            }
 
     /**
      * Persists a freshly-generated response and returns the response rebuilt around the

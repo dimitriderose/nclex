@@ -233,7 +233,7 @@ class QuestionBankServiceTest {
         @Test
         fun `the generator is offered known names, including ones from the same batch`() {
             stubNoBankRows()
-            every { generatedQuestionRepository.findSubtopics("Pharmacology", any()) } returns listOf("Insulin")
+            every { generatedQuestionRepository.findSubtopics(listOf("Pharmacology"), any()) } returns listOf("Insulin")
             val contexts = mutableListOf<Map<String, Any>?>()
             every {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any())
@@ -248,6 +248,40 @@ class QuestionBankServiceTest {
                 mapOf("existingSubtopics" to listOf("Insulin")),
                 mapOf("existingSubtopics" to listOf("Insulin", "Diuretics"))
             )
+        }
+
+        @Test
+        fun `pharmacology sub-topics are shared between the category's two names`() {
+            stubNoBankRows()
+            val names = listOf("Pharmacological Therapies", "Pharmacological and Parenteral Therapies")
+            every { generatedQuestionRepository.findSubtopics(names, any()) } returns listOf("Insulin")
+            val contexts = mutableListOf<Map<String, Any>?>()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any())
+            } returns generatedResponse(subtopic = "Insulin")
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns UUID.randomUUID()
+
+            service.getQuestions(names[1], "mc", "medium", userId, 1)
+
+            assertThat(contexts).containsExactly(mapOf("existingSubtopics" to listOf("Insulin")))
+        }
+
+        @Test
+        fun `either pharmacology name as a sub-topic only repeats the category`() {
+            stubNoBankRows()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+            } returns generatedResponse(subtopic = "pharmacological and parenteral therapies")
+                .copy(topic = "Pharmacological Therapies")
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns UUID.randomUUID()
+
+            val result = service.getQuestions("Pharmacological Therapies", "mc", "medium", userId, 1)
+
+            assertThat(result.single().subtopic).isNull()
         }
     }
 

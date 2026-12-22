@@ -10,8 +10,8 @@ import {
 import type { NGNAnswers } from '../../services/ngn-scoring'
 import type { NGNCaseQuestion, NGNQuestionType } from '../../types/content'
 
-function parse(type: NGNQuestionType, data: unknown) {
-  return parseNGNQuestion({ type, data, maxScore: 99 } as NGNCaseQuestion)
+function parse(type: NGNQuestionType, data: unknown, prompt = '') {
+  return parseNGNQuestion({ type, data, prompt, maxScore: 99 } as NGNCaseQuestion)
 }
 
 function score(type: NGNQuestionType, data: unknown, answers: NGNAnswers) {
@@ -86,8 +86,12 @@ describe('matrix_multiple_response', () => {
     expect(score('matrix_multiple_response', data, answers as NGNAnswers)).toEqual({ score: expected, maxScore: 3 })
   })
 
-  it('is rejected when no row has an answer', () => {
-    expect(parse('matrix_multiple_response', { ...data, correctSelections: {} })).toBeNull()
+  it.each([
+    ['no row has an answer', { Dyspnea: [], Fever: [], Rash: [] }],
+    ['the key is empty', {}],
+    ['a row is missing from the key', { Dyspnea: ['Heart failure'], Fever: ['Pneumonia'] }],
+  ])('is rejected when %s', (_name, correctSelections) => {
+    expect(parse('matrix_multiple_response', { ...data, correctSelections })).toBeNull()
   })
 })
 
@@ -112,8 +116,16 @@ describe.each(['cloze_drop_down', 'drop_down_cloze'] as const)('%s', (type) => {
     ['the correct answer is not offered', { blanks: { B: { options: ['a', 'b'], correct: 'c' } } }],
     ['only one option is offered', { blanks: { B: { options: ['a'], correct: 'a' } } }],
     ['there are no blanks', { text: 'No blanks' }],
+    ['a blank has no marker', { ...data, text: 'Risk of [BLANK1] due to BLANK2.' }],
+    ['there is no sentence', { blanks: data.blanks }],
   ])('is rejected when %s', (_name, bad) => {
     expect(parse(type, bad)).toBeNull()
+  })
+
+  it('finds markers in the passage or the prompt, ignoring case', () => {
+    expect(parse(type, { ...data, text: '[blank1] then [Blank2]' })).not.toBeNull()
+    expect(parse(type, { blanks: data.blanks }, data.text)).not.toBeNull()
+    expect(parse(type, { ...data, text: 'Risk of [BLANK1].' }, 'Cause: [BLANK2]')).not.toBeNull()
   })
 })
 
@@ -142,6 +154,21 @@ describe('highlight_text', () => {
     ['blank', [], 0],
   ])('%s', (_name, picks, expected) => {
     expect(highlight('highlight_text', data, picks)).toEqual({ score: expected, maxScore: 2 })
+  })
+
+  it.each([
+    ['a space', 'crushing chest pain'],
+    ['a line break', 'crushing\nchest pain'],
+  ])('finds a phrase that spans a line break when the key has %s, and keeps it whole', (_name, phrase) => {
+    const parsed = parse('highlight_text', {
+      text: 'Client is alert. Reports crushing\nchest pain. Denies nausea.',
+      correctHighlights: [phrase],
+    })
+    expect(parsed?.kind === 'highlight_text' && parsed.segments.map((s) => [s.text, s.correct])).toEqual([
+      ['Client is alert.', false],
+      ['Reports crushing\nchest pain.', true],
+      ['Denies nausea.', false],
+    ])
   })
 
   it.each([
@@ -175,9 +202,21 @@ describe('highlight_table', () => {
     ['there are no rows', { correctHighlights: ['124'] }],
     ['a keyed cell is missing', { ...data, correctHighlights: ['999'] }],
     ['a keyed cell appears twice', { ...data, rows: [['HR', '124', '124']], correctHighlights: ['124'] }],
-    ['every cell is correct', { rows: [['HR', '124']], correctHighlights: ['124'] }],
+    ['every cell is correct', { columns: ['', 'Value'], rows: [['HR', '124']], correctHighlights: ['124'] }],
+    ['every cell with text is correct', { columns: ['', 'A', 'B'], rows: [['HR', '', '124']], correctHighlights: ['124'] }],
+    ['two headers are missing', { ...data, columns: ['1200'] }],
+    ['there are no headers', { ...data, columns: undefined }],
+    ['there is a header too many', { ...data, columns: [...data.columns, '1600'] }],
+    ['a row is short', { ...data, rows: [...data.rows, ['RR', '18']] }],
+    ['a row is long', { ...data, rows: [...data.rows, ['RR', '18', '28', '30']] }],
   ])('is rejected when %s', (_name, bad) => {
     expect(parse('highlight_table', bad)).toBeNull()
+  })
+
+  it('adds the header over the row labels when it is left out', () => {
+    expect(parse('highlight_table', { ...data, columns: ['0800', '1200'] })).toMatchObject({
+      columns: ['', '0800', '1200'],
+    })
   })
 })
 
@@ -214,9 +253,33 @@ describe('bow_tie', () => {
     ['there is no key', { ...data, correctLinks: undefined }],
     ['the key names an unknown action', { ...data, correctLinks: { Other: ['Pneumonia', 'SpO2'] } }],
     ['a link has no parameter', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia'] } }],
-    ['a link names an unknown choice', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia', 'SpO2', 'Other'] } }],
+    ['a link names an unknown choice', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia', 'Other'] } }],
+    ['a link has a third entry', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia', 'SpO2', 'Weight'] } }],
+    ['a link repeats an entry', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia', 'SpO2', 'SpO2'] } }],
+    ['a link has two conditions', { ...data, correctLinks: { 'Apply oxygen': ['Pneumonia', 'Fluid overload'] } }],
+    ['a link is not a list', { ...data, correctLinks: { 'Apply oxygen': 'Pneumonia' } }],
+    ['one text is both halves', {
+      ...data,
+      conditions: ['Fever', 'Pneumonia'],
+      parameters: ['Fever', 'SpO2'],
+      correctLinks: { 'Apply oxygen': ['Fever', 'fever'] },
+    }],
   ])('is rejected when %s', (_name, bad) => {
     expect(parse('bow_tie', bad)).toBeNull()
+  })
+
+  it.each([
+    ['in order', ['Fever', 'SpO2'], { condition: 'Fever', parameter: 'SpO2' }],
+    ['reversed', ['SpO2', 'Pneumonia'], { condition: 'Pneumonia', parameter: 'SpO2' }],
+    ['reversed, with text in both lists', ['Fever', 'Pneumonia'], { condition: 'Pneumonia', parameter: 'Fever' }],
+  ])('keys each entry on one side when the link is %s', (_name, entries, link) => {
+    const parsed = parse('bow_tie', {
+      ...data,
+      conditions: ['Fever', 'Pneumonia'],
+      parameters: ['Fever', 'SpO2'],
+      correctLinks: { 'Apply oxygen': entries },
+    })
+    expect(parsed?.kind === 'bow_tie' && parsed.links).toEqual({ 'Apply oxygen': link })
   })
 })
 
@@ -254,6 +317,8 @@ describe('trend', () => {
   it.each([
     ['the correct answer is not offered', { ...data, correct: 'Sepsis' }],
     ['there are no readings', { ...data, timepoints: undefined }],
+    ['no timepoint has a measure', { ...data, timepoints: [{ time: '0800' }, { time: '1000', data: {} }] }],
+    ['every value is blank', { ...data, timepoints: [{ time: '0800', data: { BP: ' ', HR: null } }] }],
   ])('is rejected when %s', (_name, bad) => {
     expect(parse('trend', bad)).toBeNull()
   })

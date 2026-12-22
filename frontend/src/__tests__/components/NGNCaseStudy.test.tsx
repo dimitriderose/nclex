@@ -40,6 +40,11 @@ function makeCaseStudy(overrides: Partial<NGNCaseStudy> = {}): NGNCaseStudy {
   }
 }
 
+/** Picks the first radio, so that Submit is enabled. */
+function pickAnswer() {
+  fireEvent.click(screen.getAllByRole('radio')[0])
+}
+
 describe('NGNCaseStudyComponent', () => {
   let onComplete: ReturnType<typeof vi.fn>
 
@@ -49,6 +54,7 @@ describe('NGNCaseStudyComponent', () => {
 
   it('offers a flashcard for each rationale in the results summary', () => {
     render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onComplete={onComplete} />)
+    pickAnswer()
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
   })
@@ -145,6 +151,7 @@ describe('NGNCaseStudyComponent', () => {
           type: 'cloze_drop_down',
           prompt: 'Complete the following.',
           data: {
+            text: '[blank1] with [blank2].',
             blanks: {
               blank1: { options: ['Hypertension', 'Hypotension'], correct: 'Hypertension' },
               blank2: { options: ['Tachycardia', 'Bradycardia'], correct: 'Tachycardia' },
@@ -276,9 +283,29 @@ describe('NGNCaseStudyComponent', () => {
     submitAndExpect(1, 2)
   })
 
-  it('bow-tie gives nothing for a blank answer', () => {
+  it('keeps Submit disabled until something is picked, and a cleared pick is none', () => {
     renderQuestion('bow_tie', bowTie)
-    submitAndExpect(0, 2)
+    const submit = screen.getByRole('button', { name: 'Submit Answer' })
+    expect(submit).toBeDisabled()
+    choose('Condition for Give antibiotics', 'Pneumonia')
+    expect(submit).toBeEnabled()
+    choose('Condition for Give antibiotics', '')
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  it('does not submit the next question on the second click of a double-click', () => {
+    const matrix = makeCaseStudy().questions[0]
+    const cs = makeCaseStudy({ questions: [matrix, { ...matrix, id: 'q2' }] })
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    pickAnswer()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+
+    expect(screen.getByText('Question 2 of 2')).toBeInTheDocument()
+    expect(onComplete).not.toHaveBeenCalled()
   })
 
   const trend = {
@@ -366,6 +393,7 @@ describe('NGNCaseStudyComponent', () => {
     })
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
 
+    pickAnswer()
     fireEvent.click(screen.getByText('Submit Answer'))
 
     expect(screen.getByText('This case study has not been safety-validated. Content may contain inaccuracies.')).toBeInTheDocument()
@@ -389,6 +417,7 @@ describe('NGNCaseStudyComponent', () => {
     })
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
 
+    pickAnswer()
     fireEvent.click(screen.getByText('Submit Answer'))
 
     expect(screen.queryByText(/safety-validated/)).not.toBeInTheDocument()
@@ -468,6 +497,7 @@ describe('NGNCaseStudyComponent', () => {
     }))
     submit.mockRestore()
 
+    pickAnswer()
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     expect(screen.getAllByRole('button', { name: 'Report question' })).toHaveLength(cs.questions.length)
   })
@@ -504,6 +534,7 @@ describe('NGNCaseStudyComponent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
     expect(await screen.findByRole('status')).toBeInTheDocument()
 
+    pickAnswer()
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()

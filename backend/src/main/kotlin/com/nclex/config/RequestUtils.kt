@@ -1,9 +1,9 @@
 package com.nclex.config
 
 import com.nclex.exception.UnauthorizedException
-import com.nclex.exception.ValidationException
 import jakarta.servlet.http.HttpServletRequest
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 // Width of audit_log.ip_address; a longer value would make the audit insert fail.
@@ -41,6 +41,9 @@ fun extractUserId(request: HttpServletRequest): UUID {
     }
 }
 
-/** Parses the client's IANA time zone (e.g. America/New_York). */
+/**
+ * Parses the client's IANA time zone (e.g. America/New_York). Browsers can send zones Java doesn't
+ * know ("Etc/Unknown", or one newer than its tzdata), so those count as UTC.
+ */
 fun parseZone(value: String): ZoneId =
-    runCatching { ZoneId.of(value) }.getOrElse { throw ValidationException("Unknown time zone") }
+    runCatching { ZoneId.of(value) }.getOrDefault(ZoneOffset.UTC)

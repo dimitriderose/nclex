@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
-import { clearUserStudyData } from './services/user-study-data'
+import { clearPlannedProgress, clearUserStudyData } from './services/user-study-data'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
@@ -86,7 +86,7 @@ function App() {
                 user ? (
                   <AuthenticatedApp
                     user={user}
-                    onLogout={() => { api.logout(); setUser(null) }}
+                    onLogout={() => { api.logout(); clearPlannedProgress(); setUser(null) }}
                     onAccountDeleted={(result) => {
                       clearUserStudyData()
                       setDeletion(result)

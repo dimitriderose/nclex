@@ -2,6 +2,8 @@ package com.nclex.repository
 
 import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
+import com.nclex.model.UserStats
+import com.nclex.stats.StudentAnswersLoader
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -164,6 +166,25 @@ class QuestionAttemptRepositoryTest {
         assertThat(newest.correct).isTrue()
         assertThat(newest.attemptedAt).isEqualTo(start.plusSeconds(2 * 86_400L))
         assertThat(questionAttemptRepository.findRecentWithQuestion(UUID.randomUUID(), PageRequest.of(0, 2))).isEmpty()
+    }
+
+    @Test
+    fun `later practice does not push exam answers out of what a student has answered`() {
+        saveAttempt(correct = true, source = "exam")
+        repeat(1000) {
+            entityManager.entityManager.merge(
+                QuestionAttempt(
+                    userId = userId, questionId = questionId, correct = false, source = "practice",
+                    attemptedAt = Instant.now().plusSeconds(60L + it)
+                )
+            )
+        }
+        entityManager.entityManager.flush()
+
+        val answers = StudentAnswersLoader(questionAttemptRepository).load(UserStats(userId = userId))
+
+        assertThat(answers.all.map { it.correct }).containsExactly(true)
+        assertThat(answers.attempts).hasSize(1000).allMatch { it.source == "practice" }
     }
 
     // ── FK constraints ───────────────────────────────────────────────

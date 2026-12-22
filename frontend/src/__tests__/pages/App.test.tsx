@@ -218,6 +218,17 @@ describe('App', () => {
     expect(await screen.findByText(text)).toBeInTheDocument()
   })
 
+  it('forgets study plan practice counts at logout', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    sessionStorage.setItem('nclex:planned:entry:Management of Care:10', '6')
+    render(<MemoryRouter><App /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
+
+    expect(mockLogout).toHaveBeenCalled()
+    expect(sessionStorage.length).toBe(0)
+  })
+
   it('shows admin nav for admin users', async () => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'admin@test.com', role: 'ADMIN', userId: '99' })
 

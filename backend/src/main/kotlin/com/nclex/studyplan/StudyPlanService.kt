@@ -42,7 +42,7 @@ class StudyPlanService(
         if (dailyStudyMinutes !in STUDY_MINUTES) {
             throw ValidationException("Daily study time must be 15, 30, 60 or 90 minutes")
         }
-        val stats = userStatsRepository.findByUserId(userId) ?: UserStats(userId = userId)
+        val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: UserStats(userId = userId)
         // A saved date that has since passed may be sent back when only the study time changes.
         if (examDate != null && examDate != stats.examDate && examDate < now.atZone(zone).toLocalDate()) {
             throw ValidationException("Exam date can't be in the past")

@@ -51,7 +51,7 @@ export interface BowTieQuestion {
   conditions: string[];
   actions: string[];
   parameters: string[];
-  links: Record<string, { conditions: string[]; parameters: string[] }>;
+  links: Record<string, { condition: string; parameter: string }>;
 }
 
 export interface TrendQuestion {
@@ -129,22 +129,27 @@ function parseMatrix(data: Record<string, unknown>, multiple: boolean): MatrixQu
   }
 
   const counts = rows.map((row) => correct[row]?.length ?? 0);
-  // In a multiple-response matrix a row may have no correct column
-  const complete = multiple ? counts.some((n) => n > 0) : counts.every((n) => n === 1);
+  // In a multiple-response matrix a row may have no correct column, but the key must say so
+  const complete = multiple
+    ? Object.keys(correct).length === rows.length && counts.some((n) => n > 0)
+    : counts.every((n) => n === 1);
   if (rows.length === 0 || columns.length < 2 || !complete) return null;
   return { kind: 'matrix', multiple, rows, columns, correct };
 }
 
-function parseCloze(data: Record<string, unknown>): ClozeQuestion | null {
+function parseCloze(data: Record<string, unknown>, prompt: string): ClozeQuestion | null {
+  const text = toText(data.text);
+  // Without its [ID] marker the student can't tell what a blank is asking for
+  const shown = `${text}\n${prompt}`.toLowerCase();
   const blanks: ClozeQuestion['blanks'] = [];
   for (const [id, value] of Object.entries(toRecord(data.blanks))) {
     const blank = toRecord(value);
     const options = toList(blank.options);
     const correct = findOption(options, toText(blank.correct));
-    if (!correct || options.length < 2) return null;
+    if (!correct || options.length < 2 || !shown.includes(`[${id.toLowerCase()}]`)) return null;
     blanks.push({ id, options, correct });
   }
-  return blanks.length > 0 ? { kind: 'cloze', text: toText(data.text), blanks } : null;
+  return blanks.length > 0 ? { kind: 'cloze', text, blanks } : null;
 }
 
 /**
@@ -153,7 +158,8 @@ function parseCloze(data: Record<string, unknown>): ClozeQuestion | null {
  */
 function parseHighlightText(data: Record<string, unknown>): HighlightTextQuestion | null {
   const text = toText(data.text).replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n');
-  const lower = text.toLowerCase();
+  // The key's line breaks are spaces; swapping one for one keeps the offsets equal
+  const lower = text.toLowerCase().replace(/\n/g, ' ');
   const phrases = toList(data.correctHighlights).map(normalize);
   if (!text || phrases.length === 0) return null;
 
@@ -190,7 +196,8 @@ function parseHighlightText(data: Record<string, unknown>): HighlightTextQuestio
 function parseHighlightTable(data: Record<string, unknown>): HighlightTableQuestion | null {
   const phrases = toList(data.correctHighlights).map(normalize);
   const rawRows = Array.isArray(data.rows) ? data.rows : [];
-  const rows = rawRows.filter(Array.isArray).map((row: unknown[], r) => ({
+  const tableRows: unknown[][] = rawRows.filter(Array.isArray);
+  const rows = tableRows.map((row, r) => ({
     label: toText(row[0]),
     cells: row.slice(1).map((cell, c) => ({
       id: `${r}-${c}`,
@@ -203,9 +210,21 @@ function parseHighlightTable(data: Record<string, unknown>): HighlightTableQuest
   const eachFoundOnce = phrases.every(
     (phrase) => cells.filter((cell) => normalize(cell.text) === phrase).length === 1
   );
-  if (phrases.length === 0 || !eachFoundOnce || cells.every((c) => c.correct)) return null;
+  // Blank cells aren't buttons, so they don't count as wrong choices
+  const hasWrongChoice = cells.some((c) => c.text && !c.correct);
+  if (phrases.length === 0 || !eachFoundOnce || !hasWrongChoice) return null;
+
   const columns = Array.isArray(data.columns) ? data.columns.map(toText) : [];
+  // The header over the row labels is often left out
+  if (columns.length === tableRows[0].length - 1) columns.unshift('');
+  if (tableRows.some((row) => row.length !== columns.length)) return null;
   return { kind: 'highlight_table', columns, rows };
+}
+
+function resolveLink(conditions: string[], parameters: string[], first: string, second: string) {
+  const condition = findOption(conditions, first);
+  const parameter = findOption(parameters, second);
+  return condition && parameter ? { condition, parameter } : null;
 }
 
 function parseBowTie(data: Record<string, unknown>): BowTieQuestion | null {
@@ -216,14 +235,14 @@ function parseBowTie(data: Record<string, unknown>): BowTieQuestion | null {
 
   for (const [key, value] of Object.entries(toRecord(data.correctLinks))) {
     const action = findOption(actions, key);
-    const entries = toList(value);
-    const linkedConditions = entries.flatMap((e) => findOption(conditions, e) ?? []);
-    const linkedParameters = entries.flatMap((e) => findOption(parameters, e) ?? []);
-    const allKnown = entries.every((e) => findOption([...conditions, ...parameters], e));
-    if (!action || !allKnown || linkedConditions.length === 0 || linkedParameters.length === 0) {
-      return null;
-    }
-    links[action] = { conditions: linkedConditions, parameters: linkedParameters };
+    if (!action || !Array.isArray(value) || value.length !== 2) return null;
+    const [first, second] = value.map(toText);
+    // One text can't be both halves of a link, even if it is in both lists
+    if (normalize(first) === normalize(second)) return null;
+    const link = resolveLink(conditions, parameters, first, second)
+      ?? resolveLink(conditions, parameters, second, first);
+    if (!link) return null;
+    links[action] = link;
   }
 
   return Object.keys(links).length > 0
@@ -239,11 +258,13 @@ function parseTrend(data: Record<string, unknown>): TrendQuestion | null {
 
   const readings = points.map((point) => toRecord(point.data));
   const names = [...new Set(readings.flatMap((reading) => Object.keys(reading)))];
+  const measures = names.map((name) => ({ name, values: readings.map((r) => toText(r[name])) }));
+  if (measures.every((measure) => measure.values.every((value) => !value))) return null;
   return {
     kind: 'trend',
     question: toText(data.question),
     times: points.map((point) => toText(point.time)),
-    measures: names.map((name) => ({ name, values: readings.map((r) => toText(r[name])) })),
+    measures,
     options,
     correct,
   };
@@ -259,7 +280,7 @@ export function parseNGNQuestion(question: NGNCaseQuestion): ParsedNGNQuestion |
       return parseMatrix(data, true);
     case 'cloze_drop_down':
     case 'drop_down_cloze':
-      return parseCloze(data);
+      return parseCloze(data, toText(question.prompt));
     case 'highlight_text':
       return parseHighlightText(data);
     case 'highlight_table':
@@ -287,8 +308,8 @@ function scoreBowTie(question: BowTieQuestion, answers: NGNAnswers): NGNScore {
     const parameter = answers[parameterSlot(action)]?.[0];
     const link = question.links[action];
     if (link) {
-      if (condition && link.conditions.includes(condition)) score++;
-      if (parameter && link.parameters.includes(parameter)) score++;
+      if (condition === link.condition) score++;
+      if (parameter === link.parameter) score++;
     } else if (condition || parameter) {
       score--;
     }

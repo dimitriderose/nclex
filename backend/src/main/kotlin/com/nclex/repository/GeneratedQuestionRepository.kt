@@ -74,16 +74,16 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("subtopic") subtopic: String?
     ): UUID?
 
-    /** Sub-topic names already used in a topic, most common first. */
+    /** Sub-topic names already used under any of a category's names, most common first. */
     @Query(
         """
         SELECT q.subtopic FROM GeneratedQuestion q
-        WHERE q.topic = :topic AND q.subtopic IS NOT NULL
+        WHERE q.topic IN :topics AND q.subtopic IS NOT NULL
         GROUP BY q.subtopic
         ORDER BY COUNT(q) DESC, q.subtopic
         """
     )
-    fun findSubtopics(topic: String, pageable: Pageable): List<String>
+    fun findSubtopics(topics: Collection<String>, pageable: Pageable): List<String>
 
     /**
      * Atomic single-statement bump — avoids the read-then-write race that would lose

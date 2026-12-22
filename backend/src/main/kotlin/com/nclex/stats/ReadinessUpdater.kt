@@ -33,7 +33,7 @@ class ReadinessUpdater(
     /** Exam answers don't pass through /api/stats, so finishing an exam updates the scores here. */
     @Transactional
     fun recordExam(userId: UUID) {
-        val stats = userStatsRepository.findByUserId(userId) ?: return
+        val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: return
         stats.lastActiveAt = Instant.now()
         stats.updatedAt = Instant.now()
         refresh(stats)
