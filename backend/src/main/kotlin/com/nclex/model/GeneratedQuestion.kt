@@ -56,5 +56,22 @@ data class GeneratedQuestion(
     val createdAt: Instant = Instant.now(),
 
     @Column(name = "last_used_at")
-    var lastUsedAt: Instant? = null
-)
+    var lastUsedAt: Instant? = null,
+
+    /** unchecked, passed or failed. Only passed rows are served as practice questions. */
+    @Column(name = "answer_check", nullable = false)
+    var answerCheck: String = "unchecked",
+
+    @Column(name = "answer_check_reason", columnDefinition = "TEXT")
+    var answerCheckReason: String? = null,
+
+    @Column(name = "answer_check_attempts", nullable = false)
+    var answerCheckAttempts: Int = 0,
+
+    @Column(name = "answer_checked_at")
+    var answerCheckedAt: Instant? = null
+) {
+    companion object {
+        const val ANSWER_CHECK_PASSED = "passed"
+    }
+}

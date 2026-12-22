@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
@@ -17,11 +18,13 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
      * Bank-first selection: rows for this topic/type/difficulty the user hasn't attempted yet,
      * least-used first (with random tiebreak) so the pool rotates fairly. Correlated NOT EXISTS
      * scales far better than NOT IN/LEFT JOIN for this anti-join shape.
+     * Only rows that passed the answer check are served.
      */
     @Query(
         value = """
             SELECT gq.* FROM generated_questions gq
             WHERE gq.topic = :topic AND gq.question_type = :questionType AND gq.difficulty = :difficulty
+              AND gq.answer_check = 'passed'
               AND NOT EXISTS (
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
@@ -44,16 +47,21 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
      * hash already existed (caller falls back to findByContentHash to get the existing id).
      * Avoids app-level "catch the unique violation" handling, which is fragile across
      * Hibernate's exception wrapping.
+     *
+     * The row is inserted as already passed: only call this with a question that has passed the
+     * answer check.
      */
     @Query(
         value = """
             INSERT INTO generated_questions
                 (id, topic, subtopic, question_type, difficulty, ncjmm_step, stem, options, correct_answer,
-                 rationale, source, content_hash, usage_count, created_at, last_used_at)
+                 rationale, source, content_hash, usage_count, created_at, last_used_at,
+                 answer_check, answer_checked_at)
             VALUES
                 (:id, :topic, :subtopic, :questionType, :difficulty, :ncjmmStep, :stem,
                  CAST(:options AS jsonb), CAST(:correctAnswer AS jsonb),
-                 :rationale, :source, :contentHash, 0, NOW(), NULL)
+                 :rationale, :source, :contentHash, 0, NOW(), NULL,
+                 'passed', NOW())
             ON CONFLICT (content_hash) DO NOTHING
             RETURNING id
         """,
@@ -105,4 +113,53 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         nativeQuery = true
     )
     fun bumpUsage(@Param("ids") ids: List<UUID>, @Param("now") now: Instant)
+
+    /** Rows still waiting for the answer check: fewest attempts first, then oldest. */
+    @Query(
+        value = """
+            SELECT * FROM generated_questions
+            WHERE answer_check = 'unchecked' AND answer_check_attempts < :maxAttempts
+            ORDER BY answer_check_attempts, created_at
+            LIMIT :limit
+        """,
+        nativeQuery = true
+    )
+    fun findAwaitingAnswerCheck(
+        @Param("maxAttempts") maxAttempts: Int,
+        @Param("limit") limit: Int
+    ): List<GeneratedQuestion>
+
+    @Transactional
+    @Modifying
+    @Query(
+        value = """
+            UPDATE generated_questions SET answer_check = 'passed', answer_checked_at = :now
+            WHERE id = :id AND answer_check = 'unchecked'
+        """,
+        nativeQuery = true
+    )
+    fun markAnswerCheckPassed(@Param("id") id: UUID, @Param("now") now: Instant): Int
+
+    @Transactional
+    @Modifying
+    @Query(
+        value = """
+            UPDATE generated_questions
+            SET answer_check = 'failed', answer_check_reason = :reason, answer_checked_at = :now
+            WHERE id = :id AND answer_check = 'unchecked'
+        """,
+        nativeQuery = true
+    )
+    fun markAnswerCheckFailed(@Param("id") id: UUID, @Param("reason") reason: String, @Param("now") now: Instant): Int
+
+    @Transactional
+    @Modifying
+    @Query(
+        value = """
+            UPDATE generated_questions SET answer_check_attempts = answer_check_attempts + 1
+            WHERE id = :id AND answer_check = 'unchecked'
+        """,
+        nativeQuery = true
+    )
+    fun countAnswerCheckAttempt(@Param("id") id: UUID): Int
 }
