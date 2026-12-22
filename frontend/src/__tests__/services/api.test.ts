@@ -38,52 +38,19 @@ describe('api service', () => {
     })
   })
 
-  // ── 401 redirect ──────────────────────────────────────────────
+  // ── 401 ───────────────────────────────────────────────────────
 
   describe('401 handling', () => {
-    it('redirects to /login on 401 response', async () => {
+    it('throws ApiError 401 without leaving the page when the login is over', async () => {
       server.use(
-        http.get('/api/auth/me', () => new HttpResponse(null, { status: 401 }))
+        http.get('/api/stats', () => new HttpResponse(null, { status: 401 })),
+        http.post('/api/auth/refresh', () => new HttpResponse(null, { status: 401 })),
+        http.get('/api/auth/me', () => HttpResponse.json({ authenticated: false, renewable: false }))
       )
+      const href = window.location.href
 
-      // Mock window.location
-      const locationDescriptor = Object.getOwnPropertyDescriptor(window, 'location')
-      const mockLocation = { ...window.location, href: 'http://localhost/dashboard', pathname: '/dashboard' }
-      Object.defineProperty(window, 'location', {
-        value: mockLocation,
-        writable: true,
-        configurable: true,
-      })
-
-      await expect(api.getMe()).rejects.toThrow('Authentication required')
-      expect(mockLocation.href).toBe('/login')
-
-      // Restore
-      if (locationDescriptor) {
-        Object.defineProperty(window, 'location', locationDescriptor)
-      }
-    })
-
-    it('does not redirect if already on /login', async () => {
-      server.use(
-        http.get('/api/auth/me', () => new HttpResponse(null, { status: 401 }))
-      )
-
-      const locationDescriptor = Object.getOwnPropertyDescriptor(window, 'location')
-      const mockLocation = { ...window.location, href: 'http://localhost/login', pathname: '/login' }
-      Object.defineProperty(window, 'location', {
-        value: mockLocation,
-        writable: true,
-        configurable: true,
-      })
-
-      await expect(api.getMe()).rejects.toThrow('Authentication required')
-      // href should NOT have been reassigned
-      expect(mockLocation.href).toBe('http://localhost/login')
-
-      if (locationDescriptor) {
-        Object.defineProperty(window, 'location', locationDescriptor)
-      }
+      await expect(api.getStats()).rejects.toMatchObject({ status: 401, message: 'Authentication required' })
+      expect(window.location.href).toBe(href)
     })
   })
 

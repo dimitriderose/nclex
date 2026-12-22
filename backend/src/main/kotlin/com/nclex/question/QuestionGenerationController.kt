@@ -1,6 +1,7 @@
 package com.nclex.question
 
 import com.nclex.config.extractUserId
+import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
@@ -18,6 +19,7 @@ import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
+import java.time.Instant
 import java.util.UUID
 
 @RestController
@@ -30,11 +32,9 @@ class QuestionGenerationController(
     private val flaggedQuestionRepository: FlaggedQuestionRepository
 ) {
     /**
-     * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService] so
-     * results are durable/reusable rather than throwaway HTTP responses. Falls back to a
-     * direct Claude call only if the bank service can't satisfy even one question (e.g.
-     * generation failure on a cold topic) — mirrors generateBatch's "may return fewer than
-     * requested" contract by guaranteeing this endpoint still returns exactly one.
+     * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService], which
+     * generates and saves a question when the bank has none. Only saved questions are returned,
+     * since an attempt on an unsaved id would be lost; if there is none, the request fails.
      */
     @PostMapping("/generate")
     fun generateQuestion(
@@ -42,22 +42,13 @@ class QuestionGenerationController(
         request: HttpServletRequest
     ): ResponseEntity<GeneratedQuestionResponse> {
         val userId = extractUserId(request)
-        val difficulty = body.difficulty ?: "medium"
-        val fromBank = questionBankService.getQuestions(
+        val question = questionBankService.getQuestions(
             topic = body.topic,
             questionType = body.questionType,
-            difficulty = difficulty,
+            difficulty = body.difficulty ?: "medium",
             userId = userId,
             count = 1
-        )
-        val question = fromBank.firstOrNull() ?: questionGenerationService.generateQuestion(
-            topic = body.topic,
-            questionType = body.questionType,
-            difficulty = difficulty,
-            ncjmmStep = body.ncjmmStep,
-            context = body.context,
-            userId = userId.toString()
-        )
+        ).firstOrNull() ?: throw ExternalServiceException("Could not generate a question. Please try again.")
         return ResponseEntity.ok(question)
     }
 
@@ -75,6 +66,8 @@ class QuestionGenerationController(
         val userId = extractUserId(request)
         val difficulty = body.difficulty ?: "medium"
         val effectiveCount = body.count.coerceAtMost(20)
+        // One deadline for the whole request, not one per group.
+        val deadline = Instant.now().plus(QuestionBankService.REQUEST_TIME_BUDGET)
 
         val questions = mutableListOf<GeneratedQuestionResponse>()
         var i = 0
@@ -97,7 +90,8 @@ class QuestionGenerationController(
                     questionType = qType,
                     difficulty = difficulty,
                     userId = userId,
-                    count = groupSize
+                    count = groupSize,
+                    deadline = deadline
                 )
             )
             i += groupSize
@@ -202,6 +196,7 @@ data class GenerateRequest(
     @field:NotBlank val topic: String,
     val questionType: String = "mc",
     val difficulty: String? = "medium",
+    // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
     val context: Map<String, Any>? = null
 )

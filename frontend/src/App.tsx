@@ -4,6 +4,7 @@ import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
 import { clearPlannedProgress, clearUserStudyData } from './services/user-study-data'
+import { onSessionEnded, resendPendingLogout } from './services/session'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
@@ -29,6 +30,21 @@ function App() {
   const [setupProgress, setSetupProgress] = useState<SetupProgress | null>(null)
   const [setupDone, setSetupDone] = useState(false)
   const [deletion, setDeletion] = useState<AccountDeletion | null>(null)
+  const [sessionEnded, setSessionEnded] = useState(false)
+
+  // Only while signed in, so a late 401 after a logout says nothing.
+  useEffect(() => {
+    if (!user) return
+    return onSessionEnded(() => {
+      setUser(null)
+      setSessionEnded(true)
+    })
+  }, [user])
+
+  useEffect(() => {
+    window.addEventListener('online', resendPendingLogout)
+    return () => window.removeEventListener('online', resendPendingLogout)
+  }, [])
 
   useEffect(() => {
     api.getMe()
@@ -74,11 +90,16 @@ function App() {
             <Route
               path="/login"
               element={
-                user ? <Navigate to="/" /> : <LoginPage onLogin={setUser} />
+                user ? <Navigate to="/" /> : (
+                  <LoginPage
+                    sessionEnded={sessionEnded}
+                    onLogin={(signedIn) => { setSessionEnded(false); setUser(signedIn) }}
+                  />
+                )
               }
             />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => setUser(null)} />} />
+            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { setUser(null); setSessionEnded(false) }} />} />
             <Route path="/cancel-deletion" element={<CancelDeletionPage />} />
             <Route
               path="/*"
@@ -86,11 +107,17 @@ function App() {
                 user ? (
                   <AuthenticatedApp
                     user={user}
-                    onLogout={() => { api.logout(); clearPlannedProgress(); setUser(null) }}
+                    onLogout={() => {
+                      // A failed logout is sent again when back online, or at the next start.
+                      api.logout().catch(() => {})
+                      clearPlannedProgress()
+                      setUser(null)
+                    }}
                     onAccountDeleted={(result) => {
                       clearUserStudyData()
                       setDeletion(result)
                       setUser(null)
+                      setSessionEnded(false)
                     }}
                     setupProgress={setupProgress}
                     setupDone={setupDone}
@@ -203,7 +230,7 @@ function PracticeRoute() {
   return <PracticePage key={params.toString()} planned={planned} />
 }
 
-function LoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {
+function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => void; sessionEnded: boolean }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -278,6 +305,7 @@ function LoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {
       <h1>NCLEX Trainer v5</h1>
       <form onSubmit={handleSubmit}>
         <h2>{isRegister ? 'Register' : 'Login'}</h2>
+        {sessionEnded && <p role="status">Your session has ended. Please sign in again.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {pendingDeletion && (
           <button type="button" onClick={handleCancelDeletion} disabled={cancelling}>

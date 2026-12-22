@@ -1,6 +1,7 @@
 import { api } from './api'
 import { readerLog } from '../reader/readerLogger'
 import { watchForStudyDataClear } from './user-study-data'
+import { isTransient } from './sync-queue'
 import type {
   BookmarkDTO,
   BookmarkSyncItem,
@@ -148,7 +149,8 @@ export const annotationSync = {
   /**
    * Push all queued changes to the server.
    * Successfully synced entries are removed from the queue.
-   * Failed entries have their retry count incremented (dropped after 5 retries).
+   * Failed entries have their retry count incremented (dropped after 5 retries), unless
+   * the failure was an expired login or an unreachable server.
    */
   async pushChanges(): Promise<void> {
     const BATCH_SIZE = 500
@@ -185,14 +187,16 @@ export const annotationSync = {
           readerLog.error('sync.push_bookmarks_failed', err)
           if (cleared()) return
           // Increment retries, drop entries that exceed max
-          const updated = bQueue
-            .map((e) => ({ ...e, retries: e.retries + 1 }))
-            .filter((e) => e.retries <= 5)
-          const dropped = bQueue.length - updated.length
-          if (dropped > 0) {
-            readerLog.warn('sync.entries_dropped', { type: 'bookmarks', dropped })
+          if (!isTransient(err)) {
+            const updated = bQueue
+              .map((e) => ({ ...e, retries: e.retries + 1 }))
+              .filter((e) => e.retries <= 5)
+            const dropped = bQueue.length - updated.length
+            if (dropped > 0) {
+              readerLog.warn('sync.entries_dropped', { type: 'bookmarks', dropped })
+            }
+            writeQueue(BOOKMARK_QUEUE_KEY, updated)
           }
-          writeQueue(BOOKMARK_QUEUE_KEY, updated)
         }
       }
     } catch (err) {
@@ -229,14 +233,16 @@ export const annotationSync = {
         } catch (err) {
           readerLog.error('sync.push_highlights_failed', err)
           if (cleared()) return
-          const updated = hQueue
-            .map((e) => ({ ...e, retries: e.retries + 1 }))
-            .filter((e) => e.retries <= 5)
-          const dropped = hQueue.length - updated.length
-          if (dropped > 0) {
-            readerLog.warn('sync.entries_dropped', { type: 'highlights', dropped })
+          if (!isTransient(err)) {
+            const updated = hQueue
+              .map((e) => ({ ...e, retries: e.retries + 1 }))
+              .filter((e) => e.retries <= 5)
+            const dropped = hQueue.length - updated.length
+            if (dropped > 0) {
+              readerLog.warn('sync.entries_dropped', { type: 'highlights', dropped })
+            }
+            writeQueue(HIGHLIGHT_QUEUE_KEY, updated)
           }
-          writeQueue(HIGHLIGHT_QUEUE_KEY, updated)
         }
       }
     } catch (err) {

@@ -88,7 +88,7 @@ class ExamSimulationServiceTest {
         // getNextQuestion is bank-first; default to "bank empty" so it falls through to the
         // placeholder path deterministically in tests that don't stub bank content explicitly.
         every {
-            questionBankService.getQuestions(any(), any(), any(), any(), any())
+            questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
         } returns emptyList()
     }
 
@@ -324,7 +324,7 @@ class ExamSimulationServiceTest {
                 ncjmmStep = "analyze_cues"
             )
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(session)
@@ -348,7 +348,7 @@ class ExamSimulationServiceTest {
         fun `passes session topic, difficulty bucket, userId and count=1 to questionBankService`() {
             val session = inProgressSession(currentDifficulty = 0.5)
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns listOf(bankResponse())
 
             service.getNextQuestion(session)
@@ -359,7 +359,8 @@ class ExamSimulationServiceTest {
                     questionType = "mc",
                     difficulty = "medium",
                     userId = session.userId,
-                    count = 1
+                    count = 1,
+                    deadline = any()
                 )
             }
         }
@@ -407,7 +408,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced stem when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -419,7 +420,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced options when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -433,7 +434,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced ncjmmStep when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -460,7 +461,7 @@ class ExamSimulationServiceTest {
 
         private fun assertBankDifficultyFor(difficulty: Double, expectedBucket: String) {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(difficulty))
@@ -471,12 +472,13 @@ class ExamSimulationServiceTest {
                     questionType = any(),
                     difficulty = expectedBucket,
                     userId = any(),
-                    count = any()
+                    count = any(),
+                    deadline = any()
                 )
             }
             clearMocks(questionBankService, answers = false, recordedCalls = true)
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
         }
 
@@ -521,14 +523,15 @@ class ExamSimulationServiceTest {
         @Test
         fun `the hard-difficulty bucket is requested at the top of the difficulty range`() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.MAX_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
-                    topic = any(), questionType = any(), difficulty = "hard", userId = any(), count = any()
+                    topic = any(), questionType = any(), difficulty = "hard", userId = any(), count = any(),
+                    deadline = any()
                 )
             }
         }
@@ -536,14 +539,15 @@ class ExamSimulationServiceTest {
         @Test
         fun `the medium-difficulty bucket is requested in the middle of the difficulty range`() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.INITIAL_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
-                    topic = any(), questionType = any(), difficulty = "medium", userId = any(), count = any()
+                    topic = any(), questionType = any(), difficulty = "medium", userId = any(), count = any(),
+                    deadline = any()
                 )
             }
         }
@@ -551,14 +555,15 @@ class ExamSimulationServiceTest {
         @Test
         fun `the easy-difficulty bucket is requested at the bottom of the difficulty range`() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.MIN_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
-                    topic = any(), questionType = any(), difficulty = "easy", userId = any(), count = any()
+                    topic = any(), questionType = any(), difficulty = "easy", userId = any(), count = any(),
+                    deadline = any()
                 )
             }
         }
@@ -582,7 +587,7 @@ class ExamSimulationServiceTest {
                 startedAt = Instant.now()
             )
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             val question = service.getNextQuestion(session)
@@ -616,7 +621,7 @@ class ExamSimulationServiceTest {
         @Test
         fun `an empty bank result falls back to the placeholder stem shape`() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
             val session = inProgressSession()
 
@@ -630,7 +635,7 @@ class ExamSimulationServiceTest {
         @Test
         fun `an empty bank result logs a warning`() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
             } returns emptyList()
 
             val logbackLogger = org.slf4j.LoggerFactory.getLogger(ExamSimulationService::class.java)

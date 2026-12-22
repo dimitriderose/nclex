@@ -1,0 +1,192 @@
+/**
+ * Keeps the login alive. The login cookie is short-lived: a protected request that is answered
+ * 401 was not executed, so it is renewed and the request repeated.
+ */
+
+const CHANGES_SESSION = /^\/api\/(auth\/(login|register|logout|reset-password)|account\/(password|delete))$/
+// A success here replaces whoever was signed in, which also settles an earlier logout.
+const SETS_LOGIN = /^\/api\/auth\/(login|register|logout)$/
+const REFRESH_TIMEOUT_MS = 15_000
+const QUEUED_TIMEOUT_MS = 20_000
+const LOCK_TIMEOUT_MS = 30_000
+// For the other session changes, a timeout may only mean that the answer was lost.
+const UNCONFIRMED_MESSAGE = 'The server took too long to answer. Reload the page to check whether the change was made.'
+// Set until the server confirms a logout. A login lasts for days, so a logout that never
+// arrived would leave the student signed in, which matters on a shared computer.
+const LOGOUT_PENDING_KEY = 'nclex:logout_pending'
+
+type Renewal = 'renewed' | 'over' | 'unreachable'
+
+const listeners = new Set<() => void>()
+let renewing: Promise<Renewal> | null = null
+let lastTurn: Promise<unknown> = Promise.resolve()
+// Counts successful logins and logouts, so a request is not repeated under a different one.
+let loginChanges = 0
+
+export function isLogoutPending(): boolean {
+  try {
+    return localStorage.getItem(LOGOUT_PENDING_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+export function setLogoutPending(pending: boolean): void {
+  try {
+    if (pending) localStorage.setItem(LOGOUT_PENDING_KEY, '1')
+    else localStorage.removeItem(LOGOUT_PENDING_KEY)
+  } catch (e) {
+    console.warn('Could not save the logout state:', e)
+  }
+}
+
+// In place of AbortSignal.timeout, which Safari before 16 lacks.
+async function withTimeout<T>(
+  ms: number,
+  run: (signal: AbortSignal, stopClock: () => void) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  const stopClock = () => clearTimeout(timer)
+  try {
+    return await run(controller.signal, stopClock)
+  } finally {
+    stopClock()
+  }
+}
+
+// Refreshes and session-changing requests run one at a time: a late refresh response would
+// overwrite the cookies they set. Every task must time out, or it would hold up the rest.
+function inTurn<T>(task: () => Promise<T>, ifBusy: () => T): Promise<T> {
+  // Tabs share cookies, so they take turns too where the browser allows it.
+  if (navigator.locks) {
+    // A suspended tab may hold the lock, so only the wait for it is limited.
+    return withTimeout(LOCK_TIMEOUT_MS, async (signal, stopClock) => {
+      try {
+        return await navigator.locks.request('nclex-session', { signal }, () => {
+          stopClock()
+          return task()
+        })
+      } catch (err) {
+        if (signal.aborted) return ifBusy()
+        throw err
+      }
+    })
+  }
+  const result = lastTurn.then(task)
+  lastTurn = result.catch(() => {})
+  return result
+}
+
+// The shape the service worker answers with when offline.
+function unreachableResponse(message = 'Could not reach the server. Please try again.'): Response {
+  return new Response(
+    JSON.stringify({ error: 'offline', message }),
+    { status: 503, headers: { 'Content-Type': 'application/json' } }
+  )
+}
+
+/** A request that changes the session. Call it inside a turn. */
+function sendChange(url: string, init?: RequestInit): Promise<Response> {
+  return withTimeout(QUEUED_TIMEOUT_MS, async (signal) => {
+    let response: Response
+    try {
+      response = await fetch(url, { ...init, signal })
+    } catch (err) {
+      if (!signal.aborted) throw err
+      return unreachableResponse(SETS_LOGIN.test(url) ? undefined : UNCONFIRMED_MESSAGE)
+    }
+    // Done within the turn, so a queued resend cannot sign out whoever signs in.
+    if (response.ok && SETS_LOGIN.test(url)) {
+      loginChanges++
+      setLogoutPending(false)
+    }
+    return response
+  })
+}
+
+/** Sends a logout that has not reached the server. Never rejects: a failure keeps it pending. */
+export function resendPendingLogout(): Promise<void> {
+  return inTurn(async () => {
+    if (!isLogoutPending()) return
+    await sendChange('/api/auth/logout', { method: 'POST', credentials: 'include' })
+  }, () => {}).catch(() => {})
+}
+
+async function refresh(): Promise<Renewal> {
+  // The student has logged out, even if the server has not heard yet.
+  if (isLogoutPending()) return 'over'
+  try {
+    const res = await withTimeout(REFRESH_TIMEOUT_MS, (signal) =>
+      fetch('/api/auth/refresh', { method: 'POST', credentials: 'include', signal })
+    )
+    if (res.ok) return 'renewed'
+    if (res.status !== 401 && res.status !== 403) return 'unreachable'
+  } catch {
+    return 'unreachable'
+  }
+  // Another tab, or a password change, may have replaced the cookies already.
+  return checkSession()
+}
+
+async function checkSession(): Promise<Renewal> {
+  try {
+    // The timeout covers reading the body too.
+    return await withTimeout(REFRESH_TIMEOUT_MS, async (signal) => {
+      const res = await fetch('/api/auth/me', { credentials: 'include', signal })
+      if (res.ok) {
+        const { authenticated } = await res.json()
+        if (authenticated === true) return 'renewed'
+        if (authenticated === false) return 'over'
+      }
+      return 'unreachable'
+    })
+  } catch {
+    // No answer, so the login may well be fine.
+    return 'unreachable'
+  }
+}
+
+/** Callers that arrive while a renewal is running share its result. */
+export function renewSession(): Promise<Renewal> {
+  renewing ??= inTurn<Renewal>(refresh, () => 'unreachable').finally(() => {
+    renewing = null
+  })
+  return renewing
+}
+
+/** Called when a request finds that the login is over. Returns an unsubscribe function. */
+export function onSessionEnded(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** fetch for protected endpoints. */
+export async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+  const changesSession = CHANGES_SESSION.test(url)
+  const transmit = () => (changesSession ? sendChange(url, init) : fetch(url, init))
+  // Only the request itself takes a turn: holding it while renewing would deadlock.
+  const send = (request: () => Promise<Response>) =>
+    changesSession ? inTurn(request, () => unreachableResponse()) : request()
+
+  let sentUnder = loginChanges
+  const response = await send(() => {
+    sentUnder = loginChanges
+    return transmit()
+  })
+  // On /api/auth/*, a 401 is about what was sent, such as a wrong password.
+  if (response.status !== 401 || url.startsWith('/api/auth/')) return response
+
+  const renewal = await renewSession()
+  // After another login or logout, the request is no longer this student's to repeat.
+  if (loginChanges !== sentUnder) return response
+  if (renewal === 'unreachable') return unreachableResponse()
+  if (renewal === 'over') {
+    listeners.forEach((listener) => listener())
+    return response
+  }
+  // Checked again, as a login may have been waiting for its turn ahead of the repeat.
+  return send(async () => (loginChanges === sentUnder ? transmit() : response))
+}

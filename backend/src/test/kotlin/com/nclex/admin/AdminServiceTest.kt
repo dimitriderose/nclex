@@ -23,6 +23,7 @@ class AdminServiceTest {
     private val contentCacheRepository: ContentCacheRepository = mockk()
     private val questionReportRepository: QuestionReportRepository = mockk()
     private val flaggedQuestionRepository: FlaggedQuestionRepository = mockk()
+    private val refreshTokenRepository: RefreshTokenRepository = mockk()
 
     private lateinit var service: AdminService
 
@@ -34,7 +35,8 @@ class AdminServiceTest {
             auditLogRepository,
             contentCacheRepository,
             questionReportRepository,
-            flaggedQuestionRepository
+            flaggedQuestionRepository,
+            refreshTokenRepository
         )
     }
 
@@ -204,12 +206,30 @@ class AdminServiceTest {
 
             every { userRepository.findByIdForUpdate(userId) } returns user
             every { userRepository.save(any()) } answers { firstArg() }
+            every { refreshTokenRepository.deleteByUserId(userId) } just Runs
 
             service.softDeleteUser(userId)
 
             assertThat(user.deletionRequestedAt).isNotNull()
             assertThat(user.tokenVersion).isEqualTo(1)
             verify { userRepository.save(user) }
+        }
+
+        @Test
+        fun `deletes refresh tokens after locking the user`() {
+            val userId = UUID.randomUUID()
+            val user = createUser(id = userId)
+
+            every { userRepository.findByIdForUpdate(userId) } returns user
+            every { userRepository.save(any()) } answers { firstArg() }
+            every { refreshTokenRepository.deleteByUserId(userId) } just Runs
+
+            service.softDeleteUser(userId)
+
+            verifyOrder {
+                userRepository.findByIdForUpdate(userId)
+                refreshTokenRepository.deleteByUserId(userId)
+            }
         }
 
         @Test
@@ -305,6 +325,24 @@ class AdminServiceTest {
             assertThat(csv).contains("TEST")
             assertThat(csv).contains(userId.toString())
             assertThat(csv).contains("127.0.0.1")
+        }
+
+        @Test
+        fun `metadata with quotes, a comma and a newline stays in one quoted field`() {
+            val metadata = mapOf("stem" to "The client says \"no\", then leaves.\nWhat next?")
+            every { auditLogRepository.findAllFiltered(any(), any(), any(), any()) } returns
+                listOf(AuditLog(eventType = "QUESTION_REJECTED", metadata = metadata))
+
+            val rows = service.exportAuditLogCsv(null, null, null, null).trimEnd().lines()
+
+            assertThat(rows).hasSize(2)
+            val field = rows[1].substring(rows[1].indexOf(",\"") + 1)
+            assertThat(field).startsWith("\"").endsWith("\"")
+            val inner = field.drop(1).dropLast(1)
+            // Every quote is doubled, so none of them ends the field early.
+            assertThat(inner.replace("\"\"", "")).doesNotContain("\"")
+            val json = inner.replace("\"\"", "\"")
+            assertThat(com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map::class.java)).isEqualTo(metadata)
         }
 
         @Test

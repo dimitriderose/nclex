@@ -177,6 +177,16 @@ describe('App', () => {
     expect(mockLogout).toHaveBeenCalled()
   })
 
+  it('signs out even when the logout cannot reach the server', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    mockLogout.mockRejectedValue(new TypeError('offline'))
+
+    render(<MemoryRouter><App /></MemoryRouter>)
+    fireEvent.click(await screen.findByText('Logout'))
+
+    expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
+  })
+
   it('shows setup progress overlay when setup is in progress', async () => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
 

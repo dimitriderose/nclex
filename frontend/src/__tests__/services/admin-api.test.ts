@@ -40,10 +40,13 @@ describe('admin-api', () => {
 
   // ---- adminFetch error handling ----
   describe('adminFetch error handling', () => {
-    it('redirects to /login on 401 and throws', async () => {
-      mockFetch.mockResolvedValue(mock401Response())
+    it('throws on 401 without leaving the page when the login is over', async () => {
+      // The request, the refresh and the /me check.
+      mockFetch.mockImplementation(async (url: string) =>
+        url === '/api/auth/me' ? mockOkResponse({ authenticated: false }) : mock401Response()
+      )
       await expect(adminApi.listUsers()).rejects.toThrow('Authentication required')
-      expect(mockLocation.href).toBe('/login')
+      expect(mockLocation.href).toBe('')
     })
 
     it('throws admin access required on 403', async () => {

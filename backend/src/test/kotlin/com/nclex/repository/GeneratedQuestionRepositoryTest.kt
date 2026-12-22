@@ -98,7 +98,10 @@ class GeneratedQuestionRepositoryTest {
         questionType: String = "mc",
         difficulty: String = "medium",
         usageCount: Int = 0,
-        contentHash: String = UUID.randomUUID().toString()
+        contentHash: String = UUID.randomUUID().toString(),
+        answerCheck: String = "passed",
+        answerCheckAttempts: Int = 0,
+        createdAt: Instant = Instant.now()
     ): GeneratedQuestion {
         val q = GeneratedQuestion(
             topic = topic,
@@ -112,8 +115,10 @@ class GeneratedQuestionRepositoryTest {
             source = "OpenStax",
             contentHash = contentHash,
             usageCount = usageCount,
-            createdAt = Instant.now(),
-            lastUsedAt = null
+            createdAt = createdAt,
+            lastUsedAt = null,
+            answerCheck = answerCheck,
+            answerCheckAttempts = answerCheckAttempts
         )
         val merged = entityManager.entityManager.merge(q)
         entityManager.entityManager.flush()
@@ -228,6 +233,94 @@ class GeneratedQuestionRepositoryTest {
             .setParameter("hash", hash)
             .singleResult as Number
         assertThat(countWithHash.toInt()).isEqualTo(1)
+    }
+
+    // ── answer check ─────────────────────────────────────────────────
+
+    private fun reload(id: UUID): GeneratedQuestion {
+        entityManager.entityManager.clear()
+        return generatedQuestionRepository.findById(id).orElseThrow()
+    }
+
+    @Test
+    fun `only rows that passed the answer check are served`() {
+        val passed = question(answerCheck = "passed")
+        question(answerCheck = "unchecked")
+        question(answerCheck = "failed")
+
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10)
+
+        assertThat(result).extracting<UUID> { it.id }.containsExactly(passed.id)
+    }
+
+    @Test
+    fun `insertIfAbsent saves the row as passed`() {
+        val id = UUID.randomUUID()
+        generatedQuestionRepository.insertIfAbsent(
+            id = id, topic = "Pharmacology", questionType = "mc", difficulty = "medium", ncjmmStep = null,
+            stem = "Stem", options = "[]", correctAnswer = "{}", rationale = "R", source = null,
+            contentHash = UUID.randomUUID().toString(), subtopic = null
+        )
+
+        val saved = reload(id)
+        assertThat(saved.answerCheck).isEqualTo("passed")
+        assertThat(saved.answerCheckedAt).isNotNull
+    }
+
+    @Test
+    fun `a row saved without check columns is unchecked`() {
+        val id = UUID.randomUUID()
+        entityManager.entityManager.createNativeQuery(
+            """INSERT INTO generated_questions (id, topic, question_type, difficulty, stem, options, correct_answer,
+               rationale, content_hash) VALUES (:id, 't', 'mc', 'easy', 's', '[]', '{}', 'r', :hash)"""
+        ).setParameter("id", id).setParameter("hash", id.toString()).executeUpdate()
+
+        val saved = reload(id)
+        assertThat(saved.answerCheck).isEqualTo("unchecked")
+        assertThat(saved.answerCheckAttempts).isZero()
+        assertThat(saved.answerCheckReason).isNull()
+        assertThat(saved.answerCheckedAt).isNull()
+    }
+
+    @Test
+    fun `the check queue is fewest attempts first, then oldest`() {
+        val start = Instant.now().minus(1, ChronoUnit.DAYS)
+        fun unchecked(attempts: Int, age: Long) = question(
+            answerCheck = "unchecked", answerCheckAttempts = attempts, createdAt = start.minusSeconds(age)
+        )
+        val retried = unchecked(attempts = 1, age = 300)
+        val newer = unchecked(attempts = 0, age = 100)
+        val older = unchecked(attempts = 0, age = 200)
+        unchecked(attempts = 5, age = 400)
+        question(answerCheck = "passed")
+        question(answerCheck = "failed")
+
+        assertThat(generatedQuestionRepository.findAwaitingAnswerCheck(5, 10)).extracting<UUID> { it.id }
+            .containsExactly(older.id, newer.id, retried.id)
+        assertThat(generatedQuestionRepository.findAwaitingAnswerCheck(5, 1)).extracting<UUID> { it.id }
+            .containsExactly(older.id)
+    }
+
+    @Test
+    fun `check updates change unchecked rows only`() {
+        val toPass = question(answerCheck = "unchecked")
+        val toFail = question(answerCheck = "unchecked")
+        val now = Instant.now()
+
+        assertThat(generatedQuestionRepository.countAnswerCheckAttempt(toPass.id)).isEqualTo(1)
+        assertThat(generatedQuestionRepository.markAnswerCheckPassed(toPass.id, now)).isEqualTo(1)
+        assertThat(generatedQuestionRepository.markAnswerCheckFailed(toFail.id, "wrong key", now)).isEqualTo(1)
+
+        assertThat(generatedQuestionRepository.markAnswerCheckFailed(toPass.id, "late", now)).isZero()
+        assertThat(generatedQuestionRepository.markAnswerCheckPassed(toFail.id, now)).isZero()
+        assertThat(generatedQuestionRepository.countAnswerCheckAttempt(toFail.id)).isZero()
+
+        assertThat(reload(toPass.id).answerCheck).isEqualTo("passed")
+        assertThat(reload(toPass.id).answerCheckAttempts).isEqualTo(1)
+        val failed = reload(toFail.id)
+        assertThat(failed.answerCheck).isEqualTo("failed")
+        assertThat(failed.answerCheckReason).isEqualTo("wrong key")
+        assertThat(failed.answerCheckedAt).isNotNull
     }
 
     // ── findSubtopics ────────────────────────────────────────────────

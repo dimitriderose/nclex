@@ -7,12 +7,23 @@ import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.repository.ContentCacheRepository
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
+import reactor.core.Exceptions
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeoutException
+
+/** The question's marked answer didn't hold up, so it must not be served or saved. */
+class AnswerCheckFailedException :
+    ExternalServiceException("The generated question did not pass its answer check. Please try again.")
 
 @Service
 class QuestionGenerationService(
@@ -20,11 +31,25 @@ class QuestionGenerationService(
     private val contentCacheRepository: ContentCacheRepository,
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
+    private val answerChecker: AnswerChecker,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.models.questions}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
+
+    /** Replaced in tests to control how much time is left before a deadline. */
+    internal var clock: Clock = Clock.systemUTC()
+
+    // Its own pool: these threads block on Claude, which would starve the common pool.
+    private val checkExecutor = Executors.newCachedThreadPool { task ->
+        Thread(task, "question-check").apply { isDaemon = true }
+    }
+
+    @PreDestroy
+    fun shutdownCheckExecutor() {
+        checkExecutor.shutdown()
+    }
 
     companion object {
         val NCJMM_STEPS = listOf(
@@ -33,6 +58,9 @@ class QuestionGenerationService(
         )
 
         val QUESTION_TYPES = listOf("mc", "sata", "dosage", "pharmacology")
+
+        private val CALL_TIMEOUT = Duration.ofSeconds(90)
+        private const val TIMEOUT_MESSAGE = "Claude did not answer in time"
     }
 
     fun generateQuestion(
@@ -41,7 +69,8 @@ class QuestionGenerationService(
         difficulty: String,
         ncjmmStep: String?,
         context: Map<String, Any>?,
-        userId: String
+        userId: String,
+        deadline: Instant? = null
     ): GeneratedQuestionResponse {
         if (!rateLimitService.tryConsumeClaude(userId)) {
             throw RateLimitException("Rate limit exceeded for question generation")
@@ -55,11 +84,18 @@ class QuestionGenerationService(
         val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty)
 
         // Step 1: Generate question with NCJMM tag
-        val rawResponse = callClaude(systemPrompt, userPrompt, "medium")
+        val rawResponse = callClaude(systemPrompt, userPrompt, "medium", deadline)
         val question = parseQuestionResponse(rawResponse, topic, questionType)
 
-        // Step 2: Validate NCJMM tag
-        val validation = validateNCJMMTag(question.stem, question.ncjmmStep, question.rationale)
+        answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
+
+        // Step 2: Validate NCJMM tag and check the answer, side by side so the student waits once
+        val tagValidation = CompletableFuture.supplyAsync(
+            { validateNCJMMTag(question.stem, question.ncjmmStep, question.rationale, deadline) },
+            checkExecutor
+        )
+        requirePassedAnswerCheck(question, userId, deadline)
+        val validation = tagValidation.join()
 
         auditLogger.log(
             eventType = "QUESTION_GENERATED",
@@ -76,6 +112,32 @@ class QuestionGenerationService(
                 ncjmmValidated = true
             )
         }
+    }
+
+    fun checkAnswer(question: GeneratedQuestionResponse, deadline: Instant? = null): AnswerCheckResult =
+        answerChecker.check(question) { system, user -> callClaude(system, user, "medium", deadline) }
+
+    private fun requirePassedAnswerCheck(question: GeneratedQuestionResponse, userId: String, deadline: Instant?) {
+        var result = checkAnswer(question, deadline)
+        if (result is AnswerCheckResult.Unavailable) result = checkAnswer(question, deadline)
+
+        when (result) {
+            is AnswerCheckResult.Passed -> Unit
+            is AnswerCheckResult.Failed -> reject(question, result.reason, userId)
+            is AnswerCheckResult.Unavailable -> {
+                logger.warn("Answer check unavailable for topic='{}': {}", question.topic, result.reason)
+                throw ExternalServiceException("Could not check the generated question. Please try again.")
+            }
+        }
+    }
+
+    private fun reject(question: GeneratedQuestionResponse, reason: String, userId: String): Nothing {
+        auditLogger.log(
+            eventType = "QUESTION_REJECTED",
+            userId = runCatching { UUID.fromString(userId) }.getOrNull(),
+            metadata = rejectionMetadata(question, reason)
+        )
+        throw AnswerCheckFailedException()
     }
 
     fun generateBatch(
@@ -105,7 +167,8 @@ class QuestionGenerationService(
     fun validateNCJMMTag(
         questionStem: String,
         assignedStep: String,
-        rationale: String
+        rationale: String,
+        deadline: Instant? = null
     ): ValidationResult {
         val validationPrompt = """
             You are validating an NCLEX question's NCJMM (Clinical Judgment Measurement Model) step assignment.
@@ -130,7 +193,8 @@ class QuestionGenerationService(
             val response = callClaude(
                 "You are an NCLEX NCJMM validation expert. Respond only with valid JSON.",
                 validationPrompt,
-                "low"
+                "low",
+                deadline
             )
             parseValidationResponse(response)
         } catch (e: Exception) {
@@ -279,9 +343,15 @@ class QuestionGenerationService(
         """.trimIndent()
     }
 
-    private fun callClaude(systemPrompt: String, userPrompt: String, effort: String): String {
+    private fun callClaude(systemPrompt: String, userPrompt: String, effort: String, deadline: Instant?): String {
         if (apiKey.isBlank()) {
             throw ExternalServiceException("Claude API key not configured")
+        }
+
+        var wait = CALL_TIMEOUT
+        if (deadline != null) {
+            wait = minOf(wait, Duration.between(clock.instant(), deadline))
+            if (wait.isNegative || wait.isZero) throw ExternalServiceException(TIMEOUT_MESSAGE)
         }
 
         val requestBody = claudeRequestBody(
@@ -292,7 +362,7 @@ class QuestionGenerationService(
             effort = effort
         )
 
-        val response = webClient.build()
+        val reply = webClient.build()
             .post()
             .uri(apiUrl)
             .header("x-api-key", apiKey)
@@ -301,7 +371,15 @@ class QuestionGenerationService(
             .bodyValue(requestBody)
             .retrieve()
             .bodyToMono(Map::class.java)
-            .block() ?: throw ExternalServiceException("Empty response from Claude API")
+            // An operator rather than block(wait), so a timeout can be told apart by type.
+            .timeout(wait)
+
+        val response = try {
+            reply.block()
+        } catch (e: RuntimeException) {
+            if (Exceptions.unwrap(e) !is TimeoutException) throw e
+            throw ExternalServiceException(TIMEOUT_MESSAGE, e)
+        } ?: throw ExternalServiceException("Empty response from Claude API")
 
         return claudeReplyText(response)
     }
@@ -335,9 +413,10 @@ class QuestionGenerationService(
             GeneratedQuestionResponse(
                 id = UUID.randomUUID().toString(),
                 type = questionType,
-                stem = tree["stem"]?.asText() ?: "Question generation failed",
+                stem = tree["stem"]?.takeIf { it.isTextual }?.asText()
+                    ?: throw IllegalArgumentException("Reply has no stem"),
                 options = options,
-                rationale = tree["rationale"]?.asText() ?: "",
+                rationale = tree["rationale"]?.takeUnless { it.isNull }?.asText() ?: "",
                 ncjmmStep = tree["ncjmmStep"]?.asText() ?: "recognize_cues",
                 ncjmmValidated = false,
                 topic = topic,
@@ -351,29 +430,7 @@ class QuestionGenerationService(
             )
         } catch (e: Exception) {
             logger.error("Failed to parse question response: ${e.message}")
-            // Return a fallback question
-            GeneratedQuestionResponse(
-                id = UUID.randomUUID().toString(),
-                type = questionType,
-                stem = "Error generating question. Please try again.",
-                options = listOf(
-                    QuestionOptionDTO("A", "Option A", true),
-                    QuestionOptionDTO("B", "Option B", false),
-                    QuestionOptionDTO("C", "Option C", false),
-                    QuestionOptionDTO("D", "Option D", false)
-                ),
-                rationale = "Question generation encountered an error: ${e.message}",
-                ncjmmStep = "recognize_cues",
-                ncjmmValidated = false,
-                topic = topic,
-                subtopic = null,
-                difficulty = "medium",
-                source = "Error",
-                sourceKey = topic,
-                partialCredit = null,
-                calculation = null,
-                createdAt = Instant.now().toString()
-            )
+            throw ExternalServiceException("Could not read the generated question. Please try again.", e)
         }
     }
 

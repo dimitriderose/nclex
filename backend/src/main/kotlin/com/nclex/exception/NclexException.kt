@@ -55,7 +55,7 @@ class RateLimitException(
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.TOO_MANY_REQUESTS, cause)
 
-class ExternalServiceException(
+open class ExternalServiceException(
     message: String,
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.BAD_GATEWAY, cause)
