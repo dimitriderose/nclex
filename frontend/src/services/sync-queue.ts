@@ -5,6 +5,7 @@
 
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
+import { watchForStudyDataClear } from './user-study-data';
 
 const QUEUE_KEY = 'nclex:sync_queue';
 const MAX_RETRIES = 3;
@@ -68,7 +69,12 @@ export const syncQueue = {
     const done = new Set<string>();
     const retried = new Map<string, number>();
 
+    const cleared = watchForStudyDataClear();
+
     for (const item of queue) {
+      // The account was deleted mid-flush: send and save nothing more.
+      if (cleared()) return { success, failed };
+
       try {
         await this.processItem(item);
         success++;
@@ -87,6 +93,7 @@ export const syncQueue = {
       }
     }
 
+    if (cleared()) return { success, failed };
     // Read again: items may have been enqueued while we were sending.
     const remaining = this.getQueue()
       .filter((item) => !done.has(item.id))

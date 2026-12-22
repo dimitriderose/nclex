@@ -1,7 +1,9 @@
 package com.nclex.config
 
+import com.github.benmanes.caffeine.cache.Ticker
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 class RateLimitServiceTest {
 
@@ -17,6 +19,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 10,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -45,6 +51,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 10,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -73,6 +83,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = capacity,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -100,6 +114,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 10,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -120,6 +138,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 10,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -139,6 +161,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 1,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -158,6 +184,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 10,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )
@@ -170,6 +200,62 @@ class RateLimitServiceTest {
         assertThat(service.tryConsumeRegister(ip)).isTrue()
     }
 
+    // -- forgot password and current-password checks --
+
+    @Test
+    fun `forgot password limits IPs and emails separately and password checks per user`() {
+        val service = RateLimitService(10, 60, 10, 60, 10, 60, 2, 60, 1, 15, 2, 60)
+
+        repeat(2) { assertThat(service.tryConsumeForgotPasswordIp("ip1")).isTrue() }
+        assertThat(service.tryConsumeForgotPasswordIp("ip1")).isFalse()
+        repeat(2) { assertThat(service.tryConsumeForgotPasswordEmail("a@b.com")).isTrue() }
+        assertThat(service.tryConsumeForgotPasswordEmail("a@b.com")).isFalse()
+        assertThat(service.tryConsumeForgotPasswordEmail("c@d.com")).isTrue()
+
+        assertThat(service.tryConsumePasswordCheck("user-a")).isTrue()
+        assertThat(service.tryConsumePasswordCheck("user-a")).isFalse()
+        assertThat(service.tryConsumePasswordCheck("user-b")).isTrue()
+    }
+
+    // -- bucket eviction --
+
+    @Test
+    fun `a bucket is dropped only after a whole refill window without access`() {
+        var nanos = 0L
+        val service = RateLimitService(1, 15, 1, 60, 1, 60, 1, 60, 1, 15, 1, 60, Ticker { nanos })
+
+        assertThat(service.tryConsumeLogin("ip1")).isTrue()
+        nanos += Duration.ofMinutes(14).toNanos()
+        assertThat(service.tryConsumeLogin("ip1")).isFalse()
+        // The refused attempt was an access, so the window starts again.
+        nanos += Duration.ofMinutes(14).toNanos()
+        assertThat(service.tryConsumeLogin("ip1")).isFalse()
+
+        nanos += Duration.ofMinutes(15).toNanos()
+        service.loginBuckets.cleanUp()
+        assertThat(service.loginBuckets.estimatedSize()).isZero()
+        assertThat(service.tryConsumeLogin("ip1")).isTrue()
+    }
+
+    @Test
+    fun `every bucket cache is capped and expires after its own window`() {
+        val service = RateLimitService(1, 1, 1, 2, 1, 3, 1, 4, 1, 5, 1, 6)
+
+        listOf(
+            service.loginBuckets to 1L,
+            service.registerBuckets to 2L,
+            service.claudeBuckets to 3L,
+            service.forgotPasswordIpBuckets to 4L,
+            service.forgotPasswordEmailBuckets to 4L,
+            service.passwordCheckBuckets to 5L,
+            service.flashcardBuckets to 6L
+        ).forEach { (cache, minutes) ->
+            assertThat(cache.policy().eviction().orElseThrow().maximum).isEqualTo(100_000L)
+            assertThat(cache.policy().expireAfterAccess().orElseThrow().expiresAfter)
+                .isEqualTo(Duration.ofMinutes(minutes))
+        }
+    }
+
     @Test
     fun `flashcard bucket is per user and separate from the claude bucket`() {
         val service = RateLimitService(
@@ -179,6 +265,10 @@ class RateLimitServiceTest {
             registerRefillMinutes = 60,
             claudeCapacity = 1,
             claudeRefillMinutes = 60,
+            forgotPasswordCapacity = 3,
+            forgotPasswordRefillMinutes = 60,
+            passwordCheckCapacity = 5,
+            passwordCheckRefillMinutes = 15,
             flashcardCapacity = 2,
             flashcardRefillMinutes = 60
         )

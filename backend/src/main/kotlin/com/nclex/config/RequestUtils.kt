@@ -6,18 +6,24 @@ import jakarta.servlet.http.HttpServletRequest
 import java.time.ZoneId
 import java.util.UUID
 
+// Width of audit_log.ip_address; a longer value would make the audit insert fail.
+private const val MAX_IP_LENGTH = 45
+
 /**
  * Resolves the client IP address from the request, checking X-Forwarded-For
  * header first (for requests behind a reverse proxy), falling back to remoteAddr.
+ * The header is client-controlled, so the result is capped at [MAX_IP_LENGTH].
  */
 fun resolveClientIp(request: HttpServletRequest): String {
     val forwarded = request.getHeader("X-Forwarded-For")
-    if (!forwarded.isNullOrBlank()) {
+    val ip = if (!forwarded.isNullOrBlank()) {
         // X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
         // The first IP is the original client
-        return forwarded.split(",").first().trim()
+        forwarded.split(",").first().trim()
+    } else {
+        request.remoteAddr ?: "unknown"
     }
-    return request.remoteAddr ?: "unknown"
+    return ip.take(MAX_IP_LENGTH)
 }
 
 /**

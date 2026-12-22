@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
@@ -27,11 +28,9 @@ class AuthService(
 
     @Transactional
     fun register(email: String, password: String): User {
-        val normalizedEmail = email.trim().lowercase()
+        val normalizedEmail = normalizeEmail(email)
 
-        if (password.length < 8 || password.length > 72) {
-            throw ValidationException("Password must be between 8 and 72 characters")
-        }
+        validatePasswordLength(password)
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw ConflictException("An account with this email already exists")
@@ -40,7 +39,7 @@ class AuthService(
         val user = userRepository.save(
             User(
                 email = normalizedEmail,
-                passwordHash = passwordEncoder.encode(password)
+                passwordHash = encodePassword(password)
             )
         )
 
@@ -51,16 +50,35 @@ class AuthService(
     }
 
     fun login(email: String, password: String): User {
-        val normalizedEmail = email.trim().lowercase()
-        val user = userRepository.findByEmail(normalizedEmail)
+        val user = userRepository.findByEmail(normalizeEmail(email))
             ?: throw UnauthorizedException("Invalid email or password")
 
-        if (!passwordEncoder.matches(password, user.passwordHash)) {
+        if (!passwordMatches(password, user)) {
             throw UnauthorizedException("Invalid email or password")
         }
 
+        // Checked only after the password, so the pending state is not revealed to guessers.
+        user.deletionScheduledAt?.let { throw AccountPendingDeletionException.scheduledFor(it) }
+
         return user
     }
+
+    fun normalizeEmail(email: String): String = email.trim().lowercase()
+
+    fun validatePasswordLength(password: String) {
+        if (password.length < 8 || password.length > 72) {
+            throw ValidationException("Password must be between 8 and 72 characters")
+        }
+        // bcrypt ignores everything after 72 bytes.
+        if (password.toByteArray(Charsets.UTF_8).size > 72) {
+            throw ValidationException("Password is too long. Use fewer accented or special characters.")
+        }
+    }
+
+    fun encodePassword(password: String): String = passwordEncoder.encode(password)
+
+    fun passwordMatches(password: String, user: User): Boolean =
+        passwordEncoder.matches(password, user.passwordHash)
 
     @Transactional
     fun createRefreshToken(userId: UUID): RefreshToken {

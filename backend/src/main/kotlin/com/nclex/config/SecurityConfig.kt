@@ -42,6 +42,7 @@ class SecurityConfig(
             .authorizeHttpRequests { auth ->
                 auth
                     .requestMatchers("/api/auth/**").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/account/cancel-deletion").permitAll()
                     .requestMatchers("/api/health").permitAll()
                     .requestMatchers("/api/errors/**").permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()

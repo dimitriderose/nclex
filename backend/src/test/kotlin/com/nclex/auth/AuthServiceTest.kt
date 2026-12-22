@@ -132,6 +132,19 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `password limit counts UTF-8 bytes`() {
+        authService.validatePasswordLength("é".repeat(36)) // 72 bytes
+
+        listOf("é".repeat(37), "a".repeat(71) + "é", "😀".repeat(19)).forEach {
+            assertThatThrownBy { authService.validatePasswordLength(it) }
+                .isInstanceOf(ValidationException::class.java)
+                .hasMessage("Password is too long. Use fewer accented or special characters.")
+        }
+        assertThatThrownBy { authService.validatePasswordLength("é".repeat(73)) }
+            .hasMessageContaining("between 8 and 72")
+    }
+
+    @Test
     fun `register - duplicate email throws ConflictException`() {
         every { userRepository.existsByEmail("test@test.com") } returns true
 

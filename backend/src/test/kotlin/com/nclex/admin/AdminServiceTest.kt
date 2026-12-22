@@ -170,6 +170,7 @@ class AdminServiceTest {
             val user = createUser(id = userId)
             val stats = createStats(userId)
 
+            every { userRepository.findByIdForUpdate(userId) } returns user
             every { userRepository.findById(userId) } returns Optional.of(user)
             every { userRepository.save(any()) } answers { firstArg() }
             every { userStatsRepository.findByUserId(userId) } returns stats
@@ -184,7 +185,7 @@ class AdminServiceTest {
         @Test
         fun `not found throws NotFoundException`() {
             val userId = UUID.randomUUID()
-            every { userRepository.findById(userId) } returns Optional.empty()
+            every { userRepository.findByIdForUpdate(userId) } returns null
 
             assertThatThrownBy { service.updateRole(userId, "ADMIN") }
                 .isInstanceOf(NotFoundException::class.java)
@@ -201,7 +202,7 @@ class AdminServiceTest {
             val userId = UUID.randomUUID()
             val user = createUser(id = userId)
 
-            every { userRepository.findById(userId) } returns Optional.of(user)
+            every { userRepository.findByIdForUpdate(userId) } returns user
             every { userRepository.save(any()) } answers { firstArg() }
 
             service.softDeleteUser(userId)
@@ -214,7 +215,7 @@ class AdminServiceTest {
         @Test
         fun `not found throws NotFoundException`() {
             val userId = UUID.randomUUID()
-            every { userRepository.findById(userId) } returns Optional.empty()
+            every { userRepository.findByIdForUpdate(userId) } returns null
 
             assertThatThrownBy { service.softDeleteUser(userId) }
                 .isInstanceOf(NotFoundException::class.java)

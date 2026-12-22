@@ -1,11 +1,15 @@
 package com.nclex.config
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Ticker
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
+
+private const val MAX_BUCKETS = 100_000L
 
 @Service
 class RateLimitService(
@@ -15,47 +19,59 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.register.refill-minutes}") private val registerRefillMinutes: Long,
     @Value("\${nclex.rate-limit.claude.capacity}") private val claudeCapacity: Long,
     @Value("\${nclex.rate-limit.claude.refill-minutes}") private val claudeRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.forgot-password.capacity}") private val forgotPasswordCapacity: Long,
+    @Value("\${nclex.rate-limit.forgot-password.refill-minutes}") private val forgotPasswordRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.password-check.capacity}") private val passwordCheckCapacity: Long,
+    @Value("\${nclex.rate-limit.password-check.refill-minutes}") private val passwordCheckRefillMinutes: Long,
     @Value("\${nclex.rate-limit.flashcard.capacity}") private val flashcardCapacity: Long,
-    @Value("\${nclex.rate-limit.flashcard.refill-minutes}") private val flashcardRefillMinutes: Long
+    @Value("\${nclex.rate-limit.flashcard.refill-minutes}") private val flashcardRefillMinutes: Long,
+    // Nullable so Spring passes nothing; tests supply a fake clock.
+    private val ticker: Ticker? = null
 ) {
 
-    private val loginBuckets = ConcurrentHashMap<String, Bucket>()
-    private val registerBuckets = ConcurrentHashMap<String, Bucket>()
-    private val claudeBuckets = ConcurrentHashMap<String, Bucket>()
-    private val flashcardBuckets = ConcurrentHashMap<String, Bucket>()
+    internal val loginBuckets = bucketCache(loginRefillMinutes)
+    internal val registerBuckets = bucketCache(registerRefillMinutes)
+    internal val claudeBuckets = bucketCache(claudeRefillMinutes)
+    internal val forgotPasswordIpBuckets = bucketCache(forgotPasswordRefillMinutes)
+    internal val forgotPasswordEmailBuckets = bucketCache(forgotPasswordRefillMinutes)
+    internal val passwordCheckBuckets = bucketCache(passwordCheckRefillMinutes)
+    internal val flashcardBuckets = bucketCache(flashcardRefillMinutes)
 
-    fun tryConsumeLogin(ip: String): Boolean {
-        val bucket = loginBuckets.computeIfAbsent(ip) {
-            Bucket.builder()
-                .addLimit(Bandwidth.simple(loginCapacity, Duration.ofMinutes(loginRefillMinutes)))
-                .build()
-        }
-        return bucket.tryConsume(1)
-    }
+    fun tryConsumeLogin(ip: String): Boolean =
+        tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
 
-    fun tryConsumeRegister(ip: String): Boolean {
-        val bucket = registerBuckets.computeIfAbsent(ip) {
-            Bucket.builder()
-                .addLimit(Bandwidth.simple(registerCapacity, Duration.ofMinutes(registerRefillMinutes)))
-                .build()
-        }
-        return bucket.tryConsume(1)
-    }
+    fun tryConsumeRegister(ip: String): Boolean =
+        tryConsume(registerBuckets, ip, registerCapacity, registerRefillMinutes)
 
-    fun tryConsumeClaude(userId: String): Boolean {
-        val bucket = claudeBuckets.computeIfAbsent(userId) {
-            Bucket.builder()
-                .addLimit(Bandwidth.simple(claudeCapacity, Duration.ofMinutes(claudeRefillMinutes)))
-                .build()
-        }
-        return bucket.tryConsume(1)
-    }
+    fun tryConsumeClaude(userId: String): Boolean =
+        tryConsume(claudeBuckets, userId, claudeCapacity, claudeRefillMinutes)
+
+    fun tryConsumeForgotPasswordIp(ip: String): Boolean =
+        tryConsume(forgotPasswordIpBuckets, ip, forgotPasswordCapacity, forgotPasswordRefillMinutes)
+
+    fun tryConsumeForgotPasswordEmail(email: String): Boolean =
+        tryConsume(forgotPasswordEmailBuckets, email, forgotPasswordCapacity, forgotPasswordRefillMinutes)
+
+    fun tryConsumePasswordCheck(userId: String): Boolean =
+        tryConsume(passwordCheckBuckets, userId, passwordCheckCapacity, passwordCheckRefillMinutes)
 
     // Separate from the Claude bucket, which background question fetching can use up.
-    fun tryConsumeFlashcard(userId: String): Boolean {
-        val bucket = flashcardBuckets.computeIfAbsent(userId) {
+    fun tryConsumeFlashcard(userId: String): Boolean =
+        tryConsume(flashcardBuckets, userId, flashcardCapacity, flashcardRefillMinutes)
+
+    // A bucket idle for a whole refill window is full again, so dropping it changes nothing.
+    // The size cap bounds memory when callers send endless new keys.
+    private fun bucketCache(refillMinutes: Long): Cache<String, Bucket> =
+        Caffeine.newBuilder()
+            .expireAfterAccess(Duration.ofMinutes(refillMinutes))
+            .maximumSize(MAX_BUCKETS)
+            .ticker(ticker ?: Ticker.systemTicker())
+            .build()
+
+    private fun tryConsume(buckets: Cache<String, Bucket>, key: String, capacity: Long, refillMinutes: Long): Boolean {
+        val bucket = buckets.get(key) {
             Bucket.builder()
-                .addLimit(Bandwidth.simple(flashcardCapacity, Duration.ofMinutes(flashcardRefillMinutes)))
+                .addLimit(Bandwidth.simple(capacity, Duration.ofMinutes(refillMinutes)))
                 .build()
         }
         return bucket.tryConsume(1)

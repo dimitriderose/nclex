@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseCookie
 import org.springframework.stereotype.Component
+import java.time.Instant
 import java.util.*
 import javax.crypto.SecretKey
 
@@ -20,6 +21,14 @@ class JwtUtil(
     companion object {
         const val COOKIE_NAME = "nclex_token"
         const val REFRESH_COOKIE_NAME = "nclex_refresh"
+
+        // Claims of emailed link tokens. Access tokens never carry a purpose.
+        const val PURPOSE_CLAIM = "purpose"
+        const val RESET_PURPOSE = "password-reset"
+        const val CANCEL_DELETION_PURPOSE = "cancel-deletion"
+        const val RESET_VERSION_CLAIM = "resetVersion"
+        const val DELETION_AT_CLAIM = "deletionAt"
+        private const val RESET_EXPIRATION_MS = 3_600_000L
     }
 
     fun getRefreshExpirationMs(): Long = refreshExpirationMs
@@ -41,7 +50,40 @@ class JwtUtil(
             .compact()
     }
 
-    fun validateToken(token: String): Claims? {
+    fun createPasswordResetToken(userId: UUID, tokenVersion: Int): String {
+        val now = Date()
+        return Jwts.builder()
+            .subject(userId.toString())
+            .claim(PURPOSE_CLAIM, RESET_PURPOSE)
+            .claim(RESET_VERSION_CLAIM, tokenVersion)
+            .issuedAt(now)
+            .expiration(Date(now.time + RESET_EXPIRATION_MS))
+            .signWith(key)
+            .compact()
+    }
+
+    fun createCancelDeletionToken(userId: UUID, deletionScheduledAt: Instant): String {
+        return Jwts.builder()
+            .subject(userId.toString())
+            .claim(PURPOSE_CLAIM, CANCEL_DELETION_PURPOSE)
+            .claim(DELETION_AT_CLAIM, deletionScheduledAt.toEpochMilli())
+            .issuedAt(Date())
+            .expiration(Date.from(deletionScheduledAt))
+            .signWith(key)
+            .compact()
+    }
+
+    /** Access tokens only: a signed link token must never work as a login. */
+    fun validateToken(token: String): Claims? =
+        parseClaims(token)?.takeIf { it[PURPOSE_CLAIM] == null }
+
+    fun validatePasswordResetToken(token: String): Claims? =
+        parseClaims(token)?.takeIf { it[PURPOSE_CLAIM] == RESET_PURPOSE }
+
+    fun validateCancelDeletionToken(token: String): Claims? =
+        parseClaims(token)?.takeIf { it[PURPOSE_CLAIM] == CANCEL_DELETION_PURPOSE }
+
+    private fun parseClaims(token: String): Claims? {
         return try {
             Jwts.parser()
                 .verifyWith(key)

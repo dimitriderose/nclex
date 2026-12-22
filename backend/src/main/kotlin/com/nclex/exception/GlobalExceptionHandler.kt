@@ -34,6 +34,8 @@ class GlobalExceptionHandler(
             is ValidationException -> "VALIDATION_ERROR"
             is UnauthorizedException -> "AUTH_FAILURE"
             is ForbiddenException -> "AUTH_FAILURE"
+            is AccountPendingDeletionException -> "AUTH_FAILURE"
+            is GoneException -> "GONE_ERROR"
             is RateLimitException -> "RATE_LIMIT_HIT"
             is NotFoundException -> "NOT_FOUND_ERROR"
             is ConflictException -> "CONFLICT_ERROR"

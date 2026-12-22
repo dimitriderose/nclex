@@ -1,8 +1,11 @@
 package com.nclex.auth
 
+import com.nclex.account.AccountService
 import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.resolveClientIp
+import com.nclex.email.AccountEmails
+import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.repository.UserRepository
@@ -28,6 +31,21 @@ data class LoginRequest(
     val password: String
 )
 
+data class ForgotPasswordRequest(
+    @field:Email(message = "Invalid email format")
+    val email: String
+)
+
+data class ResetPasswordRequest(
+    val token: String,
+    val newPassword: String
+)
+
+data class ForgotPasswordResponse(
+    val message: String,
+    val emailAvailable: Boolean
+)
+
 data class AuthResponse(
     val message: String,
     val email: String? = null
@@ -40,7 +58,9 @@ class AuthController(
     private val jwtUtil: JwtUtil,
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val accountService: AccountService,
+    private val accountEmails: AccountEmails
 ) {
 
     @PostMapping("/register")
@@ -118,11 +138,58 @@ class AuthController(
         val user = userRepository.findById(newRefreshToken.userId)
             .orElseThrow { UnauthorizedException("User not found") }
 
+        user.deletionScheduledAt?.let {
+            authService.deleteAllRefreshTokens(user.id)
+            throw AccountPendingDeletionException.scheduledFor(it)
+        }
+
         val accessToken = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
         jwtUtil.addTokenCookie(response, accessToken)
         jwtUtil.addRefreshCookie(response, newRefreshToken.token)
 
         return ResponseEntity.ok(AuthResponse("Token refreshed", user.email))
+    }
+
+    @PostMapping("/forgot-password")
+    fun forgotPassword(
+        @Valid @RequestBody request: ForgotPasswordRequest,
+        httpRequest: HttpServletRequest
+    ): ResponseEntity<ForgotPasswordResponse> {
+        val clientIp = resolveClientIp(httpRequest)
+        val email = authService.normalizeEmail(request.email)
+        // Both limits apply before the account lookup, so a 429 says nothing about whether it exists.
+        if (!rateLimitService.tryConsumeForgotPasswordIp(clientIp) ||
+            !rateLimitService.tryConsumeForgotPasswordEmail(email)
+        ) {
+            throw RateLimitException("Too many password reset requests. Try again later.")
+        }
+
+        val user = userRepository.findByEmail(email)
+        if (user != null) {
+            accountEmails.sendPasswordReset(user.id, user.email, user.tokenVersion)
+        }
+        // Logged for unknown addresses too (without a user), to keep response times alike.
+        auditLogger.log("AUTH_PASSWORD_RESET_REQUESTED", user?.id, ipAddress = clientIp)
+
+        return ResponseEntity.ok(
+            ForgotPasswordResponse(
+                "If an account exists for that email, a password reset link has been sent.",
+                accountEmails.available
+            )
+        )
+    }
+
+    @PostMapping("/reset-password")
+    fun resetPassword(
+        @RequestBody request: ResetPasswordRequest,
+        httpRequest: HttpServletRequest,
+        response: HttpServletResponse
+    ): ResponseEntity<AuthResponse> {
+        val user = accountService.resetPassword(request.token, request.newPassword)
+        jwtUtil.clearTokenCookie(response)
+        jwtUtil.clearRefreshCookie(response)
+        auditLogger.log("AUTH_PASSWORD_RESET", user.id, ipAddress = resolveClientIp(httpRequest))
+        return ResponseEntity.ok(AuthResponse("Password reset. Sign in with your new password."))
     }
 
     @GetMapping("/me")

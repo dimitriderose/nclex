@@ -306,12 +306,45 @@ body {
   cursor: pointer;
 }
 
-.login-page button[type="button"] {
+.login-page form button[type="button"] {
   background: none;
   border: none;
   color: #3b82f6;
   cursor: pointer;
   font-size: 14px;
+}
+
+.login-page a {
+  color: #3b82f6;
+  font-size: 14px;
+  text-align: center;
+}
+
+.login-page > p,
+.login-page form > p {
+  max-width: 360px;
+  text-align: center;
+}
+
+.login-page > p {
+  margin-bottom: 16px;
+}
+
+.login-page > button {
+  padding: 12px 24px;
+  margin-bottom: 16px;
+  border: none;
+  border-radius: 8px;
+  background: #3b82f6;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-page button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .error {

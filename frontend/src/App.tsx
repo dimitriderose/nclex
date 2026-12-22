@@ -1,9 +1,11 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { api } from './services/api'
+import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
+import { clearUserStudyData } from './services/user-study-data'
 import type { SetupProgress } from './services/content-setup'
-import type { AuthUser } from './types'
+import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { PracticePage } from './pages/PracticePage'
@@ -15,12 +17,18 @@ import { VoicePage } from './pages/VoicePage'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { ExamPage } from './pages/ExamPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
+import { CancelDeletionPage } from './pages/CancelDeletionPage'
+import { AccountDeletedPage } from './pages/AccountDeletedPage'
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
   const [setupProgress, setSetupProgress] = useState<SetupProgress | null>(null)
   const [setupDone, setSetupDone] = useState(false)
+  const [deletion, setDeletion] = useState<AccountDeletion | null>(null)
 
   useEffect(() => {
     api.getMe()
@@ -58,29 +66,42 @@ function App() {
     <ErrorBoundary>
       <div className="app">
         <OfflineBanner />
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              user ? <Navigate to="/" /> : <LoginPage onLogin={setUser} />
-            }
-          />
-          <Route
-            path="/*"
-            element={
-              user ? (
-                <AuthenticatedApp
-                  user={user}
-                  onLogout={() => { api.logout(); setUser(null) }}
-                  setupProgress={setupProgress}
-                  setupDone={setupDone}
-                />
-              ) : (
-                <Navigate to="/login" />
-              )
-            }
-          />
-        </Routes>
+        {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
+        {deletion ? (
+          <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
+        ) : (
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                user ? <Navigate to="/" /> : <LoginPage onLogin={setUser} />
+              }
+            />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => setUser(null)} />} />
+            <Route path="/cancel-deletion" element={<CancelDeletionPage />} />
+            <Route
+              path="/*"
+              element={
+                user ? (
+                  <AuthenticatedApp
+                    user={user}
+                    onLogout={() => { api.logout(); setUser(null) }}
+                    onAccountDeleted={(result) => {
+                      clearUserStudyData()
+                      setDeletion(result)
+                      setUser(null)
+                    }}
+                    setupProgress={setupProgress}
+                    setupDone={setupDone}
+                  />
+                ) : (
+                  <Navigate to="/login" />
+                )
+              }
+            />
+          </Routes>
+        )}
       </div>
     </ErrorBoundary>
   )
@@ -89,11 +110,13 @@ function App() {
 function AuthenticatedApp({
   user,
   onLogout,
+  onAccountDeleted,
   setupProgress,
   setupDone,
 }: {
   user: AuthUser
   onLogout: () => void
+  onAccountDeleted: (deletion: AccountDeletion) => void
   setupProgress: SetupProgress | null
   setupDone: boolean
 }) {
@@ -130,6 +153,9 @@ function AuthenticatedApp({
         <div className="nav-right">
           <SyncStatusIndicator />
           <span className="nav-email">{user.email}</span>
+          <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
+            Settings
+          </Link>
           <button className="nav-logout" onClick={onLogout}>Logout</button>
         </div>
       </nav>
@@ -160,6 +186,7 @@ function AuthenticatedApp({
           <Route path="/voice" element={<VoicePage />} />
           <Route path="/exam" element={<ExamPage />} />
           <Route path="/library" element={<LibraryPage />} />
+          <Route path="/settings" element={<SettingsPage email={user.email} onAccountDeleted={onAccountDeleted} />} />
           {isAdmin && <Route path="/admin" element={<AdminDashboard />} />}
         </Routes>
       </main>
@@ -181,23 +208,68 @@ function LoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isRegister, setIsRegister] = useState(false)
+  const [pendingDeletion, setPendingDeletion] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+
+  const clearPendingDeletion = () => {
+    if (pendingDeletion) {
+      setPendingDeletion(false)
+      setError('')
+    }
+  }
+
+  const signIn = async () => {
+    if (isRegister) {
+      await api.register(email, password)
+    } else {
+      await api.login(email, password)
+    }
+    const me = await api.getMe()
+    if (me.authenticated) {
+      onLogin(me as unknown as AuthUser)
+    }
+  }
+
+  const showError = (err: unknown) => {
+    if (!(err instanceof Error)) {
+      setError('An error occurred')
+      return
+    }
+    const { status, code } = err as ApiError
+    setPendingDeletion(code === 'AccountPendingDeletionException')
+    // authedFetch words every 401 as "Authentication required", which misleads here.
+    setError(status === 401 && !isRegister ? 'Incorrect email or password.' : err.message)
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setPendingDeletion(false)
     try {
-      if (isRegister) {
-        await api.register(email, password)
-      } else {
-        await api.login(email, password)
-      }
-      const me = await api.getMe()
-      if (me.authenticated) {
-        onLogin(me as unknown as AuthUser)
-      }
+      await signIn()
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
-      setError(message)
+      showError(err)
+    }
+  }
+
+  const handleCancelDeletion = async () => {
+    setCancelling(true)
+    try {
+      await api.cancelDeletion({ email, password })
+    } catch (err: unknown) {
+      // Keeps the button, so the student can try again.
+      setError(err instanceof Error ? err.message : 'An error occurred')
+      setCancelling(false)
+      return
+    }
+    setPendingDeletion(false)
+    setError('')
+    try {
+      await signIn()
+    } catch (err: unknown) {
+      showError(err)
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -206,25 +278,31 @@ function LoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {
       <h1>NCLEX Trainer v5</h1>
       <form onSubmit={handleSubmit}>
         <h2>{isRegister ? 'Register' : 'Login'}</h2>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {pendingDeletion && (
+          <button type="button" onClick={handleCancelDeletion} disabled={cancelling}>
+            Cancel deletion
+          </button>
+        )}
         <input
           type="email"
           placeholder="Email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => { setEmail(e.target.value); clearPendingDeletion() }}
           required
         />
         <input
           type="password"
           placeholder="Password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => { setPassword(e.target.value); clearPendingDeletion() }}
           required
           minLength={8}
         />
         <button type="submit">{isRegister ? 'Register' : 'Login'}</button>
+        {!isRegister && <Link to="/forgot-password">Forgot password?</Link>}
         <p>
-          <button type="button" onClick={() => setIsRegister(!isRegister)}>
+          <button type="button" onClick={() => { setIsRegister(!isRegister); clearPendingDeletion() }}>
             {isRegister ? 'Already have an account? Login' : 'Need an account? Register'}
           </button>
         </p>

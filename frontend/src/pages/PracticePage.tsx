@@ -5,6 +5,7 @@ import type { AnswerResult } from '../components/QuestionCard'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
+import { watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
 import type { GeneratedQuestion, QuestionType } from '../types/content'
 
@@ -148,10 +149,11 @@ export function PracticePage({ planned }: PracticePageProps) {
       timeTaken: result.timeTaken,
     }
 
+    const cleared = watchForStudyDataClear()
     try {
       await api.appendHistory(historyEntry)
     } catch {
-      syncQueue.enqueue('history_append', historyEntry)
+      if (!cleared()) syncQueue.enqueue('history_append', historyEntry)
     }
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
     if (result.topic === planned?.topic) setPlannedAnswered((prev) => prev + 1)

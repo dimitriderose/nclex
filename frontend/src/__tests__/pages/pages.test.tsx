@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 // Mock all child components
@@ -336,6 +336,25 @@ describe('PracticePage', () => {
         correct: true,
       }))
     })
+  })
+
+  it('does not queue history that fails after the study data was cleared', async () => {
+    const { questionService } = await import('../../services/question-service')
+    const { api } = await import('../../services/api')
+    const { syncQueue } = await import('../../services/sync-queue')
+    const { clearUserStudyData } = await import('../../services/user-study-data')
+    vi.mocked(syncQueue.enqueue).mockClear()
+    vi.mocked(questionService.generate).mockResolvedValue(makeQuestion())
+    let fail!: (err: Error) => void
+    vi.mocked(api.appendHistory).mockReset().mockReturnValue(new Promise((_, reject) => { fail = reject }))
+
+    render(<PracticePage />)
+    fireEvent.click(screen.getByText('New Question'))
+    fireEvent.click(await screen.findByText('SubmitAnswer'))
+    clearUserStudyData()
+    await act(async () => { fail(new Error('gone')) })
+
+    expect(syncQueue.enqueue).not.toHaveBeenCalled()
   })
 
   // ---- Started from the study plan ----

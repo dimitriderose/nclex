@@ -13,6 +13,10 @@ class RateLimitConfigTest {
         registerRefillMinutes = 1,
         claudeCapacity = 5,
         claudeRefillMinutes = 1,
+        forgotPasswordCapacity = 3,
+        forgotPasswordRefillMinutes = 60,
+        passwordCheckCapacity = 5,
+        passwordCheckRefillMinutes = 15,
         flashcardCapacity = 2,
         flashcardRefillMinutes = 60
     )

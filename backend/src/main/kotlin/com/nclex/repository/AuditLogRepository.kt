@@ -4,6 +4,7 @@ import com.nclex.model.AuditLog
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 import java.util.UUID
@@ -42,4 +43,8 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
     ): List<AuditLog>
 
     fun countByEventTypeAndCreatedAtAfter(eventType: String, after: Instant): Long
+
+    @Modifying
+    @Query("DELETE FROM AuditLog a WHERE a.userId = :userId")
+    fun deleteByUserId(userId: UUID)
 }

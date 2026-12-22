@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
+import { errorMessage } from '../services/form-helpers'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
@@ -12,10 +13,6 @@ const LEVEL_LABELS: Record<StudyPlanLevel, string> = {
   EXPLORE: 'Get started',
   REINFORCE: 'Reinforce',
   REVIEW: 'Review',
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback
 }
 
 function examHeadline(plan: StudyPlan): string {
@@ -54,7 +51,7 @@ export function StudyPlanPage() {
   )
 }
 
-function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (plan: StudyPlan) => void }) {
+export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (plan: StudyPlan) => void }) {
   const [examDate, setExamDate] = useState(plan.examDate ?? '')
   const [minutes, setMinutes] = useState(plan.dailyStudyMinutes)
   const [saving, setSaving] = useState(false)

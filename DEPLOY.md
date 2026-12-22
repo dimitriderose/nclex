@@ -31,6 +31,15 @@ Add these environment variables in the Railway dashboard:
 | `SPRING_DATASOURCE_URL` | (auto from Railway PostgreSQL) | Railway injects this as `DATABASE_URL` |
 | `SPRING_PROFILES_ACTIVE` | `prod` | |
 | `PORT` | `8080` | Railway uses this |
+| `APP_BASE_URL` | `https://your-frontend-domain` | Public frontend URL, used for links in emails |
+| `RESEND_API_KEY` | `re_...` | Sends email through [Resend](https://resend.com); wins over SMTP |
+| `EMAIL_FROM` | `no-reply@your-domain` | Sender address. Required with Resend; with SMTP it defaults to `SMTP_USER` if that is an email address |
+| `SMTP_HOST` | `smtp.example.com` | Used when `RESEND_API_KEY` is not set |
+| `SMTP_PORT` | `587` | STARTTLS; `465` uses implicit TLS |
+| `SMTP_USER` / `SMTP_PASSWORD` | your SMTP login | |
+| `ADMIN_EMAIL` | (optional) | Alerted if an account deletion fails |
+
+**Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent.
 
 Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
 

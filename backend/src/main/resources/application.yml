@@ -20,6 +20,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+  task:
+    scheduling:
+      pool:
+        size: 3  # so one hung job cannot block account deletion
 
 server:
   port: ${PORT:8080}
@@ -55,19 +59,40 @@ nclex:
     claude:
       capacity: 50
       refill-minutes: 60
+    forgot-password:  # applied per IP and per email address
+      capacity: 3
+      refill-minutes: 60
+    password-check:  # current-password attempts per user
+      capacity: 5
+      refill-minutes: 15
     flashcard:
       capacity: 30
       refill-minutes: 60
+  app:
+    base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links
+  email:
+    from: ${EMAIL_FROM:}  # falls back to SMTP_USER
+    admin: ${ADMIN_EMAIL:}
+    resend-api-key: ${RESEND_API_KEY:}
+    smtp:
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      user: ${SMTP_USER:}
+      password: ${SMTP_PASSWORD:}
+  account-deletion:
+    cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
+  cache:
+    # "-" disables the job: it has never run on a schedule and needs fixing before it does.
+    refresh-cron: "${CACHE_REFRESH_CRON:-}"
   content-cache:
-    refresh-cron: ${CACHE_REFRESH_CRON:0 0 3 * * ?}  # 3 AM daily
     retry-max-attempts: 3
     retry-initial-delay-ms: 200
   exam:
     min-questions: ${EXAM_MIN_QUESTIONS:75}
     max-questions: ${EXAM_MAX_QUESTIONS:145}
     time-limit-minutes: ${EXAM_TIME_LIMIT:300}
-  readiness:
-    snapshot-cron: ${READINESS_SNAPSHOT_CRON:0 0 4 * * ?}  # 4 AM daily
+  snapshot:
+    cron: ${READINESS_SNAPSHOT_CRON:0 0 4 * * ?}  # 4 AM daily
 
 logging:
   level:

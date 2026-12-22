@@ -202,7 +202,7 @@ data class ReportUpdateRequest(
 
 data class AdminReportDto(
     val id: UUID,
-    val userId: UUID,
+    val userId: UUID?,
     val questionTopic: String,
     val questionData: Map<String, Any>,
     val reportReason: String,
