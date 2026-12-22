@@ -5,10 +5,72 @@ import com.nclex.model.ReportStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import java.util.UUID
 
 interface QuestionReportRepository : JpaRepository<QuestionReport, UUID> {
-    fun findByStatus(status: ReportStatus, pageable: Pageable): Page<QuestionReport>
+    /**
+     * Ids of the reports with [status], most-reported first. matchingReports is the number of distinct
+     * users with an open report for the same reason on the same question (stem + scenario).
+     * [pageable] must be unsorted: the order is fixed by the query.
+     */
+    @Query(
+        value = """
+            WITH open_matches AS (
+                SELECT question_data->>'stem' AS stem,
+                       question_data->>'scenario' AS scenario,
+                       report_reason,
+                       COUNT(DISTINCT user_id) AS students
+                FROM question_reports
+                WHERE status IN ('PENDING', 'REVIEWED')
+                GROUP BY 1, 2, 3
+            )
+            SELECT r.id AS "id", COALESCE(m.students, 0) AS "matchingReports"
+            FROM question_reports r
+            LEFT JOIN open_matches m
+              ON m.stem = r.question_data->>'stem'
+             AND m.scenario IS NOT DISTINCT FROM r.question_data->>'scenario'
+             AND m.report_reason = r.report_reason
+            WHERE r.status = :status
+            ORDER BY "matchingReports" DESC, r.created_at DESC, r.id
+        """,
+        countQuery = "SELECT COUNT(*) FROM question_reports WHERE status = :status",
+        nativeQuery = true
+    )
+    fun findRankedByStatus(@Param("status") status: String, pageable: Pageable): Page<RankedReport>
+
+    /**
+     * The newest PENDING report by [userId] with the same reason, notes, and question stem and scenario
+     * as [questionData] (a JSON object), or null. Null notes and scenario match only null.
+     */
+    @Query(
+        value = """
+            SELECT *
+            FROM question_reports
+            WHERE user_id = :userId
+              AND status = 'PENDING'
+              AND report_reason = :reportReason
+              AND user_notes IS NOT DISTINCT FROM CAST(:userNotes AS text)
+              AND question_data->>'stem' = CAST(:questionData AS jsonb)->>'stem'
+              AND question_data->>'scenario' IS NOT DISTINCT FROM CAST(:questionData AS jsonb)->>'scenario'
+            ORDER BY created_at DESC
+            LIMIT 1
+        """,
+        nativeQuery = true
+    )
+    fun findPendingDuplicate(
+        @Param("userId") userId: UUID,
+        @Param("reportReason") reportReason: String,
+        @Param("userNotes") userNotes: String?,
+        @Param("questionData") questionData: String
+    ): QuestionReport?
+
     fun findByUserId(userId: UUID): List<QuestionReport>
     fun countByStatus(status: ReportStatus): Long
+}
+
+interface RankedReport {
+    val id: UUID
+    val matchingReports: Long
 }

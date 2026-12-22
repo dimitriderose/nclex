@@ -209,7 +209,9 @@ describe('QuestionCard', () => {
     fireEvent.click(screen.getByText('60-100 bpm'))
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
-    const optionButtons = screen.getAllByRole('button').filter((b) => b.classList.contains('question-option'))
+    // The report button stays enabled, so look at the options only.
+    const optionButtons = [...document.querySelectorAll('.question-options button')]
+    expect(optionButtons).toHaveLength(4)
     optionButtons.forEach((btn) => {
       expect(btn).toBeDisabled()
     })
@@ -433,5 +435,14 @@ describe('QuestionCard', () => {
     fireEvent.click(screen.getByText('40-60 bpm'))
     // onAnswer should still only have been called once
     expect(onAnswer).toHaveBeenCalledOnce()
+  })
+
+  it('offers a report button before and after answering', () => {
+    render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('60-100 bpm'))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
   })
 })

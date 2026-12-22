@@ -402,23 +402,39 @@ class AdminServiceTest {
     @Nested
     inner class GetReports {
 
+        private fun report() = QuestionReport(
+            userId = UUID.randomUUID(),
+            questionTopic = "Pharm",
+            reportReason = "Wrong rationale",
+            status = ReportStatus.PENDING
+        )
+
+        private fun ranked(reportId: UUID, count: Long): RankedReport = object : RankedReport {
+            override val id = reportId
+            override val matchingReports = count
+        }
+
         @Test
-        fun `by status returns paginated reports`() {
-            val report = QuestionReport(
-                userId = UUID.randomUUID(),
-                questionTopic = "Pharm",
-                reportReason = "Wrong answer",
-                status = ReportStatus.PENDING
-            )
-            val page = PageImpl(listOf(report))
+        fun `returns reports in ranked order with their match counts`() {
+            val first = report()
+            val second = report()
+            val pageable = PageRequest.of(1, 2)
+            val page = PageImpl(listOf(ranked(first.id, 3), ranked(second.id, 1)), pageable, 4)
 
-            every { questionReportRepository.findByStatus(ReportStatus.PENDING, any()) } returns page
+            every { questionReportRepository.findRankedByStatus("PENDING", pageable) } returns page
+            every { questionReportRepository.findAllById(listOf(first.id, second.id)) } returns listOf(second, first)
 
-            val result = service.getReports("PENDING", 0, 25)
+            val result = service.getReports("pending", 1, 2)
 
             @Suppress("UNCHECKED_CAST")
-            val reports = result["reports"] as List<QuestionReport>
-            assertThat(reports).hasSize(1)
+            val reports = result["reports"] as List<AdminReportDto>
+            assertThat(reports).containsExactly(
+                AdminReportDto.from(first, 3),
+                AdminReportDto.from(second, 1)
+            )
+            assertThat(result["totalElements"]).isEqualTo(4L)
+            assertThat(result["totalPages"]).isEqualTo(2)
+            assertThat(result["currentPage"]).isEqualTo(1)
         }
     }
 

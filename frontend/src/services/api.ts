@@ -229,6 +229,20 @@ export const api = {
     await authedFetch(`/flags/${id}`, { method: 'DELETE' })
   },
 
+  // Question reports
+  async submitReport(data: {
+    questionTopic: string
+    questionData: Record<string, unknown>
+    reportReason: string
+    userNotes?: string
+  }): Promise<Record<string, unknown>> {
+    const res = await authedFetch('/reports', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return res.json()
+  },
+
   // Claude chat
   async chatWithClaude(messages: ClaudeMessage[]): Promise<Record<string, unknown>> {
     const res = await authedFetch('/claude/chat', {

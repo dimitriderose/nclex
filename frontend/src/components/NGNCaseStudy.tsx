@@ -19,6 +19,7 @@ import type {
   TrendQuestion,
 } from '../services/ngn-scoring';
 import { AddFlashcardButton } from './AddFlashcardButton';
+import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 
 interface NGNCaseStudyProps {
@@ -43,6 +44,15 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
 
   const tab = caseStudy.tabs.find((t) => t.id === activeTab);
   const question = caseStudy.questions[currentQuestion];
+
+  function reportData(q: NGNCaseQuestion) {
+    const { scenario, title: caseTitle, tabs } = caseStudy;
+    // A report needs a stem, and the prompt can be blank.
+    const stem = [q.prompt, q.data?.question, q.data?.text].find(
+      (s): s is string => typeof s === 'string' && s.trim() !== '',
+    ) ?? caseTitle;
+    return { ...q, stem, scenario, caseTitle, tabs };
+  }
 
   function handleQuestionComplete(result: CaseQuestionResult) {
     const newResults = [...results, result];
@@ -82,6 +92,7 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
                 stem={caseStudy.questions[i].prompt}
                 source={caseStudy.source}
               />
+              <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
             </div>
           ))}
         </div>
@@ -129,6 +140,7 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
       <div className="case-question-area">
         <div className="question-counter">Question {currentQuestion + 1} of {caseStudy.questions.length}</div>
         {question && <NGNQuestionRenderer key={currentQuestion} question={question} onComplete={handleQuestionComplete} />}
+        {question && <ReportQuestion key={`report-${currentQuestion}`} topic={caseStudy.topic} questionData={reportData(question)} />}
       </div>
     </div>
   );

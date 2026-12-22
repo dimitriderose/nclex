@@ -9,6 +9,7 @@ import type {
 } from '../services/exam-api'
 import { NCJMM_STEPS } from '../types/content'
 import { AddFlashcardButton } from './AddFlashcardButton'
+import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
 
 function ncjmmLabel(step: string): string {
@@ -459,6 +460,21 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
           <strong>Rationale:</strong> {entry.rationale}
           <AddFlashcardButton topic={entry.topic} rationale={entry.rationale} stem={entry.stem} />
         </div>
+      )}
+
+      {entry.stem?.trim() && (
+        <ReportQuestion
+          topic={entry.topic || 'Unknown'}
+          questionData={{
+            id: entry.questionId,
+            stem: entry.stem,
+            options: entry.options,
+            correctAnswer: entry.correctAnswer,
+            rationale: entry.rationale,
+            topic: entry.topic,
+            ncjmmStep: entry.ncjmmStep,
+          }}
+        />
       )}
     </div>
   )

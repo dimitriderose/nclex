@@ -352,6 +352,18 @@ describe('spacedRepetitionService', () => {
       expect(items[1].dueToday).toBe(false)
     })
 
+    it('fills a missing topic and id from the flag, keeping the question\'s own', () => {
+      const flags = [
+        makeFlaggedQuestion('auto', { question: { stem: 'S' }, questionId: 'bank-1' }),
+        makeFlaggedQuestion('manual', { question: { id: 'q-9', topic: 'Cardio' } }),
+      ]
+
+      const byFlag = new Map(spacedRepetitionService.getDueItems(flags).map((i) => [i.flagId, i.question]))
+
+      expect(byFlag.get('auto')).toMatchObject({ stem: 'S', topic: 'Pharmacology', id: 'bank-1' })
+      expect(byFlag.get('manual')).toMatchObject({ topic: 'Cardio', id: 'q-9' })
+    })
+
     it('sorts due items by oldest nextReviewDate first', () => {
       const flags = [makeFlaggedQuestion('x'), makeFlaggedQuestion('y')]
 

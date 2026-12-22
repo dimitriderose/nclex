@@ -1,6 +1,8 @@
 package com.nclex.admin
 
 import com.nclex.audit.AuditLogger
+import com.nclex.model.QuestionReport
+import com.nclex.model.ReportStatus
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
@@ -197,6 +199,38 @@ data class ReportUpdateRequest(
     @field:Size(max = 1000, message = "reviewNotes must be at most 1000 characters")
     val reviewNotes: String? = null
 )
+
+data class AdminReportDto(
+    val id: UUID,
+    val userId: UUID,
+    val questionTopic: String,
+    val questionData: Map<String, Any>,
+    val reportReason: String,
+    val userNotes: String?,
+    val status: ReportStatus,
+    val reviewNotes: String?,
+    val reviewedAt: Instant?,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+    val matchingReports: Long
+) {
+    companion object {
+        fun from(report: QuestionReport, matchingReports: Long) = AdminReportDto(
+            id = report.id,
+            userId = report.userId,
+            questionTopic = report.questionTopic,
+            questionData = report.questionData,
+            reportReason = report.reportReason,
+            userNotes = report.userNotes,
+            status = report.status,
+            reviewNotes = report.reviewNotes,
+            reviewedAt = report.reviewedAt,
+            createdAt = report.createdAt,
+            updatedAt = report.updatedAt,
+            matchingReports = matchingReports
+        )
+    }
+}
 
 data class ContentCacheStatusDto(
     val source: String,

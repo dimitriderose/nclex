@@ -272,10 +272,16 @@ export const spacedRepetitionService = {
       const sm2 = this.resolveSM2Data(flag);
       const isDue = isDueNow(sm2);
 
+      const question = flag.question as unknown as GeneratedQuestion;
+
       items.push({
         flagId: flag.id,
-        // Auto-created flags (wrong answers) keep the topic on the flag, not in `question`.
-        question: { ...(flag.question as unknown as GeneratedQuestion), topic: (flag.question.topic as string) || flag.topic },
+        // Auto-created flags keep the topic and bank id on the flag, not in the stored question.
+        question: {
+          ...question,
+          topic: question.topic || flag.topic,
+          ...(!question.id && flag.questionId ? { id: flag.questionId } : {}),
+        },
         sm2,
         dueToday: isDue,
       });
