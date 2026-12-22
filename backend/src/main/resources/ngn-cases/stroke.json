@@ -135,11 +135,11 @@
       "prompt": "The team is considering IV thrombolytic (clot-dissolving) therapy. Classify each item as it stands at 0920.",
       "data": {
         "rows": [
-          "Blood pressure 196/112 mm Hg",
-          "Head CT not yet done",
           "Last known well 1 hour 20 minutes ago",
+          "Blood pressure 196/112 mm Hg",
           "Glucose 118 mg/dL",
           "Platelets 232,000/mm3",
+          "Head CT not yet done",
           "INR 1.0"
         ],
         "columns": [
@@ -147,11 +147,11 @@
           "Does not stand in the way"
         ],
         "correctSelections": {
-          "Blood pressure 196/112 mm Hg": "Must be resolved before the drug can be given",
-          "Head CT not yet done": "Must be resolved before the drug can be given",
           "Last known well 1 hour 20 minutes ago": "Does not stand in the way",
+          "Blood pressure 196/112 mm Hg": "Must be resolved before the drug can be given",
           "Glucose 118 mg/dL": "Does not stand in the way",
           "Platelets 232,000/mm3": "Does not stand in the way",
+          "Head CT not yet done": "Must be resolved before the drug can be given",
           "INR 1.0": "Does not stand in the way"
         }
       },
@@ -169,9 +169,9 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "an acute stroke",
               "low blood glucose",
               "a migraine",
+              "an acute stroke",
               "Bell palsy"
             ],
             "correct": "an acute stroke"
@@ -187,10 +187,10 @@
           },
           "BLANK3": {
             "options": [
-              "bleeding in the brain",
               "narrowing of a neck artery",
               "a seizure disorder",
-              "dementia"
+              "dementia",
+              "bleeding in the brain"
             ],
             "correct": "bleeding in the brain"
           }
@@ -208,11 +208,11 @@
       "data": {
         "rows": [
           "Record 0800 as the time last known well",
+          "Give the missed lisinopril tablet by mouth",
           "Place IV access",
+          "Lower the BP to below 120/80 mm Hg",
           "Give a prescribed IV antihypertensive and recheck the BP",
           "Keep the client NPO until a swallow screen is passed",
-          "Give the missed lisinopril tablet by mouth",
-          "Lower the BP to below 120/80 mm Hg",
           "Start a heparin infusion"
         ],
         "columns": [
@@ -221,11 +221,11 @@
         ],
         "correctSelections": {
           "Record 0800 as the time last known well": "Include",
+          "Give the missed lisinopril tablet by mouth": "Do not include",
           "Place IV access": "Include",
+          "Lower the BP to below 120/80 mm Hg": "Do not include",
           "Give a prescribed IV antihypertensive and recheck the BP": "Include",
           "Keep the client NPO until a swallow screen is passed": "Include",
-          "Give the missed lisinopril tablet by mouth": "Do not include",
-          "Lower the BP to below 120/80 mm Hg": "Do not include",
           "Start a heparin infusion": "Do not include"
         }
       },
@@ -241,11 +241,11 @@
       "data": {
         "rows": [
           "Check BP and neurological status every 15 minutes",
-          "Report a BP above 180/105 mm Hg",
-          "Watch IV sites, gums and urine for bleeding",
           "Give aspirin now to prevent another clot",
           "Insert a nasogastric tube for oral medicines",
-          "Insert a urinary catheter for routine output measurement"
+          "Report a BP above 180/105 mm Hg",
+          "Insert a urinary catheter for routine output measurement",
+          "Watch IV sites, gums and urine for bleeding"
         ],
         "columns": [
           "Do",
@@ -253,11 +253,11 @@
         ],
         "correctSelections": {
           "Check BP and neurological status every 15 minutes": "Do",
-          "Report a BP above 180/105 mm Hg": "Do",
-          "Watch IV sites, gums and urine for bleeding": "Do",
           "Give aspirin now to prevent another clot": "Avoid",
           "Insert a nasogastric tube for oral medicines": "Avoid",
-          "Insert a urinary catheter for routine output measurement": "Avoid"
+          "Report a BP above 180/105 mm Hg": "Do",
+          "Insert a urinary catheter for routine output measurement": "Avoid",
+          "Watch IV sites, gums and urine for bleeding": "Do"
         }
       },
       "correctAnswer": null,
@@ -310,8 +310,8 @@
         ],
         "question": "How should the nurse interpret and respond to the 1050 findings?",
         "options": [
-          "Possible bleeding in the brain: call the stroke team now and prepare for an emergency head CT",
           "Expected fatigue after treatment: let the client rest and recheck at the next scheduled time",
+          "Possible bleeding in the brain: call the stroke team now and prepare for an emergency head CT",
           "Medicine-related nausea: give a prescribed antiemetic and reassess in 1 hour",
           "Expected recovery: continue the current monitoring schedule"
         ],

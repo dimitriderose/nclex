@@ -86,11 +86,11 @@
       "data": {
         "rows": [
           "Fifth birth",
+          "Intact perineum",
           "Newborn weighing 4,300 g",
           "19-hour labor augmented with oxytocin",
-          "Distended bladder",
-          "Intact perineum",
-          "Breastfeeding soon after birth"
+          "Breastfeeding soon after birth",
+          "Distended bladder"
         ],
         "columns": [
           "Increases risk",
@@ -98,11 +98,11 @@
         ],
         "correctSelections": {
           "Fifth birth": "Increases risk",
+          "Intact perineum": "Does not increase risk",
           "Newborn weighing 4,300 g": "Increases risk",
           "19-hour labor augmented with oxytocin": "Increases risk",
-          "Distended bladder": "Increases risk",
-          "Intact perineum": "Does not increase risk",
-          "Breastfeeding soon after birth": "Does not increase risk"
+          "Breastfeeding soon after birth": "Does not increase risk",
+          "Distended bladder": "Increases risk"
         }
       },
       "correctAnswer": null,
@@ -119,9 +119,9 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "postpartum hemorrhage",
               "postpartum preeclampsia",
               "endometritis",
+              "postpartum hemorrhage",
               "urinary tract infection"
             ],
             "correct": "postpartum hemorrhage"
@@ -149,13 +149,13 @@
       "data": {
         "rows": [
           "Massage the uterine fundus",
+          "Walk the client to the bathroom to void",
           "Empty the bladder with a urinary catheter",
           "Increase the oxytocin infusion as the protocol directs",
-          "Weigh pads and linens to measure blood loss",
-          "Obtain blood for a complete blood count and crossmatch",
-          "Walk the client to the bathroom to void",
           "Raise the head of the bed to high Fowler position",
-          "Recheck the fundus and pad at the next routine check in 1 hour"
+          "Weigh pads and linens to measure blood loss",
+          "Recheck the fundus and pad at the next routine check in 1 hour",
+          "Obtain blood for a complete blood count and crossmatch"
         ],
         "columns": [
           "Indicated",
@@ -163,13 +163,13 @@
         ],
         "correctSelections": {
           "Massage the uterine fundus": "Indicated",
+          "Walk the client to the bathroom to void": "Not indicated",
           "Empty the bladder with a urinary catheter": "Indicated",
           "Increase the oxytocin infusion as the protocol directs": "Indicated",
-          "Weigh pads and linens to measure blood loss": "Indicated",
-          "Obtain blood for a complete blood count and crossmatch": "Indicated",
-          "Walk the client to the bathroom to void": "Not indicated",
           "Raise the head of the bed to high Fowler position": "Not indicated",
-          "Recheck the fundus and pad at the next routine check in 1 hour": "Not indicated"
+          "Weigh pads and linens to measure blood loss": "Indicated",
+          "Recheck the fundus and pad at the next routine check in 1 hour": "Not indicated",
+          "Obtain blood for a complete blood count and crossmatch": "Indicated"
         }
       },
       "correctAnswer": null,
@@ -186,17 +186,17 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "supports the lower uterine segment just above the symphysis pubis",
               "presses down on the abdomen above the fundus",
+              "supports the lower uterine segment just above the symphysis pubis",
               "holds the perineal pad firmly against the perineum"
             ],
             "correct": "supports the lower uterine segment just above the symphysis pubis"
           },
           "BLANK2": {
             "options": [
-              "methylergonovine",
               "misoprostol",
-              "tranexamic acid"
+              "tranexamic acid",
+              "methylergonovine"
             ],
             "correct": "methylergonovine"
           },
@@ -254,10 +254,10 @@
         ],
         "question": "Which is the best evaluation of these findings at 1545?",
         "options": [
-          "The bleeding is responding to treatment; continue frequent monitoring",
           "The uterine atony is unchanged; the treatment has not worked",
           "The findings suggest a new laceration that needs repair",
-          "The client is recovered; return to checks every 8 hours"
+          "The client is recovered; return to checks every 8 hours",
+          "The bleeding is responding to treatment; continue frequent monitoring"
         ],
         "correct": "The bleeding is responding to treatment; continue frequent monitoring"
       },

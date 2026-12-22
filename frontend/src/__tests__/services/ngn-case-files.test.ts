@@ -58,6 +58,24 @@ describe('built-in NGN case files', () => {
   })
 
   describe.each(cases)('$name', ({ file }) => {
+    it('does not give answers away by their position', () => {
+      const optionIndexes: number[] = []
+      for (const question of file.questions) {
+        const parsed = parseNGNQuestion(question)!
+        if (parsed.kind === 'cloze') {
+          optionIndexes.push(...parsed.blanks.map((b) => b.options.indexOf(b.correct)))
+        }
+        if (parsed.kind === 'trend') optionIndexes.push(parsed.options.indexOf(parsed.correct))
+        if (parsed.kind === 'matrix' && parsed.rows.length >= 4) {
+          const answers = parsed.rows.map((row) => parsed.correct[row]?.join() ?? '')
+          const runs = answers.filter((answer, i) => answer !== answers[i - 1]).length
+          // Grouped rows make exactly one run per distinct answer
+          expect(runs, `${question.id} rows are grouped by answer`).toBeGreaterThan(new Set(answers).size)
+        }
+      }
+      expect(new Set(optionIndexes).size).toBeGreaterThan(1)
+    })
+
     it.each(file.questions)('$id ($type) can be answered for full marks', (question) => {
       const parsed = parseNGNQuestion(question)
       expect(parsed).not.toBeNull()

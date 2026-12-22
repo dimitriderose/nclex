@@ -143,11 +143,11 @@
       "data": {
         "rows": [
           "Speaks only in single words",
-          "Uses accessory muscles to breathe",
-          "Heart rate above 120/min",
           "Chest becomes quiet, with barely audible breath sounds",
+          "Uses accessory muscles to breathe",
           "Becomes drowsy",
-          "Becomes confused"
+          "Becomes confused",
+          "Heart rate above 120/min"
         ],
         "columns": [
           "Severe exacerbation",
@@ -155,11 +155,11 @@
         ],
         "correctSelections": {
           "Speaks only in single words": "Severe exacerbation",
-          "Uses accessory muscles to breathe": "Severe exacerbation",
-          "Heart rate above 120/min": "Severe exacerbation",
           "Chest becomes quiet, with barely audible breath sounds": "Life-threatening",
+          "Uses accessory muscles to breathe": "Severe exacerbation",
           "Becomes drowsy": "Life-threatening",
-          "Becomes confused": "Life-threatening"
+          "Becomes confused": "Life-threatening",
+          "Heart rate above 120/min": "Severe exacerbation"
         }
       },
       "correctAnswer": null,
@@ -176,17 +176,17 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "impaired gas exchange",
               "excess fluid volume",
               "anxiety about the hospital",
-              "spread of infection"
+              "spread of infection",
+              "impaired gas exchange"
             ],
             "correct": "impaired gas exchange"
           },
           "BLANK2": {
             "options": [
-              "bronchospasm, airway swelling and mucus",
               "fluid filling the alveoli",
+              "bronchospasm, airway swelling and mucus",
               "swelling above the vocal cords"
             ],
             "correct": "bronchospasm, airway swelling and mucus"
@@ -213,12 +213,12 @@
       "data": {
         "rows": [
           "Albuterol by inhalation, repeated in the first hour",
+          "A sedative to calm the child",
           "Ipratropium by inhalation with the albuterol",
           "Supplemental oxygen titrated to the ordered saturation",
-          "A systemic corticosteroid",
-          "A sedative to calm the child",
           "Salmeterol inhaler for quick relief",
-          "A routine antibiotic"
+          "A routine antibiotic",
+          "A systemic corticosteroid"
         ],
         "columns": [
           "Anticipate",
@@ -226,12 +226,12 @@
         ],
         "correctSelections": {
           "Albuterol by inhalation, repeated in the first hour": "Anticipate",
+          "A sedative to calm the child": "Do not anticipate",
           "Ipratropium by inhalation with the albuterol": "Anticipate",
           "Supplemental oxygen titrated to the ordered saturation": "Anticipate",
-          "A systemic corticosteroid": "Anticipate",
-          "A sedative to calm the child": "Do not anticipate",
           "Salmeterol inhaler for quick relief": "Do not anticipate",
-          "A routine antibiotic": "Do not anticipate"
+          "A routine antibiotic": "Do not anticipate",
+          "A systemic corticosteroid": "Anticipate"
         }
       },
       "correctAnswer": null,
@@ -248,24 +248,24 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "sitting upright",
               "lying flat",
+              "sitting upright",
               "lying prone"
             ],
             "correct": "sitting upright"
           },
           "BLANK2": {
             "options": [
-              "albuterol",
               "prednisolone",
-              "fluticasone"
+              "fluticasone",
+              "albuterol"
             ],
             "correct": "albuterol"
           },
           "BLANK3": {
             "options": [
-              "now, along with the bronchodilators",
               "only if wheezing is still present in 4 hours",
+              "now, along with the bronchodilators",
               "at discharge, as a take-home medicine only"
             ],
             "correct": "now, along with the bronchodilators"
@@ -316,9 +316,9 @@
         ],
         "question": "How should the nurse interpret the findings at 1045?",
         "options": [
-          "The child is deteriorating; call for emergency help now",
           "The child is improving because the wheezing has stopped",
           "The child is improving because the respiratory rate is now normal",
+          "The child is deteriorating; call for emergency help now",
           "The child is tired after a poor night; let the child sleep and reassess in 1 hour"
         ],
         "correct": "The child is deteriorating; call for emergency help now"

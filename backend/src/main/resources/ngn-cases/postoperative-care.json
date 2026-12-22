@@ -42,7 +42,7 @@
       "id": "2",
       "label": "Vital Signs",
       "type": "vital_signs",
-      "content": "1400: BP 128/78 mm Hg, HR 82/min, RR 16/min, SpO2 96% on 2 L/min nasal cannula, temperature 98.2°F (36.8°C).\n1830: BP 114/70 mm Hg, HR 74/min, RR 10/min, SpO2 91% on 2 L/min nasal cannula, temperature 99.1°F (37.3°C).\nUrine output in the past hour: 45 mL."
+      "content": "1400: BP 128/78 mm Hg, HR 82/min, RR 16/min, SpO2 96% on 2 L/min nasal cannula, temperature 98.2°F (36.8°C).\n1830: BP 114/70 mm Hg, HR 74/min, RR 10/min, SpO2 91% on 2 L/min nasal cannula, temperature 99.1°F (37.3°C).\nUrine output in the past hour: 60 mL."
     },
     {
       "id": "3",
@@ -69,7 +69,7 @@
       "type": "highlight_text",
       "prompt": "Highlight the 1830 findings that require immediate follow-up.",
       "data": {
-        "text": "Client drifts off to sleep in the middle of a sentence. Snoring is heard between arousals. Respirations are 10/min and shallow. SpO2 is 91% on 2 L/min oxygen. Heart rate is 74/min and regular. BP is 114/70 mm Hg. Dressing is dry and intact. Abdomen is soft with hypoactive bowel sounds. Urine output was 45 mL in the past hour.",
+        "text": "Client drifts off to sleep in the middle of a sentence. Snoring is heard between arousals. Respirations are 10/min and shallow. SpO2 is 91% on 2 L/min oxygen. Heart rate is 74/min and regular. BP is 114/70 mm Hg. Dressing is dry and intact. Abdomen is soft with hypoactive bowel sounds. Urine output was 60 mL in the past hour.",
         "correctHighlights": [
           "Client drifts off to sleep in the middle of a sentence",
           "Snoring is heard between arousals",
@@ -90,11 +90,11 @@
         "rows": [
           "Obstructive sleep apnea without CPAP",
           "No opioid use before surgery",
+          "Seasonal allergic rhinitis",
           "Continuous morphine infusion with the PCA",
           "Lorazepam given at 1730",
-          "Spouse pressing the PCA button",
-          "Seasonal allergic rhinitis",
-          "Cefazolin given before incision"
+          "Cefazolin given before incision",
+          "Spouse pressing the PCA button"
         ],
         "columns": [
           "Raises risk",
@@ -103,11 +103,11 @@
         "correctSelections": {
           "Obstructive sleep apnea without CPAP": "Raises risk",
           "No opioid use before surgery": "Raises risk",
+          "Seasonal allergic rhinitis": "Does not meaningfully raise risk",
           "Continuous morphine infusion with the PCA": "Raises risk",
           "Lorazepam given at 1730": "Raises risk",
-          "Spouse pressing the PCA button": "Raises risk",
-          "Seasonal allergic rhinitis": "Does not meaningfully raise risk",
-          "Cefazolin given before incision": "Does not meaningfully raise risk"
+          "Cefazolin given before incision": "Does not meaningfully raise risk",
+          "Spouse pressing the PCA button": "Raises risk"
         }
       },
       "correctAnswer": null,
@@ -124,8 +124,8 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "respiratory depression",
               "hypovolemic shock",
+              "respiratory depression",
               "wound dehiscence",
               "paralytic ileus"
             ],
@@ -133,10 +133,10 @@
           },
           "BLANK2": {
             "options": [
-              "too much opioid and sedative effect",
               "internal bleeding",
               "surgical site infection",
-              "fluid overload"
+              "fluid overload",
+              "too much opioid and sedative effect"
             ],
             "correct": "too much opioid and sedative effect"
           },
@@ -164,11 +164,11 @@
         "rows": [
           "Stop the PCA infusion and demand dosing",
           "Stimulate the client and coach deep breaths",
+          "Let the client sleep and recheck in 4 hours",
           "Raise the head of the bed",
+          "Ask the spouse to keep pressing the button for comfort",
           "Call the rapid response team and have naloxone ready",
           "Stay with the client and monitor SpO2 and breathing continuously",
-          "Let the client sleep and recheck in 4 hours",
-          "Ask the spouse to keep pressing the button for comfort",
           "Give another dose of lorazepam for restlessness"
         ],
         "columns": [
@@ -178,11 +178,11 @@
         "correctSelections": {
           "Stop the PCA infusion and demand dosing": "Include",
           "Stimulate the client and coach deep breaths": "Include",
+          "Let the client sleep and recheck in 4 hours": "Do not include",
           "Raise the head of the bed": "Include",
+          "Ask the spouse to keep pressing the button for comfort": "Do not include",
           "Call the rapid response team and have naloxone ready": "Include",
           "Stay with the client and monitor SpO2 and breathing continuously": "Include",
-          "Let the client sleep and recheck in 4 hours": "Do not include",
-          "Ask the spouse to keep pressing the button for comfort": "Do not include",
           "Give another dose of lorazepam for restlessness": "Do not include"
         }
       },
@@ -200,9 +200,9 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "assist breathing with a bag-valve-mask and oxygen",
               "leave the nasal cannula at 2 L/min",
               "encourage use of the incentive spirometer",
+              "assist breathing with a bag-valve-mask and oxygen",
               "lay the client flat and observe"
             ],
             "correct": "assist breathing with a bag-valve-mask and oxygen"
@@ -218,9 +218,9 @@
           },
           "BLANK3": {
             "options": [
-              "adequate breathing without fully removing pain relief",
               "complete reversal of all opioid effects",
               "a pain score of 0/10",
+              "adequate breathing without fully removing pain relief",
               "keeping the client asleep and comfortable"
             ],
             "correct": "adequate breathing without fully removing pain relief"
@@ -268,8 +268,8 @@
         ],
         "question": "How should the nurse interpret and respond to the 1935 findings?",
         "options": [
-          "Naloxone is wearing off: rouse the client, support breathing, call the team back and give a repeat dose as directed",
           "The client is catching up on sleep: dim the lights and recheck in 1 hour",
+          "Naloxone is wearing off: rouse the client, support breathing, call the team back and give a repeat dose as directed",
           "Pain is well controlled: restart the PCA at the previous settings",
           "Naloxone has caused withdrawal: withhold further doses and recheck in 1 hour"
         ],

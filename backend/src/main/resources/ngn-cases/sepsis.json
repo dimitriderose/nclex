@@ -132,12 +132,12 @@
       "prompt": "For each finding, select what it mainly indicates.",
       "data": {
         "rows": [
-          "Positive urine nitrites and leukocyte esterase",
-          "Right flank tenderness",
           "Temperature 39.1 °C",
-          "WBC 18,400/µL",
+          "Positive urine nitrites and leukocyte esterase",
           "Lactate 4.1 mmol/L",
           "Capillary refill 4 seconds",
+          "Right flank tenderness",
+          "WBC 18,400/µL",
           "MAP 64 mm Hg"
         ],
         "columns": [
@@ -146,12 +146,12 @@
           "Poor tissue perfusion"
         ],
         "correctSelections": {
-          "Positive urine nitrites and leukocyte esterase": "Likely source of infection",
-          "Right flank tenderness": "Likely source of infection",
           "Temperature 39.1 °C": "Body-wide inflammatory response",
-          "WBC 18,400/µL": "Body-wide inflammatory response",
+          "Positive urine nitrites and leukocyte esterase": "Likely source of infection",
           "Lactate 4.1 mmol/L": "Poor tissue perfusion",
           "Capillary refill 4 seconds": "Poor tissue perfusion",
+          "Right flank tenderness": "Likely source of infection",
+          "WBC 18,400/µL": "Body-wide inflammatory response",
           "MAP 64 mm Hg": "Poor tissue perfusion"
         }
       },
@@ -169,17 +169,17 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "sepsis with poor tissue perfusion",
               "a bladder infection only",
               "dehydration without infection",
-              "inflammation without infection"
+              "inflammation without infection",
+              "sepsis with poor tissue perfusion"
             ],
             "correct": "sepsis with poor tissue perfusion"
           },
           "BLANK2": {
             "options": [
-              "restore perfusion and treat the infection",
               "relieve the flank pain",
+              "restore perfusion and treat the infection",
               "bring the temperature down",
               "bring the blood glucose to the fasting range"
             ],
@@ -199,12 +199,12 @@
       "data": {
         "rows": [
           "Draw blood cultures before the first antibiotic dose",
+          "Wait for the urine culture result before starting antibiotics",
           "Give the ordered broad-spectrum IV antibiotic within 1 hour",
           "Infuse the ordered 30 mL/kg (2,100 mL) of IV crystalloid",
+          "Give the scheduled dose of lisinopril",
           "Repeat the lactate level after the initial fluids",
-          "Measure urine output every hour",
-          "Wait for the urine culture result before starting antibiotics",
-          "Give the scheduled dose of lisinopril"
+          "Measure urine output every hour"
         ],
         "columns": [
           "Include",
@@ -212,12 +212,12 @@
         ],
         "correctSelections": {
           "Draw blood cultures before the first antibiotic dose": "Include",
+          "Wait for the urine culture result before starting antibiotics": "Do not include",
           "Give the ordered broad-spectrum IV antibiotic within 1 hour": "Include",
           "Infuse the ordered 30 mL/kg (2,100 mL) of IV crystalloid": "Include",
+          "Give the scheduled dose of lisinopril": "Do not include",
           "Repeat the lactate level after the initial fluids": "Include",
-          "Measure urine output every hour": "Include",
-          "Wait for the urine culture result before starting antibiotics": "Do not include",
-          "Give the scheduled dose of lisinopril": "Do not include"
+          "Measure urine output every hour": "Include"
         }
       },
       "correctAnswer": null,
@@ -264,9 +264,9 @@
         ],
         "question": "Select the best next action.",
         "options": [
-          "Notify the provider now and prepare to start norepinephrine as ordered",
           "Recheck the vital signs in 4 hours because the temperature is falling",
           "Slow any further IV fluid to a keep-open rate and continue routine monitoring",
+          "Notify the provider now and prepare to start norepinephrine as ordered",
           "Give the ordered acetaminophen and recheck the blood pressure in 1 hour"
         ],
         "correct": "Notify the provider now and prepare to start norepinephrine as ordered"

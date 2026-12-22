@@ -164,12 +164,12 @@
       "prompt": "For each finding, select the problem it most directly points to.",
       "data": {
         "rows": [
-          "WBC 15,200/µL with 84% neutrophils",
-          "Thick yellow sputum",
           "SpO2 88% on room air",
-          "Use of neck muscles to breathe",
+          "WBC 15,200/µL with 84% neutrophils",
           "Dry oral mucous membranes",
-          "Only sips of fluid since yesterday"
+          "Use of neck muscles to breathe",
+          "Only sips of fluid since yesterday",
+          "Thick yellow sputum"
         ],
         "columns": [
           "Infection",
@@ -177,12 +177,12 @@
           "Deficient fluid volume"
         ],
         "correctSelections": {
-          "WBC 15,200/µL with 84% neutrophils": "Infection",
-          "Thick yellow sputum": "Infection",
           "SpO2 88% on room air": "Impaired gas exchange",
-          "Use of neck muscles to breathe": "Impaired gas exchange",
+          "WBC 15,200/µL with 84% neutrophils": "Infection",
           "Dry oral mucous membranes": "Deficient fluid volume",
-          "Only sips of fluid since yesterday": "Deficient fluid volume"
+          "Use of neck muscles to breathe": "Impaired gas exchange",
+          "Only sips of fluid since yesterday": "Deficient fluid volume",
+          "Thick yellow sputum": "Infection"
         }
       },
       "correctAnswer": null,
@@ -199,17 +199,17 @@
         "blanks": {
           "BLANK1": {
             "options": [
-              "impaired gas exchange",
               "deficient fluid volume",
               "acute pain",
+              "impaired gas exchange",
               "impaired physical mobility"
             ],
             "correct": "impaired gas exchange"
           },
           "BLANK2": {
             "options": [
-              "SpO2 of 88% on room air",
               "temperature of 38.4 °C",
+              "SpO2 of 88% on room air",
               "dry oral mucous membranes",
               "chest pain rated 4/10"
             ],
@@ -229,11 +229,11 @@
       "data": {
         "rows": [
           "Raise the head of the bed to high Fowler's position",
+          "Hold the ordered antibiotic until the sputum culture result is final",
           "Apply oxygen per protocol to reach an SpO2 of 94% to 98%",
           "Collect the ordered sputum specimen before the first antibiotic dose, without delaying the dose",
-          "Hold the ordered antibiotic until the sputum culture result is final",
-          "Coach coughing, deep breathing and incentive spirometer use",
           "Keep the client lying flat to save energy",
+          "Coach coughing, deep breathing and incentive spirometer use",
           "Limit total fluids to 500 mL per day"
         ],
         "columns": [
@@ -242,11 +242,11 @@
         ],
         "correctSelections": {
           "Raise the head of the bed to high Fowler's position": "Indicated",
+          "Hold the ordered antibiotic until the sputum culture result is final": "Not indicated",
           "Apply oxygen per protocol to reach an SpO2 of 94% to 98%": "Indicated",
           "Collect the ordered sputum specimen before the first antibiotic dose, without delaying the dose": "Indicated",
-          "Hold the ordered antibiotic until the sputum culture result is final": "Not indicated",
-          "Coach coughing, deep breathing and incentive spirometer use": "Indicated",
           "Keep the client lying flat to save energy": "Not indicated",
+          "Coach coughing, deep breathing and incentive spirometer use": "Indicated",
           "Limit total fluids to 500 mL per day": "Not indicated"
         }
       },
@@ -261,25 +261,25 @@
       "prompt": "The provider orders oxygen by nasal cannula, ceftriaxone IV, azithromycin IV and 0.9% sodium chloride at 100 mL/hr. The sputum specimen has been collected. For each action the nurse should take, choose the condition it addresses and the finding to monitor.",
       "data": {
         "conditions": [
-          "Low blood oxygen level",
+          "Low blood glucose",
           "Bacterial lung infection",
-          "Deficient fluid volume",
           "Fluid volume overload",
-          "Low blood glucose"
+          "Low blood oxygen level",
+          "Deficient fluid volume"
         ],
         "actions": [
-          "Apply the ordered oxygen",
-          "Give the ordered IV antibiotics",
-          "Infuse the ordered IV fluid",
           "Start a 500 mL per day fluid restriction",
-          "Give oral glucose gel"
+          "Infuse the ordered IV fluid",
+          "Apply the ordered oxygen",
+          "Give oral glucose gel",
+          "Give the ordered IV antibiotics"
         ],
         "parameters": [
-          "SpO2 and work of breathing",
           "Temperature and WBC count",
-          "Urine output and moisture of mucous membranes",
           "Blood glucose level",
-          "Bowel movement pattern"
+          "Urine output and moisture of mucous membranes",
+          "Bowel movement pattern",
+          "SpO2 and work of breathing"
         ],
         "correctLinks": {
           "Apply the ordered oxygen": [
@@ -308,11 +308,11 @@
       "data": {
         "rows": [
           "SpO2 96% on 2 L/min oxygen (was 88% on room air)",
+          "Urine output averaging 20 mL/hr over the last 4 hours",
           "Respiratory rate 20/min",
           "Temperature 37.3 °C (99.1 °F)",
-          "Fully oriented to person, place and time",
-          "Urine output averaging 20 mL/hr over the last 4 hours",
-          "Breath sounds now absent at the right base with worse pain on breathing in"
+          "Breath sounds now absent at the right base with worse pain on breathing in",
+          "Fully oriented to person, place and time"
         ],
         "columns": [
           "Shows improvement",
@@ -320,11 +320,11 @@
         ],
         "correctSelections": {
           "SpO2 96% on 2 L/min oxygen (was 88% on room air)": "Shows improvement",
+          "Urine output averaging 20 mL/hr over the last 4 hours": "Concern to report",
           "Respiratory rate 20/min": "Shows improvement",
           "Temperature 37.3 °C (99.1 °F)": "Shows improvement",
-          "Fully oriented to person, place and time": "Shows improvement",
-          "Urine output averaging 20 mL/hr over the last 4 hours": "Concern to report",
-          "Breath sounds now absent at the right base with worse pain on breathing in": "Concern to report"
+          "Breath sounds now absent at the right base with worse pain on breathing in": "Concern to report",
+          "Fully oriented to person, place and time": "Shows improvement"
         }
       },
       "correctAnswer": null,
