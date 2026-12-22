@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 
 // Mock all child components
 vi.mock('../../components/ExamSimulation', () => ({
@@ -40,6 +41,16 @@ vi.mock('../../components/QuestionCard', () => ({
         timeTaken: 30,
       })}>
         SubmitWrongAnswer
+      </button>
+      <button onClick={() => onAnswer?.({
+        questionId: question.id,
+        topic: 'Management of Care',
+        correct: true,
+        ncjmmStep: 'recognize_cues',
+        score: 1,
+        timeTaken: 30,
+      })}>
+        SubmitPlannedAnswer
       </button>
     </div>
   ),
@@ -324,6 +335,64 @@ describe('PracticePage', () => {
         topic: 'Test Topic',
         correct: true,
       }))
+    })
+  })
+
+  // ---- Started from the study plan ----
+  describe('planned practice', () => {
+    const planned = { topic: 'Management of Care', count: 2 }
+
+    beforeEach(async () => {
+      const { questionService } = await import('../../services/question-service')
+      const { api } = await import('../../services/api')
+      vi.mocked(questionService.generate).mockImplementation(async () => makeQuestion())
+      vi.mocked(api.appendHistory).mockReset().mockResolvedValue(undefined as any)
+    })
+
+    it('preselects the planned topic and counts its answers up to the target', async () => {
+      render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
+
+      expect(screen.getAllByRole('combobox')[0]).toHaveValue('Management of Care')
+      expect(screen.getByText('Study plan: 0 of 2 Management of Care questions')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute('href', '/plan')
+
+      fireEvent.click(screen.getByText('New Question'))
+      await screen.findByText('QuestionCard')
+      fireEvent.click(screen.getByText('SubmitAnswer')) // a different topic
+      fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
+      expect(await screen.findByText('Study plan: 1 of 2 Management of Care questions')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
+      expect(await screen.findByText('Done: 2 Management of Care questions answered.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'See your updated plan' })).toBeInTheDocument()
+    })
+
+    it('counts an answer only once it is saved', async () => {
+      const { api } = await import('../../services/api')
+      let save: (value: any) => void = () => {}
+      vi.mocked(api.appendHistory).mockReturnValue(new Promise((resolve) => { save = resolve }))
+      render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
+
+      fireEvent.click(screen.getByText('New Question'))
+      await screen.findByText('QuestionCard')
+      fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
+      expect(screen.getByText('1 answered this session')).toBeInTheDocument()
+      expect(screen.getByText(/0 of 2/)).toBeInTheDocument()
+
+      save(undefined)
+      expect(await screen.findByText(/1 of 2/)).toBeInTheDocument()
+    })
+
+    it('hides the plan progress when the student switches topic', () => {
+      render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
+      fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'Psychosocial Integrity' } })
+      expect(screen.queryByText(/Study plan:/)).not.toBeInTheDocument()
+    })
+
+    it('ignores a topic it does not know', () => {
+      render(<MemoryRouter><PracticePage planned={{ topic: 'Nope', count: 5 }} /></MemoryRouter>)
+      expect(screen.getAllByRole('combobox')[0]).toHaveValue('Pharmacological Therapies')
+      expect(screen.queryByText(/Study plan:/)).not.toBeInTheDocument()
     })
   })
 

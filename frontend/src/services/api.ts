@@ -10,6 +10,8 @@ import type {
   BookmarkSyncItem,
   HighlightDTO,
   HighlightSyncItem,
+  StudyPlan,
+  StudyPreferences,
 } from '../types'
 
 const BASE_URL = '/api'
@@ -74,6 +76,11 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
   return response
 }
 
+// The server needs the student's zone to know which day "today" is.
+function timeZoneQuery(): string {
+  return `timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`
+}
+
 export const api = {
   // Auth
   async register(email: string, password: string): Promise<AuthResponse> {
@@ -128,6 +135,20 @@ export const api = {
     const res = await authedFetch('/stats/history', {
       method: 'PATCH',
       body: JSON.stringify(entry),
+    })
+    return res.json()
+  },
+
+  // Study plan
+  async getStudyPlan(): Promise<StudyPlan> {
+    const res = await authedFetch(`/study-plan?${timeZoneQuery()}`)
+    return res.json()
+  },
+
+  async updateStudyPreferences(preferences: StudyPreferences): Promise<StudyPlan> {
+    const res = await authedFetch(`/study-plan/preferences?${timeZoneQuery()}`, {
+      method: 'PUT',
+      body: JSON.stringify(preferences),
     })
     return res.json()
   },

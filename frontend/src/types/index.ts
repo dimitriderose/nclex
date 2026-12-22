@@ -32,6 +32,46 @@ export interface HistoryEntry {
   [key: string]: unknown
 }
 
+// Study plan
+export type StudyPlanLevel = 'PRIORITY' | 'EXPLORE' | 'REINFORCE' | 'REVIEW'
+
+export interface StudyPlanAccuracy {
+  name: string
+  correct: number
+  answered: number
+  percent: number
+}
+
+export interface StudyPlanItem {
+  topic: string
+  level: StudyPlanLevel
+  questionCount: number
+  estimatedMinutes: number
+  correct: number
+  answered: number
+  // Null until the student has answered enough questions in the topic.
+  accuracyPercent: number | null
+  focusAreas: StudyPlanAccuracy[]
+}
+
+export interface StudyPlan {
+  examDate: string | null
+  examStatus: 'NOT_SET' | 'UPCOMING' | 'TODAY' | 'PAST'
+  daysToExam: number | null
+  dailyStudyMinutes: number
+  dailyQuestionGoal: number
+  answeredToday: number
+  enoughHistory: boolean
+  estimatedMinutes: number
+  weakestStep: StudyPlanAccuracy | null
+  items: StudyPlanItem[]
+}
+
+export interface StudyPreferences {
+  examDate: string | null
+  dailyStudyMinutes: number
+}
+
 // Flagged questions
 export type FlagCategory = 'REVIEW' | 'WRONG' | 'BOOKMARK' | 'HARD'
 

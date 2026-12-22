@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { api } from './services/api'
 import { contentSetup } from './services/content-setup'
@@ -7,6 +7,7 @@ import type { AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { PracticePage } from './pages/PracticePage'
+import { StudyPlanPage } from './pages/StudyPlanPage'
 import { NGNCasePage } from './pages/NGNCasePage'
 import { ReviewPage } from './pages/ReviewPage'
 import { ProgressPage } from './pages/ProgressPage'
@@ -101,6 +102,7 @@ function AuthenticatedApp({
 
   const navItems = [
     { path: '/', label: 'Practice' },
+    { path: '/plan', label: 'Study Plan' },
     { path: '/ngn', label: 'NGN Cases' },
     { path: '/review', label: 'Review' },
     { path: '/progress', label: 'Progress' },
@@ -150,7 +152,8 @@ function AuthenticatedApp({
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<PracticePage />} />
+          <Route path="/" element={<PracticeRoute />} />
+          <Route path="/plan" element={<StudyPlanPage />} />
           <Route path="/ngn" element={<NGNCasePage />} />
           <Route path="/review" element={<ReviewPage />} />
           <Route path="/progress" element={<ProgressPage />} />
@@ -162,6 +165,15 @@ function AuthenticatedApp({
       </main>
     </>
   )
+}
+
+// The study plan opens practice as /?topic=...&count=...
+function PracticeRoute() {
+  const [params] = useSearchParams()
+  const topic = params.get('topic')
+  const count = Number(params.get('count'))
+  const planned = topic && count > 0 ? { topic, count } : undefined
+  return <PracticePage key={params.toString()} planned={planned} />
 }
 
 function LoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {

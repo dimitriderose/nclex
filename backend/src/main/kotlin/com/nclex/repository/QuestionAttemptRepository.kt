@@ -1,9 +1,33 @@
 package com.nclex.repository
 
 import com.nclex.model.QuestionAttempt
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import java.time.Instant
 import java.util.UUID
+
+/** One attempt joined to the bank question it was made on. */
+interface AttemptedQuestion {
+    val topic: String
+    val ncjmmStep: String?
+    val stem: String
+    val correct: Boolean
+    val source: String
+    val attemptedAt: Instant
+}
 
 interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
     fun findByUserIdAndQuestionId(userId: UUID, questionId: UUID): List<QuestionAttempt>
+
+    @Query(
+        """
+        SELECT q.topic AS topic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
+               a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
+        FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
+        WHERE a.userId = :userId
+        ORDER BY a.attemptedAt DESC
+        """
+    )
+    fun findRecentWithQuestion(userId: UUID, pageable: Pageable): List<AttemptedQuestion>
 }

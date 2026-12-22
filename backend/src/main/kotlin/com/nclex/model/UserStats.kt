@@ -4,6 +4,7 @@ import jakarta.persistence.*
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Entity
@@ -33,6 +34,12 @@ data class UserStats(
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "ncjmm_scores", nullable = false, columnDefinition = "jsonb")
     var ncjmmScores: Map<String, Any> = emptyMap(),
+
+    @Column(name = "exam_date")
+    var examDate: LocalDate? = null,
+
+    @Column(name = "daily_study_minutes", nullable = false)
+    var dailyStudyMinutes: Int = 30,
 
     @Column(name = "last_active_at")
     var lastActiveAt: Instant? = null,
