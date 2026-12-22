@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { endSession } from '../../services/session'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
 import { api, ApiError } from '../../services/api'
@@ -51,6 +52,43 @@ describe('api service', () => {
 
       await expect(api.getStats()).rejects.toMatchObject({ status: 401, message: 'Authentication required' })
       expect(window.location.href).toBe(href)
+    })
+  })
+
+  // ── Retries ───────────────────────────────────────────────────
+
+  describe('retries after the login has changed', () => {
+    const changes: [string, () => unknown][] = [
+      ['a sign-in', () => api.login('other@example.com', 'password123')],
+      ['the end of the session', async () => endSession()],
+    ]
+
+    it.each(changes)('stops after a 5xx that follows %s', async (_name, change) => {
+      let calls = 0
+      server.use(
+        http.get('/api/stats', async () => {
+          calls++
+          await change()
+          return HttpResponse.json({ message: 'Busy' }, { status: 502 })
+        })
+      )
+
+      await expect(api.getStats()).rejects.toMatchObject({ status: 502, message: 'Busy' })
+      expect(calls).toBe(1)
+    })
+
+    it.each(changes)('stops after a network error that follows %s', async (_name, change) => {
+      let calls = 0
+      server.use(
+        http.get('/api/stats', async () => {
+          calls++
+          await change()
+          return HttpResponse.error()
+        })
+      )
+
+      await expect(api.getStats()).rejects.toBeInstanceOf(TypeError)
+      expect(calls).toBe(1)
     })
   })
 
@@ -292,35 +330,11 @@ describe('api service', () => {
 
   // ── Annotation sync ──────────────────────────────────────────────
 
-  describe('getBookmarks', () => {
-    it('calls GET /api/annotations/bookmarks', async () => {
-      const result = await api.getBookmarks()
-      expect(Array.isArray(result)).toBe(true)
-    })
-
-    it('calls GET /api/annotations/bookmarks with contentKey', async () => {
-      const result = await api.getBookmarks('my-book')
-      expect(Array.isArray(result)).toBe(true)
-    })
-  })
-
   describe('syncBookmarks', () => {
     it('calls POST /api/annotations/bookmarks/sync', async () => {
       const result = await api.syncBookmarks([{ clientId: 'b1', contentKey: 'book1', page: 1, label: '', action: 'upsert' }])
       expect(result).toHaveProperty('bookmarks')
       expect(result).toHaveProperty('serverTime')
-    })
-  })
-
-  describe('getHighlights', () => {
-    it('calls GET /api/annotations/highlights', async () => {
-      const result = await api.getHighlights()
-      expect(Array.isArray(result)).toBe(true)
-    })
-
-    it('calls GET /api/annotations/highlights with contentKey', async () => {
-      const result = await api.getHighlights('my-book')
-      expect(Array.isArray(result)).toBe(true)
     })
   })
 
@@ -333,6 +347,26 @@ describe('api service', () => {
       }])
       expect(result).toHaveProperty('highlights')
       expect(result).toHaveProperty('serverTime')
+    })
+  })
+
+  describe.each([
+    ['bookmarks', (signal: AbortSignal) => api.syncBookmarks([], signal)],
+    ['highlights', (signal: AbortSignal) => api.syncHighlights([], signal)],
+  ])('a %s sync that is aborted', (type, sync) => {
+    it('is not retried', async () => {
+      const controller = new AbortController()
+      let calls = 0
+      server.use(
+        http.post(`/api/annotations/${type}/sync`, () => {
+          calls++
+          controller.abort()
+          return new Promise<never>(() => {})
+        })
+      )
+
+      await expect(sync(controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(calls).toBe(1)
     })
   })
 

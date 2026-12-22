@@ -16,6 +16,7 @@ import { examApi } from '../../services/exam-api'
 import { questionService } from '../../services/question-service'
 import { syncQueue } from '../../services/sync-queue'
 import { annotationSync } from '../../services/annotation-sync'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 // A login that has expired until it is refreshed.
 let expired: boolean
@@ -519,7 +520,7 @@ describe('getMe', () => {
   it('reports signed out, without the session-ended notice, when the login is over', async () => {
     refreshStatus = 401
 
-    await expect(api.getMe()).resolves.toMatchObject({ authenticated: false })
+    await expect(api.getMe()).resolves.toMatchObject({ authenticated: false, renewable: false })
     expect(ended).not.toHaveBeenCalled()
   })
 
@@ -657,6 +658,8 @@ describe('queued changes across an expired login', () => {
   const retries = (key: string) => JSON.parse(localStorage.getItem(key) ?? '[]').map((e: { retries: number }) => e.retries)
 
   beforeEach(() => {
+    setStudyDataUser('u1')
+    vi.spyOn(api, 'getMe').mockResolvedValue({ authenticated: true, userId: 'u1' })
     syncQueue.enqueue('stats_update', { streak: 1 })
     annotationSync.enqueueBookmark('upsert', bookmark)
     annotationSync.enqueueHighlight('upsert', highlight)
@@ -671,8 +674,8 @@ describe('queued changes across an expired login', () => {
     await annotationSync.pushChanges()
 
     expect(syncQueue.getQueue()).toEqual([])
-    expect(retries('nclex:bookmark_queue')).toEqual([])
-    expect(retries('nclex:highlight_queue')).toEqual([])
+    expect(retries('nclex:bookmark_queue:user:u1')).toEqual([])
+    expect(retries('nclex:highlight_queue:user:u1')).toEqual([])
   })
 
   it.each([
@@ -690,8 +693,8 @@ describe('queued changes across an expired login', () => {
     await annotationSync.pushChanges()
 
     expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
-    expect(retries('nclex:bookmark_queue')).toEqual([0])
-    expect(retries('nclex:highlight_queue')).toEqual([0])
+    expect(retries('nclex:bookmark_queue:user:u1')).toEqual([0])
+    expect(retries('nclex:highlight_queue:user:u1')).toEqual([0])
   })
 
   it('keep their retries while offline', async () => {
@@ -706,7 +709,7 @@ describe('queued changes across an expired login', () => {
 
     await annotationSync.pushChanges()
 
-    expect(retries('nclex:bookmark_queue')).toEqual([0])
-    expect(retries('nclex:highlight_queue')).toEqual([0])
+    expect(retries('nclex:bookmark_queue:user:u1')).toEqual([0])
+    expect(retries('nclex:highlight_queue:user:u1')).toEqual([0])
   })
 })

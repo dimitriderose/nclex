@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 // Mock sync-queue
 const mockFlush = vi.fn().mockResolvedValue({ success: 0, failed: 0 })
@@ -175,6 +176,20 @@ describe('useOnlineStatus', () => {
     const { unmount } = renderHook(() => useOnlineStatus())
     unmount()
     expect(clearIntervalSpy).toHaveBeenCalled()
+  })
+
+  it("recounts and forgets the last sync when the student changes", async () => {
+    mockFlush.mockResolvedValue({ success: 1, failed: 0 })
+    mockGetQueueLength.mockReturnValue(3)
+    const { result } = renderHook(() => useOnlineStatus())
+    await act(() => result.current.triggerSync())
+
+    mockGetQueueLength.mockReturnValue(0)
+    act(() => setStudyDataUser('u2'))
+
+    expect(result.current.queueLength).toBe(0)
+    expect(result.current.lastSyncAt).toBeNull()
+    act(() => setStudyDataUser(null))
   })
 
   describe('session-end offline-bank regeneration trigger', () => {
