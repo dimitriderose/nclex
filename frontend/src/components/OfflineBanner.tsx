@@ -12,7 +12,7 @@ export function OfflineBanner() {
       <div className="banner-content">
         {!isOnline && (
           <>
-            <span className="banner-icon">\u26A0\uFE0F</span>
+            <span className="banner-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
             <span className="banner-text">
               You're offline. Questions from your offline bank ({offlineBankSize} available) will be used.
             </span>
@@ -21,7 +21,7 @@ export function OfflineBanner() {
 
         {isOnline && queueLength > 0 && (
           <>
-            <span className="banner-icon">\uD83D\uDD04</span>
+            <span className="banner-icon" aria-hidden="true">{'\uD83D\uDD04'}</span>
             <span className="banner-text">
               {queueLength} pending sync {queueLength === 1 ? 'item' : 'items'}
             </span>

@@ -80,6 +80,18 @@ describe('OfflineBanner', () => {
     expect(screen.queryByText(/last synced/i)).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['offline', false, 0, '\u26A0\uFE0F'],
+    ['syncing', true, 1, '\uD83D\uDD04'],
+  ])('renders the %s icon as a hidden emoji', (_state, online, queued, icon) => {
+    mockHookReturn.isOnline = online
+    mockHookReturn.queueLength = queued
+    const { container } = render(<OfflineBanner />)
+    const el = container.querySelector('.banner-icon')
+    expect(el?.textContent).toBe(icon)
+    expect(el).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('applies offline CSS class when offline', () => {
     mockHookReturn.isOnline = false
     const { container } = render(<OfflineBanner />)
