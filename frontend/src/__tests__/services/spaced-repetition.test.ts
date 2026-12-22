@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { calculateSM2, createInitialSM2, spacedRepetitionService } from '../../services/spaced-repetition'
 import type { SM2Data } from '../../types/content'
 import type { FlaggedQuestion } from '../../types'
@@ -9,11 +9,13 @@ import type { FlaggedQuestion } from '../../types'
 // service's perspective, so a resolved stub is enough to verify the localStorage contract.
 vi.mock('../../services/api', () => ({
   api: {
+    getMe: vi.fn(),
     updateFlagReview: vi.fn().mockResolvedValue({}),
   },
 }))
 
 import { api } from '../../services/api'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data'
 const RECONCILED_KEY = 'nclex:sm2_reconciled'
@@ -703,5 +705,50 @@ describe('flashcards', () => {
     ])
 
     expect([bare.question.topic, own.question.topic].sort()).toEqual(['Cardiac', 'Pharmacology'])
+  })
+})
+
+describe('spaced repetition with several students', () => {
+  const sm2 = { ...createInitialSM2(), repetitions: 3 }
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(api.updateFlagReview).mockClear()
+    setStudyDataUser('u1')
+    spacedRepetitionService.saveSM2Data('a', sm2)
+  })
+
+  afterEach(() => setStudyDataUser(null))
+
+  it('keeps their progress apart', () => {
+    setStudyDataUser('u2')
+    expect(spacedRepetitionService.getAllSM2Data()).toEqual({})
+
+    setStudyDataUser('u1')
+    expect(spacedRepetitionService.getSM2Data('a')).toEqual(sm2)
+  })
+
+  it('does not push progress when another tab has signed in as someone else', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ authenticated: true, userId: 'u2' })
+
+    await spacedRepetitionService.reconcileWithBackend([makeFlaggedQuestion('a')])
+
+    expect(api.updateFlagReview).not.toHaveBeenCalled()
+    expect(localStorage.getItem('nclex:sm2_reconciled:user:u1')).toBeNull()
+  })
+
+  it('stops reconciling when the student changes', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ authenticated: true, userId: 'u1' })
+    spacedRepetitionService.saveSM2Data('b', sm2)
+    vi.mocked(api.updateFlagReview).mockImplementationOnce(async () => {
+      setStudyDataUser('u2')
+      return {} as never
+    })
+
+    await spacedRepetitionService.reconcileWithBackend([makeFlaggedQuestion('a'), makeFlaggedQuestion('b')])
+
+    expect(api.updateFlagReview).toHaveBeenCalledTimes(1)
+    expect(spacedRepetitionService.getAllSM2Data()).toEqual({})
+    expect(Object.keys(localStorage).filter((k) => k.endsWith(':u2'))).toEqual([])
   })
 })

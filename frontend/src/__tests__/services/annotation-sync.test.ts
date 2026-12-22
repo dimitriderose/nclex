@@ -6,8 +6,11 @@ const mockGetBookmarks = vi.fn().mockResolvedValue([])
 const mockGetHighlights = vi.fn().mockResolvedValue([])
 const mockGetAnnotationChanges = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [], serverTime: new Date().toISOString() })
 
+const mockGetMe = vi.fn()
+
 vi.mock('../../services/api', () => ({
   api: {
+    getMe: (...args: unknown[]) => mockGetMe(...args),
     syncBookmarks: (...args: unknown[]) => mockSyncBookmarks(...args),
     syncHighlights: (...args: unknown[]) => mockSyncHighlights(...args),
     getBookmarks: (...args: unknown[]) => mockGetBookmarks(...args),
@@ -21,17 +24,20 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 
 import { annotationSync } from '../../services/annotation-sync'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 describe('annotationSync', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.clearAllMocks()
+    mockGetMe.mockResolvedValue({ authenticated: true, userId: 'u1' })
+    setStudyDataUser('u1')
   })
 
   describe('enqueueBookmark', () => {
     it('writes to localStorage queue', () => {
       annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 5 })
-      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].clientId).toBe('b1')
       expect(queue[0].action).toBe('upsert')
@@ -40,7 +46,7 @@ describe('annotationSync', () => {
     it('coalesces duplicate clientId', () => {
       annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 5 })
       annotationSync.enqueueBookmark('delete', { clientId: 'b1', contentKey: 'book1', page: 5 })
-      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].action).toBe('delete')
     })
@@ -49,7 +55,7 @@ describe('annotationSync', () => {
   describe('enqueueHighlight', () => {
     it('writes to queue', () => {
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: '#ffeb3b' })
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].clientId).toBe('h1')
     })
@@ -57,7 +63,7 @@ describe('annotationSync', () => {
     it('coalesces duplicate', () => {
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: '#ffeb3b' })
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: '#4caf50' })
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].data.color).toBe('#4caf50')
     })
@@ -73,7 +79,7 @@ describe('annotationSync', () => {
     it('clears queue on success', async () => {
       annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 1 })
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -87,17 +93,17 @@ describe('annotationSync', () => {
       mockSyncBookmarks.mockRejectedValueOnce(new Error('network'))
       annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 1 })
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
       expect(queue[0].retries).toBe(1)
     })
 
     it('drops entries after 5 retries', async () => {
       // Manually set up a queue entry with 5 retries
       const entry = { clientId: 'b1', action: 'upsert', contentKey: 'book1', data: { page: 1 }, retries: 5, timestamp: new Date().toISOString() }
-      localStorage.setItem('nclex:bookmark_queue', JSON.stringify([entry]))
+      localStorage.setItem('nclex:bookmark_queue:user:u1', JSON.stringify([entry]))
       mockSyncBookmarks.mockRejectedValueOnce(new Error('network'))
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -110,7 +116,7 @@ describe('annotationSync', () => {
         retries: 0,
         timestamp: new Date().toISOString(),
       }))
-      localStorage.setItem('nclex:bookmark_queue', JSON.stringify(entries))
+      localStorage.setItem('nclex:bookmark_queue:user:u1', JSON.stringify(entries))
       await annotationSync.pushChanges()
       expect(mockSyncBookmarks).toHaveBeenCalledTimes(2)
     })
@@ -124,7 +130,7 @@ describe('annotationSync', () => {
 
   describe('pullChanges', () => {
     it('calls getAnnotationChanges when lastSync exists', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
       await annotationSync.pullChanges()
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-01-01T00:00:00Z')
     })
@@ -137,7 +143,7 @@ describe('annotationSync', () => {
 
     it('updates lastSync on success', async () => {
       await annotationSync.pullChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBeTruthy()
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBeTruthy()
     })
   })
 
@@ -178,16 +184,16 @@ describe('annotationSync', () => {
       mockSyncHighlights.mockRejectedValueOnce(new Error('network'))
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: 'yellow' })
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue[0].retries).toBe(1)
     })
 
     it('drops highlight entries after 5 retries', async () => {
       const entry = { clientId: 'h1', action: 'upsert', contentKey: 'book1', data: { color: 'yellow' }, retries: 5, timestamp: new Date().toISOString() }
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify([entry]))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify([entry]))
       mockSyncHighlights.mockRejectedValueOnce(new Error('network'))
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -200,7 +206,7 @@ describe('annotationSync', () => {
         retries: 0,
         timestamp: new Date().toISOString(),
       }))
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify(entries))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify(entries))
       await annotationSync.pushChanges()
       expect(mockSyncHighlights).toHaveBeenCalledTimes(2)
     })
@@ -208,7 +214,7 @@ describe('annotationSync', () => {
     it('clears highlight queue on success', async () => {
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: 'yellow' })
       await annotationSync.pushChanges()
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
   })
@@ -227,7 +233,7 @@ describe('annotationSync', () => {
     })
 
     it('updates lastSync from getAnnotationChanges serverTime', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
       const serverTime = '2025-06-01T00:00:00Z'
       mockGetAnnotationChanges.mockResolvedValueOnce({
         bookmarks: [{ clientId: 'b1' }],
@@ -235,11 +241,11 @@ describe('annotationSync', () => {
         serverTime,
       })
       await annotationSync.pullChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
     })
 
     it('pullChanges with lastSync uses delta endpoint', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-03-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-03-01T00:00:00Z')
       await annotationSync.pullChanges('book-key')
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-03-01T00:00:00Z')
       // Should NOT call getBookmarks/getHighlights
@@ -253,7 +259,7 @@ describe('annotationSync', () => {
       mockSyncBookmarks.mockResolvedValueOnce({ serverTime })
       annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 1 })
       await annotationSync.pushChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
     })
 
     it('updates lastSync from highlight sync serverTime', async () => {
@@ -261,7 +267,90 @@ describe('annotationSync', () => {
       mockSyncHighlights.mockResolvedValueOnce({ highlights: [], serverTime })
       annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: 'yellow' })
       await annotationSync.pushChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+    })
+  })
+
+  describe('several students on one browser', () => {
+    const queued = (student: string) =>
+      JSON.parse(localStorage.getItem(`nclex:bookmark_queue:user:${student}`) || '[]')
+        .map((e: { clientId: string }) => e.clientId)
+    const enqueue = (clientId: string) =>
+      annotationSync.enqueueBookmark('upsert', { clientId, contentKey: 'book1' })
+    const signedInAs = (student: string) => {
+      setStudyDataUser(student)
+      mockGetMe.mockResolvedValue({ authenticated: true, userId: student })
+    }
+
+    beforeEach(() => {
+      // Earlier tests leave their failures on the mocks.
+      mockSyncBookmarks.mockReset().mockResolvedValue({})
+    })
+
+    it('keeps each queue until its student is back', async () => {
+      enqueue('a')
+      signedInAs('u2')
+
+      await annotationSync.pushChanges()
+      expect(mockSyncBookmarks).not.toHaveBeenCalled()
+
+      signedInAs('u1')
+      await annotationSync.pushChanges()
+      expect(mockSyncBookmarks).toHaveBeenCalledWith([expect.objectContaining({ clientId: 'a' })])
+      expect(queued('u1')).toEqual([])
+    })
+
+    it.each([
+      ['another student', () => Promise.resolve({ authenticated: true, userId: 'u2' })],
+      ['nobody', () => Promise.resolve({ authenticated: false })],
+      ['unreachable', () => Promise.reject(new TypeError('offline'))],
+    ])('sends and pulls nothing when the server answers with %s', async (_name, answer) => {
+      enqueue('a')
+      mockGetMe.mockImplementation(answer)
+
+      expect(await annotationSync.fullSync('book1')).toBeNull()
+
+      expect(mockSyncBookmarks).not.toHaveBeenCalled()
+      expect(mockGetBookmarks).not.toHaveBeenCalled()
+      expect(queued('u1')).toEqual(['a'])
+    })
+
+    it('neither repeats nor misroutes when the student signs out mid-push', async () => {
+      for (let i = 0; i < 501; i++) enqueue(`a${i}`)
+      mockSyncBookmarks.mockImplementationOnce(async () => {
+        signedInAs('u2')
+        enqueue('b')
+        return {}
+      })
+
+      await annotationSync.pushChanges()
+
+      expect(mockSyncBookmarks).toHaveBeenCalledTimes(1)
+      expect(queued('u1')).toEqual(['a500'])
+      expect(queued('u2')).toEqual(['b'])
+    })
+
+    it('keeps changes made while they were being sent', async () => {
+      enqueue('a')
+      mockSyncBookmarks.mockImplementationOnce(async () => {
+        enqueue('late')
+        return {}
+      })
+
+      await annotationSync.pushChanges()
+
+      expect(queued('u1')).toEqual(['late'])
+    })
+
+    it('discards a pull that arrives after the student has changed', async () => {
+      mockGetBookmarks.mockImplementationOnce(async () => {
+        signedInAs('u2')
+        return []
+      })
+
+      expect(await annotationSync.pullChanges()).toBeNull()
+
+      expect(Object.keys(localStorage).filter((k) => k.includes('last_annotation_sync'))).toEqual([])
     })
   })
 })

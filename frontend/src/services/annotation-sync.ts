@@ -1,7 +1,7 @@
 import { api } from './api'
 import { readerLog } from '../reader/readerLogger'
-import { watchForStudyDataClear } from './user-study-data'
-import { isTransient } from './sync-queue'
+import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data'
+import { isSignedInAs, isTransient } from './sync-queue'
 import type {
   BookmarkDTO,
   BookmarkSyncItem,
@@ -55,18 +55,18 @@ function writeQueue(key: string, entries: SyncQueueEntry[]): boolean {
   }
 }
 
-function getLastSync(): string | null {
+function getLastSync(student: string | null): string | null {
   try {
-    return localStorage.getItem(LAST_SYNC_KEY)
+    return localStorage.getItem(studyKey(LAST_SYNC_KEY, student))
   } catch {
     readerLog.warn('sync.last_sync_read_failed', { key: LAST_SYNC_KEY })
     return null
   }
 }
 
-function setLastSync(ts: string): void {
+function setLastSync(ts: string, student: string | null): void {
   try {
-    localStorage.setItem(LAST_SYNC_KEY, ts)
+    localStorage.setItem(studyKey(LAST_SYNC_KEY, student), ts)
   } catch {
     readerLog.warn('sync.last_sync_write_failed', { key: LAST_SYNC_KEY })
   }
@@ -86,11 +86,57 @@ function coalesce(queue: SyncQueueEntry[], entry: SyncQueueEntry): SyncQueueEntr
   return [...queue, entry]
 }
 
+/**
+ * Send one student's queue in batches that stay within server limits, then remove from it
+ * what was sent. Entries added or changed meanwhile stay queued.
+ */
+async function pushQueue(
+  type: 'bookmarks' | 'highlights',
+  baseKey: string,
+  student: string,
+  queue: SyncQueueEntry[],
+  send: (batch: SyncQueueEntry[]) => Promise<{ serverTime?: string }>,
+  cleared: () => boolean,
+): Promise<void> {
+  const BATCH_SIZE = 500
+  const key = studyKey(baseKey, student)
+  const sent = new Set<string>()
+  let countFailure = false
+  try {
+    for (let i = 0; i < queue.length; i += BATCH_SIZE) {
+      if (cleared() || getStudyDataUser() !== student) break
+      const batch = queue.slice(i, i + BATCH_SIZE)
+      const result = await send(batch)
+      if (cleared()) return
+      batch.forEach((e) => sent.add(JSON.stringify(e)))
+      if (result.serverTime) {
+        setLastSync(result.serverTime, student)
+      }
+    }
+    readerLog.info(`sync.push_${type}_complete`, { count: sent.size })
+  } catch (err) {
+    readerLog.error(`sync.push_${type}_failed`, err)
+    countFailure = !isTransient(err) && getStudyDataUser() === student
+  }
+  if (cleared()) return
+
+  // Increment retries of what failed, drop entries that exceed max
+  const attempted = new Set(queue.map((e) => JSON.stringify(e)))
+  const unsent = readQueue(key)
+    .filter((e) => !sent.has(JSON.stringify(e)))
+    .map((e) => (countFailure && attempted.has(JSON.stringify(e)) ? { ...e, retries: e.retries + 1 } : e))
+  const kept = unsent.filter((e) => e.retries <= 5)
+  if (kept.length < unsent.length) {
+    readerLog.warn('sync.entries_dropped', { type, dropped: unsent.length - kept.length })
+  }
+  writeQueue(key, kept)
+}
+
 // ──────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────
 
-let activeSyncPromise: Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> | null = null
+const activeSyncs = new Map<string | null, Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null>>()
 
 export const annotationSync = {
   /**
@@ -110,8 +156,8 @@ export const annotationSync = {
         timestamp: new Date().toISOString(),
         retries: 0,
       }
-      const queue = readQueue(BOOKMARK_QUEUE_KEY)
-      const success = writeQueue(BOOKMARK_QUEUE_KEY, coalesce(queue, entry))
+      const key = studyKey(BOOKMARK_QUEUE_KEY)
+      const success = writeQueue(key, coalesce(readQueue(key), entry))
       if (!success) {
         readerLog.error('sync.enqueue_bookmark_failed', new Error('localStorage quota exceeded'), { clientId: bookmark.clientId })
       }
@@ -136,8 +182,8 @@ export const annotationSync = {
         timestamp: new Date().toISOString(),
         retries: 0,
       }
-      const queue = readQueue(HIGHLIGHT_QUEUE_KEY)
-      const success = writeQueue(HIGHLIGHT_QUEUE_KEY, coalesce(queue, entry))
+      const key = studyKey(HIGHLIGHT_QUEUE_KEY)
+      const success = writeQueue(key, coalesce(readQueue(key), entry))
       if (!success) {
         readerLog.error('sync.enqueue_highlight_failed', new Error('localStorage quota exceeded'), { id: highlight.id })
       }
@@ -153,51 +199,29 @@ export const annotationSync = {
    * the failure was an expired login or an unreachable server.
    */
   async pushChanges(): Promise<void> {
-    const BATCH_SIZE = 500
+    const student = getStudyDataUser()
+    if (student === null) return
     // Checked after every request: once the data is cleared, nothing here may write it back.
     const cleared = watchForStudyDataClear()
-    const bQueue = readQueue(BOOKMARK_QUEUE_KEY)
-    const hQueue = readQueue(HIGHLIGHT_QUEUE_KEY)
+    const bQueue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
+    const hQueue = readQueue(studyKey(HIGHLIGHT_QUEUE_KEY, student))
     readerLog.info('sync.push_start', { bookmarkQueueSize: bQueue.length, highlightQueueSize: hQueue.length })
+    if (bQueue.length === 0 && hQueue.length === 0) return
+    if (!(await isSignedInAs(student))) return
 
     // Push bookmarks
     try {
       if (bQueue.length > 0) {
-        const items: BookmarkSyncItem[] = bQueue.map((e) => ({
-          clientId: e.clientId,
-          contentKey: e.contentKey,
-          page: (e.data.page as number) ?? 0,
-          label: (e.data.label as string) ?? '',
-          action: e.action,
-        }))
-        try {
-          // Chunk into batches of BATCH_SIZE to stay within server limits
-          for (let i = 0; i < items.length; i += BATCH_SIZE) {
-            const batch = items.slice(i, i + BATCH_SIZE)
-            const result = await api.syncBookmarks(batch)
-            if (cleared()) return
-            if (result.serverTime) {
-              setLastSync(result.serverTime)
-            }
-          }
-          // Success — clear queue
-          writeQueue(BOOKMARK_QUEUE_KEY, [])
-          readerLog.info('sync.push_bookmarks_complete', { count: items.length })
-        } catch (err) {
-          readerLog.error('sync.push_bookmarks_failed', err)
-          if (cleared()) return
-          // Increment retries, drop entries that exceed max
-          if (!isTransient(err)) {
-            const updated = bQueue
-              .map((e) => ({ ...e, retries: e.retries + 1 }))
-              .filter((e) => e.retries <= 5)
-            const dropped = bQueue.length - updated.length
-            if (dropped > 0) {
-              readerLog.warn('sync.entries_dropped', { type: 'bookmarks', dropped })
-            }
-            writeQueue(BOOKMARK_QUEUE_KEY, updated)
-          }
-        }
+        await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch) => {
+          const items: BookmarkSyncItem[] = batch.map((e) => ({
+            clientId: e.clientId,
+            contentKey: e.contentKey,
+            page: (e.data.page as number) ?? 0,
+            label: (e.data.label as string) ?? '',
+            action: e.action,
+          }))
+          return api.syncBookmarks(items)
+        }, cleared)
       }
     } catch (err) {
       readerLog.error('sync.push_bookmarks_queue_failed', err)
@@ -206,44 +230,21 @@ export const annotationSync = {
     // Push highlights
     try {
       if (hQueue.length > 0) {
-        const items: HighlightSyncItem[] = hQueue.map((e) => ({
-          clientId: e.clientId,
-          contentKey: e.contentKey,
-          color: (e.data.color as string) ?? 'yellow',
-          text: (e.data.text as string) ?? '',
-          note: (e.data.note as string) ?? '',
-          startXpath: (e.data.startXpath as string) ?? '',
-          startOffset: (e.data.startOffset as number) ?? 0,
-          endXpath: (e.data.endXpath as string) ?? '',
-          endOffset: (e.data.endOffset as number) ?? 0,
-          action: e.action,
-        }))
-        try {
-          // Chunk into batches of BATCH_SIZE to stay within server limits
-          for (let i = 0; i < items.length; i += BATCH_SIZE) {
-            const batch = items.slice(i, i + BATCH_SIZE)
-            const result = await api.syncHighlights(batch)
-            if (cleared()) return
-            if (result.serverTime) {
-              setLastSync(result.serverTime)
-            }
-          }
-          writeQueue(HIGHLIGHT_QUEUE_KEY, [])
-          readerLog.info('sync.push_highlights_complete', { count: items.length })
-        } catch (err) {
-          readerLog.error('sync.push_highlights_failed', err)
-          if (cleared()) return
-          if (!isTransient(err)) {
-            const updated = hQueue
-              .map((e) => ({ ...e, retries: e.retries + 1 }))
-              .filter((e) => e.retries <= 5)
-            const dropped = hQueue.length - updated.length
-            if (dropped > 0) {
-              readerLog.warn('sync.entries_dropped', { type: 'highlights', dropped })
-            }
-            writeQueue(HIGHLIGHT_QUEUE_KEY, updated)
-          }
-        }
+        await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch) => {
+          const items: HighlightSyncItem[] = batch.map((e) => ({
+            clientId: e.clientId,
+            contentKey: e.contentKey,
+            color: (e.data.color as string) ?? 'yellow',
+            text: (e.data.text as string) ?? '',
+            note: (e.data.note as string) ?? '',
+            startXpath: (e.data.startXpath as string) ?? '',
+            startOffset: (e.data.startOffset as number) ?? 0,
+            endXpath: (e.data.endXpath as string) ?? '',
+            endOffset: (e.data.endOffset as number) ?? 0,
+            action: e.action,
+          }))
+          return api.syncHighlights(items)
+        }, cleared)
       }
     } catch (err) {
       readerLog.error('sync.push_highlights_queue_failed', err)
@@ -257,15 +258,21 @@ export const annotationSync = {
   async pullChanges(
     _contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
+    const student = getStudyDataUser()
     const cleared = watchForStudyDataClear()
+    // What arrives after the student has changed is not saved or returned.
+    const stale = () => cleared() || getStudyDataUser() !== student
     try {
-      const since = getLastSync()
+      // Or another student's annotations would be saved as this one's.
+      if (student !== null && !(await isSignedInAs(student))) return null
+      if (stale()) return null
+      const since = getLastSync(student)
       readerLog.info('sync.pull_start', { since, contentKey: _contentKey })
       if (since) {
         const result = await api.getAnnotationChanges(since)
-        if (cleared()) return null
+        if (stale()) return null
         if (result.serverTime) {
-          setLastSync(result.serverTime)
+          setLastSync(result.serverTime, student)
         }
         readerLog.info('sync.pull_complete', { bookmarks: result.bookmarks.length, highlights: result.highlights.length })
         return { bookmarks: result.bookmarks, highlights: result.highlights }
@@ -276,8 +283,8 @@ export const annotationSync = {
           api.getBookmarks(_contentKey),
           api.getHighlights(_contentKey),
         ])
-        if (cleared()) return null
-        setLastSync(beforeFetch)
+        if (stale()) return null
+        setLastSync(beforeFetch, student)
         readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
         return { bookmarks, highlights }
       }
@@ -289,20 +296,23 @@ export const annotationSync = {
 
   /**
    * Full sync: push local changes first, then pull server changes.
-   * Uses a lock to prevent concurrent syncs from racing.
+   * Uses a lock per student to prevent concurrent syncs from racing.
    */
   async fullSync(
     contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
-    if (activeSyncPromise) {
+    const student = getStudyDataUser()
+    const active = activeSyncs.get(student)
+    if (active) {
       readerLog.info('sync.deduplicated')
-      return activeSyncPromise
+      return active
     }
-    activeSyncPromise = this._doFullSync(contentKey)
+    const sync = this._doFullSync(contentKey)
+    activeSyncs.set(student, sync)
     try {
-      return await activeSyncPromise
+      return await sync
     } finally {
-      activeSyncPromise = null
+      activeSyncs.delete(student)
     }
   },
 
@@ -310,10 +320,11 @@ export const annotationSync = {
     contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
     readerLog.info('sync.full_start', { contentKey })
+    const student = getStudyDataUser()
     const cleared = watchForStudyDataClear()
     try {
       await this.pushChanges()
-      if (cleared()) return null
+      if (cleared() || getStudyDataUser() !== student) return null
       const result = await this.pullChanges(contentKey)
       readerLog.info('sync.full_complete', { contentKey })
       return result

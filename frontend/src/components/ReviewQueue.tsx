@@ -4,6 +4,7 @@ import type { ReviewItem, SM2Data } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion } from '../types';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
+import { getStudyDataUser } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
 import { Flashcard } from './Flashcard';
 import './ReviewQueue.css';
@@ -29,8 +30,11 @@ export function ReviewQueue() {
 
   useEffect(() => {
     async function loadFlags() {
+      const student = getStudyDataUser();
       try {
         const allFlags = await api.getFlags();
+        // These are the flags of a student who has since signed out.
+        if (getStudyDataUser() !== student) return;
 
         // One-time cutover: push any pre-existing localStorage-only SM-2 schedules to the
         // backend's durable columns before computing due items, so in-flight review

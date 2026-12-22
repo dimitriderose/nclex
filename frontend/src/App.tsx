@@ -1,9 +1,9 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
-import { clearPlannedProgress, clearUserStudyData } from './services/user-study-data'
+import { clearPlannedProgress, clearUserStudyData, setStudyDataUser } from './services/user-study-data'
 import { onSessionEnded, resendPendingLogout } from './services/session'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
@@ -32,14 +32,21 @@ function App() {
   const [deletion, setDeletion] = useState<AccountDeletion | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
 
+  // The study data's student is set before the next render: the effects of signed-in
+  // components run before App's own.
+  const changeUser = useCallback((next: AuthUser | null) => {
+    setStudyDataUser(next?.userId ?? null)
+    setUser(next)
+  }, [])
+
   // Only while signed in, so a late 401 after a logout says nothing.
   useEffect(() => {
     if (!user) return
     return onSessionEnded(() => {
-      setUser(null)
+      changeUser(null)
       setSessionEnded(true)
     })
-  }, [user])
+  }, [user, changeUser])
 
   useEffect(() => {
     window.addEventListener('online', resendPendingLogout)
@@ -50,12 +57,12 @@ function App() {
     api.getMe()
       .then((data) => {
         if (data.authenticated) {
-          setUser(data as unknown as AuthUser)
+          changeUser(data as unknown as AuthUser)
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [])
+  }, [changeUser])
 
   // Run content setup after login
   useEffect(() => {
@@ -93,13 +100,13 @@ function App() {
                 user ? <Navigate to="/" /> : (
                   <LoginPage
                     sessionEnded={sessionEnded}
-                    onLogin={(signedIn) => { setSessionEnded(false); setUser(signedIn) }}
+                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn) }}
                   />
                 )
               }
             />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { setUser(null); setSessionEnded(false) }} />} />
+            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { changeUser(null); setSessionEnded(false) }} />} />
             <Route path="/cancel-deletion" element={<CancelDeletionPage />} />
             <Route
               path="/*"
@@ -111,12 +118,12 @@ function App() {
                       // A failed logout is sent again when back online, or at the next start.
                       api.logout().catch(() => {})
                       clearPlannedProgress()
-                      setUser(null)
+                      changeUser(null)
                     }}
                     onAccountDeleted={(result) => {
                       clearUserStudyData()
                       setDeletion(result)
-                      setUser(null)
+                      changeUser(null)
                       setSessionEnded(false)
                     }}
                     setupProgress={setupProgress}

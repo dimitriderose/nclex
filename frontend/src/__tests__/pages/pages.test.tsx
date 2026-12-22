@@ -334,7 +334,7 @@ describe('PracticePage', () => {
       expect(syncQueue.enqueue).toHaveBeenCalledWith('history_append', expect.objectContaining({
         topic: 'Test Topic',
         correct: true,
-      }))
+      }), null)
     })
   })
 

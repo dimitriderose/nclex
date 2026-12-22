@@ -2,12 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
+import { syncQueue } from '../../services/sync-queue'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
-vi.mock('../../components/OfflineBanner', () => ({
-  OfflineBanner: () => null,
-  SyncStatusIndicator: () => null,
-}))
 vi.mock('../../services/content-setup', () => ({
   contentSetup: { needsSetup: () => false, runFullSetup: vi.fn() },
 }))
@@ -21,6 +18,8 @@ const mockApi = vi.hoisted(() => ({
   deleteAccount: vi.fn(),
   cancelDeletion: vi.fn(),
   resetPassword: vi.fn(),
+  appendHistory: vi.fn(),
+  submitReport: vi.fn(),
 }))
 vi.mock('../../services/api', () => ({ api: mockApi }))
 
@@ -72,7 +71,7 @@ describe('account flows', () => {
 
   it('clears study data when the account is deleted, not on logout', async () => {
     localStorage.clear()
-    localStorage.setItem('nclex:sync_queue', '[]')
+    localStorage.setItem('nclex:sync_queue:user:1', '[]')
     localStorage.setItem('reader-fs', '22')
     mockApi.getMe.mockResolvedValue(me)
     mockApi.login.mockResolvedValue({ message: 'ok' })
@@ -80,7 +79,7 @@ describe('account flows', () => {
     renderApp('/')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
-    expect(localStorage.getItem('nclex:sync_queue')).toBe('[]')
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBe('[]')
 
     await logIn()
     fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
@@ -89,8 +88,48 @@ describe('account flows', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
 
     expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
-    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(localStorage.getItem('nclex:sync_queue:user:1')).toBeNull()
     expect(localStorage.getItem('reader-fs')).toBe('22')
+  })
+
+  it("never sends one student's queued work to the next", async () => {
+    localStorage.clear()
+    const other = { ...me, email: 'other@test.com', userId: '2' }
+    const report = { questionTopic: 'Cardio', questionData: {}, reportReason: 'Wrong rationale' }
+    // Left by the version before keys named a student.
+    localStorage.setItem('nclex:sync_queue', JSON.stringify([
+      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '', retries: 0 },
+      { id: 'q2', type: 'report_create', payload: report, createdAt: '', retries: 0 },
+    ]))
+    mockApi.getMe.mockResolvedValue(me)
+    mockApi.login.mockResolvedValue({ message: 'ok' })
+    mockApi.appendHistory.mockRejectedValue(new TypeError('offline'))
+    mockApi.submitReport.mockRejectedValue(new TypeError('offline'))
+    renderApp('/')
+
+    // Sent at once for the student who is still signed in, which fails for now.
+    await waitFor(() => expect(mockApi.submitReport).toHaveBeenCalled())
+    expect(await screen.findByText(/2 pending\)/)).toBeInTheDocument()
+
+    mockApi.appendHistory.mockReset().mockResolvedValue({})
+    mockApi.submitReport.mockReset().mockResolvedValue({})
+    mockApi.getMe.mockResolvedValue(other)
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    await logIn()
+    await screen.findByText('other@test.com')
+
+    expect(screen.queryByText(/pending/)).not.toBeInTheDocument()
+    expect(mockApi.appendHistory).not.toHaveBeenCalled()
+    expect(mockApi.submitReport).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue('1')).toHaveLength(2)
+
+    mockApi.getMe.mockResolvedValue(me)
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    await logIn()
+
+    await waitFor(() => expect(syncQueue.getQueue('1')).toEqual([]))
+    expect(mockApi.appendHistory.mock.calls).toEqual([[{ topic: 'a' }]])
+    expect(mockApi.submitReport.mock.calls).toEqual([[report]])
   })
 
   it('links to forgot password in login mode only', async () => {

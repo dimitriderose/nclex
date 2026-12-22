@@ -12,8 +12,11 @@ const mockGetBookmarks = vi.fn().mockResolvedValue([])
 const mockGetHighlights = vi.fn().mockResolvedValue([])
 const mockGetAnnotationChanges = vi.fn().mockResolvedValue({ bookmarks: [], highlights: [], serverTime: new Date().toISOString() })
 
+const mockGetMe = vi.fn()
+
 vi.mock('../../services/api', () => ({
   api: {
+    getMe: (...args: unknown[]) => mockGetMe(...args),
     syncBookmarks: (...args: unknown[]) => mockSyncBookmarks(...args),
     syncHighlights: (...args: unknown[]) => mockSyncHighlights(...args),
     getBookmarks: (...args: unknown[]) => mockGetBookmarks(...args),
@@ -27,11 +30,14 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 
 import { annotationSync } from '../../services/annotation-sync'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 describe('annotationSync — gap coverage', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.clearAllMocks()
+    mockGetMe.mockResolvedValue({ authenticated: true, userId: 'u1' })
+    setStudyDataUser('u1')
   })
 
   describe('pushChanges — highlight failures', () => {
@@ -51,7 +57,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(1)
       expect(queue[0].retries).toBe(1)
     })
@@ -65,12 +71,12 @@ describe('annotationSync — gap coverage', () => {
         retries: 5,
         timestamp: new Date().toISOString(),
       }
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify([entry]))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify([entry]))
       mockSyncHighlights.mockRejectedValueOnce(new Error('network'))
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -84,7 +90,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue') || '[]')
+      const queue = JSON.parse(localStorage.getItem('nclex:highlight_queue:user:u1') || '[]')
       expect(queue).toHaveLength(0)
     })
 
@@ -97,7 +103,7 @@ describe('annotationSync — gap coverage', () => {
         retries: 0,
         timestamp: new Date().toISOString(),
       }))
-      localStorage.setItem('nclex:highlight_queue', JSON.stringify(entries))
+      localStorage.setItem('nclex:highlight_queue:user:u1', JSON.stringify(entries))
 
       await annotationSync.pushChanges()
 
@@ -116,7 +122,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
     })
   })
 
@@ -137,7 +143,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('returns server data with bookmarks and highlights', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
       const mockData = {
         bookmarks: [{ id: 'b1' }],
         highlights: [{ id: 'h1' }],
@@ -154,7 +160,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('updates lastSync on pullChanges with since', async () => {
-      localStorage.setItem('nclex:last_annotation_sync', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
       const serverTime = '2026-04-01T13:00:00Z'
       mockGetAnnotationChanges.mockResolvedValueOnce({
         bookmarks: [],
@@ -164,7 +170,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pullChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
     })
   })
 
