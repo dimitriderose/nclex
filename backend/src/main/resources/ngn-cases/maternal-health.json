@@ -1,0 +1,270 @@
+{
+  "id": "maternal-health-case-1",
+  "title": "One Hour After a Vaginal Birth",
+  "topic": "Maternal Health",
+  "source": "OpenStax Maternal-Newborn Nursing; Open RN Nursing Health Promotion",
+  "references": [
+    {
+      "title": "OpenStax Maternal-Newborn Nursing",
+      "section": "21.2 Postpartum Hemorrhage",
+      "url": "https://openstax.org/books/maternal-newborn-nursing/pages/21-2-postpartum-hemorrhage",
+      "supports": "Uterine atony, risk factors (large infant, grand multiparity, prolonged labor with oxytocin, full bladder), fundal massage, pad soaked in under 1 hour, quantitative blood loss, oxytocin, methylergonovine not given with hypertension, late vital sign changes (q1-q6)"
+    },
+    {
+      "title": "OpenStax Maternal-Newborn Nursing",
+      "section": "18.4 Nursing Care During the Fourth Stage of Labor",
+      "url": "https://openstax.org/books/maternal-newborn-nursing/pages/18-4-nursing-care-during-the-fourth-stage-of-labor",
+      "supports": "Firm midline fundus, deviation and full bladder, lochia amounts, frequent checks after birth (q1, q4, q6)"
+    },
+    {
+      "title": "OpenStax Maternal-Newborn Nursing",
+      "section": "20.1 Physiologic Changes During the Postpartum Period",
+      "url": "https://openstax.org/books/maternal-newborn-nursing/pages/20-1-physiologic-changes-during-the-postpartum-period",
+      "supports": "Fundal position, clot size (larger than a golf ball needs evaluation), normal postpartum vital signs (q1, q6)"
+    },
+    {
+      "title": "Open RN Nursing Health Promotion",
+      "section": "11.4 Postpartum Complications",
+      "url": "https://wtcs.pressbooks.pub/healthpromo/chapter/11-4-postpartum-complications/",
+      "supports": "Fundal massage with the other hand supporting the lower uterine segment near the symphysis pubis to prevent inversion; methylergonovine not given with hypertension (q5)"
+    },
+    {
+      "title": "Bienstock JL, Eke AC, Hueppchen NA. Postpartum Hemorrhage. N Engl J Med 2021",
+      "section": "Table 1, uterotonic agents",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10181876/",
+      "supports": "Atony is the most common cause; methylergonovine contraindicated with hypertension (q3, q5)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 31-year-old client, now G5 P5, had a vaginal birth at 1400 of a newborn weighing 4,300 g (9 lb 8 oz). Labor lasted 19 hours and was augmented with oxytocin. Quantitative blood loss at birth was 450 mL. An oxytocin infusion started after birth is running through a peripheral IV. It is now 1515 and you are the postpartum nurse assessing the client.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "31-year-old, G5 P5 after today's birth.\nChronic hypertension, treated with labetalol during pregnancy.\nNo history of asthma, bleeding disorder or blood clots.\nNo known allergies.\nAdmitted yesterday at 2000. Membranes ruptured at 0200. Epidural analgesia, removed after birth.\nPerineum intact at birth."
+    },
+    {
+      "id": "2",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1430: Fundus firm, midline, at the umbilicus. Moderate lochia rubra. Perineum intact.\n1500: New perineal pad applied. Has not voided since 0900.\n1515: Reports feeling dizzy when sitting up. Fundus soft and boggy, 2 cm above the umbilicus and deviated to the right. Pad applied at 1500 is saturated and holds several clots larger than a golf ball. Perineum intact with no swelling. Newborn breastfed for 15 minutes at 1445."
+    },
+    {
+      "id": "3",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "Admission: BP 142/90 mm Hg, HR 82/min, RR 18/min, T 36.9°C (98.4°F)\n1415: BP 134/86 mm Hg, HR 84/min, RR 18/min, SpO2 98% on room air\n1515: BP 122/78 mm Hg, HR 112/min, RR 20/min, SpO2 97% on room air, T 37.2°C (99.0°F)"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_text",
+      "prompt": "Highlight the findings at 1515 that require immediate follow-up.",
+      "data": {
+        "text": "Client reports feeling dizzy when sitting up. Fundus is soft and boggy. Fundus is 2 cm above the umbilicus and deviated to the right. Pad applied 15 minutes ago is saturated. Pad holds several clots larger than a golf ball. Temperature is 37.2°C (99.0°F). Respiratory rate is 20/min. Pulse is 112/min. Perineum is intact with no swelling. Newborn breastfed for 15 minutes at 1445. Client has not voided since 0900.",
+        "correctHighlights": [
+          "Client reports feeling dizzy when sitting up",
+          "Fundus is soft and boggy",
+          "Fundus is 2 cm above the umbilicus and deviated to the right",
+          "Pad applied 15 minutes ago is saturated",
+          "Pad holds several clots larger than a golf ball",
+          "Pulse is 112/min",
+          "Client has not voided since 0900"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "A soft fundus, a pad soaked in 15 minutes and large clots show heavy bleeding, and dizziness with a pulse of 112/min suggests the body is responding to blood loss. A high fundus pushed to the right and no void since 0900 point to a full bladder, which keeps the uterus from contracting. The temperature, respiratory rate, intact perineum and breastfeeding are expected findings.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 7
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each factor, select whether it increases this client's risk for a soft, poorly contracted uterus.",
+      "data": {
+        "rows": [
+          "Fifth birth",
+          "Intact perineum",
+          "Newborn weighing 4,300 g",
+          "19-hour labor augmented with oxytocin",
+          "Breastfeeding soon after birth",
+          "Distended bladder"
+        ],
+        "columns": [
+          "Increases risk",
+          "Does not increase risk"
+        ],
+        "correctSelections": {
+          "Fifth birth": "Increases risk",
+          "Intact perineum": "Does not increase risk",
+          "Newborn weighing 4,300 g": "Increases risk",
+          "19-hour labor augmented with oxytocin": "Increases risk",
+          "Breastfeeding soon after birth": "Does not increase risk",
+          "Distended bladder": "Increases risk"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Many previous births, a large newborn and a long labor with oxytocin leave the uterine muscle stretched or tired, and a full bladder gets in the way of contraction. An intact perineum has no effect on uterine tone. Breastfeeding releases the body's own oxytocin, which helps the uterus contract.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority problem.",
+      "data": {
+        "text": "The nurse's priority concern is [BLANK1], most likely caused by [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "postpartum preeclampsia",
+              "endometritis",
+              "postpartum hemorrhage",
+              "urinary tract infection"
+            ],
+            "correct": "postpartum hemorrhage"
+          },
+          "BLANK2": {
+            "options": [
+              "uterine atony",
+              "a cervical laceration",
+              "a perineal hematoma",
+              "a clotting disorder"
+            ],
+            "correct": "uterine atony"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Heavy bleeding with clots, a rising pulse and dizziness indicate postpartum hemorrhage, even though blood pressure has not yet fallen far. The boggy fundus points to atony, the most common cause of early hemorrhage. Bleeding from a laceration typically continues while the uterus is firm, and a hematoma causes swelling and pain rather than a boggy uterus. There is no fever or other sign of infection, and blood pressure is not rising.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "The unit's postpartum hemorrhage protocol has standing orders for increasing the oxytocin infusion, urinary catheterization and blood tests. For each action, select whether it is indicated now.",
+      "data": {
+        "rows": [
+          "Massage the uterine fundus",
+          "Walk the client to the bathroom to void",
+          "Empty the bladder with a urinary catheter",
+          "Increase the oxytocin infusion as the protocol directs",
+          "Raise the head of the bed to high Fowler position",
+          "Weigh pads and linens to measure blood loss",
+          "Recheck the fundus and pad at the next routine check in 1 hour",
+          "Obtain blood for a complete blood count and crossmatch"
+        ],
+        "columns": [
+          "Indicated",
+          "Not indicated"
+        ],
+        "correctSelections": {
+          "Massage the uterine fundus": "Indicated",
+          "Walk the client to the bathroom to void": "Not indicated",
+          "Empty the bladder with a urinary catheter": "Indicated",
+          "Increase the oxytocin infusion as the protocol directs": "Indicated",
+          "Raise the head of the bed to high Fowler position": "Not indicated",
+          "Weigh pads and linens to measure blood loss": "Indicated",
+          "Recheck the fundus and pad at the next routine check in 1 hour": "Not indicated",
+          "Obtain blood for a complete blood count and crossmatch": "Indicated"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Massage and oxytocin make the uterus contract, emptying the bladder lets it stay contracted, and measuring blood loss and drawing blood guide further treatment. A dizzy, bleeding client should not walk or sit upright because of the risk of fainting and falling. Waiting an hour would allow dangerous blood loss to continue.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 8
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the statements about carrying out care safely.",
+      "data": {
+        "text": "While one hand massages the fundus, the nurse's other hand [BLANK1]. The uterus is still boggy after massage and oxytocin. The nurse should question an order for [BLANK2] because the client has [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "presses down on the abdomen above the fundus",
+              "supports the lower uterine segment just above the symphysis pubis",
+              "holds the perineal pad firmly against the perineum"
+            ],
+            "correct": "supports the lower uterine segment just above the symphysis pubis"
+          },
+          "BLANK2": {
+            "options": [
+              "misoprostol",
+              "tranexamic acid",
+              "methylergonovine"
+            ],
+            "correct": "methylergonovine"
+          },
+          "BLANK3": {
+            "options": [
+              "chronic hypertension",
+              "had five births",
+              "started breastfeeding"
+            ],
+            "correct": "chronic hypertension"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Supporting the lower uterus during massage helps prevent the uterus from inverting. Methylergonovine constricts blood vessels and can cause a dangerous rise in blood pressure, so it is not given to a client with hypertension. Misoprostol can be used with hypertension, and tranexamic acid is not a blood pressure concern. Multiparity and breastfeeding do not rule out any of these drugs.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "Review the client's response after fundal massage, catheterization and the increased oxytocin infusion.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1515",
+            "data": {
+              "Fundus": "Boggy, 2 cm above umbilicus, right of midline",
+              "Lochia (last 15 min)": "Pad saturated, large clots",
+              "HR": "112/min",
+              "BP": "122/78 mm Hg",
+              "Symptoms": "Dizzy"
+            }
+          },
+          {
+            "time": "1530",
+            "data": {
+              "Fundus": "Firm with massage, at umbilicus, midline",
+              "Lochia (last 15 min)": "5-inch stain, one small clot",
+              "HR": "102/min",
+              "BP": "120/76 mm Hg",
+              "Symptoms": "Less dizzy"
+            }
+          },
+          {
+            "time": "1545",
+            "data": {
+              "Fundus": "Firm without massage, at umbilicus, midline",
+              "Lochia (last 15 min)": "3-inch stain, no clots",
+              "HR": "90/min",
+              "BP": "124/80 mm Hg",
+              "Symptoms": "Denies dizziness"
+            }
+          }
+        ],
+        "question": "Which is the best evaluation of these findings at 1545?",
+        "options": [
+          "The uterine atony is unchanged; the treatment has not worked",
+          "The findings suggest a new laceration that needs repair",
+          "The client is recovered; return to checks every 8 hours",
+          "The bleeding is responding to treatment; continue frequent monitoring"
+        ],
+        "correct": "The bleeding is responding to treatment; continue frequent monitoring"
+      },
+      "correctAnswer": null,
+      "rationale": "The fundus stays firm and midline, lochia has dropped to a light amount, the pulse is back under 100/min and the dizziness has gone. A laceration would be suspected if bleeding stayed heavy despite a firm uterus. Atony can return, so checks every 8 hours are far too infrequent this soon after a hemorrhage.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}

@@ -1,0 +1,332 @@
+{
+  "id": "pediatric-assessment-case-1",
+  "title": "School-Age Child With Trouble Breathing",
+  "topic": "Pediatric Assessment",
+  "source": "GINA 2025 Summary Guide; Open RN; OpenStax",
+  "references": [
+    {
+      "title": "Global Initiative for Asthma (GINA) Summary Guide 2025",
+      "section": "Managing exacerbations in emergency care, including Figure 9",
+      "url": "https://ginasthma.org/wp-content/uploads/2025/11/GINA-Summary-Guide-2025-WEB_FINAL-WMS.pdf",
+      "supports": "Severity signs, quiet chest and drowsiness as life-threatening, immediate SABA, ipratropium, oxygen and systemic corticosteroids, no sedatives, no routine antibiotics, reassessment (q2-q6)"
+    },
+    {
+      "title": "Global Initiative for Asthma (GINA) Strategy Report 2026",
+      "section": "Changes to exacerbation management",
+      "url": "https://ginasthma.org/wp-content/uploads/2026/05/GINA-2026-Strategy-Report-WMS.pdf",
+      "supports": "Current oxygen thresholds (supplemental oxygen below 92% saturation) and wheeze being absent in severe exacerbations (q4, q6)"
+    },
+    {
+      "title": "Managing the paediatric patient with an acute asthma exacerbation. Paediatr Child Health 2012",
+      "section": "Severity assessment and treatment",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3381918/",
+      "supports": "Silent chest and altered consciousness signal impending respiratory failure; early systemic corticosteroids (q2, q5, q6)"
+    },
+    {
+      "title": "Open RN Nursing Skills",
+      "section": "10.3 Respiratory Assessment",
+      "url": "https://wtcs.pressbooks.pub/nursingskills/chapter/10-3-respiratory-assessment/",
+      "supports": "Retractions, nasal flaring and accessory muscle use as signs of respiratory distress (q1)"
+    },
+    {
+      "title": "Open RN Nursing Skills (NCBI Bookshelf)",
+      "section": "Table: Normal Heart Rate by Age",
+      "url": "https://www.ncbi.nlm.nih.gov/books/NBK593193/table/ch1survey.T.normal_heart_rate_by_age/",
+      "supports": "School-age heart rate 70-100/min (q1)"
+    },
+    {
+      "title": "OpenStax Clinical Nursing Skills",
+      "section": "15.6 Respiration",
+      "url": "https://openstax.org/books/clinical-nursing-skills/pages/15-6-respiration",
+      "supports": "School-age respiratory rate 14-22/min (q1)"
+    },
+    {
+      "title": "Open RN Nursing Pharmacology 2e",
+      "section": "5.10 Beta-2 Agonists",
+      "url": "https://wtcs.pressbooks.pub/pharmacology2e/chapter/5-10-beta-2-agonist/",
+      "supports": "Albuterol acts quickly; salmeterol does not stop acute bronchospasm (q4, q5)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "An 8-year-old child is brought to the emergency department at 1000 by a parent because of trouble breathing that has worsened since last night. The child has had asthma since age 4. You are the nurse doing the first assessment.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "8-year-old, weight 26 kg (57 lb).\nAsthma since age 4. One hospital admission for asthma at age 6.\nRunny nose and cough for 2 days.\nNo known allergies."
+    },
+    {
+      "id": "2",
+      "label": "Medication List",
+      "type": "medication_list",
+      "content": "Fluticasone inhaler daily (parent says it ran out 2 weeks ago).\nAlbuterol inhaler as needed (parent reports several doses overnight with little relief)."
+    },
+    {
+      "id": "3",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1000: Sitting hunched forward on the edge of the stretcher. Anxious but alert and oriented. Speaks only in single words. Suprasternal and intercostal retractions with nasal flaring. Loud wheezes on inspiration and expiration in all lung fields. Skin warm; lips pink. Capillary refill 2 seconds."
+    },
+    {
+      "id": "4",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "1000: T 37.4°C (99.3°F) oral, HR 134/min, RR 38/min, BP 108/68 mm Hg, SpO2 89% on room air"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_table",
+      "prompt": "Highlight the assessment findings that require immediate follow-up.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "1000"
+        ],
+        "rows": [
+          [
+            "Temperature",
+            "37.4°C (99.3°F)"
+          ],
+          [
+            "Heart rate",
+            "134/min"
+          ],
+          [
+            "Respiratory rate",
+            "38/min"
+          ],
+          [
+            "Blood pressure",
+            "108/68 mm Hg"
+          ],
+          [
+            "Oxygen saturation",
+            "89% on room air"
+          ],
+          [
+            "Speech",
+            "Single words only"
+          ],
+          [
+            "Work of breathing",
+            "Retractions and nasal flaring"
+          ],
+          [
+            "Mental status",
+            "Alert and oriented"
+          ],
+          [
+            "Capillary refill",
+            "2 seconds"
+          ]
+        ],
+        "correctHighlights": [
+          "134/min",
+          "38/min",
+          "89% on room air",
+          "Single words only",
+          "Retractions and nasal flaring"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "For a school-age child, a heart rate of about 70-100/min and a respiratory rate of about 14-22/min are expected, so 134 and 38 are high, and 89% saturation is low. Retractions, nasal flaring and being able to say only single words show greatly increased work of breathing. The temperature, blood pressure, alertness and capillary refill are not concerning.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 5
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "Some of these findings are present now and others could develop. Classify each as a sign of a severe exacerbation or of a life-threatening one.",
+      "data": {
+        "rows": [
+          "Speaks only in single words",
+          "Chest becomes quiet, with barely audible breath sounds",
+          "Uses accessory muscles to breathe",
+          "Becomes drowsy",
+          "Becomes confused",
+          "Heart rate above 120/min"
+        ],
+        "columns": [
+          "Severe exacerbation",
+          "Life-threatening"
+        ],
+        "correctSelections": {
+          "Speaks only in single words": "Severe exacerbation",
+          "Chest becomes quiet, with barely audible breath sounds": "Life-threatening",
+          "Uses accessory muscles to breathe": "Severe exacerbation",
+          "Becomes drowsy": "Life-threatening",
+          "Becomes confused": "Life-threatening",
+          "Heart rate above 120/min": "Severe exacerbation"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Single words, accessory muscle use and a fast heart rate mean severe airflow limitation in a child who is still working to breathe. A quiet chest means too little air is moving to make a wheeze, and drowsiness or confusion means the brain is affected by poor gas exchange. These three signal that respiratory failure may be near.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the child's condition.",
+      "data": {
+        "text": "The child's priority problem is [BLANK1] caused by [BLANK2], and the greatest immediate risk is [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "excess fluid volume",
+              "anxiety about the hospital",
+              "spread of infection",
+              "impaired gas exchange"
+            ],
+            "correct": "impaired gas exchange"
+          },
+          "BLANK2": {
+            "options": [
+              "fluid filling the alveoli",
+              "bronchospasm, airway swelling and mucus",
+              "swelling above the vocal cords"
+            ],
+            "correct": "bronchospasm, airway swelling and mucus"
+          },
+          "BLANK3": {
+            "options": [
+              "respiratory failure",
+              "dehydration",
+              "febrile seizure"
+            ],
+            "correct": "respiratory failure"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "An asthma exacerbation narrows the lower airways through muscle spasm, inflammation and mucus, which explains the wheezes and low saturation. Anxiety is present but is a result of the breathing difficulty. Fluid in the alveoli and upper airway swelling would be expected to cause crackles or stridor, and there is no significant fever.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 3
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each possible order, select whether the nurse should anticipate it now.",
+      "data": {
+        "rows": [
+          "Albuterol by inhalation, repeated in the first hour",
+          "A sedative to calm the child",
+          "Ipratropium by inhalation with the albuterol",
+          "Supplemental oxygen titrated to the ordered saturation",
+          "Salmeterol inhaler for quick relief",
+          "A routine antibiotic",
+          "A systemic corticosteroid"
+        ],
+        "columns": [
+          "Anticipate",
+          "Do not anticipate"
+        ],
+        "correctSelections": {
+          "Albuterol by inhalation, repeated in the first hour": "Anticipate",
+          "A sedative to calm the child": "Do not anticipate",
+          "Ipratropium by inhalation with the albuterol": "Anticipate",
+          "Supplemental oxygen titrated to the ordered saturation": "Anticipate",
+          "Salmeterol inhaler for quick relief": "Do not anticipate",
+          "A routine antibiotic": "Do not anticipate",
+          "A systemic corticosteroid": "Anticipate"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "A severe exacerbation is treated at once with a rapid-acting bronchodilator, ipratropium, oxygen and a systemic corticosteroid. Sedatives can depress breathing. Salmeterol acts too slowly to relieve an attack. The child has cold symptoms and no sign of bacterial infection, so antibiotics are not routine.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 7
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "Orders are received for oxygen, albuterol with ipratropium, and oral prednisolone 30 mg. Complete the plan of care.",
+      "data": {
+        "text": "The nurse keeps the child [BLANK1] and applies oxygen. For the fastest relief of bronchospasm, the nurse relies on [BLANK2]. The nurse gives the prednisolone [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "lying flat",
+              "sitting upright",
+              "lying prone"
+            ],
+            "correct": "sitting upright"
+          },
+          "BLANK2": {
+            "options": [
+              "prednisolone",
+              "fluticasone",
+              "albuterol"
+            ],
+            "correct": "albuterol"
+          },
+          "BLANK3": {
+            "options": [
+              "only if wheezing is still present in 4 hours",
+              "now, along with the bronchodilators",
+              "at discharge, as a take-home medicine only"
+            ],
+            "correct": "now, along with the bronchodilators"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Sitting upright allows the chest to expand and eases breathing. Albuterol relaxes airway smooth muscle quickly, while corticosteroids reduce inflammation more slowly and fluticasone is a daily controller. Because the corticosteroid takes time to work, it is given early rather than held back.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "The child received oxygen at 2 L/min by nasal cannula, albuterol with ipratropium and prednisolone, starting at 1005. Review the reassessments.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1000",
+            "data": {
+              "SpO2": "89% on room air",
+              "RR": "38/min",
+              "HR": "134/min",
+              "Breath sounds": "Loud wheezes",
+              "Mental status": "Anxious, alert"
+            }
+          },
+          {
+            "time": "1030",
+            "data": {
+              "SpO2": "91% on 2 L/min",
+              "RR": "40/min",
+              "HR": "142/min",
+              "Breath sounds": "Faint wheezes",
+              "Mental status": "Restless"
+            }
+          },
+          {
+            "time": "1045",
+            "data": {
+              "SpO2": "87% on 2 L/min",
+              "RR": "22/min",
+              "HR": "148/min",
+              "Breath sounds": "Barely audible, no wheezes",
+              "Mental status": "Drowsy, hard to keep awake"
+            }
+          }
+        ],
+        "question": "How should the nurse interpret the findings at 1045?",
+        "options": [
+          "The child is improving because the wheezing has stopped",
+          "The child is improving because the respiratory rate is now normal",
+          "The child is deteriorating; call for emergency help now",
+          "The child is tired after a poor night; let the child sleep and reassess in 1 hour"
+        ],
+        "correct": "The child is deteriorating; call for emergency help now"
+      },
+      "correctAnswer": null,
+      "rationale": "A silent chest, drowsiness and falling saturation despite oxygen mean very little air is moving and respiratory failure is near. The slower respiratory rate reflects exhaustion, not recovery, even though 22/min is within the usual range. The child needs immediate provider and critical care support, not an hour of unwatched sleep.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}

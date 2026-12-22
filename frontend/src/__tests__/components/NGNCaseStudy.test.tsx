@@ -388,6 +388,21 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.queryByText(/safety-validated/)).not.toBeInTheDocument()
   })
 
+  it('shows the safety warning while answering when safetyValidated is false', () => {
+    const cs = makeCaseStudy({ safetyValidated: false })
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    expect(screen.getByText('Submit Answer')).toBeInTheDocument()
+    expect(screen.getByText(/has not been safety-validated/)).toBeInTheDocument()
+  })
+
+  it('does not show the safety warning while answering when safetyValidated is true', () => {
+    const cs = makeCaseStudy({ safetyValidated: true })
+    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+
+    expect(screen.queryByText(/has not been safety-validated/)).not.toBeInTheDocument()
+  })
+
   it('shows ncjmm step badge with underscores replaced by spaces', () => {
     const cs = makeCaseStudy()
     render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)

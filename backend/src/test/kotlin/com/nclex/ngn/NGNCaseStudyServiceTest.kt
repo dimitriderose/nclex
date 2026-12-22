@@ -1,7 +1,9 @@
 package com.nclex.ngn
 
 import com.nclex.audit.AuditLogger
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.nclex.config.RateLimitService
+import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.model.AuditLog
 import com.nclex.repository.ContentCacheRepository
@@ -36,6 +38,7 @@ class NGNCaseStudyServiceTest {
             contentCacheRepository = contentCacheRepository,
             rateLimitService = rateLimitService,
             auditLogger = auditLogger,
+            caseLibrary = NGNCaseLibrary(),
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -125,18 +128,104 @@ class NGNCaseStudyServiceTest {
         }
 
         @Test
-        fun `LLM and template fail falls back to MC`() {
+        fun `no LLM and no built-in case throws ExternalServiceException with the cause`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
 
             // LLM call throws exception
+            val cause = RuntimeException("API down")
+            every { webClientBuilder.build() } throws cause
+
+            // Use a topic that doesn't match any built-in case
+            assertThatThrownBy {
+                service.generateCaseStudy("obscure rare topic xyz", listOf("bow_tie"), "medium", "user1")
+            }.isInstanceOf(ExternalServiceException::class.java)
+                .hasMessageContaining("No case study is available")
+                .hasCause(cause)
+            verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
+        }
+    }
+
+    // ── Built-in cases ──────────────────────────────────────────────
+
+    @Nested
+    inner class BuiltInCases {
+
+        // NGN_TOPICS in frontend/src/pages/NGNCasePage.tsx
+        private val pageTopics = listOf(
+            "Heart Failure", "Diabetic Ketoacidosis", "Pneumonia", "Stroke",
+            "Sepsis", "Postoperative Care", "Maternal Health", "Pediatric Assessment"
+        )
+
+        private val files =
+            listOf("pneumonia", "sepsis", "stroke", "postoperative-care", "maternal-health", "pediatric-assessment")
+                .map { jacksonObjectMapper().readTree(javaClass.getResource("/ngn-cases/$it.json")) }
+
+        private fun builtIn(topic: String): CaseStudyResponse {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { webClientBuilder.build() } throws RuntimeException("API down")
+            return service.generateCaseStudy(topic, listOf("bow_tie"), "medium", "user1")
+        }
 
-            // Use a topic that doesn't match any template
-            val result = service.generateCaseStudy("obscure rare topic xyz", listOf("bow_tie"), "medium", "user1")
+        @Test
+        fun `every topic on the page gets a built-in case when Claude is down`() {
+            pageTopics.forEach { topic ->
+                val result = builtIn(topic)
+                assertThat(result.topic).isEqualTo(topic)
+                assertThat(result.questions).describedAs(topic).isNotEmpty
+            }
+        }
 
-            assertThat(result.title).startsWith("Clinical Scenario:")
-            assertThat(result.source).isEqualTo("Offline Fallback")
-            assertThat(result.safetyValidated).isTrue()
+        @Test
+        fun `no built-in text contains a placeholder finding`() {
+            pageTopics.forEach { topic ->
+                assertThat(jacksonObjectMapper().writeValueAsString(builtIn(topic)))
+                    .describedAs(topic)
+                    .doesNotContain("Finding 1")
+            }
+        }
+
+        @Test
+        fun `each JSON case has six questions in NCJMM step order`() {
+            files.forEach { file ->
+                assertThat(file["questions"].map { it["ncjmmStep"].asText() })
+                    .describedAs(file["topic"].asText())
+                    .containsExactly(
+                        "recognize_cues", "analyze_cues", "prioritize_hypotheses",
+                        "generate_solutions", "take_action", "evaluate_outcomes"
+                    )
+            }
+        }
+
+        @Test
+        fun `each JSON case has references with https URLs`() {
+            files.forEach { file ->
+                assertThat(file["references"].map { it["url"].asText() })
+                    .describedAs(file["topic"].asText())
+                    .isNotEmpty
+                    .allMatch { it.startsWith("https://") }
+            }
+        }
+
+        @Test
+        fun `JSON case is labelled with its source and is only safe once clinically reviewed`() {
+            files.forEach { file ->
+                val result = builtIn(file["topic"].asText())
+                assertThat(result.title).isEqualTo(file["title"].asText())
+                assertThat(result.source).isEqualTo(file["source"].asText())
+                assertThat(result.safetyValidated).isEqualTo(file["clinicallyReviewed"].asBoolean())
+            }
+        }
+
+        @Test
+        fun `templates list includes the JSON cases with their question types`() {
+            val templates = service.getAvailableTemplates()
+
+            assertThat(templates.map { it.topic.lowercase() })
+                .containsExactlyInAnyOrderElementsOf(pageTopics.map { it.lowercase() })
+            files.forEach { file ->
+                assertThat(templates.first { it.id == file["id"].asText() }.questionTypes)
+                    .containsExactlyElementsOf(file["questions"].map { it["type"].asText() }.distinct())
+            }
         }
     }
 
@@ -173,16 +262,14 @@ class NGNCaseStudyServiceTest {
 
         @Test
         @Suppress("UNCHECKED_CAST")
-        fun `built-in matrices key every row to one of the columns`() {
-            listOf("diabetic ketoacidosis", "obscure rare topic xyz").forEach { topic ->
-                val question = builtInQuestion(topic)
-                val correct = question.data["correctSelections"] as Map<String, String>
+        fun `built-in matrix keys every row to one of the columns`() {
+            val question = builtInQuestion("diabetic ketoacidosis")
+            val correct = question.data["correctSelections"] as Map<String, String>
 
-                assertThat(question.type).isEqualTo("matrix_multiple_choice")
-                assertThat(correct.keys).containsExactlyInAnyOrderElementsOf(question.list("rows"))
-                assertThat(question.list("columns")).containsAll(correct.values)
-                assertThat(question.maxScore).isEqualTo(correct.size)
-            }
+            assertThat(question.type).isEqualTo("matrix_multiple_choice")
+            assertThat(correct.keys).containsExactlyInAnyOrderElementsOf(question.list("rows"))
+            assertThat(question.list("columns")).containsAll(correct.values)
+            assertThat(question.maxScore).isEqualTo(correct.size)
         }
 
         @Test
@@ -275,6 +362,7 @@ class NGNCaseStudyServiceTest {
                 contentCacheRepository = contentCacheRepository,
                 rateLimitService = rateLimitService,
                 auditLogger = auditLogger,
+                caseLibrary = NGNCaseLibrary(),
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"
@@ -475,17 +563,6 @@ class NGNCaseStudyServiceTest {
             val result = service.generateCaseStudy("heart failure", listOf("bow_tie"), "medium", validUUID)
 
             assertThat(result.source).isEqualTo("OpenStax Template")
-        }
-
-        @Test
-        fun `MC fallback with valid UUID userId`() {
-            every { rateLimitService.tryConsumeClaude(any()) } returns true
-            every { webClientBuilder.build() } throws RuntimeException("API down")
-
-            val validUUID = java.util.UUID.randomUUID().toString()
-            val result = service.generateCaseStudy("obscure rare topic xyz", listOf("bow_tie"), "medium", validUUID)
-
-            assertThat(result.source).isEqualTo("Offline Fallback")
         }
     }
 

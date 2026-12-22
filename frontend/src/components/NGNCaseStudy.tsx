@@ -44,6 +44,10 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
   const tab = caseStudy.tabs.find((t) => t.id === activeTab);
   const question = caseStudy.questions[currentQuestion];
 
+  const safetyWarning = !caseStudy.safetyValidated && (
+    <div className="safety-warning">This case study has not been safety-validated. Content may contain inaccuracies.</div>
+  );
+
   function reportData(q: NGNCaseQuestion) {
     const { scenario, title: caseTitle, tabs } = caseStudy;
     // A report needs a stem, and the prompt can be blank.
@@ -89,9 +93,7 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
             </div>
           ))}
         </div>
-        {!caseStudy.safetyValidated && (
-          <div className="safety-warning">This case study has not been safety-validated. Content may contain inaccuracies.</div>
-        )}
+        {safetyWarning}
       </div>
     );
   }
@@ -107,6 +109,8 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
           <span className="case-source">Source: {caseStudy.source}</span>
         </div>
       </div>
+
+      {safetyWarning}
 
       <div className="case-scenario">
         <p>{caseStudy.scenario}</p>
