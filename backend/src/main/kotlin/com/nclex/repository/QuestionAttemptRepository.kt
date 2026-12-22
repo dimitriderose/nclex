@@ -10,6 +10,7 @@ import java.util.UUID
 /** One attempt joined to the bank question it was made on. */
 interface AttemptedQuestion {
     val topic: String
+    val subtopic: String?
     val ncjmmStep: String?
     val stem: String
     val correct: Boolean
@@ -22,7 +23,7 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
 
     @Query(
         """
-        SELECT q.topic AS topic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
+        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
                a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
         FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
         WHERE a.userId = :userId

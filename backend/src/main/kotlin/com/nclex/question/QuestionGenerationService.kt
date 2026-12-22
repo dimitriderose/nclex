@@ -237,6 +237,10 @@ class QuestionGenerationService(
                    medication pass, family interaction, telehealth call, etc.)
                Variety is secondary to accuracy and NCJMM targeting: never sacrifice clinical
                correctness, realism, or correct step assignment merely to produce something different.
+            9. subtopic: the one drug class or condition the question tests, in 1-4 words, such as
+               "Beta-blockers", "Hypokalemia" or "Delegation". Never repeat the topic itself. When the
+               additional context lists existingSubtopics and one of them fits, copy its name exactly;
+               otherwise use a new name. The list is for naming only, not for choosing what to ask.
 
             Respond in JSON format:
             {
@@ -244,7 +248,7 @@ class QuestionGenerationService(
               "options": [{"id": "A", "text": "...", "isCorrect": true/false}, ...],
               "rationale": "detailed explanation",
               "ncjmmStep": "step_name",
-              "subtopic": "specific subtopic",
+              "subtopic": "drug class or condition",
               "source": "source description",
               "sourceKey": "content_key",
               "calculation": {"formula": "...", "correctAnswer": 0, "unit": "...", "tolerance": 0} // only for dosage type

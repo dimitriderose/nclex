@@ -16,6 +16,10 @@ data class GeneratedQuestion(
     @Column(nullable = false)
     val topic: String,
 
+    /** Drug class or condition, one level below topic. */
+    @Column
+    val subtopic: String? = null,
+
     @Column(name = "question_type", nullable = false)
     val questionType: String,
 

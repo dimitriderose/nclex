@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest
+import org.springframework.data.domain.PageRequest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -187,11 +188,12 @@ class GeneratedQuestionRepositoryTest {
             correctAnswer = """{"correctOptionIds":["A"]}""",
             rationale = "Because A",
             source = "OpenStax",
-            contentHash = hash
+            contentHash = hash,
+            subtopic = "Beta-blockers"
         )
 
         assertThat(returnedId).isEqualTo(id)
-        assertThat(generatedQuestionRepository.findById(id)).isPresent
+        assertThat(generatedQuestionRepository.findById(id).get().subtopic).isEqualTo("Beta-blockers")
     }
 
     @Test
@@ -213,7 +215,8 @@ class GeneratedQuestionRepositoryTest {
             correctAnswer = """{"correctOptionIds":["A"]}""",
             rationale = "Because A",
             source = "OpenStax",
-            contentHash = hash
+            contentHash = hash,
+            subtopic = null
         )
 
         assertThat(returnedId).isNull()
@@ -225,6 +228,22 @@ class GeneratedQuestionRepositoryTest {
             .setParameter("hash", hash)
             .singleResult as Number
         assertThat(countWithHash.toInt()).isEqualTo(1)
+    }
+
+    // ── findSubtopics ────────────────────────────────────────────────
+
+    @Test
+    fun `findSubtopics lists a topic's sub-topics, most common first and up to the limit`() {
+        fun insert(topic: String, subtopic: String?) = generatedQuestionRepository.insertIfAbsent(
+            id = UUID.randomUUID(), topic = topic, questionType = "mc", difficulty = "medium", ncjmmStep = null,
+            stem = "Stem", options = "[]", correctAnswer = "{}", rationale = "R", source = null,
+            contentHash = UUID.randomUUID().toString(), subtopic = subtopic
+        )
+        listOf("Diuretics", "Insulin", "Insulin", "Opioids", null).forEach { insert("Pharmacology", it) }
+        insert("Management of Care", "Delegation")
+
+        assertThat(generatedQuestionRepository.findSubtopics("Pharmacology", PageRequest.of(0, 2)))
+            .containsExactly("Insulin", "Diuretics")
     }
 
     // ── bumpUsage ────────────────────────────────────────────────────

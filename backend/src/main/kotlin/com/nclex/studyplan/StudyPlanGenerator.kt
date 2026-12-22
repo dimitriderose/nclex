@@ -1,7 +1,9 @@
 package com.nclex.studyplan
 
 import com.nclex.question.QuestionGenerationService
+import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ReadinessScoreService
+import com.nclex.stats.practiceTopicName
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.LocalDate
@@ -15,14 +17,8 @@ enum class ExamDateStatus { NOT_SET, UPCOMING, TODAY, PAST }
 /** In plan order: a weak topic comes first, then one we know too little about, and so on. */
 enum class PlanLevel { PRIORITY, EXPLORE, REINFORCE, REVIEW }
 
-data class AnsweredQuestion(
-    val topic: String,
-    val correct: Boolean,
-    val answeredAt: Instant,
-    val ncjmmStep: String? = null
-)
-
-data class DrugClassAnswer(val drugClass: String, val correct: Boolean)
+/** One answer in [topic], tagged with the drug class or condition it was about. */
+data class FocusAnswer(val topic: String, val area: String, val correct: Boolean)
 
 data class Accuracy(val name: String, val correct: Int, val answered: Int) {
     val percent: Int = if (answered == 0) 0 else (correct * 100.0 / answered).roundToInt()
@@ -62,12 +58,7 @@ data class StudyPlan(
 class StudyPlanGenerator {
 
     companion object {
-        const val PHARMACOLOGY = "Pharmacological Therapies"
-
-        /** Practice stores this category under a shorter name than the exam and the readiness score do. */
-        private val PRACTICE_NAMES = mapOf("Pharmacological and Parenteral Therapies" to PHARMACOLOGY)
-
-        private val TOPIC_WEIGHTS = ReadinessScoreService.NCLEX_WEIGHTS.mapKeys { practiceName(it.key) }
+        private val TOPIC_WEIGHTS = ReadinessScoreService.NCLEX_WEIGHTS.mapKeys { practiceTopicName(it.key) }
 
         /** Assumed pace, including a look at the rationale. */
         private const val MINUTES_PER_QUESTION = 1.5
@@ -77,28 +68,24 @@ class StudyPlanGenerator {
 
         private const val RECENT_ANSWERS = 50
         private const val MIN_ANSWERS = 10
-        private const val MIN_DRUG_CLASS_ANSWERS = 5
+        private const val MIN_FOCUS_ANSWERS = 5
         private const val MAX_FOCUS_AREAS = 2
 
         // Bands from the topic breakdown in PRD 5.13.3.
         private const val WEAK_BELOW = 60
         private const val STRONG_FROM = 80
-
-        fun practiceName(topic: String) = PRACTICE_NAMES[topic] ?: topic
     }
 
     fun generate(
         answers: List<AnsweredQuestion>,
-        drugClassAnswers: List<DrugClassAnswer>,
+        focusAnswers: List<FocusAnswer>,
         examDate: LocalDate?,
         dailyStudyMinutes: Int,
         now: Instant,
         zone: ZoneId
     ): StudyPlan {
         val today = now.atZone(zone).toLocalDate()
-        val newestFirst = answers
-            .map { it.copy(topic = practiceName(it.topic)) }
-            .sortedByDescending { it.answeredAt }
+        val newestFirst = answers.sortedByDescending { it.answeredAt }
         val todayByTopic = newestFirst
             .filter { it.answeredAt.atZone(zone).toLocalDate() == today }
             .groupingBy { it.topic }
@@ -107,7 +94,7 @@ class StudyPlanGenerator {
 
         val questionGoal = (dailyStudyMinutes / MINUTES_PER_QUESTION).toInt()
         val ranked = rankTopics(newestFirst)
-        val focusAreas = weakDrugClasses(drugClassAnswers)
+        val focusByTopic = focusAnswers.groupBy { it.topic }
 
         var left = questionGoal - answeredToday
         val items = ranked.zip(shareOut(questionGoal, topicCount(dailyStudyMinutes))).mapNotNull { (topic, share) ->
@@ -122,7 +109,7 @@ class StudyPlanGenerator {
                 correct = topic.accuracy.correct,
                 answered = topic.accuracy.answered,
                 accuracyPercent = topic.accuracy.percent.takeIf { topic.level != PlanLevel.EXPLORE },
-                focusAreas = if (topic.accuracy.name == PHARMACOLOGY) focusAreas else emptyList()
+                focusAreas = weakAreas(focusByTopic[topic.accuracy.name].orEmpty())
             )
         }
 
@@ -177,13 +164,17 @@ class StudyPlanGenerator {
             .filter { it.answered >= MIN_ANSWERS && it.percent < STRONG_FROM }
             .minByOrNull { it.percent }
 
-    private fun weakDrugClasses(answers: List<DrugClassAnswer>): List<Accuracy> =
+    private fun weakAreas(answers: List<FocusAnswer>): List<Accuracy> =
         answers
-            .groupBy { it.drugClass }
-            .map { (drugClass, inClass) -> Accuracy(drugClass, inClass.count { it.correct }, inClass.size) }
-            .filter { it.answered >= MIN_DRUG_CLASS_ANSWERS && it.percent < STRONG_FROM }
+            .groupBy { areaKey(it.area) }
+            .values
+            .map { inArea -> Accuracy(inArea.first().area, inArea.count { it.correct }, inArea.size) }
+            .filter { it.answered >= MIN_FOCUS_ANSWERS && it.percent < STRONG_FROM }
             .sortedBy { it.percent }
             .take(MAX_FOCUS_AREAS)
+
+    /** "Beta-Blockers" and "beta blockers" are the same area. */
+    private fun areaKey(area: String) = area.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
     private fun topicCount(minutes: Int) = when {
         minutes <= 15 -> 2
