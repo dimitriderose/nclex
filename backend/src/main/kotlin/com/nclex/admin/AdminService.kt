@@ -20,7 +20,8 @@ class AdminService(
     private val auditLogRepository: AuditLogRepository,
     private val contentCacheRepository: ContentCacheRepository,
     private val questionReportRepository: QuestionReportRepository,
-    private val flaggedQuestionRepository: FlaggedQuestionRepository
+    private val flaggedQuestionRepository: FlaggedQuestionRepository,
+    private val refreshTokenRepository: RefreshTokenRepository
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -98,6 +99,8 @@ class AdminService(
         user.deletionRequestedAt = Instant.now()
         user.updatedAt = Instant.now()
         user.tokenVersion++
+        // Otherwise the session would renew itself.
+        refreshTokenRepository.deleteByUserId(userId)
         userRepository.save(user)
     }
 

@@ -185,7 +185,7 @@ class AccountIntegrationTest {
 
         me(token).andExpect { jsonPath("$.authenticated") { value(false) } }
         // Signed out: the old cookie no longer opens a protected endpoint.
-        post("/api/account/delete", mapOf("confirmEmail" to email), *cookies).andExpect { status { isForbidden() } }
+        post("/api/account/delete", mapOf("confirmEmail" to email), *cookies).andExpect { status { isUnauthorized() } }
         login(email, "password123").andExpect {
             status { isForbidden() }
             jsonPath("$.error") { value("AccountPendingDeletionException") }

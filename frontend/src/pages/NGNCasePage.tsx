@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react'
 import { NGNCaseStudyComponent } from '../components/NGNCaseStudy'
 import type { CaseQuestionResult } from '../components/NGNCaseStudy'
 import type { NGNCaseStudy } from '../types/content'
+import { apiFetch } from '../services/session'
 
 const NGN_TOPICS = [
   'Heart Failure', 'Diabetic Ketoacidosis', 'Pneumonia', 'Stroke',
@@ -20,7 +21,7 @@ export function NGNCasePage() {
     setCaseStudy(null)
 
     try {
-      const res = await fetch('/api/ngn/generate', {
+      const res = await apiFetch('/api/ngn/generate', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
