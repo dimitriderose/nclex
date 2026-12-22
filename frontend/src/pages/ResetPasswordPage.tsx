@@ -6,6 +6,11 @@ import { useLinkToken } from '../hooks/useLinkToken'
 
 export function ResetPasswordPage({ onReset }: { onReset: () => void }) {
   const token = useLinkToken()
+  // Keyed so a newer link starts clean, without the last one's error or "done" state.
+  return <ResetPasswordForm key={token} token={token} onReset={onReset} />
+}
+
+function ResetPasswordForm({ token, onReset }: { token: string; onReset: () => void }) {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [saving, setSaving] = useState(false)

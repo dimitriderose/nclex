@@ -27,6 +27,9 @@ class EmailTest {
         assertThat(choose(host = "smtp", user = "a@b.com")).isInstanceOf(SmtpEmailSender::class.java)
         assertThatThrownBy { choose(resend = "key") }.hasMessageContaining("EMAIL_FROM")
         assertThatThrownBy { choose(host = "smtp") }.hasMessageContaining("EMAIL_FROM")
+        assertThatThrownBy { choose(host = "smtp", user = "apikey") }.hasMessageContaining("EMAIL_FROM")
+        assertThatThrownBy { choose(from = "NCLEX Trainer", resend = "key") }.hasMessageContaining("EMAIL_FROM")
+        assertThat(choose(from = "a@b.com", host = "smtp", user = "apikey")).isInstanceOf(SmtpEmailSender::class.java)
     }
 
     @Test

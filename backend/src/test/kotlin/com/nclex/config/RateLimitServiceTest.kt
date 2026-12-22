@@ -1,7 +1,9 @@
 package com.nclex.config
 
+import com.github.benmanes.caffeine.cache.Ticker
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 class RateLimitServiceTest {
 
@@ -199,5 +201,43 @@ class RateLimitServiceTest {
         assertThat(service.tryConsumePasswordCheck("user-a")).isTrue()
         assertThat(service.tryConsumePasswordCheck("user-a")).isFalse()
         assertThat(service.tryConsumePasswordCheck("user-b")).isTrue()
+    }
+
+    // -- bucket eviction --
+
+    @Test
+    fun `a bucket is dropped only after a whole refill window without access`() {
+        var nanos = 0L
+        val service = RateLimitService(1, 15, 1, 60, 1, 60, 1, 60, 1, 15, Ticker { nanos })
+
+        assertThat(service.tryConsumeLogin("ip1")).isTrue()
+        nanos += Duration.ofMinutes(14).toNanos()
+        assertThat(service.tryConsumeLogin("ip1")).isFalse()
+        // The refused attempt was an access, so the window starts again.
+        nanos += Duration.ofMinutes(14).toNanos()
+        assertThat(service.tryConsumeLogin("ip1")).isFalse()
+
+        nanos += Duration.ofMinutes(15).toNanos()
+        service.loginBuckets.cleanUp()
+        assertThat(service.loginBuckets.estimatedSize()).isZero()
+        assertThat(service.tryConsumeLogin("ip1")).isTrue()
+    }
+
+    @Test
+    fun `every bucket cache is capped and expires after its own window`() {
+        val service = RateLimitService(1, 1, 1, 2, 1, 3, 1, 4, 1, 5)
+
+        listOf(
+            service.loginBuckets to 1L,
+            service.registerBuckets to 2L,
+            service.claudeBuckets to 3L,
+            service.forgotPasswordIpBuckets to 4L,
+            service.forgotPasswordEmailBuckets to 4L,
+            service.passwordCheckBuckets to 5L
+        ).forEach { (cache, minutes) ->
+            assertThat(cache.policy().eviction().orElseThrow().maximum).isEqualTo(100_000L)
+            assertThat(cache.policy().expireAfterAccess().orElseThrow().expiresAfter)
+                .isEqualTo(Duration.ofMinutes(minutes))
+        }
     }
 }

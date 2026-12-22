@@ -33,7 +33,7 @@ Add these environment variables in the Railway dashboard:
 | `PORT` | `8080` | Railway uses this |
 | `APP_BASE_URL` | `https://your-frontend-domain` | Public frontend URL, used for links in emails |
 | `RESEND_API_KEY` | `re_...` | Sends email through [Resend](https://resend.com); wins over SMTP |
-| `EMAIL_FROM` | `no-reply@your-domain` | Sender address. Required with Resend; defaults to `SMTP_USER` with SMTP |
+| `EMAIL_FROM` | `no-reply@your-domain` | Sender address. Required with Resend; with SMTP it defaults to `SMTP_USER` if that is an email address |
 | `SMTP_HOST` | `smtp.example.com` | Used when `RESEND_API_KEY` is not set |
 | `SMTP_PORT` | `587` | STARTTLS; `465` uses implicit TLS |
 | `SMTP_USER` / `SMTP_PASSWORD` | your SMTP login | |

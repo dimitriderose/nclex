@@ -20,6 +20,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+  task:
+    scheduling:
+      pool:
+        size: 3  # so one hung job cannot block account deletion
 
 server:
   port: ${PORT:8080}
@@ -74,16 +78,18 @@ nclex:
       password: ${SMTP_PASSWORD:}
   account-deletion:
     cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
+  cache:
+    # "-" disables the job: it has never run on a schedule and needs fixing before it does.
+    refresh-cron: "${CACHE_REFRESH_CRON:-}"
   content-cache:
-    refresh-cron: ${CACHE_REFRESH_CRON:0 0 3 * * ?}  # 3 AM daily
     retry-max-attempts: 3
     retry-initial-delay-ms: 200
   exam:
     min-questions: ${EXAM_MIN_QUESTIONS:75}
     max-questions: ${EXAM_MAX_QUESTIONS:145}
     time-limit-minutes: ${EXAM_TIME_LIMIT:300}
-  readiness:
-    snapshot-cron: ${READINESS_SNAPSHOT_CRON:0 0 4 * * ?}  # 4 AM daily
+  snapshot:
+    cron: ${READINESS_SNAPSHOT_CRON:0 0 4 * * ?}  # 4 AM daily
 
 logging:
   level:

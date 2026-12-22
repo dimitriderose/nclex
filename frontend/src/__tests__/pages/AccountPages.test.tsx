@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const mockForgot = vi.fn()
@@ -31,6 +31,14 @@ function renderPage(page: React.ReactElement, url = '/') {
 beforeEach(() => {
   vi.clearAllMocks()
 })
+
+// A newer emailed link opened in the same tab only changes the hash.
+function openLink(hash: string) {
+  act(() => {
+    window.history.replaceState(null, '', window.location.pathname + hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+}
 
 describe('ForgotPasswordPage', () => {
   function send() {
@@ -93,6 +101,34 @@ describe('ResetPasswordPage', () => {
     expect(onReset).not.toHaveBeenCalled()
   })
 
+  it('switches to a newer link opened in the same tab and drops the old error', async () => {
+    mockReset.mockRejectedValueOnce(new Error('expired')).mockResolvedValue({ message: 'ok' })
+    renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password#token=old')
+    submit('new-password')
+    expect(await screen.findByRole('alert')).toHaveTextContent('expired')
+
+    openLink('#token=fresh')
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    submit('new-password')
+    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(mockReset).toHaveBeenLastCalledWith('fresh', 'new-password')
+
+    openLink('#token=newest')
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
+  })
+
+  it('keeps the token when the hash changes to something else', async () => {
+    mockReset.mockResolvedValue({ message: 'ok' })
+    renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password#token=abc123')
+    openLink('#top')
+    expect(window.location.hash).toBe('')
+    submit('new-password')
+    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(mockReset).toHaveBeenCalledWith('abc123', 'new-password')
+  })
+
   it('says when the link is incomplete', () => {
     renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password')
     expect(screen.getByRole('alert')).toHaveTextContent('incomplete')
@@ -119,6 +155,20 @@ describe('CancelDeletionPage', () => {
     renderPage(<CancelDeletionPage />, '/cancel-deletion#token=xyz')
     fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The deadline has passed')
+  })
+
+  it('switches to a newer link opened in the same tab and drops the old result', async () => {
+    mockCancel.mockResolvedValue({ message: 'ok' })
+    renderPage(<CancelDeletionPage />, '/cancel-deletion#token=old')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }))
+    expect(await screen.findByText('Your account will not be deleted.')).toBeInTheDocument()
+
+    openLink('#token=fresh')
+
+    expect(window.location.hash).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }))
+    expect(await screen.findByText('Your account will not be deleted.')).toBeInTheDocument()
+    expect(mockCancel).toHaveBeenLastCalledWith({ token: 'fresh' })
   })
 
   it('says when the link is incomplete', () => {

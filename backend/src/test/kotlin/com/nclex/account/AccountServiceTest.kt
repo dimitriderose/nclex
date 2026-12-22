@@ -46,7 +46,7 @@ class AccountServiceTest {
     }
 
     private fun schedule(at: Instant = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS)): Instant {
-        user.deletionRequestedAt = Instant.now()
+        user.deletionRequestedAt = at.minus(30, ChronoUnit.DAYS)
         user.deletionScheduledAt = at
         return at
     }
@@ -122,6 +122,19 @@ class AccountServiceTest {
         assertThat(user.deletionScheduledAt).isNull()
         assertThat(user.deletionRequestedAt).isNull()
         assertThatThrownBy { service.cancelDeletion(token) }.isInstanceOf(ConflictException::class.java)
+    }
+
+    @Test
+    fun `an admin deactivation survives a deletion request and its cancellation`() {
+        val deactivatedAt = Instant.parse("2026-01-01T00:00:00Z")
+        user.deletionRequestedAt = deactivatedAt
+
+        service.requestDeletion(user.id, user.email)
+        assertThat(user.deletionRequestedAt).isEqualTo(deactivatedAt)
+        service.cancelDeletion(user.email, password)
+
+        assertThat(user.deletionScheduledAt).isNull()
+        assertThat(user.deletionRequestedAt).isEqualTo(deactivatedAt)
     }
 
     @Test

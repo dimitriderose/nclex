@@ -67,7 +67,8 @@ class AccountService(
         }
         // Millisecond precision survives the database round trip and matches the cancel link's claim.
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
-        user.deletionRequestedAt = now
+        // An existing value is an admin's deactivation; keep it.
+        user.deletionRequestedAt = user.deletionRequestedAt ?: now
         user.deletionScheduledAt = now.plus(GRACE_PERIOD_DAYS, ChronoUnit.DAYS)
         return revokeSessions(user)
     }
@@ -105,7 +106,10 @@ class AccountService(
         if (!scheduledAt.isAfter(Instant.now())) {
             throw GoneException("The deadline to cancel this deletion has passed")
         }
-        user.deletionRequestedAt = null
+        // Clear it only if the student's own request set it, not an admin's deactivation.
+        if (user.deletionRequestedAt == scheduledAt.minus(GRACE_PERIOD_DAYS, ChronoUnit.DAYS)) {
+            user.deletionRequestedAt = null
+        }
         user.deletionScheduledAt = null
         user.updatedAt = Instant.now()
         return userRepository.save(user)

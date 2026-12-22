@@ -69,6 +69,10 @@ class AuthService(
         if (password.length < 8 || password.length > 72) {
             throw ValidationException("Password must be between 8 and 72 characters")
         }
+        // bcrypt ignores everything after 72 bytes.
+        if (password.toByteArray(Charsets.UTF_8).size > 72) {
+            throw ValidationException("Password is too long. Use fewer accented or special characters.")
+        }
     }
 
     fun encodePassword(password: String): String = passwordEncoder.encode(password)

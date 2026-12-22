@@ -79,8 +79,8 @@ class AdminService(
 
     @Transactional
     fun updateRole(userId: UUID, role: String): AdminUserDto {
-        val user = userRepository.findById(userId)
-            .orElseThrow { NotFoundException("User not found: $userId") }
+        val user = userRepository.findByIdForUpdate(userId)
+            ?: throw NotFoundException("User not found: $userId")
         user.role = UserRole.valueOf(role.uppercase())
         user.updatedAt = Instant.now()
         // Bump token version so existing tokens are invalidated
@@ -91,8 +91,8 @@ class AdminService(
 
     @Transactional
     fun softDeleteUser(userId: UUID) {
-        val user = userRepository.findById(userId)
-            .orElseThrow { NotFoundException("User not found: $userId") }
+        val user = userRepository.findByIdForUpdate(userId)
+            ?: throw NotFoundException("User not found: $userId")
         user.deletionRequestedAt = Instant.now()
         user.updatedAt = Instant.now()
         user.tokenVersion++

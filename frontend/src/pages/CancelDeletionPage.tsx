@@ -4,9 +4,14 @@ import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
 import { useLinkToken } from '../hooks/useLinkToken'
 
-// Cancels only on a click: mail scanners open links.
 export function CancelDeletionPage() {
   const token = useLinkToken()
+  // Keyed so a newer link starts clean, without the last one's error or "done" state.
+  return <CancelDeletion key={token} token={token} />
+}
+
+// Cancels only on a click: mail scanners open links.
+function CancelDeletion({ token }: { token: string }) {
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)

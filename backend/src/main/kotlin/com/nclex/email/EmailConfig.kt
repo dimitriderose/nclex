@@ -28,7 +28,8 @@ class EmailConfig {
     }
 
     private fun requireFrom(from: String): String {
-        check(from.isNotBlank()) {
+        // SMTP_USER, the fallback, can be a plain login such as "apikey".
+        check(from.contains('@')) {
             "An email provider is configured (RESEND_API_KEY or SMTP_HOST) but there is no from address: set EMAIL_FROM"
         }
         return from

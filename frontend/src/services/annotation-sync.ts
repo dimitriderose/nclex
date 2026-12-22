@@ -1,5 +1,6 @@
 import { api } from './api'
 import { readerLog } from '../reader/readerLogger'
+import { watchForStudyDataClear } from './user-study-data'
 import type {
   BookmarkDTO,
   BookmarkSyncItem,
@@ -151,6 +152,8 @@ export const annotationSync = {
    */
   async pushChanges(): Promise<void> {
     const BATCH_SIZE = 500
+    // Checked after every request: once the data is cleared, nothing here may write it back.
+    const cleared = watchForStudyDataClear()
     const bQueue = readQueue(BOOKMARK_QUEUE_KEY)
     const hQueue = readQueue(HIGHLIGHT_QUEUE_KEY)
     readerLog.info('sync.push_start', { bookmarkQueueSize: bQueue.length, highlightQueueSize: hQueue.length })
@@ -170,6 +173,7 @@ export const annotationSync = {
           for (let i = 0; i < items.length; i += BATCH_SIZE) {
             const batch = items.slice(i, i + BATCH_SIZE)
             const result = await api.syncBookmarks(batch)
+            if (cleared()) return
             if (result.serverTime) {
               setLastSync(result.serverTime)
             }
@@ -179,6 +183,7 @@ export const annotationSync = {
           readerLog.info('sync.push_bookmarks_complete', { count: items.length })
         } catch (err) {
           readerLog.error('sync.push_bookmarks_failed', err)
+          if (cleared()) return
           // Increment retries, drop entries that exceed max
           const updated = bQueue
             .map((e) => ({ ...e, retries: e.retries + 1 }))
@@ -214,6 +219,7 @@ export const annotationSync = {
           for (let i = 0; i < items.length; i += BATCH_SIZE) {
             const batch = items.slice(i, i + BATCH_SIZE)
             const result = await api.syncHighlights(batch)
+            if (cleared()) return
             if (result.serverTime) {
               setLastSync(result.serverTime)
             }
@@ -222,6 +228,7 @@ export const annotationSync = {
           readerLog.info('sync.push_highlights_complete', { count: items.length })
         } catch (err) {
           readerLog.error('sync.push_highlights_failed', err)
+          if (cleared()) return
           const updated = hQueue
             .map((e) => ({ ...e, retries: e.retries + 1 }))
             .filter((e) => e.retries <= 5)
@@ -244,11 +251,13 @@ export const annotationSync = {
   async pullChanges(
     _contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
+    const cleared = watchForStudyDataClear()
     try {
       const since = getLastSync()
       readerLog.info('sync.pull_start', { since, contentKey: _contentKey })
       if (since) {
         const result = await api.getAnnotationChanges(since)
+        if (cleared()) return null
         if (result.serverTime) {
           setLastSync(result.serverTime)
         }
@@ -261,6 +270,7 @@ export const annotationSync = {
           api.getBookmarks(_contentKey),
           api.getHighlights(_contentKey),
         ])
+        if (cleared()) return null
         setLastSync(beforeFetch)
         readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
         return { bookmarks, highlights }
@@ -294,8 +304,10 @@ export const annotationSync = {
     contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
     readerLog.info('sync.full_start', { contentKey })
+    const cleared = watchForStudyDataClear()
     try {
       await this.pushChanges()
+      if (cleared()) return null
       const result = await this.pullChanges(contentKey)
       readerLog.info('sync.full_complete', { contentKey })
       return result

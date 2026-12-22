@@ -373,3 +373,39 @@ describe('account endpoints', () => {
     expect(error).toMatchObject({ status: 403, code: 'AccountPendingDeletionException', message: 'Scheduled' })
   })
 })
+
+// A repeat would report a failure for a request that had already worked.
+describe('requests that are sent only once', () => {
+  const calls = [
+    ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password')],
+    ['put', '/api/account/password', () => api.changePassword('old', 'new-password')],
+    ['post', '/api/account/delete', () => api.deleteAccount('a@b.com')],
+    ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' })],
+  ] as const
+
+  it.each(calls)('does not retry %s %s after a 5xx', async (method, path, call) => {
+    let attempts = 0
+    server.use(
+      http[method](path, () => {
+        attempts++
+        return HttpResponse.json({ message: 'Server error' }, { status: 502 })
+      })
+    )
+
+    await expect(call()).rejects.toMatchObject({ status: 502 })
+    expect(attempts).toBe(1)
+  })
+
+  it.each(calls)('does not retry %s %s after a network error', async (method, path, call) => {
+    let attempts = 0
+    server.use(
+      http[method](path, () => {
+        attempts++
+        return HttpResponse.error()
+      })
+    )
+
+    await expect(call()).rejects.toThrow(TypeError)
+    expect(attempts).toBe(1)
+  })
+})

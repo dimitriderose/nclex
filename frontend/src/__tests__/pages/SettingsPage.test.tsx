@@ -97,6 +97,7 @@ describe('SettingsPage', () => {
   it.each([
     ['short', 'short', /at least 8/],
     ['x'.repeat(73), 'x'.repeat(73), /72 characters or fewer/],
+    ['é'.repeat(37), 'é'.repeat(37), /Use fewer accented or special characters/],
     ['new-password', 'other-password', /do not match/],
   ])('rejects the new password %s', (next, confirmation, message) => {
     renderSettings()

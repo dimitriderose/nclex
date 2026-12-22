@@ -11,6 +11,7 @@ import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
@@ -93,6 +94,13 @@ class AccountIntegrationTest {
     @Autowired private lateinit var job: AccountDeletionJob
     @Autowired private lateinit var purger: AccountPurger
     @Autowired private lateinit var transactionManager: PlatformTransactionManager
+
+    @Autowired private lateinit var scheduler: ThreadPoolTaskScheduler
+
+    @Test
+    fun `scheduled jobs do not share a single thread`() {
+        assertThat(scheduler.scheduledThreadPoolExecutor.corePoolSize).isEqualTo(3)
+    }
 
     @BeforeEach
     fun clearOutbox() = outbox.sent.clear()

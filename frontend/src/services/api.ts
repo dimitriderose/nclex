@@ -56,7 +56,7 @@ async function fetchWithRetry(url: string, options: RequestInit, maxAttempts = 3
   return fetch(url, options)
 }
 
-async function authedFetch(path: string, options: RequestInit = {}): Promise<Response> {
+async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?: number): Promise<Response> {
   const response = await fetchWithRetry(`${BASE_URL}${path}`, {
     ...options,
     credentials: 'include',
@@ -64,7 +64,7 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
       'Content-Type': 'application/json',
       ...options.headers,
     },
-  })
+  }, maxAttempts)
 
   if (response.status === 401) {
     // Redirect to login on 401
@@ -80,6 +80,12 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
   }
 
   return response
+}
+
+// For requests that can't safely be repeated: if the first one worked and only the response
+// was lost, a retry would report a failure for something that succeeded.
+function authedFetchOnce(path: string, options: RequestInit): Promise<Response> {
+  return authedFetch(path, options, 1)
 }
 
 // The server needs the student's zone to know which day "today" is.
@@ -125,7 +131,7 @@ export const api = {
   },
 
   async resetPassword(token: string, newPassword: string): Promise<AuthResponse> {
-    const res = await authedFetch('/auth/reset-password', {
+    const res = await authedFetchOnce('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify({ token, newPassword }),
     })
@@ -133,7 +139,7 @@ export const api = {
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
-    const res = await authedFetch('/account/password', {
+    const res = await authedFetchOnce('/account/password', {
       method: 'PUT',
       body: JSON.stringify({ currentPassword, newPassword }),
     })
@@ -141,7 +147,7 @@ export const api = {
   },
 
   async deleteAccount(confirmEmail: string): Promise<AccountDeletion> {
-    const res = await authedFetch('/account/delete', {
+    const res = await authedFetchOnce('/account/delete', {
       method: 'POST',
       body: JSON.stringify({ confirmEmail }),
     })
@@ -149,7 +155,7 @@ export const api = {
   },
 
   async cancelDeletion(request: CancelDeletionRequest): Promise<AuthResponse> {
-    const res = await authedFetch('/account/cancel-deletion', {
+    const res = await authedFetchOnce('/account/cancel-deletion', {
       method: 'POST',
       body: JSON.stringify(request),
     })

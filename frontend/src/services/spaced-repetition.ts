@@ -6,6 +6,7 @@
 import type { SM2Data, ReviewItem, GeneratedQuestion } from '../types/content';
 import type { FlaggedQuestion } from '../types';
 import { api } from './api';
+import { watchForStudyDataClear } from './user-study-data';
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
@@ -230,10 +231,13 @@ export const spacedRepetitionService = {
       }
     }
 
+    const cleared = watchForStudyDataClear();
     let allPushed = true;
     for (const { flagId, sm2 } of pending) {
+      if (cleared()) return;
       try {
         await this.pushReviewState(flagId, sm2);
+        if (cleared()) return;
         // Re-key the cache entry to the resolved flagId so future loads direct-match
         // without re-running content matching.
         this.saveSM2Data(flagId, sm2);
@@ -250,7 +254,7 @@ export const spacedRepetitionService = {
     // double-applied. Without this, a single failed push would permanently strand that
     // entry as localStorage-only (it'd keep working locally, but never sync — quietly
     // defeating the "survives cache-clear/device-switch" goal of this cutover).
-    if (allPushed) {
+    if (allPushed && !cleared()) {
       localStorage.setItem(RECONCILED_KEY, new Date().toISOString());
     }
   },

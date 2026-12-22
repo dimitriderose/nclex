@@ -69,6 +69,29 @@ describe('account flows', () => {
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
   })
 
+  it('clears study data when the account is deleted, not on logout', async () => {
+    localStorage.clear()
+    localStorage.setItem('nclex:sync_queue', '[]')
+    localStorage.setItem('reader-fs', '22')
+    mockApi.getMe.mockResolvedValue(me)
+    mockApi.login.mockResolvedValue({ message: 'ok' })
+    mockApi.deleteAccount.mockResolvedValue({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false })
+    renderApp('/')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
+    expect(localStorage.getItem('nclex:sync_queue')).toBe('[]')
+
+    await logIn()
+    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
+
+    expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
+    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(localStorage.getItem('reader-fs')).toBe('22')
+  })
+
   it('links to forgot password in login mode only', async () => {
     renderApp('/login')
     expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password')

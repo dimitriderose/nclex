@@ -50,6 +50,7 @@ dependencies {
 
     // Rate Limiting
     implementation("com.bucket4j:bucket4j-core:8.10.1")
+    implementation("com.github.ben-manes.caffeine:caffeine") // bounded, expiring bucket store
 
     // Testing
     testImplementation("org.springframework.boot:spring-boot-starter-test")
