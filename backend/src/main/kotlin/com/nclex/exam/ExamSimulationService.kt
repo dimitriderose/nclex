@@ -9,6 +9,7 @@ import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.ReadinessUpdater
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ForbiddenException
 import com.nclex.exception.NotFoundException
@@ -39,7 +40,8 @@ class ExamSimulationService(
     private val auditLogger: AuditLogger,
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
-    private val questionAttemptRepository: QuestionAttemptRepository
+    private val questionAttemptRepository: QuestionAttemptRepository,
+    private val readinessUpdater: ReadinessUpdater
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -243,6 +245,7 @@ class ExamSimulationService(
         session.confidenceLevel = calculateConfidence(session)
 
         examSessionRepository.save(session)
+        readinessUpdater.recordExam(userId)
 
         val results = buildExamResults(session)
 

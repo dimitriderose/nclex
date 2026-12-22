@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
+import { logger } from '../../services/logger'
+
 vi.mock('../../styles/AdminDashboard.css', () => ({}))
 vi.mock('../../services/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -565,5 +567,58 @@ describe('AdminDashboard', () => {
     await waitFor(() => {
       expect(adminApi.getReports).toHaveBeenCalledWith('REVIEWED', 0)
     })
+  })
+
+  const report = (id: string, matchingReports: number) => ({
+    id, userId: 'u1', questionTopic: `Topic ${id}`, questionData: { stem: `Stem ${id}` },
+    reportReason: 'Wrong rationale', userNotes: null, status: 'PENDING' as const,
+    reviewNotes: null, reviewedAt: null,
+    createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
+    matchingReports,
+  })
+
+  it('shows the unreviewed badge and refreshes it after a status update', async () => {
+    vi.mocked(adminApi.getReports).mockResolvedValue({ reports: [report('r1', 1)], totalPages: 1, totalElements: 4 })
+    vi.mocked(adminApi.updateReport).mockResolvedValue(undefined as any)
+    render(<AdminDashboard />)
+
+    expect(await screen.findByText('4 unreviewed')).toBeInTheDocument()
+    expect(adminApi.getReports).toHaveBeenCalledWith('PENDING', 0)
+
+    fireEvent.click(screen.getByText('Reports'))
+    const reviewed = await screen.findByRole('button', { name: 'Reviewed' })
+    vi.mocked(adminApi.getReports).mockResolvedValue({ reports: [], totalPages: 0, totalElements: 0 })
+    fireEvent.click(reviewed)
+
+    await waitFor(() => {
+      expect(screen.queryByText(/unreviewed/)).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows no badge when the count fails to load', async () => {
+    vi.mocked(adminApi.getReports).mockRejectedValue(new Error('down'))
+    render(<AdminDashboard />)
+
+    await waitFor(() => {
+      expect(logger.error).toHaveBeenCalledWith('Failed to load unreviewed report count', expect.anything())
+    })
+    expect(screen.queryByText(/unreviewed/)).not.toBeInTheDocument()
+  })
+
+  it('highlights and labels repeated reports and shows the question', async () => {
+    vi.mocked(adminApi.getReports).mockResolvedValue({
+      reports: [report('r1', 3), report('r2', 2), report('r3', 1)], totalPages: 1, totalElements: 3,
+    })
+    render(<AdminDashboard />)
+    fireEvent.click(screen.getByText('Reports'))
+
+    const row = async (id: string) => (await screen.findByText(`Topic ${id}`)).closest('tr') as HTMLElement
+    expect(await row('r1')).toHaveClass('row-reports-high')
+    expect(await row('r1')).toHaveTextContent('3 reports')
+    expect(await row('r2')).toHaveClass('row-reports-repeat')
+    expect(await row('r2')).toHaveTextContent('2 reports')
+    expect(await row('r3')).not.toHaveClass('row-reports-repeat', 'row-reports-high')
+    expect(await row('r3')).not.toHaveTextContent('1 reports')
+    expect(await row('r3')).toHaveTextContent('Stem r3')
   })
 })

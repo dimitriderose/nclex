@@ -22,13 +22,15 @@ class UserStatsControllerTest {
     private val auditLogger: AuditLogger = mockk()
     private val httpRequest: HttpServletRequest = mockk()
 
+    private val readinessUpdater: ReadinessUpdater = mockk(relaxed = true)
+
     private lateinit var controller: UserStatsController
     private val userId = UUID.randomUUID()
 
     @BeforeEach
     fun setUp() {
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
-        controller = UserStatsController(userStatsRepository, auditLogger)
+        controller = UserStatsController(userStatsRepository, auditLogger, readinessUpdater)
     }
 
     private fun mockAuth() {
@@ -113,19 +115,19 @@ class UserStatsControllerTest {
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
             val body = UpdateStatsRequest(
-                topicScores = mapOf("Cardio" to mapOf("correct" to 8, "total" to 10)),
                 history = listOf(mapOf("q" to 1), mapOf("q" to 2)),
-                streak = 5,
-                readinessScore = 85.0,
-                ncjmmScores = mapOf("step" to mapOf("correct" to 7, "total" to 10))
+                streak = 5
             )
 
             val result = controller.updateStats(body, httpRequest)
 
             assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(stats.topicScores).containsKey("Cardio")
+            assertThat(stats.history).hasSize(2)
             assertThat(stats.streak).isEqualTo(5)
-            assertThat(stats.readinessScore).isEqualTo(85.0)
+            verifyOrder {
+                readinessUpdater.refresh(stats)
+                userStatsRepository.save(stats)
+            }
             assertThat(stats.lastActiveAt).isNotNull()
             verify { auditLogger.log(eq("STATS_UPDATED"), eq(userId), any(), any(), any()) }
         }
@@ -134,7 +136,7 @@ class UserStatsControllerTest {
         fun `updates only provided fields leaving others unchanged`() {
             mockAuth()
             val stats = createStats()
-            val originalTopicScores = stats.topicScores
+            val originalHistory = stats.history
             every { userStatsRepository.findByUserId(userId) } returns stats
             every { userStatsRepository.save(any()) } answers { firstArg() }
 
@@ -143,7 +145,7 @@ class UserStatsControllerTest {
             controller.updateStats(body, httpRequest)
 
             assertThat(stats.streak).isEqualTo(10)
-            assertThat(stats.topicScores).isEqualTo(originalTopicScores) // unchanged
+            assertThat(stats.history).isEqualTo(originalHistory) // unchanged
         }
 
         @Test
@@ -218,6 +220,10 @@ class UserStatsControllerTest {
             assertThat(result.statusCode.value()).isEqualTo(200)
             assertThat(stats.history.size).isEqualTo(originalSize + 1)
             assertThat(stats.history.last()).isEqualTo(entry)
+            verifyOrder {
+                readinessUpdater.refresh(match { it.history.last() == entry })
+                userStatsRepository.save(stats)
+            }
             verify { auditLogger.log(eq("HISTORY_APPENDED"), eq(userId), any(), any(), any()) }
         }
 

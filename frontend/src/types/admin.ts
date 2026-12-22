@@ -22,7 +22,7 @@ export interface AuditLogEntry {
 
 export interface QuestionReportDto {
   id: string
-  userId: string
+  userId: string | null
   questionTopic: string
   questionData: Record<string, unknown>
   reportReason: string
@@ -32,6 +32,7 @@ export interface QuestionReportDto {
   reviewedAt: string | null
   createdAt: string
   updatedAt: string
+  matchingReports: number
 }
 
 export interface ContentCacheStatusDto {

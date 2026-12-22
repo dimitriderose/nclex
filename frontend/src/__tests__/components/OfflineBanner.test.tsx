@@ -124,4 +124,22 @@ describe('SyncStatusIndicator', () => {
     rerender(<SyncStatusIndicator />)
     expect(container.querySelector('.offline')).toBeInTheDocument()
   })
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('flushes what was left queued on load only when online (%s)', (online, calls) => {
+    mockTriggerSync.mockClear()
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    render(<SyncStatusIndicator />)
+    expect(mockTriggerSync).toHaveBeenCalledTimes(calls)
+    spy.mockRestore()
+  })
+
+  // The banner also renders on the login page, where a flush would be rejected.
+  it('does not flush from the banner', () => {
+    mockTriggerSync.mockClear()
+    render(<OfflineBanner />)
+    expect(mockTriggerSync).not.toHaveBeenCalled()
+  })
 })

@@ -1,12 +1,17 @@
 package com.nclex.admin
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.audit.AuditLogger
 import com.nclex.model.AuditLog
+import com.nclex.model.QuestionReport
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.springframework.boot.autoconfigure.AutoConfigurations
+import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import java.security.Principal
 import java.time.Instant
 import java.util.UUID
@@ -323,6 +328,34 @@ class AdminControllerTest {
         fun `ReportUpdateRequest defaults`() {
             val req = ReportUpdateRequest("REVIEWED")
             assertThat(req.reviewNotes).isNull()
+        }
+
+        @Test
+        fun `AdminReportDto serialises report fields and matchingReports at the top level`() {
+            val report = QuestionReport(
+                userId = UUID.randomUUID(),
+                questionTopic = "Pharm",
+                questionData = mapOf("stem" to "Q1"),
+                reportReason = "Wrong rationale",
+                createdAt = Instant.parse("2026-01-02T03:04:05Z")
+            )
+
+            ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration::class.java))
+                .run { context ->
+                    val mapper = context.getBean(ObjectMapper::class.java)
+                    val json = mapper.readTree(mapper.writeValueAsString(AdminReportDto.from(report, 2)))
+                    val entityJson = mapper.readTree(mapper.writeValueAsString(report))
+
+                    assertThat(json.fieldNames().asSequence().toList())
+                        .containsExactlyInAnyOrderElementsOf(
+                            entityJson.fieldNames().asSequence().toList() + "matchingReports"
+                        )
+                    entityJson.fieldNames().forEach { assertThat(json[it]).isEqualTo(entityJson[it]) }
+                    assertThat(json["matchingReports"].isNumber).isTrue()
+                    assertThat(json["matchingReports"].asLong()).isEqualTo(2)
+                    assertThat(json["createdAt"].asText()).isEqualTo("2026-01-02T03:04:05Z")
+                }
         }
 
         @Test

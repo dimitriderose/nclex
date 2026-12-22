@@ -15,7 +15,7 @@ import java.util.UUID
 
 class ReadinessControllerTest {
 
-    private val readinessScoreService: ReadinessScoreService = mockk()
+    private val readinessUpdater: ReadinessUpdater = mockk()
     private val userStatsRepository: UserStatsRepository = mockk()
     private val readinessSnapshotRepository: ReadinessSnapshotRepository = mockk()
 
@@ -24,7 +24,7 @@ class ReadinessControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = ReadinessController(readinessScoreService, userStatsRepository, readinessSnapshotRepository)
+        controller = ReadinessController(readinessUpdater, userStatsRepository, readinessSnapshotRepository)
     }
 
     // ── getCurrentReadiness ─────────────────────────────────────────
@@ -67,7 +67,7 @@ class ReadinessControllerTest {
                 questionsAnswered = 1,
                 recommendation = "Good progress"
             )
-            every { readinessScoreService.calculateReadiness(stats) } returns readinessResult
+            every { readinessUpdater.refresh(stats) } returns readinessResult
 
             val response = controller.getCurrentReadiness(userId)
 

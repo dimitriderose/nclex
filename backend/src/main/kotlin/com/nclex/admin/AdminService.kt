@@ -158,14 +158,18 @@ class AdminService(
     // ── Question Reports ─────────────────────────────────────────────
 
     fun getReports(status: String, page: Int, size: Int): Map<String, Any> {
-        val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
-        val reportsPage = questionReportRepository.findByStatus(
-            ReportStatus.valueOf(status.uppercase()), pageable
+        val rankedPage = questionReportRepository.findRankedByStatus(
+            ReportStatus.valueOf(status.uppercase()).name, PageRequest.of(page, size)
         )
+        val reportsById = questionReportRepository.findAllById(rankedPage.content.map { it.id })
+            .associateBy { it.id }
+        val reports = rankedPage.content.mapNotNull { ranked ->
+            reportsById[ranked.id]?.let { AdminReportDto.from(it, ranked.matchingReports) }
+        }
         return mapOf(
-            "reports" to reportsPage.content,
-            "totalElements" to reportsPage.totalElements,
-            "totalPages" to reportsPage.totalPages,
+            "reports" to reports,
+            "totalElements" to rankedPage.totalElements,
+            "totalPages" to rankedPage.totalPages,
             "currentPage" to page
         )
     }
