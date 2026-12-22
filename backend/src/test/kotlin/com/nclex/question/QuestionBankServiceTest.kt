@@ -302,7 +302,7 @@ class QuestionBankServiceTest {
             every { generatedQuestionRepository.findSubtopics(names, any()) } returns listOf("Insulin")
             val contexts = mutableListOf<Map<String, Any>?>()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), captureNullable(contexts), any(), any())
             } returns generatedResponse(subtopic = "Insulin")
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
@@ -317,7 +317,7 @@ class QuestionBankServiceTest {
         fun `either pharmacology name as a sub-topic only repeats the category`() {
             stubNoBankRows()
             every {
-                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any())
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
             } returns generatedResponse(subtopic = "pharmacological and parenteral therapies")
                 .copy(topic = "Pharmacological Therapies")
             every {
