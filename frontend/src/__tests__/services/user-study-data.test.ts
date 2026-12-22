@@ -158,34 +158,29 @@ describe('data saved before keys named a student', () => {
     expect(stored('nclex:sm2_data:user:u1')).toBeNull()
   })
 
-  it("is combined with what the student already has, the student's own winning", () => {
-    save('nclex:sync_queue', [item('old'), { id: 'both', from: 'unnamed' }])
-    save('nclex:sync_queue:user:u1', [{ id: 'both', from: 'own' }, item('new')])
-    save('nclex:bookmark_queue', [{ clientId: 'old' }])
-    save('nclex:bookmark_queue:user:u1', [])
-    save('reader-highlights-book-1', [item('old')])
-    save('reader-highlights-book-1:user:u1', [])
-    save('nclex:sm2_data', { old: 1, both: 1 })
-    save('nclex:sm2_data:user:u1', { both: 2, new: 2 })
-    localStorage.setItem('nclex:sm2_reconciled', '2025-01-01T00:00:00Z')
-    localStorage.setItem('nclex:sm2_reconciled:user:u1', '2026-01-01T00:00:00Z')
+  it("gives way to what the student already has, except that queued changes are joined", () => {
+    const keys = MOVED.filter((key) => key !== 'nclex:sync_queue')
+    save('nclex:sync_queue', [item('old')])
+    save('nclex:sync_queue:user:u1', [item('new')])
+    for (const key of keys) {
+      save(key, [item('old')])
+      save(`${key}:user:u1`, [])
+    }
 
     setStudyDataUser('u1')
 
-    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('old'), { id: 'both', from: 'own' }, item('new')])
-    expect(stored('nclex:bookmark_queue:user:u1')).toEqual([{ clientId: 'old' }])
-    expect(stored('reader-highlights-book-1:user:u1')).toEqual([item('old')])
-    expect(stored('nclex:sm2_data:user:u1')).toEqual({ old: 1, both: 2, new: 2 })
-    expect(localStorage.getItem('nclex:sm2_reconciled:user:u1')).toBe('2026-01-01T00:00:00Z')
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('old'), item('new')])
+    for (const key of keys) expect(stored(`${key}:user:u1`)).toEqual([])
     expect(Object.keys(localStorage).filter((k) => !k.includes('user'))).toEqual([])
   })
 
-  it('keeps both sides when they cannot be combined and saved', () => {
+  it.each([
+    ['saved', JSON.stringify([item('old')])],
+    ['read', 'not json'],
+  ])('keeps both queues when the joined one cannot be %s', (_name, unnamed) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    save('nclex:sync_queue', [item('old')])
+    localStorage.setItem('nclex:sync_queue', unnamed)
     save('nclex:sync_queue:user:u1', [item('own')])
-    localStorage.setItem('nclex:bookmark_queue', 'not json')
-    save('nclex:bookmark_queue:user:u1', [])
     const setItem = Storage.prototype.setItem
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
       if (key.includes(':user:')) throw new Error('quota')
@@ -194,10 +189,8 @@ describe('data saved before keys named a student', () => {
 
     expect(() => setStudyDataUser('u1')).not.toThrow()
 
-    expect(stored('nclex:sync_queue')).toEqual([item('old')])
+    expect(localStorage.getItem('nclex:sync_queue')).toBe(unnamed)
     expect(stored('nclex:sync_queue:user:u1')).toEqual([item('own')])
-    expect(localStorage.getItem('nclex:bookmark_queue')).toBe('not json')
-    expect(stored('nclex:bookmark_queue:user:u1')).toEqual([])
   })
 
   it('moves without needing twice the space', () => {

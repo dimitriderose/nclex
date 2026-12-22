@@ -5,11 +5,12 @@
 
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
-import { endSession } from './session';
+import { endSession, withTimeout } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
 const QUEUE_KEY = 'nclex:sync_queue';
 const MAX_RETRIES = 3;
+const CHECK_TIMEOUT_MS = 90_000;
 
 const inFlight = new Map<string, Promise<{ success: number; failed: number }>>();
 
@@ -20,7 +21,13 @@ const inFlight = new Map<string, Promise<{ success: number; failed: number }>>()
  */
 export async function isSignedInAs(userId: string): Promise<boolean> {
   try {
-    const me = await api.getMe();
+    // A request that never settles would hold up every later sync.
+    const me = await withTimeout(CHECK_TIMEOUT_MS, (signal) =>
+      Promise.race([
+        api.getMe(),
+        new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      ])
+    );
     if (me.authenticated === true && me.userId === userId) return true;
     // Still renewable means that the server could not be reached to renew it.
     if (!me.renewable && getStudyDataUser() === userId) endSession();
@@ -30,10 +37,10 @@ export async function isSignedInAs(userId: string): Promise<boolean> {
   return false;
 }
 
-// An expired login or an unreachable server says nothing about the item itself.
+// A timeout, an expired login or an unreachable server says nothing about the item itself.
 export function isTransient(e: unknown): boolean {
-  const status = (e as { status?: number } | null)?.status;
-  return e instanceof TypeError || status === 401 || status === 403 || status === 503;
+  const { status, name } = (e ?? {}) as { status?: number; name?: string };
+  return e instanceof TypeError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
 export const syncQueue = {

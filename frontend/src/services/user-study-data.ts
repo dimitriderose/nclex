@@ -13,8 +13,9 @@
  * and NGN progress are not stored in the browser.)
  *
  * Data saved before keys named a student is moved to the student whom the page load finds
- * still signed in, and combined with what they already have. A sign-in with the login form
- * removes it, as it could be anyone's.
+ * still signed in. Where they already have data of their own under a key, that stays and the
+ * unnamed data is removed; only the queued stats/flag/history changes are joined. A sign-in
+ * with the login form removes the unnamed data, as it could be anyone's.
  *
  * Tabs share cookies, so each sign-in is also announced to the other tabs.
  *
@@ -102,16 +103,6 @@ function noteTabStudent(userId: string): void {
   }
 }
 
-// Lists are joined by clientId or id, objects by key. The student's own entry wins.
-function combine(unnamed: string, own: string): string {
-  const older = JSON.parse(unnamed)
-  const newer = JSON.parse(own)
-  if (!Array.isArray(newer)) return JSON.stringify({ ...older, ...newer })
-  const idOf = (entry: { clientId?: string; id?: string }) => entry.clientId ?? entry.id
-  const ids = new Set(newer.map(idOf))
-  return JSON.stringify([...older.filter((entry: object) => !ids.has(idOf(entry))), ...newer])
-}
-
 // Never throws.
 function settleUnnamedData(userId: string, theirs: boolean): void {
   try {
@@ -124,8 +115,8 @@ function settleUnnamedData(userId: string, theirs: boolean): void {
         // The old sync time covered books that were never fetched.
         if (theirs && key !== 'nclex:last_annotation_sync') {
           if (own === null) next = value
-          // A date, not a list or an object: the student's own stays.
-          else if (key !== 'nclex:sm2_reconciled') next = combine(value, own)
+          // Both sets of changes still have to be sent, and their ids are unique.
+          else if (key === 'nclex:sync_queue') next = JSON.stringify([...JSON.parse(value), ...JSON.parse(own)])
         }
         // Removed first, so that moving takes no extra space.
         localStorage.removeItem(key)

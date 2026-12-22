@@ -41,7 +41,7 @@ export function setLogoutPending(pending: boolean): void {
 }
 
 // In place of AbortSignal.timeout, which Safari before 16 lacks.
-async function withTimeout<T>(
+export async function withTimeout<T>(
   ms: number,
   run: (signal: AbortSignal, stopClock: () => void) => Promise<T>
 ): Promise<T> {

@@ -77,7 +77,7 @@ describe('an expired login in the app', () => {
 
     expire()
     await request()
-    expect(screen.getByRole('status')).toHaveTextContent(ENDED)
+    expect(await screen.findByRole('status')).toHaveTextContent(ENDED)
 
     expired = false
     fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
@@ -132,7 +132,7 @@ describe('an expired login in the app', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))
     })
 
-    expect(screen.getByRole('status')).toHaveTextContent(ENDED)
+    expect(await screen.findByRole('status')).toHaveTextContent(ENDED)
     expect(logout).not.toHaveBeenCalled()
   })
 

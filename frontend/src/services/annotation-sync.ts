@@ -1,5 +1,6 @@
 import { api } from './api'
 import { readerLog } from '../reader/readerLogger'
+import { withTimeout } from './session'
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data'
 import { isSignedInAs, isTransient } from './sync-queue'
 import type {
@@ -31,6 +32,10 @@ const HIGHLIGHT_QUEUE_KEY = 'nclex:highlight_queue'
 const LAST_SYNC_KEY = 'nclex:last_annotation_sync'
 
 const EPOCH = new Date(0).toISOString()
+
+// Covers a whole sync request: a login renewal (which may wait 30s for another tab, then
+// make two 15s requests) and the retries with their backoff.
+const SYNC_TIMEOUT_MS = 90_000
 
 // ──────────────────────────────────────────────
 // Internal helpers
@@ -100,7 +105,7 @@ async function pushQueue(
   baseKey: string,
   student: string,
   queue: SyncQueueEntry[],
-  send: (batch: SyncQueueEntry[]) => Promise<unknown>,
+  send: (batch: SyncQueueEntry[], signal: AbortSignal) => Promise<unknown>,
   cleared: () => boolean,
 ): Promise<void> {
   const BATCH_SIZE = 500
@@ -111,7 +116,7 @@ async function pushQueue(
     for (let i = 0; i < queue.length; i += BATCH_SIZE) {
       if (cleared() || getStudyDataUser() !== student) break
       const batch = queue.slice(i, i + BATCH_SIZE)
-      await send(batch)
+      await withTimeout(SYNC_TIMEOUT_MS, (signal) => send(batch, signal))
       if (cleared()) return
       batch.forEach((e) => sent.add(JSON.stringify(e)))
     }
@@ -135,12 +140,16 @@ async function pushQueue(
 }
 
 // Pushes of one student take turns: they all send the same queues, so a retried older
-// change could otherwise arrive after a newer one.
-const lastPushes = new Map<string, Promise<void>>()
+// change could otherwise arrive after a newer one. Only one push waits for the running one,
+// or each caller would use up a retry of the same failing entries.
+const runningPushes = new Map<string, Promise<void>>()
+const waitingPushes = new Map<string, Promise<void>>()
 
-async function pushQueues(student: string, cleared: () => boolean): Promise<void> {
-  // Either may have happened while waiting for an earlier push.
-  if (cleared() || getStudyDataUser() !== student) return
+async function pushQueues(student: string): Promise<void> {
+  // The student may have changed while this waited for an earlier push.
+  if (getStudyDataUser() !== student) return
+  // Checked after every request: once the data is cleared, nothing here may write it back.
+  const cleared = watchForStudyDataClear()
   const bQueue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
   const hQueue = readQueue(studyKey(HIGHLIGHT_QUEUE_KEY, student))
   readerLog.info('sync.push_start', { bookmarkQueueSize: bQueue.length, highlightQueueSize: hQueue.length })
@@ -150,7 +159,7 @@ async function pushQueues(student: string, cleared: () => boolean): Promise<void
   // Push bookmarks
   try {
     if (bQueue.length > 0) {
-      await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch) => {
+      await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch, signal) => {
         const items: BookmarkSyncItem[] = batch.map((e) => ({
           clientId: e.clientId,
           contentKey: e.contentKey,
@@ -158,7 +167,7 @@ async function pushQueues(student: string, cleared: () => boolean): Promise<void
           label: (e.data.label as string) ?? '',
           action: e.action,
         }))
-        return api.syncBookmarks(items)
+        return api.syncBookmarks(items, signal)
       }, cleared)
     }
   } catch (err) {
@@ -168,7 +177,7 @@ async function pushQueues(student: string, cleared: () => boolean): Promise<void
   // Push highlights
   try {
     if (hQueue.length > 0) {
-      await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch) => {
+      await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch, signal) => {
         const items: HighlightSyncItem[] = batch.map((e) => ({
           clientId: e.clientId,
           contentKey: e.contentKey,
@@ -181,7 +190,7 @@ async function pushQueues(student: string, cleared: () => boolean): Promise<void
           endOffset: (e.data.endOffset as number) ?? 0,
           action: e.action,
         }))
-        return api.syncHighlights(items)
+        return api.syncHighlights(items, signal)
       }, cleared)
     }
   } catch (err) {
@@ -253,15 +262,23 @@ export const annotationSync = {
    * Push all queued changes to the server.
    * Successfully synced entries are removed from the queue.
    * Failed entries have their retry count incremented (dropped after 5 retries), unless
-   * the failure was an expired login or an unreachable server.
+   * the failure was a timeout, an expired login or an unreachable server.
+   * Callers that arrive while a push is running share the one that follows it.
    */
   async pushChanges(): Promise<void> {
     const student = getStudyDataUser()
     if (student === null) return
-    // Checked after every request: once the data is cleared, nothing here may write it back.
-    const cleared = watchForStudyDataClear()
-    const push = (lastPushes.get(student) ?? Promise.resolve()).then(() => pushQueues(student, cleared))
-    lastPushes.set(student, push.catch(() => {}))
+    let push = waitingPushes.get(student)
+    if (!push) {
+      push = (runningPushes.get(student) ?? Promise.resolve()).then(() => {
+        // The queues are read from here on, so later callers need another push.
+        waitingPushes.delete(student)
+        const run = pushQueues(student)
+        runningPushes.set(student, run.catch(() => {}))
+        return run
+      })
+      waitingPushes.set(student, push)
+    }
     return push
   },
 

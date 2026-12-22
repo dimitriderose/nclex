@@ -332,7 +332,7 @@ describe('annotationSync', () => {
 
       signedInAs('u1')
       await annotationSync.pushChanges()
-      expect(mockSyncBookmarks).toHaveBeenCalledWith([expect.objectContaining({ clientId: 'a' })])
+      expect(mockSyncBookmarks).toHaveBeenCalledWith([expect.objectContaining({ clientId: 'a' })], expect.any(AbortSignal))
       expect(queued('u1')).toEqual([])
     })
 
@@ -395,6 +395,48 @@ describe('annotationSync', () => {
 
       expect(mockSyncBookmarks.mock.calls.map(([items]) => items[0].action)).toEqual(['upsert', 'delete'])
       expect(queued('u1')).toEqual([])
+    })
+
+    it('gives callers that arrive during a push one follow-up, using one retry each', async () => {
+      let fail!: (error: Error) => void
+      mockSyncBookmarks.mockRejectedValue(new Error('refused'))
+      mockSyncBookmarks.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      enqueue('a')
+      const first = annotationSync.pushChanges()
+      await vi.waitFor(() => expect(mockSyncBookmarks).toHaveBeenCalled())
+
+      enqueue('late')
+      const waiting = Array.from({ length: 5 }, () => annotationSync.pushChanges())
+      fail(new Error('refused'))
+      await Promise.all([first, ...waiting])
+
+      expect(mockSyncBookmarks).toHaveBeenCalledTimes(2)
+      expect(JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1')!)).toEqual([
+        expect.objectContaining({ clientId: 'a', retries: 2 }),
+        expect.objectContaining({ clientId: 'late', retries: 1 }),
+      ])
+    })
+
+    it('gives up on a request that never settles, using no retry', async () => {
+      vi.useFakeTimers()
+      try {
+        mockSyncBookmarks.mockImplementationOnce(
+          (_items: unknown, signal: AbortSignal) =>
+            new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+        )
+        enqueue('a')
+        const first = annotationSync.pushChanges()
+        await vi.advanceTimersByTimeAsync(90_000)
+        await first
+
+        expect(JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1')!)).toEqual([
+          expect.objectContaining({ clientId: 'a', retries: 0 }),
+        ])
+        await annotationSync.pushChanges()
+        expect(queued('u1')).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('keeps an entry that changed while it was being sent', async () => {

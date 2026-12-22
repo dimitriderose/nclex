@@ -350,6 +350,26 @@ describe('api service', () => {
     })
   })
 
+  describe.each([
+    ['bookmarks', (signal: AbortSignal) => api.syncBookmarks([], signal)],
+    ['highlights', (signal: AbortSignal) => api.syncHighlights([], signal)],
+  ])('a %s sync that is aborted', (type, sync) => {
+    it('is not retried', async () => {
+      const controller = new AbortController()
+      let calls = 0
+      server.use(
+        http.post(`/api/annotations/${type}/sync`, () => {
+          calls++
+          controller.abort()
+          return new Promise<never>(() => {})
+        })
+      )
+
+      await expect(sync(controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(calls).toBe(1)
+    })
+  })
+
   describe('getAnnotationChanges', () => {
     it('calls GET /api/annotations/changes with since param', async () => {
       const result = await api.getAnnotationChanges('2025-01-01T00:00:00Z')

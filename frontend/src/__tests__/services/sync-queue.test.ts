@@ -249,6 +249,27 @@ describe('syncQueue', () => {
   // ── several students on one browser ─────────────────────────
 
   describe('several students on one browser', () => {
+    it('keeps everything queued when the sign-in check never settles', async () => {
+      vi.useFakeTimers()
+      try {
+        const ended = vi.fn()
+        const unsubscribe = onSessionEnded(ended)
+        vi.mocked(api.getMe).mockReturnValue(new Promise(() => {}))
+        syncQueue.enqueue('history_append', { correct: true })
+
+        const flush = syncQueue.flush()
+        await vi.advanceTimersByTimeAsync(90_000)
+
+        expect(await flush).toEqual({ success: 0, failed: 0 })
+        expect(syncQueue.getQueue()).toHaveLength(1)
+        expect(api.appendHistory).not.toHaveBeenCalled()
+        expect(ended).not.toHaveBeenCalled()
+        unsubscribe()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     const report = { questionTopic: 'Cardio', questionData: {}, reportReason: 'Wrong rationale' }
 
     it("holds a student's answer and report until they are back", async () => {
