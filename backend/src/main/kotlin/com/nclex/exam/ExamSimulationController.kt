@@ -22,11 +22,14 @@ class ExamSimulationController(
         @AuthenticationPrincipal userId: UUID
     ): ResponseEntity<Any> {
         val session = examSimulationService.startExam(userId)
+        val question = examSimulationService.getNextQuestion(session)
         return ResponseEntity.ok(mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
             "timeLimitMinutes" to session.timeLimitMinutes,
-            "currentQuestion" to examSimulationService.getNextQuestion(session),
+            "currentQuestion" to question,
+            // Read after the question is ready: the clock ran while it was generated.
+            "elapsedSeconds" to examSimulationService.elapsedSeconds(session),
             "totalQuestions" to session.totalQuestions,
             "currentDifficulty" to session.currentDifficulty
         ))
@@ -53,7 +56,12 @@ class ExamSimulationController(
         val result = examSimulationService.submitAnswer(userId, id, request)
         val examContinues = result["examContinues"] as? Boolean ?: false
         val response = if (examContinues) {
-            result + ("nextQuestion" to examSimulationService.getNextQuestionForSession(userId, id))
+            val question = examSimulationService.getNextQuestionForSession(userId, id)
+            // Replaces the value from grading, which predates the wait for the question.
+            result + mapOf(
+                "nextQuestion" to question,
+                "elapsedSeconds" to examSimulationService.elapsedSeconds(userId, id)
+            )
         } else {
             result
         }
@@ -72,6 +80,15 @@ class ExamSimulationController(
         val results = examSimulationService.finishExam(userId, id)
         return ResponseEntity.ok(results)
     }
+
+    /**
+     * GET /api/exam/current
+     * The exam that can be resumed, if any.
+     */
+    @GetMapping("/current")
+    fun getCurrentExam(
+        @AuthenticationPrincipal userId: UUID
+    ): ResponseEntity<Any> = ResponseEntity.ok(examSimulationService.getCurrentExam(userId))
 
     /**
      * GET /api/exam/{id}

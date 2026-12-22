@@ -2,6 +2,16 @@ import { apiFetch } from './session'
 
 const BASE_URL = '/api'
 
+/** A request the server refused. The status tells a conflict (409) from other failures. */
+export class ExamApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function authedFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const response = await apiFetch(`${BASE_URL}${path}`, {
     ...options,
@@ -14,7 +24,7 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: 'Request failed' }))
-    throw new Error(body.message || 'Request failed')
+    throw new ExamApiError(body.message || 'Request failed', response.status)
   }
 
   return response
@@ -24,6 +34,7 @@ export interface ExamStartResponse {
   sessionId: string
   status: string
   timeLimitMinutes: number
+  elapsedSeconds: number
   currentQuestion: ExamQuestion
   totalQuestions: number
   currentDifficulty: number
@@ -94,9 +105,37 @@ export interface ExamResults {
   questionReview: QuestionReviewEntry[]
 }
 
+export type ExamStatus = 'IN_PROGRESS' | 'COMPLETED' | 'TIMED_OUT' | 'ABANDONED'
+
+/** The exam that can be resumed. `expired` means only its results are left to see. */
+export interface CurrentExam {
+  sessionId: string
+  status: ExamStatus
+  questionsAnswered: number
+  elapsedSeconds: number
+  timeLimitMinutes: number
+  startedAt: string
+  expired: boolean
+}
+
+interface ExamStateBase {
+  sessionId: string
+  totalQuestions: number
+  correctCount: number
+  currentDifficulty: number
+  elapsedSeconds: number
+  timeLimitMinutes: number
+  startedAt: string
+}
+
+export type ExamState =
+  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: false; nextQuestion: ExamQuestion })
+  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: true })
+  | (ExamResults & { status: Exclude<ExamStatus, 'IN_PROGRESS'>; currentDifficulty: number })
+
 export interface ExamHistoryItem {
   sessionId: string
-  status: string
+  status: ExamStatus
   totalQuestions: number
   correctCount: number
   passPrediction: boolean
@@ -130,7 +169,13 @@ export const examApi = {
     return res.json()
   },
 
-  async getExamState(sessionId: string): Promise<ExamResults> {
+  async getCurrentExam(): Promise<CurrentExam | null> {
+    const res = await authedFetch('/exam/current')
+    const body: { exam: CurrentExam | null } = await res.json()
+    return body.exam
+  },
+
+  async getExamState(sessionId: string): Promise<ExamState> {
     const res = await authedFetch(`/exam/${sessionId}`)
     return res.json()
   },

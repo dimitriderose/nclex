@@ -132,9 +132,15 @@ describe('an expired login in the app', () => {
 })
 
 describe('an exam across an expired login', () => {
+  async function clickBegin() {
+    const button = screen.getByRole('button', { name: 'Begin Exam' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+  }
+
   async function answerFirstQuestion() {
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: 'Begin Exam' }))
+    await clickBegin()
     fireEvent.click(await screen.findByText('Option A'))
     expired = true
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -177,6 +183,7 @@ describe('an exam across an expired login', () => {
       http.post('/api/exam/start', () => HttpResponse.json({
         sessionId: 'e1',
         timeLimitMinutes: 1 / 60,
+        elapsedSeconds: 0,
         currentQuestion: { questionId: 'q1', stem: 'Only question?', options: [] },
       })),
       http.post('/api/exam/:id/finish', () =>
@@ -184,7 +191,7 @@ describe('an exam across an expired login', () => {
       )
     )
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: 'Begin Exam' }))
+    await clickBegin()
     await screen.findByText('Only question?')
     expired = true
 

@@ -5,6 +5,8 @@ import type {
   ExamQuestion,
   ExamResults,
   ExamHistoryItem,
+  ExamStatus,
+  CurrentExam,
   QuestionReviewEntry,
 } from '../services/exam-api'
 import { NCJMM_STEPS } from '../types/content'
@@ -15,6 +17,34 @@ import './ExamSimulation.css'
 function ncjmmLabel(step: string): string {
   return NCJMM_STEPS.find((s) => s.key === step)?.label || step
 }
+
+const STATUS_LABELS: Record<ExamStatus, string> = {
+  IN_PROGRESS: 'In progress',
+  COMPLETED: 'Completed',
+  TIMED_OUT: 'Timed out',
+  ABANDONED: 'Abandoned',
+}
+
+const ENDED_MESSAGE = "That exam was ended when a new one was started, so it can't be resumed."
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}
+
+function isConflict(err: unknown): boolean {
+  return err instanceof Error && (err as Error & { status?: number }).status === 409
+}
+
+function formatDuration(seconds: number): string {
+  const minutes = Math.ceil(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`
+}
+
+type CurrentExamCheck =
+  | { status: 'loading' }
+  | { status: 'failed'; message: string }
+  | { status: 'loaded'; exam: CurrentExam | null }
 
 export function ExamSimulation() {
   const [phase, setPhase] = useState<'start' | 'exam' | 'results' | 'review' | 'history'>('start')
@@ -29,41 +59,165 @@ export function ExamSimulation() {
   const [history, setHistory] = useState<ExamHistoryItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [questionStartTime, setQuestionStartTime] = useState<number>(Date.now())
+  const [current, setCurrent] = useState<CurrentExamCheck>({ status: 'loading' })
+  const [checkCount, setCheckCount] = useState(0)
+  const [confirmingNew, setConfirmingNew] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const timeUpHandledRef = useRef(false)
+  const newExamButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef(false)
+  // The timer can end an exam while another request for it is still on its way.
+  const attemptRef = useRef(0)
+  const requestRef = useRef(0)
+
+  /** Marks the start of a request, so that a late response can be told apart. */
+  const beginRequest = useCallback(() => {
+    const attempt = attemptRef.current
+    const request = ++requestRef.current
+    setLoading(true)
+    return {
+      isStale: () => attemptRef.current !== attempt,
+      // Only the newest request may clear `loading`.
+      done: () => {
+        if (requestRef.current === request) setLoading(false)
+      },
+    }
+  }, [])
+
+  // Look for an exam to resume every time the start screen is shown.
+  useEffect(() => {
+    if (phase !== 'start') return
+    let cancelled = false
+    examApi.getCurrentExam().then(
+      (exam) => {
+        if (!cancelled) setCurrent({ status: 'loaded', exam })
+      },
+      (err: unknown) => {
+        if (!cancelled) setCurrent({ status: 'failed', message: errorMessage(err, 'Request failed') })
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [phase, checkCount])
+
+  const recheckCurrentExam = useCallback(() => {
+    setCurrent({ status: 'loading' })
+    setConfirmingNew(false)
+    setCheckCount((n) => n + 1)
+  }, [])
+
+  const goToStart = useCallback((message: string | null = null) => {
+    setError(null)
+    setNotice(message)
+    setSelectedAnswer(null)
+    recheckCurrentExam()
+    setPhase('start')
+  }, [recheckCurrentExam])
+
+  useEffect(() => {
+    if (!confirmingNew && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      newExamButtonRef.current?.focus()
+    }
+  }, [confirmingNew])
+
+  const showResults = useCallback((data: ExamResults) => {
+    // The exam is over, so anything still in flight for it no longer matters.
+    attemptRef.current += 1
+    setLoading(false)
+    // Another tab replaced this exam, so it has no result to show.
+    if (data.status === 'ABANDONED') {
+      goToStart(ENDED_MESSAGE)
+      return
+    }
+    setResults(data)
+    setError(null)
+    setNotice(null)
+    setSelectedAnswer(null)
+    setPhase('results')
+  }, [goToStart])
+
+  const enterExam = (exam: {
+    sessionId: string
+    question: ExamQuestion
+    questionsAnswered: number
+    difficulty: number
+    timeLimitMinutes: number
+    elapsedSeconds: number
+  }) => {
+    timeUpHandledRef.current = false
+    setSessionId(exam.sessionId)
+    setCurrentQuestion(exam.question)
+    setQuestionsAnswered(exam.questionsAnswered)
+    setCurrentDifficulty(exam.difficulty)
+    setTimeLimitMinutes(exam.timeLimitMinutes)
+    setElapsedSeconds(exam.elapsedSeconds)
+    setSelectedAnswer(null)
+    setQuestionStartTime(Date.now())
+    setError(null)
+    setNotice(null)
+    setPhase('exam')
+  }
+
+  const finish = useCallback(async (id: string) => {
+    const request = beginRequest()
+    setError(null)
+    try {
+      const data = await examApi.finishExam(id)
+      if (!request.isStale()) showResults(data)
+    } catch (err: unknown) {
+      if (!request.isStale()) setError(errorMessage(err, 'Failed to finish exam'))
+    } finally {
+      request.done()
+    }
+  }, [beginRequest, showResults])
 
   const handleFinish = useCallback(async () => {
-    if (!sessionId) return
-    if (timerRef.current) clearInterval(timerRef.current)
-    setLoading(true)
-    try {
-      const data = await examApi.finishExam(sessionId)
-      setResults(data)
-      setPhase('results')
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to finish exam')
-    } finally {
-      setLoading(false)
+    if (sessionId) await finish(sessionId)
+  }, [sessionId, finish])
+
+  /** Shows whatever the server says the exam is at now. */
+  const loadExam = async (id: string, isStale: () => boolean) => {
+    const state = await examApi.getExamState(id)
+    if (isStale()) return state
+    if (state.status !== 'IN_PROGRESS') {
+      showResults(state)
+    } else if (state.expired) {
+      const data = await examApi.finishExam(id)
+      if (!isStale()) showResults(data)
+    } else {
+      enterExam({
+        sessionId: id,
+        question: state.nextQuestion,
+        questionsAnswered: state.totalQuestions,
+        difficulty: state.currentDifficulty,
+        timeLimitMinutes: state.timeLimitMinutes,
+        elapsedSeconds: state.elapsedSeconds,
+      })
     }
-  }, [sessionId])
+    return state
+  }
 
   // Timer
   useEffect(() => {
     if (phase === 'exam' && sessionId) {
       timerRef.current = setInterval(() => {
-        setElapsedSeconds((prev) => {
-          const next = prev + 1
-          if (next >= timeLimitMinutes * 60) {
-            handleFinish()
-          }
-          return next
-        })
+        setElapsedSeconds((prev) => Math.min(prev + 1, timeLimitMinutes * 60))
       }, 1000)
     }
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [phase, sessionId, timeLimitMinutes, handleFinish])
+  }, [phase, sessionId, timeLimitMinutes])
+
+  useEffect(() => {
+    if (phase !== 'exam' || elapsedSeconds < timeLimitMinutes * 60 || timeUpHandledRef.current) return
+    timeUpHandledRef.current = true
+    handleFinish()
+  }, [phase, elapsedSeconds, timeLimitMinutes, handleFinish])
 
   const formatTime = (seconds: number): string => {
     const h = Math.floor(seconds / 3600)
@@ -77,29 +231,59 @@ export function ExamSimulation() {
   }
 
   const handleStart = async () => {
-    setLoading(true)
+    const request = beginRequest()
     setError(null)
+    setNotice(null)
     try {
       const data: ExamStartResponse = await examApi.startExam()
-      setSessionId(data.sessionId)
-      setCurrentQuestion(data.currentQuestion)
-      setTimeLimitMinutes(data.timeLimitMinutes)
-      setQuestionsAnswered(0)
-      setCurrentDifficulty(data.currentDifficulty)
-      setElapsedSeconds(0)
-      setQuestionStartTime(Date.now())
-      setPhase('exam')
+      if (request.isStale()) return
+      enterExam({
+        sessionId: data.sessionId,
+        question: data.currentQuestion,
+        questionsAnswered: 0,
+        difficulty: data.currentDifficulty,
+        timeLimitMinutes: data.timeLimitMinutes,
+        elapsedSeconds: data.elapsedSeconds,
+      })
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to start exam')
+      if (request.isStale()) return
+      setError(errorMessage(err, 'Failed to start exam'))
+      // The old exam may have been ended before the request failed.
+      recheckCurrentExam()
     } finally {
-      setLoading(false)
+      request.done()
     }
+  }
+
+  const handleResume = async (id: string) => {
+    const request = beginRequest()
+    setError(null)
+    setNotice(null)
+    try {
+      await loadExam(id, request.isStale)
+    } catch (err: unknown) {
+      if (!request.isStale()) setError(errorMessage(err, 'Failed to resume exam'))
+    } finally {
+      request.done()
+    }
+  }
+
+  /** The server refused the answer because the exam is no longer on that question. */
+  const reloadAfterConflict = async (id: string, isStale: () => boolean) => {
+    const state = await loadExam(id, isStale)
+    if (isStale() || state.status !== 'IN_PROGRESS' || state.expired) return
+    const saved = state.totalQuestions > questionsAnswered
+    setNotice(
+      `${saved ? 'An answer to that question was already saved.' : 'Your answer was not saved.'} ` +
+        `You're now on question ${state.totalQuestions + 1}.`
+    )
   }
 
   const handleAnswer = async () => {
     if (!sessionId || !currentQuestion || !selectedAnswer) return
-    setLoading(true)
+    const request = beginRequest()
     setError(null)
+    setNotice(null)
     const timeSpent = Math.round((Date.now() - questionStartTime) / 1000)
     try {
       const data = await examApi.submitAnswer(
@@ -108,6 +292,7 @@ export function ExamSimulation() {
         selectedAnswer,
         timeSpent
       )
+      if (request.isStale()) return
       if (data.examContinues && data.nextQuestion) {
         setCurrentQuestion(data.nextQuestion)
         setQuestionsAnswered(data.questionsAnswered)
@@ -116,33 +301,149 @@ export function ExamSimulation() {
         setSelectedAnswer(null)
         setQuestionStartTime(Date.now())
       } else {
-        setResults(data as unknown as ExamResults)
-        setPhase('results')
-        if (timerRef.current) clearInterval(timerRef.current)
+        showResults(data as unknown as ExamResults)
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to submit answer')
+      if (request.isStale()) return
+      if (!isConflict(err)) {
+        setError(errorMessage(err, 'Failed to submit answer'))
+        return
+      }
+      try {
+        await reloadAfterConflict(sessionId, request.isStale)
+      } catch (reloadError: unknown) {
+        if (!request.isStale()) setError(errorMessage(reloadError, 'Failed to reload the exam'))
+      }
     } finally {
-      setLoading(false)
+      request.done()
     }
   }
 
   const handleViewHistory = async () => {
-    setLoading(true)
+    const request = beginRequest()
+    setError(null)
     try {
       const data = await examApi.getExamHistory()
+      if (request.isStale()) return
       setHistory(data)
+      setNotice(null)
       setPhase('history')
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load history')
+      if (!request.isStale()) setError(errorMessage(err, 'Failed to load history'))
     } finally {
-      setLoading(false)
+      request.done()
     }
   }
 
   // ── Start Screen ──────────────────────────────────────────────
 
   if (phase === 'start') {
+    const exam = current.status === 'loaded' ? current.exam : null
+    const historyButton = (
+      <button className="btn-secondary" onClick={handleViewHistory}>
+        View History
+      </button>
+    )
+
+    let actions
+    if (current.status === 'failed') {
+      actions = (
+        <>
+          <p className="exam-error" role="alert">
+            Couldn't check for an exam in progress: {current.message}
+          </p>
+          <div className="exam-actions">
+            <button className="btn-primary" onClick={recheckCurrentExam}>
+              Try again
+            </button>
+            {historyButton}
+          </div>
+        </>
+      )
+    } else if (!exam) {
+      const checking = current.status === 'loading'
+      actions = (
+        <>
+          {checking && <p className="exam-notice" role="status">Checking for an exam in progress…</p>}
+          <div className="exam-actions">
+            <button className="btn-primary" onClick={handleStart} disabled={loading || checking}>
+              {loading ? 'Starting...' : 'Begin Exam'}
+            </button>
+            {historyButton}
+          </div>
+        </>
+      )
+    } else if (exam.expired) {
+      actions = (
+        <>
+          <div className="exam-resume">
+            <h3>Time ran out on your last exam</h3>
+            <p>You answered {exam.questionsAnswered} questions.</p>
+          </div>
+          <div className="exam-actions">
+            <button className="btn-primary" onClick={() => finish(exam.sessionId)} disabled={loading}>
+              See Results
+            </button>
+            <button className="btn-secondary" onClick={handleStart} disabled={loading}>
+              Start a New Exam
+            </button>
+            {historyButton}
+          </div>
+        </>
+      )
+    } else {
+      actions = (
+        <>
+          <div className="exam-resume">
+            <h3>You have an exam in progress</h3>
+            <p>
+              Questions answered: {exam.questionsAnswered}. Time left:{' '}
+              {formatDuration(Math.max(0, exam.timeLimitMinutes * 60 - exam.elapsedSeconds))}.
+              The clock keeps running while you're away.
+            </p>
+          </div>
+          {confirmingNew ? (
+            <div className="exam-confirm" role="group" aria-labelledby="exam-confirm-text">
+              <p id="exam-confirm-text">
+                Starting a new exam ends the current one. It can't be resumed.
+              </p>
+              <div className="exam-actions">
+                <button
+                  className="btn-secondary"
+                  autoFocus
+                  onClick={() => {
+                    restoreFocusRef.current = true
+                    setConfirmingNew(false)
+                  }}
+                  disabled={loading}
+                >
+                  Keep Current Exam
+                </button>
+                <button className="btn-danger" onClick={handleStart} disabled={loading}>
+                  {loading ? 'Starting...' : 'End It and Start New'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="exam-actions">
+              <button className="btn-primary" onClick={() => handleResume(exam.sessionId)} disabled={loading}>
+                Resume Exam
+              </button>
+              <button
+                className="btn-secondary"
+                ref={newExamButtonRef}
+                onClick={() => setConfirmingNew(true)}
+                disabled={loading}
+              >
+                Start a New Exam
+              </button>
+              {historyButton}
+            </div>
+          )}
+        </>
+      )
+    }
+
     return (
       <div className="exam-container">
         <div className="exam-start-card">
@@ -165,15 +466,9 @@ export function ExamSimulation() {
             This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level.
             The exam ends when the algorithm can predict pass/fail with 95% confidence, or at 145 questions.
           </p>
-          {error && <p className="exam-error">{error}</p>}
-          <div className="exam-actions">
-            <button className="btn-primary" onClick={handleStart} disabled={loading}>
-              {loading ? 'Starting...' : 'Begin Exam'}
-            </button>
-            <button className="btn-secondary" onClick={handleViewHistory}>
-              View History
-            </button>
-          </div>
+          {notice && <p className="exam-notice" role="alert">{notice}</p>}
+          {error && <p className="exam-error" role="alert">{error}</p>}
+          {actions}
         </div>
       </div>
     )
@@ -213,6 +508,8 @@ export function ExamSimulation() {
           </div>
         </div>
 
+        {notice && <p className="exam-notice" role="status">{notice}</p>}
+
         {/* Question */}
         <div className="exam-question-card">
           <div className="question-topic">{currentQuestion.topic}</div>
@@ -231,7 +528,7 @@ export function ExamSimulation() {
           </div>
         </div>
 
-        {error && <p className="exam-error">{error}</p>}
+        {error && <p className="exam-error" role="alert">{error}</p>}
 
         {/* Actions */}
         <div className="exam-footer">
@@ -319,12 +616,20 @@ export function ExamSimulation() {
             </div>
           )}
 
+          {error && <p className="exam-error" role="alert">{error}</p>}
+
           <div className="exam-actions">
-            <button className="btn-primary" onClick={() => setPhase('start')}>
+            <button className="btn-primary" onClick={() => goToStart()}>
               Take Another Exam
             </button>
             {results.questionReview && results.questionReview.length > 0 && (
-              <button className="btn-secondary" onClick={() => setPhase('review')}>
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  setError(null)
+                  setPhase('review')
+                }}
+              >
                 Review Answers
               </button>
             )}
@@ -363,7 +668,7 @@ export function ExamSimulation() {
             <button className="btn-primary" onClick={() => setPhase('results')}>
               Back to Results
             </button>
-            <button className="btn-secondary" onClick={() => setPhase('start')}>
+            <button className="btn-secondary" onClick={() => goToStart()}>
               Take Another Exam
             </button>
           </div>
@@ -386,10 +691,12 @@ export function ExamSimulation() {
               {history.map((item) => (
                 <div key={item.sessionId} className="history-item">
                   <div className="history-result">
-                    <span className={`badge ${item.passPrediction ? 'pass' : 'fail'}`}>
-                      {item.passPrediction ? 'PASS' : 'FAIL'}
-                    </span>
-                    <span className="history-status">{item.status}</span>
+                    {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') && (
+                      <span className={`badge ${item.passPrediction ? 'pass' : 'fail'}`}>
+                        {item.passPrediction ? 'PASS' : 'FAIL'}
+                      </span>
+                    )}
+                    <span className="history-status">{STATUS_LABELS[item.status] ?? item.status}</span>
                   </div>
                   <div className="history-details">
                     <span>{item.totalQuestions} questions</span>
@@ -401,7 +708,7 @@ export function ExamSimulation() {
               ))}
             </div>
           )}
-          <button className="btn-secondary" onClick={() => setPhase('start')}>
+          <button className="btn-secondary" onClick={() => goToStart()}>
             Back
           </button>
         </div>

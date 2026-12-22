@@ -38,6 +38,7 @@ class ExamSimulationControllerTest {
 
             every { examSimulationService.startExam(userId) } returns session
             every { examSimulationService.getNextQuestion(session) } returns nextQuestion
+            every { examSimulationService.elapsedSeconds(session) } returns 90L
 
             val result = controller.startExam(userId)
 
@@ -50,6 +51,11 @@ class ExamSimulationControllerTest {
             assertThat(body["currentQuestion"]).isEqualTo(nextQuestion)
             assertThat(body["totalQuestions"]).isEqualTo(0)
             assertThat(body["currentDifficulty"]).isEqualTo(0.5)
+            assertThat(body["elapsedSeconds"]).isEqualTo(90L)
+            verifyOrder {
+                examSimulationService.getNextQuestion(session)
+                examSimulationService.elapsedSeconds(session)
+            }
         }
     }
 
@@ -68,12 +74,13 @@ class ExamSimulationControllerTest {
             // grading transaction holds a DB connection. Was: a single submitAnswer stub
             // returning `nextQuestion` directly, which the controller no longer relies on.
             val sessionId = UUID.randomUUID()
-            val answerResult = mapOf<String, Any>("correct" to true, "examContinues" to true)
+            val answerResult = mapOf<String, Any>("correct" to true, "examContinues" to true, "elapsedSeconds" to 10L)
             val nextQuestion = mapOf<String, Any>("questionId" to "q2", "stem" to "Next stem")
             val request = AnswerRequest("q1", "A", 30)
 
             every { examSimulationService.submitAnswer(userId, sessionId, request) } returns answerResult
             every { examSimulationService.getNextQuestionForSession(userId, sessionId) } returns nextQuestion
+            every { examSimulationService.elapsedSeconds(userId, sessionId) } returns 120L
 
             val result = controller.submitAnswer(userId, sessionId, request)
 
@@ -83,6 +90,11 @@ class ExamSimulationControllerTest {
             assertThat(body["correct"]).isEqualTo(true)
             assertThat(body["examContinues"]).isEqualTo(true)
             assertThat(body["nextQuestion"]).isEqualTo(nextQuestion)
+            assertThat(body["elapsedSeconds"]).isEqualTo(120L)
+            verifyOrder {
+                examSimulationService.getNextQuestionForSession(userId, sessionId)
+                examSimulationService.elapsedSeconds(userId, sessionId)
+            }
         }
 
         @Test
@@ -207,6 +219,23 @@ class ExamSimulationControllerTest {
             @Suppress("UNCHECKED_CAST")
             val body = result.body as Map<String, Any>
             assertThat(body["questionReview"]).isEqualTo(questionReview)
+        }
+    }
+
+    // ── getCurrentExam ─────────────────────────────────────────────
+
+    @Nested
+    inner class GetCurrentExam {
+
+        @Test
+        fun `passes the current exam through`() {
+            val current = mapOf<String, Any?>("exam" to null)
+            every { examSimulationService.getCurrentExam(userId) } returns current
+
+            val result = controller.getCurrentExam(userId)
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            assertThat(result.body).isEqualTo(current)
         }
     }
 

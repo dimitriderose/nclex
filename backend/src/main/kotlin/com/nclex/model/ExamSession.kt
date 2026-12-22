@@ -49,6 +49,10 @@ data class ExamSession(
     @Column(name = "confidence_level")
     var confidenceLevel: Double? = null,
 
+    /** The served, not yet answered question. Null between questions. */
+    @Column(name = "current_question_id")
+    var currentQuestionId: UUID? = null,
+
     @Column(name = "started_at", nullable = false)
     val startedAt: Instant = Instant.now(),
 
