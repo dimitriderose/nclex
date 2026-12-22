@@ -110,7 +110,7 @@ describe('annotationSync — gap coverage', () => {
       expect(mockSyncHighlights).toHaveBeenCalledTimes(2)
     })
 
-    it('updates lastSync with serverTime from highlight sync', async () => {
+    it('does not update lastSync from a highlight push', async () => {
       const serverTime = '2026-04-01T12:00:00Z'
       mockSyncHighlights.mockResolvedValueOnce({ highlights: [], serverTime })
 
@@ -122,7 +122,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pushChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBeNull()
     })
   })
 
@@ -143,7 +143,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('returns server data with bookmarks and highlights', async () => {
-      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       const mockData = {
         bookmarks: [{ id: 'b1' }],
         highlights: [{ id: 'h1' }],
@@ -160,7 +160,7 @@ describe('annotationSync — gap coverage', () => {
     })
 
     it('updates lastSync on pullChanges with since', async () => {
-      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       const serverTime = '2026-04-01T13:00:00Z'
       mockGetAnnotationChanges.mockResolvedValueOnce({
         bookmarks: [],
@@ -170,7 +170,7 @@ describe('annotationSync — gap coverage', () => {
 
       await annotationSync.pullChanges()
 
-      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(JSON.stringify({ '': serverTime }))
     })
   })
 

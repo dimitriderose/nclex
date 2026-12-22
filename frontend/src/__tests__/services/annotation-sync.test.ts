@@ -130,7 +130,7 @@ describe('annotationSync', () => {
 
   describe('pullChanges', () => {
     it('calls getAnnotationChanges when lastSync exists', async () => {
-      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       await annotationSync.pullChanges()
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-01-01T00:00:00Z')
     })
@@ -233,7 +233,7 @@ describe('annotationSync', () => {
     })
 
     it('updates lastSync from getAnnotationChanges serverTime', async () => {
-      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-01-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       const serverTime = '2025-06-01T00:00:00Z'
       mockGetAnnotationChanges.mockResolvedValueOnce({
         bookmarks: [{ clientId: 'b1' }],
@@ -241,11 +241,11 @@ describe('annotationSync', () => {
         serverTime,
       })
       await annotationSync.pullChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(JSON.stringify({ '': serverTime }))
     })
 
     it('pullChanges with lastSync uses delta endpoint', async () => {
-      localStorage.setItem('nclex:last_annotation_sync:user:u1', '2025-03-01T00:00:00Z')
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ 'book-key': '2025-03-01T00:00:00Z' }))
       await annotationSync.pullChanges('book-key')
       expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-03-01T00:00:00Z')
       // Should NOT call getBookmarks/getHighlights
@@ -254,20 +254,63 @@ describe('annotationSync', () => {
   })
 
   describe('pushChanges - serverTime', () => {
-    it('updates lastSync from bookmark sync serverTime', async () => {
-      const serverTime = '2025-07-01T00:00:00Z'
-      mockSyncBookmarks.mockResolvedValueOnce({ serverTime })
-      annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 1 })
+    it.each([
+      ['bookmark', mockSyncBookmarks, () => annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1' })],
+      ['highlight', mockSyncHighlights, () => annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1' })],
+    ])('leaves the last sync alone after a %s push', async (_name, push, enqueue) => {
+      push.mockResolvedValueOnce({ serverTime: '2025-07-01T00:00:00Z' })
+      enqueue()
       await annotationSync.pushChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+      expect(push).toHaveBeenCalled()
+      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBeNull()
+    })
+  })
+
+  describe('several books', () => {
+    const item = (contentKey: string) => ({ clientId: contentKey, contentKey })
+
+    beforeEach(() => {
+      // Earlier tests leave their failures on the mocks.
+      mockGetBookmarks.mockReset().mockResolvedValue([])
+      mockGetHighlights.mockReset().mockResolvedValue([])
     })
 
-    it('updates lastSync from highlight sync serverTime', async () => {
-      const serverTime = '2025-08-01T00:00:00Z'
-      mockSyncHighlights.mockResolvedValueOnce({ highlights: [], serverTime })
-      annotationSync.enqueueHighlight('upsert', { id: 'h1', contentKey: 'book1', color: 'yellow' })
-      await annotationSync.pushChanges()
-      expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(serverTime)
+    it('pulls everything of a book the first time it is opened', async () => {
+      await annotationSync.pullChanges('book1')
+      await annotationSync.pullChanges('book2')
+
+      expect(mockGetBookmarks.mock.calls).toEqual([['book1'], ['book2']])
+      expect(mockGetHighlights.mock.calls).toEqual([['book1'], ['book2']])
+      expect(mockGetAnnotationChanges).not.toHaveBeenCalled()
+
+      await annotationSync.pullChanges('book1')
+      expect(mockGetAnnotationChanges).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns only the changes to the open book', async () => {
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ book1: '2025-01-01T00:00:00Z' }))
+      mockGetAnnotationChanges.mockResolvedValueOnce({
+        bookmarks: [item('book1'), item('book2')],
+        highlights: [item('book2'), item('book1')],
+        serverTime: '2025-02-01T00:00:00Z',
+      })
+
+      expect(await annotationSync.pullChanges('book1')).toEqual({
+        bookmarks: [item('book1')],
+        highlights: [item('book1')],
+      })
+    })
+
+    it('does not give one book the result of another', async () => {
+      mockGetBookmarks.mockImplementation(async (contentKey: string) => [item(contentKey)])
+
+      const [first, second] = await Promise.all([
+        annotationSync.fullSync('book1'),
+        annotationSync.fullSync('book2'),
+      ])
+
+      expect(first?.bookmarks).toEqual([item('book1')])
+      expect(second?.bookmarks).toEqual([item('book2')])
     })
   })
 

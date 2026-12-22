@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { syncQueue } from '../../services/sync-queue'
 import { api } from '../../services/api'
 import { setStudyDataUser } from '../../services/user-study-data'
+import { onSessionEnded } from '../../services/session'
 
 // Mock the api module
 vi.mock('../../services/api', () => ({
@@ -297,6 +298,39 @@ describe('syncQueue', () => {
 
       expect(api.appendHistory).not.toHaveBeenCalled()
       expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it.each([
+      ['ends the session', 'another student', 1, () => Promise.resolve({ authenticated: true, userId: 'u2' })],
+      ['ends the session', 'nobody', 1, () => Promise.resolve({ authenticated: false, renewable: false })],
+      ['keeps the session', 'unreachable', 0, () => Promise.reject(new TypeError('offline'))],
+      ['keeps the session', 'a login that could not be renewed', 0, () => Promise.resolve({ authenticated: false, renewable: true })],
+    ])('%s when the server answers with %s', async (_outcome, _name, calls, answer) => {
+      const ended = vi.fn()
+      const unsubscribe = onSessionEnded(ended)
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      vi.mocked(api.getMe).mockImplementation(answer)
+
+      await syncQueue.flush()
+      unsubscribe()
+
+      expect(ended).toHaveBeenCalledTimes(calls)
+      expect(syncQueue.getQueue()).toHaveLength(1)
+    })
+
+    it('does not end the session of a student who has signed in meanwhile', async () => {
+      const ended = vi.fn()
+      const unsubscribe = onSessionEnded(ended)
+      syncQueue.enqueue('history_append', { topic: 'a' })
+      vi.mocked(api.getMe).mockImplementation(async () => {
+        setStudyDataUser('u2')
+        return { authenticated: true, userId: 'u2' }
+      })
+
+      await syncQueue.flush()
+      unsubscribe()
+
+      expect(ended).not.toHaveBeenCalled()
     })
 
     it('stops at a logout, and neither repeats nor misroutes what is left', async () => {

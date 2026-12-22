@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   clearPlannedProgress,
   clearUserStudyData,
+  onOtherStudentSignIn,
   plannedProgress,
   setStudyDataUser,
   studyKey,
@@ -49,7 +50,9 @@ afterEach(() => {
 
 describe('clearUserStudyData', () => {
   it('removes the student data and keeps shared content and preferences', () => {
-    for (const key of [...PERSONAL, ...SHARED]) localStorage.setItem(key, 'x')
+    setStudyDataUser('u1')
+    localStorage.clear()
+    for (const key of [...PERSONAL.map((k) => studyKey(k)), ...SHARED]) localStorage.setItem(key, 'x')
 
     clearUserStudyData()
 
@@ -57,6 +60,7 @@ describe('clearUserStudyData', () => {
   })
 
   it('does not throw when storage fails', () => {
+    setStudyDataUser('u1')
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('denied')
@@ -72,6 +76,16 @@ describe('clearUserStudyData', () => {
     clearUserStudyData()
     expect(cleared()).toBe(true)
   })
+
+  it("does not tell another student's work that it was cleared", () => {
+    setStudyDataUser('u1')
+    const cleared = watchForStudyDataClear()
+
+    setStudyDataUser('u2')
+    clearUserStudyData()
+
+    expect(cleared()).toBe(false)
+  })
 })
 
 describe('deleting one of several accounts', () => {
@@ -86,70 +100,79 @@ describe('deleting one of several accounts', () => {
 
     clearUserStudyData()
 
-    expect(Object.keys(localStorage).filter((k) => k !== 'nclex:study_data_adopter').sort()).toEqual(
-      [...keys('u2'), ...SHARED, `${colon}:user:u2`].sort(),
+    // Unnamed keys are nobody's, so deletion leaves them.
+    expect(Object.keys(localStorage).filter((k) => k !== 'nclex:signed_in_user').sort()).toEqual(
+      [...keys('u2'), ...PERSONAL, ...SHARED, `${colon}:user:u2`].sort(),
     )
   })
 })
 
 describe('data saved before keys named a student', () => {
-  const item = (id: string, n = 0) => ({ id, n })
+  const item = (id: string) => ({ id })
   const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null')
   const save = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value))
+  const MOVED = PERSONAL.filter((key) => key !== 'nclex:last_annotation_sync')
 
-  it('goes to the first student to sign in, and to nobody after', () => {
+  it('goes to the student whom the page load finds signed in', () => {
     for (const key of PERSONAL) save(key, [item('old')])
     for (const key of SHARED) localStorage.setItem(key, 'x')
 
     setStudyDataUser('u1')
 
-    for (const key of PERSONAL) {
-      expect(localStorage.getItem(key)).toBeNull()
-      expect(stored(`${key}:user:u1`)).toEqual([item('old')])
-    }
+    for (const key of PERSONAL) expect(localStorage.getItem(key)).toBeNull()
+    for (const key of MOVED) expect(stored(`${key}:user:u1`)).toEqual([item('old')])
+    // It covered books that were never fetched.
+    expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBeNull()
     for (const key of SHARED) expect(localStorage.getItem(key)).toBe('x')
-
-    save('nclex:sync_queue', [item('stray')])
-    setStudyDataUser('u2')
-    expect(syncQueue.getQueue()).toEqual([])
-    expect(stored('nclex:sync_queue')).toEqual([item('stray')])
   })
 
-  it('is merged with what the student already has', () => {
-    save('nclex:sync_queue', [item('a'), item('b', 1)])
-    save('nclex:sync_queue:user:u1', [item('b', 2), item('c')])
-    save('nclex:sm2_data', { a: 1, b: 1 })
-    save('nclex:sm2_data:user:u1', { b: 2 })
-    localStorage.setItem('nclex:last_annotation_sync', '2026-01-01')
-    localStorage.setItem('nclex:last_annotation_sync:user:u1', '2026-02-01')
+  it('is removed at a sign-in with the login form', () => {
+    for (const key of PERSONAL) save(key, [item('old')])
+    save('nclex:sync_queue:user:u1', [item('own')])
+
+    setStudyDataUser('u1', true)
+
+    for (const key of PERSONAL) expect(localStorage.getItem(key)).toBeNull()
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('own')])
+    expect(stored('nclex:sm2_data:user:u1')).toBeNull()
+  })
+
+  it('gives way to what the student already has', () => {
+    save('nclex:sync_queue', [item('old')])
+    save('nclex:sync_queue:user:u1', [item('new')])
 
     setStudyDataUser('u1')
 
-    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('a'), item('b', 2), item('c')])
-    expect(stored('nclex:sm2_data:user:u1')).toEqual({ a: 1, b: 2 })
-    expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe('2026-02-01')
-    expect(localStorage.getItem('nclex:last_annotation_sync')).toBeNull()
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('new')])
+    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
   })
 
-  it('stays where it is when it cannot be saved, for the same student to retry', () => {
+  it('moves without needing twice the space', () => {
+    save('nclex:sync_queue', [item('a')])
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith('nclex:sync_queue:user:') && this.getItem('nclex:sync_queue')) throw new Error('quota')
+      setItem.call(this, key, value)
+    })
+
+    setStudyDataUser('u1')
+
+    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('a')])
+  })
+
+  it('is put back when it cannot be saved', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     save('nclex:sync_queue', [item('a')])
     const setItem = Storage.prototype.setItem
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
       if (key.includes(':user:')) throw new Error('quota')
       setItem.call(this, key, value)
     })
 
     expect(() => setStudyDataUser('u1')).not.toThrow()
-    expect(stored('nclex:sync_queue')).toEqual([item('a')])
 
-    spy.mockRestore()
-    setStudyDataUser('u2')
     expect(stored('nclex:sync_queue')).toEqual([item('a')])
-
-    setStudyDataUser('u1')
-    expect(stored('nclex:sync_queue:user:u1')).toEqual([item('a')])
-    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(syncQueue.getQueue()).toEqual([])
   })
 
   it('does not throw when storage cannot be read', () => {
@@ -159,6 +182,37 @@ describe('data saved before keys named a student', () => {
     })
 
     expect(() => setStudyDataUser('u1')).not.toThrow()
+  })
+})
+
+describe('a sign-in in another tab', () => {
+  const change = (key: string, newValue: string | null) =>
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+
+  it('is announced to the other tabs', () => {
+    setStudyDataUser('u1')
+    expect(localStorage.getItem('nclex:signed_in_user')).toBe('u1')
+
+    setStudyDataUser(null)
+    expect(localStorage.getItem('nclex:signed_in_user')).toBe('u1')
+  })
+
+  it('is reported when it is another student', () => {
+    setStudyDataUser('u1')
+    const listener = vi.fn()
+    const unsubscribe = onOtherStudentSignIn(listener)
+
+    change('nclex:signed_in_user', 'u1')
+    change('nclex:signed_in_user', null)
+    change('nclex:sync_queue:user:u2', 'u2')
+    expect(listener).not.toHaveBeenCalled()
+
+    change('nclex:signed_in_user', 'u2')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    unsubscribe()
+    change('nclex:signed_in_user', 'u3')
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -297,7 +351,7 @@ describe('work in flight during deletion', () => {
   })
 
   it('discards a delta pull', async () => {
-    localStorage.setItem(studyKey('nclex:last_annotation_sync'), 'before')
+    localStorage.setItem(studyKey('nclex:last_annotation_sync'), JSON.stringify({ '': 'before' }))
     vi.spyOn(api, 'getAnnotationChanges').mockImplementation(
       clearThen({ bookmarks: [], highlights: [], serverTime: 'now' }),
     )

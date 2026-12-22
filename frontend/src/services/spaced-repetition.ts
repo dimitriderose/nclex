@@ -240,7 +240,7 @@ export const spacedRepetitionService = {
 
     const cleared = watchForStudyDataClear();
     let allPushed = true;
-    if (student !== null && pending.length > 0 && !(await isSignedInAs(student))) return;
+    if (student !== null && !(await isSignedInAs(student))) return;
     for (const { flagId, sm2 } of pending) {
       if (cleared() || getStudyDataUser() !== student) return;
       try {

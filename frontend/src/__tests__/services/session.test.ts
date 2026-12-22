@@ -520,7 +520,7 @@ describe('getMe', () => {
   it('reports signed out, without the session-ended notice, when the login is over', async () => {
     refreshStatus = 401
 
-    await expect(api.getMe()).resolves.toMatchObject({ authenticated: false })
+    await expect(api.getMe()).resolves.toMatchObject({ authenticated: false, renewable: false })
     expect(ended).not.toHaveBeenCalled()
   })
 

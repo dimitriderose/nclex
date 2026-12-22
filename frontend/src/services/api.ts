@@ -16,7 +16,14 @@ import type {
   AccountDeletion,
   CancelDeletionRequest,
 } from '../types'
-import { apiFetch, isLogoutPending, renewSession, resendPendingLogout, setLogoutPending } from './session'
+import {
+  apiFetch,
+  isLogoutPending,
+  renewSession,
+  resendPendingLogout,
+  setLogoutPending,
+  watchForLoginChange,
+} from './session'
 
 const BASE_URL = '/api'
 export class ApiError extends Error {
@@ -38,26 +45,23 @@ function backoff(attempt: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
 }
 
+// A retry goes out with whatever cookies are current by then, so none follows a change of login.
 async function fetchWithRetry(url: string, options: RequestInit, maxAttempts = 3): Promise<Response> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const loginChanged = watchForLoginChange()
+  for (let attempt = 1; ; attempt++) {
+    const last = attempt >= maxAttempts
     try {
       const response = await apiFetch(url, options)
-      if (response.status >= 500 && attempt < maxAttempts) {
-        await backoff(attempt)
-        continue
-      }
-      return response
+      if (response.status < 500 || last) return response
+      await backoff(attempt)
+      if (loginChanged()) return response
     } catch (err) {
-      if (err instanceof TypeError && attempt < maxAttempts) {
-        // Network error - retry
-        await backoff(attempt)
-        continue
-      }
-      throw err
+      // Network error - retry
+      if (!(err instanceof TypeError) || last) throw err
+      await backoff(attempt)
+      if (loginChanged()) throw err
     }
   }
-  // Should not reach here, but satisfy TypeScript
-  return apiFetch(url, options)
 }
 
 async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?: number): Promise<Response> {
@@ -129,7 +133,9 @@ export const api = {
     for (let attempt = 1; ; attempt++) {
       const renewal = await renewSession()
       if (renewal === 'renewed') return (await authedFetch('/auth/me')).json()
-      if (renewal === 'over' || attempt === 3) return me
+      // No longer renewable, which tells a finished login from an unreachable server.
+      if (renewal === 'over') return { ...me, renewable: false }
+      if (attempt === 3) return me
       await backoff(attempt)
     }
   },

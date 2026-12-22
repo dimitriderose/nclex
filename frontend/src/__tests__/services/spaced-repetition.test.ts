@@ -446,6 +446,16 @@ describe('spacedRepetitionService', () => {
   })
 
   describe('reconcileWithBackend', () => {
+    it('does not mark another student reconciled, even with nothing to push', async () => {
+      setStudyDataUser('u1')
+      vi.mocked(api.getMe).mockResolvedValue({ authenticated: true, userId: 'u2' })
+
+      await spacedRepetitionService.reconcileWithBackend([])
+
+      expect(localStorage.getItem(`${RECONCILED_KEY}:user:u1`)).toBeNull()
+      setStudyDataUser(null)
+    })
+
     it('does nothing (and does not push) once RECONCILED_KEY is already set', async () => {
       localStorage.setItem(RECONCILED_KEY, '2026-01-01T00:00:00Z')
       spacedRepetitionService.saveSM2Data('flag-1', createInitialSM2())

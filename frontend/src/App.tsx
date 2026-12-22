@@ -3,8 +3,13 @@ import { useState, useEffect, useCallback } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
-import { clearPlannedProgress, clearUserStudyData, setStudyDataUser } from './services/user-study-data'
-import { onSessionEnded, resendPendingLogout } from './services/session'
+import {
+  clearPlannedProgress,
+  clearUserStudyData,
+  onOtherStudentSignIn,
+  setStudyDataUser,
+} from './services/user-study-data'
+import { endSession, onSessionEnded, resendPendingLogout } from './services/session'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
@@ -34,18 +39,23 @@ function App() {
 
   // The study data's student is set before the next render: the effects of signed-in
   // components run before App's own.
-  const changeUser = useCallback((next: AuthUser | null) => {
-    setStudyDataUser(next?.userId ?? null)
+  const changeUser = useCallback((next: AuthUser | null, freshSignIn = false) => {
+    setStudyDataUser(next?.userId ?? null, freshSignIn)
     setUser(next)
   }, [])
 
   // Only while signed in, so a late 401 after a logout says nothing.
   useEffect(() => {
     if (!user) return
-    return onSessionEnded(() => {
+    const unsubscribe = onSessionEnded(() => {
       changeUser(null)
       setSessionEnded(true)
     })
+    const unwatch = onOtherStudentSignIn(endSession)
+    return () => {
+      unsubscribe()
+      unwatch()
+    }
   }, [user, changeUser])
 
   useEffect(() => {
@@ -100,7 +110,7 @@ function App() {
                 user ? <Navigate to="/" /> : (
                   <LoginPage
                     sessionEnded={sessionEnded}
-                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn) }}
+                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn, true) }}
                   />
                 )
               }

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
 import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
 vi.mock('../../services/content-setup', () => ({
@@ -46,6 +47,8 @@ const pendingError = () => apiError(pendingMessage, 403, 'AccountPendingDeletion
 describe('account flows', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // The module outlives each rendered app.
+    setStudyDataUser(null)
     mockApi.getMe.mockResolvedValue({ authenticated: false })
     mockApi.logout.mockResolvedValue({ message: 'ok' })
     mockApi.getStudyPlan.mockRejectedValue(new Error('offline'))
@@ -130,6 +133,24 @@ describe('account flows', () => {
     await waitFor(() => expect(syncQueue.getQueue('1')).toEqual([]))
     expect(mockApi.appendHistory.mock.calls).toEqual([[{ topic: 'a' }]])
     expect(mockApi.submitReport.mock.calls).toEqual([[report]])
+  })
+
+  it('removes unnamed data rather than give it to whoever signs in with the form', async () => {
+    localStorage.clear()
+    localStorage.setItem('nclex:sync_queue', JSON.stringify([
+      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '', retries: 0 },
+    ]))
+    mockApi.login.mockResolvedValue({ message: 'ok' })
+    renderApp('/login')
+    await screen.findByPlaceholderText('Email')
+
+    mockApi.getMe.mockResolvedValue(me)
+    await logIn()
+    await screen.findByText('user@test.com')
+
+    expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
+    expect(syncQueue.getQueue('1')).toEqual([])
+    expect(mockApi.appendHistory).not.toHaveBeenCalled()
   })
 
   it('links to forgot password in login mode only', async () => {

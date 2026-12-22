@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { endSession } from '../../services/session'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
 import { api, ApiError } from '../../services/api'
@@ -51,6 +52,43 @@ describe('api service', () => {
 
       await expect(api.getStats()).rejects.toMatchObject({ status: 401, message: 'Authentication required' })
       expect(window.location.href).toBe(href)
+    })
+  })
+
+  // ── Retries ───────────────────────────────────────────────────
+
+  describe('retries after the login has changed', () => {
+    const changes: [string, () => unknown][] = [
+      ['a sign-in', () => api.login('other@example.com', 'password123')],
+      ['the end of the session', async () => endSession()],
+    ]
+
+    it.each(changes)('stops after a 5xx that follows %s', async (_name, change) => {
+      let calls = 0
+      server.use(
+        http.get('/api/stats', async () => {
+          calls++
+          await change()
+          return HttpResponse.json({ message: 'Busy' }, { status: 502 })
+        })
+      )
+
+      await expect(api.getStats()).rejects.toMatchObject({ status: 502, message: 'Busy' })
+      expect(calls).toBe(1)
+    })
+
+    it.each(changes)('stops after a network error that follows %s', async (_name, change) => {
+      let calls = 0
+      server.use(
+        http.get('/api/stats', async () => {
+          calls++
+          await change()
+          return HttpResponse.error()
+        })
+      )
+
+      await expect(api.getStats()).rejects.toBeInstanceOf(TypeError)
+      expect(calls).toBe(1)
     })
   })
 

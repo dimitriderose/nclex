@@ -55,18 +55,21 @@ function writeQueue(key: string, entries: SyncQueueEntry[]): boolean {
   }
 }
 
-function getLastSync(student: string | null): string | null {
+// One time per book, as a first pull fetches only that book. '' stands for all books.
+function readLastSyncs(student: string | null): Record<string, string> {
   try {
-    return localStorage.getItem(studyKey(LAST_SYNC_KEY, student))
+    return JSON.parse(localStorage.getItem(studyKey(LAST_SYNC_KEY, student)) ?? '{}')
   } catch {
     readerLog.warn('sync.last_sync_read_failed', { key: LAST_SYNC_KEY })
-    return null
+    return {}
   }
 }
 
-function setLastSync(ts: string, student: string | null): void {
+// Only a pull may call this: after a push, changes made elsewhere before it would be skipped.
+function setLastSync(ts: string, student: string | null, contentKey: string): void {
   try {
-    localStorage.setItem(studyKey(LAST_SYNC_KEY, student), ts)
+    const times = { ...readLastSyncs(student), [contentKey]: ts }
+    localStorage.setItem(studyKey(LAST_SYNC_KEY, student), JSON.stringify(times))
   } catch {
     readerLog.warn('sync.last_sync_write_failed', { key: LAST_SYNC_KEY })
   }
@@ -95,7 +98,7 @@ async function pushQueue(
   baseKey: string,
   student: string,
   queue: SyncQueueEntry[],
-  send: (batch: SyncQueueEntry[]) => Promise<{ serverTime?: string }>,
+  send: (batch: SyncQueueEntry[]) => Promise<unknown>,
   cleared: () => boolean,
 ): Promise<void> {
   const BATCH_SIZE = 500
@@ -106,12 +109,9 @@ async function pushQueue(
     for (let i = 0; i < queue.length; i += BATCH_SIZE) {
       if (cleared() || getStudyDataUser() !== student) break
       const batch = queue.slice(i, i + BATCH_SIZE)
-      const result = await send(batch)
+      await send(batch)
       if (cleared()) return
       batch.forEach((e) => sent.add(JSON.stringify(e)))
-      if (result.serverTime) {
-        setLastSync(result.serverTime, student)
-      }
     }
     readerLog.info(`sync.push_${type}_complete`, { count: sent.size })
   } catch (err) {
@@ -136,7 +136,7 @@ async function pushQueue(
 // Public API
 // ──────────────────────────────────────────────
 
-const activeSyncs = new Map<string | null, Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null>>()
+const activeSyncs = new Map<string, Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null>>()
 
 export const annotationSync = {
   /**
@@ -256,7 +256,7 @@ export const annotationSync = {
    * Returns the server data for the caller to merge into local state.
    */
   async pullChanges(
-    _contentKey?: string,
+    contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
     const student = getStudyDataUser()
     const cleared = watchForStudyDataClear()
@@ -266,25 +266,30 @@ export const annotationSync = {
       // Or another student's annotations would be saved as this one's.
       if (student !== null && !(await isSignedInAs(student))) return null
       if (stale()) return null
-      const since = getLastSync(student)
-      readerLog.info('sync.pull_start', { since, contentKey: _contentKey })
+      const book = contentKey ?? ''
+      const since = readLastSyncs(student)[book]
+      readerLog.info('sync.pull_start', { since, contentKey })
       if (since) {
         const result = await api.getAnnotationChanges(since)
         if (stale()) return null
         if (result.serverTime) {
-          setLastSync(result.serverTime, student)
+          setLastSync(result.serverTime, student, book)
         }
-        readerLog.info('sync.pull_complete', { bookmarks: result.bookmarks.length, highlights: result.highlights.length })
-        return { bookmarks: result.bookmarks, highlights: result.highlights }
+        // The changes cover every book.
+        const inBook = (item: { contentKey: string }) => !contentKey || item.contentKey === contentKey
+        const bookmarks = result.bookmarks.filter(inBook)
+        const highlights = result.highlights.filter(inBook)
+        readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
+        return { bookmarks, highlights }
       } else {
         // First sync — pull everything (optionally scoped by contentKey)
         const beforeFetch = new Date().toISOString()
         const [bookmarks, highlights] = await Promise.all([
-          api.getBookmarks(_contentKey),
-          api.getHighlights(_contentKey),
+          api.getBookmarks(contentKey),
+          api.getHighlights(contentKey),
         ])
         if (stale()) return null
-        setLastSync(beforeFetch, student)
+        setLastSync(beforeFetch, student, book)
         readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
         return { bookmarks, highlights }
       }
@@ -296,23 +301,23 @@ export const annotationSync = {
 
   /**
    * Full sync: push local changes first, then pull server changes.
-   * Uses a lock per student to prevent concurrent syncs from racing.
+   * Callers that arrive while the same student's sync of this book is running share its result.
    */
   async fullSync(
     contentKey?: string,
   ): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[] } | null> {
-    const student = getStudyDataUser()
-    const active = activeSyncs.get(student)
+    const key = JSON.stringify([getStudyDataUser(), contentKey])
+    const active = activeSyncs.get(key)
     if (active) {
       readerLog.info('sync.deduplicated')
       return active
     }
     const sync = this._doFullSync(contentKey)
-    activeSyncs.set(student, sync)
+    activeSyncs.set(key, sync)
     try {
       return await sync
     } finally {
-      activeSyncs.delete(student)
+      activeSyncs.delete(key)
     }
   },
 

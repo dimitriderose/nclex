@@ -163,6 +163,18 @@ export function onSessionEnded(listener: () => void): () => void {
   }
 }
 
+/** Ends this tab's session without a server logout: the login is over, or is someone else's. */
+export function endSession(): void {
+  loginChanges++
+  listeners.forEach((listener) => listener())
+}
+
+/** The returned function says whether the login has changed since this was called. */
+export function watchForLoginChange(): () => boolean {
+  const startedAt = loginChanges
+  return () => loginChanges !== startedAt
+}
+
 /** fetch for protected endpoints. */
 export async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
   const changesSession = CHANGES_SESSION.test(url)
@@ -184,7 +196,7 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
   if (loginChanges !== sentUnder) return response
   if (renewal === 'unreachable') return unreachableResponse()
   if (renewal === 'over') {
-    listeners.forEach((listener) => listener())
+    endSession()
     return response
   }
   // Checked again, as a login may have been waiting for its turn ahead of the repeat.

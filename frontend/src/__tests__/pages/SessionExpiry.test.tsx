@@ -119,6 +119,23 @@ describe('an expired login in the app', () => {
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
   })
 
+  it('ends the session, without a logout, when another tab signs in as someone else', async () => {
+    const logout = vi.fn()
+    server.use(http.post('/api/auth/logout', () => {
+      logout()
+      return HttpResponse.json({})
+    }))
+    renderApp()
+    await screen.findByText('PracticePage')
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent(ENDED)
+    expect(logout).not.toHaveBeenCalled()
+  })
+
   it('does not interrupt a public page', async () => {
     renderApp('/reset-password')
     await screen.findByRole('alert')

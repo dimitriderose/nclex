@@ -5,6 +5,7 @@
 
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
+import { endSession } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
 const QUEUE_KEY = 'nclex:sync_queue';
@@ -14,15 +15,19 @@ const inFlight = new Map<string, Promise<{ success: number; failed: number }>>()
 
 /**
  * Tabs share cookies, so this tab may still show a student after another has signed in as
- * someone else. Ask the server before sending what was stored for them.
+ * someone else. Ask the server before sending what was stored for them. If it says that
+ * someone else or nobody is signed in, this tab's session is over.
  */
 export async function isSignedInAs(userId: string): Promise<boolean> {
   try {
     const me = await api.getMe();
-    return me.authenticated === true && me.userId === userId;
+    if (me.authenticated === true && me.userId === userId) return true;
+    // Still renewable means that the server could not be reached to renew it.
+    if (!me.renewable && getStudyDataUser() === userId) endSession();
   } catch {
-    return false;
+    // Unreachable: the login may well be fine.
   }
+  return false;
 }
 
 // An expired login or an unreachable server says nothing about the item itself.
