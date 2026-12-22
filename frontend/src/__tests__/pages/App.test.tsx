@@ -4,7 +4,12 @@ import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
 
 // Mock all page components to avoid deep rendering
-vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/PracticePage', () => ({
+  PracticePage: ({ planned }: { planned?: { topic: string; count: number } }) => (
+    <div>PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}</div>
+  ),
+}))
+vi.mock('../../pages/StudyPlanPage', () => ({ StudyPlanPage: () => <div>StudyPlanPage</div> }))
 vi.mock('../../pages/NGNCasePage', () => ({ NGNCasePage: () => <div>NGNCasePage</div> }))
 vi.mock('../../pages/ReviewPage', () => ({ ReviewPage: () => <div>ReviewPage</div> }))
 vi.mock('../../pages/ProgressPage', () => ({ ProgressPage: () => <div>ProgressPage</div> }))
@@ -190,6 +195,27 @@ describe('App', () => {
 
     // Reset for other tests
     vi.mocked(contentSetup.needsSetup).mockReturnValue(false)
+  })
+
+  it('opens the study plan from the nav', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    render(<MemoryRouter><App /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Study Plan' }))
+
+    expect(screen.getByText('StudyPlanPage')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['/?topic=Management+of+Care&count=10', 'PracticePage planned 10 Management of Care'],
+    ['/?topic=Management+of+Care', 'PracticePage'],
+    ['/?topic=Management+of+Care&count=abc', 'PracticePage'],
+    ['/?count=10', 'PracticePage'],
+  ])('opens practice for %s', async (url, text) => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>)
+
+    expect(await screen.findByText(text)).toBeInTheDocument()
   })
 
   it('shows admin nav for admin users', async () => {

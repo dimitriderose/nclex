@@ -11,6 +11,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -133,6 +134,36 @@ class QuestionAttemptRepositoryTest {
         val result = questionAttemptRepository.findByUserIdAndQuestionId(otherUser, questionId)
 
         assertThat(result).isEmpty()
+    }
+
+    // ── findRecentWithQuestion ───────────────────────────────────────
+
+    @Test
+    fun `joins recent attempts to their question, newest first and up to the limit`() {
+        val start = Instant.parse("2026-12-20T12:00:00Z")
+        listOf("practice", "practice", "exam").forEachIndexed { day, source ->
+            entityManager.entityManager.merge(
+                QuestionAttempt(
+                    userId = userId,
+                    questionId = questionId,
+                    correct = source == "exam",
+                    source = source,
+                    attemptedAt = start.plusSeconds(day * 86_400L)
+                )
+            )
+        }
+        entityManager.entityManager.flush()
+
+        val result = questionAttemptRepository.findRecentWithQuestion(userId, PageRequest.of(0, 2))
+
+        assertThat(result.map { it.source }).containsExactly("exam", "practice")
+        val newest = result.first()
+        assertThat(newest.topic).isEqualTo("Pharmacology")
+        assertThat(newest.stem).startsWith("Stem ")
+        assertThat(newest.ncjmmStep).isNull()
+        assertThat(newest.correct).isTrue()
+        assertThat(newest.attemptedAt).isEqualTo(start.plusSeconds(2 * 86_400L))
+        assertThat(questionAttemptRepository.findRecentWithQuestion(UUID.randomUUID(), PageRequest.of(0, 2))).isEmpty()
     }
 
     // ── FK constraints ───────────────────────────────────────────────

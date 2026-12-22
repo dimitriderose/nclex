@@ -155,6 +155,31 @@ describe('api service', () => {
     })
   })
 
+  describe('study plan', () => {
+    it('asks for the plan in the browser time zone', async () => {
+      let timeZone: string | null = null
+      server.use(http.get('/api/study-plan', ({ request }) => {
+        timeZone = new URL(request.url).searchParams.get('timeZone')
+        return HttpResponse.json({ items: [] })
+      }))
+
+      expect(await api.getStudyPlan()).toEqual({ items: [] })
+      expect(timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    })
+
+    it('saves the preferences and returns the new plan', async () => {
+      let body: unknown
+      server.use(http.put('/api/study-plan/preferences', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ dailyStudyMinutes: 60 })
+      }))
+
+      const preferences = { examDate: '2027-01-31', dailyStudyMinutes: 60 }
+      expect(await api.updateStudyPreferences(preferences)).toEqual({ dailyStudyMinutes: 60 })
+      expect(body).toEqual(preferences)
+    })
+  })
+
   describe('updateStats', () => {
     it('calls PUT /api/stats with data', async () => {
       const result = await api.updateStats({ streak: 10 })

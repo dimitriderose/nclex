@@ -106,6 +106,19 @@ body {
 }
 
 /* Practice page */
+.practice-planned {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  font-size: 14px;
+}
+
 .practice-controls {
   display: flex;
   gap: 12px;

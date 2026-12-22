@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
 import type { AnswerResult } from '../components/QuestionCard'
 import { questionService } from '../services/question-service'
@@ -26,13 +27,19 @@ const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
 const QUEUE_TARGET = 5
 const QUEUE_REPLENISH_THRESHOLD = 2
 
-export function PracticePage() {
+interface PracticePageProps {
+  /** Set when practice was started from the study plan. */
+  planned?: { topic: string; count: number }
+}
+
+export function PracticePage({ planned }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selectedTopic, setSelectedTopic] = useState(TOPICS[0])
+  const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
   const [selectedType, setSelectedType] = useState<QuestionType>('mc')
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
+  const [plannedAnswered, setPlannedAnswered] = useState(0)
 
   // The prefetch queue lives in a ref (not state) — it's mutated by async fetches and
   // read synchronously when serving "Next Question", and queue contents alone shouldn't
@@ -146,6 +153,8 @@ export function PracticePage() {
     } catch {
       syncQueue.enqueue('history_append', historyEntry)
     }
+    // Counted once the answer is saved, so the plan already includes it when the student goes back.
+    if (result.topic === planned?.topic) setPlannedAnswered((prev) => prev + 1)
 
     // Records the attempt server-side (drives attempt-history + auto-flagging of wrong
     // answers — see POST /api/questions/{id}/attempt). Best-effort and fire-and-forget:
@@ -153,10 +162,21 @@ export function PracticePage() {
     // durable bank id the server recognizes (404), and losing one attempt record isn't
     // worth surfacing an error to the user mid-practice.
     questionService.recordAttempt(result.questionId, result.correct).catch(() => {})
-  }, [])
+  }, [planned?.topic])
 
   return (
     <div className="practice-page">
+      {planned && planned.topic === selectedTopic && (
+        <div className="practice-planned" role="status">
+          <span>
+            {plannedAnswered >= planned.count
+              ? `Done: ${plannedAnswered} ${planned.topic} questions answered.`
+              : `Study plan: ${plannedAnswered} of ${planned.count} ${planned.topic} questions`}
+          </span>
+          <Link to="/plan">{plannedAnswered >= planned.count ? 'See your updated plan' : 'Back to plan'}</Link>
+        </div>
+      )}
+
       <div className="practice-controls">
         <select value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
           {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
