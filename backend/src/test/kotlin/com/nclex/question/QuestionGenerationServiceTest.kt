@@ -15,8 +15,11 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.web.reactive.function.client.WebClient
 import reactor.core.publisher.Mono
+import java.time.Duration
 import java.time.Instant
+import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.TimeoutException
 
 class QuestionGenerationServiceTest {
 
@@ -40,6 +43,7 @@ class QuestionGenerationServiceTest {
             contentCacheRepository = contentCacheRepository,
             rateLimitService = rateLimitService,
             auditLogger = auditLogger,
+            answerChecker = AnswerChecker(),
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -56,6 +60,68 @@ class QuestionGenerationServiceTest {
         every { responseSpec.bodyToMono(Map::class.java) } returns Mono.just(
             mapOf("content" to listOf(mapOf("type" to "text", "text" to responseJson)))
         )
+    }
+
+    private val validationOk = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
+    private val solvesA = """{"answerIds":["A"],"numericAnswer":null,"flaw":null}"""
+
+    private val sentBodies = Collections.synchronizedList(mutableListOf<Map<*, *>>())
+    private val waits = Collections.synchronizedList(mutableListOf<Duration>())
+
+    /** Behaves like [reply], noting how long the service is willing to wait for it. */
+    private fun timed(reply: Mono<Map<*, *>>): Mono<Map<*, *>> {
+        val wrapper: Mono<Map<*, *>> = mockk()
+        every { wrapper.timeout(any<Duration>()) } answers {
+            val wait = firstArg<Duration>()
+            waits.add(wait)
+            reply.timeout(wait)
+        }
+        return wrapper
+    }
+
+    private fun kind(body: Map<*, *>): String {
+        val system = body["system"] as String
+        return when {
+            "question writer" in system -> "generation"
+            "NCJMM validation" in system -> "validation"
+            else -> "solve"
+        }
+    }
+
+    private fun callsOf(kind: String) = sentBodies.toList().count { kind(it) == kind }
+
+    private fun textReply(text: String): Mono<Map<*, *>> =
+        Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to text))))
+
+    /** The tag and answer checks run concurrently, so replies are chosen by prompt, not call order. */
+    private fun mockClaude(
+        question: String,
+        validation: String = validationOk,
+        validationReply: Mono<Map<*, *>>? = null,
+        vararg solves: Mono<Map<*, *>> = arrayOf(textReply(solvesA))
+    ) {
+        val solveQueue = ArrayDeque(solves.toList())
+        fun headersFor(reply: () -> Mono<Map<*, *>>): WebClient.RequestHeadersSpec<*> {
+            val headers: WebClient.RequestHeadersSpec<*> = mockk()
+            val response: WebClient.ResponseSpec = mockk()
+            every { headers.retrieve() } returns response
+            every { response.bodyToMono(Map::class.java) } answers { timed(reply()) }
+            return headers
+        }
+        val byKind = mapOf(
+            "generation" to headersFor { textReply(question) },
+            "validation" to headersFor { validationReply ?: textReply(validation) },
+            "solve" to headersFor { if (solveQueue.size > 1) solveQueue.removeFirst() else solveQueue.first() }
+        )
+        every { webClientBuilder.build() } returns webClient
+        every { webClient.post() } returns requestBodyUriSpec
+        every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
+        every { requestBodySpec.header(any(), any()) } returns requestBodySpec
+        every { requestBodySpec.bodyValue(any()) } answers {
+            val body = firstArg<Map<*, *>>()
+            sentBodies.add(body)
+            byKind.getValue(kind(body))
+        }
     }
 
     // ── generateQuestion ────────────────────────────────────────────
@@ -98,17 +164,7 @@ class QuestionGenerationServiceTest {
                 {"isValid": true, "suggestedStep": null, "confidence": 0.95, "reasoning": "Correct"}
             """.trimIndent()
 
-            // First call generates question, second call validates
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("Pharmacology", "mc", "medium", null, null, "user1")
 
@@ -127,7 +183,7 @@ class QuestionGenerationServiceTest {
             val questionJson = """
                 {
                     "stem": "Test question",
-                    "options": [{"id": "A", "text": "A", "isCorrect": true}],
+                    "options": [{"id": "A", "text": "A", "isCorrect": true}, {"id": "B", "text": "B", "isCorrect": false}],
                     "rationale": "reason",
                     "ncjmmStep": "recognize_cues"
                 }
@@ -137,20 +193,76 @@ class QuestionGenerationServiceTest {
                 {"isValid": false, "suggestedStep": "analyze_cues", "confidence": 0.8, "reasoning": "Should be analyze"}
             """.trimIndent()
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result.ncjmmStep).isEqualTo("analyze_cues")
             assertThat(result.ncjmmValidated).isTrue()
+        }
+    }
+
+    // ── answer check ────────────────────────────────────────────────
+
+    @Nested
+    inner class AnswerCheckOnGeneration {
+
+        private val questionJson = """{"stem":"Q","rationale":"R",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+        private val solvesB = """{"answerIds":["B"],"flaw":null}"""
+        private val userId = UUID.randomUUID()
+
+        @BeforeEach
+        fun allow() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+        }
+
+        private fun generate() = service.generateQuestion("topic", "mc", "medium", null, null, userId.toString())
+
+        @Test
+        fun `a failed check rejects the question and audits it`() {
+            val metadata = slot<Map<String, Any>>()
+            every { auditLogger.log(eq("QUESTION_REJECTED"), any(), any(), any(), capture(metadata)) } returns
+                AuditLog(eventType = "test")
+            mockClaude(questionJson, solves = arrayOf(textReply(solvesB)))
+
+            assertThatThrownBy { generate() }
+                .isInstanceOf(AnswerCheckFailedException::class.java)
+                .isInstanceOf(ExternalServiceException::class.java)
+
+            assertThat(metadata.captured).containsEntry("topic", "topic").containsEntry("questionType", "mc")
+                .containsEntry("stem", "Q").containsKey("reason")
+            verify { auditLogger.log(eq("QUESTION_REJECTED"), eq(userId), any(), any(), any()) }
+            verify(exactly = 0) { auditLogger.log(eq("QUESTION_GENERATED"), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `an unusable reply is retried once`() {
+            mockClaude(questionJson, solves = arrayOf(textReply("no idea"), textReply(solvesA)))
+
+            assertThat(generate().stem).isEqualTo("Q")
+            assertThat(callsOf("solve")).isEqualTo(2)
+        }
+
+        @Test
+        fun `a check that stays unavailable throws and nothing is returned`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.error(RuntimeException("overloaded"))))
+
+            assertThatThrownBy { generate() }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .isNotInstanceOf(AnswerCheckFailedException::class.java)
+
+            assertThat(callsOf("solve")).isEqualTo(2)
+            verify(exactly = 0) { auditLogger.log(eq("QUESTION_GENERATED"), any(), any(), any(), any()) }
+            verify(exactly = 0) { auditLogger.log(eq("QUESTION_REJECTED"), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `checkAnswer solves the question through Claude`() {
+            mockClaude(questionJson)
+            val question = generate()
+
+            assertThat(service.checkAnswer(question)).isEqualTo(AnswerCheckResult.Passed)
         }
     }
 
@@ -209,21 +321,11 @@ class QuestionGenerationServiceTest {
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
             val questionJson = """
-                {"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}
+                {"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}
             """.trimIndent()
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returns Mono.just(
-                mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))
-            ) andThen Mono.just(
-                mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson)))
-            )
+            mockClaude(questionJson, validationJson)
 
             val results = service.generateBatch(listOf("t1", "t2"), 3, listOf("mc"), "medium", "user1")
             assertThat(results.size).isLessThanOrEqualTo(3)
@@ -267,30 +369,17 @@ class QuestionGenerationServiceTest {
     inner class ParseQuestionResponse {
 
         @Test
-        fun `malformed JSON returns fallback question with error message`() {
+        fun `malformed JSON throws instead of returning a placeholder question`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude("not valid json")
 
-            mockClaudeCall("not valid json at all {{{")
-            // The first call returns bad JSON, then validation also needs to be called
-            // but since parseQuestionResponse catches exception, it returns fallback
-            // and then validateNCJMMTag is called separately
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to "not valid json")))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to """{"isValid":true,"confidence":0.5,"reasoning":"ok"}"""))))
-            )
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+            }.isInstanceOf(ExternalServiceException::class.java)
 
-            val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
-
-            assertThat(result.stem).isEqualTo("Error generating question. Please try again.")
-            assertThat(result.rationale).contains("error")
-            assertThat(result.options).hasSize(4)
+            assertThat(callsOf("solve")).isZero()
+            verify(exactly = 0) { auditLogger.log(eq("QUESTION_GENERATED"), any(), any(), any(), any()) }
         }
 
         @Test
@@ -303,16 +392,7 @@ class QuestionGenerationServiceTest {
             ```""".trimIndent()
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to wrappedJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(wrappedJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result.stem).isEqualTo("Test")
@@ -324,19 +404,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "sata", "medium", null, null, "user1")
             assertThat(result.partialCredit).isTrue()
@@ -374,19 +445,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns listOf(cache)
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result).isNotNull
@@ -398,19 +460,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } throws RuntimeException("DB error")
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result).isNotNull
@@ -421,19 +474,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val context = mapOf<String, Any>("hint" to "focus on dosage")
             val result = service.generateQuestion("topic", "mc", "medium", null, context, "user1")
@@ -453,6 +497,7 @@ class QuestionGenerationServiceTest {
                 contentCacheRepository = contentCacheRepository,
                 rateLimitService = rateLimitService,
                 auditLogger = auditLogger,
+                answerChecker = AnswerChecker(),
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"
@@ -464,6 +509,86 @@ class QuestionGenerationServiceTest {
                 serviceNoKey.generateQuestion("topic", "mc", "medium", null, null, "user1")
             }.isInstanceOf(ExternalServiceException::class.java)
                 .hasMessageContaining("API key not configured")
+        }
+    }
+
+    @Nested
+    inner class CallTimeout {
+
+        private val clock = MutableClock()
+        private val questionJson = """{"stem":"Q","rationale":"R","ncjmmStep":"recognize_cues",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+        private val moveToAnalyze = """{"isValid":false,"suggestedStep":"analyze_cues"}"""
+
+        @BeforeEach
+        fun allow() {
+            service.clock = clock
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+        }
+
+        private fun generate(deadline: Instant?) =
+            service.generateQuestion("topic", "mc", "medium", null, null, "user1", deadline)
+
+        private fun question() = GeneratedQuestionResponse(
+            id = "id", type = "mc", stem = "Q",
+            options = listOf(QuestionOptionDTO("A", "A", true), QuestionOptionDTO("B", "B", false)),
+            rationale = "R", ncjmmStep = "recognize_cues", ncjmmValidated = false, topic = "topic",
+            subtopic = null, difficulty = "medium", source = "src", sourceKey = "key",
+            partialCredit = null, calculation = null, createdAt = "now"
+        )
+
+        private fun assertTimedOut(result: AnswerCheckResult) {
+            // replied = true, so the background job counts an attempt and moves on
+            assertThat(result).isEqualTo(AnswerCheckResult.Unavailable("Claude did not answer in time", replied = true))
+        }
+
+        @Test
+        fun `without a deadline every call waits 90 seconds`() {
+            mockClaude(questionJson)
+
+            generate(null)
+
+            assertThat(waits).containsExactly(*Array(3) { Duration.ofSeconds(90) })
+        }
+
+        @Test
+        fun `a nearer deadline caps the generation, tag validation and answer check`() {
+            mockClaude(questionJson)
+
+            generate(clock.now.plusSeconds(30))
+
+            assertThat(waits).containsExactly(*Array(3) { Duration.ofSeconds(30) })
+        }
+
+        @Test
+        fun `a passed deadline fails without calling Claude`() {
+            assertThatThrownBy { generate(clock.now) }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .hasMessage("Claude did not answer in time")
+
+            verify(exactly = 0) { webClientBuilder.build() }
+        }
+
+        @Test
+        fun `an answer check that gets no reply in time is reported as timed out`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.never()))
+
+            assertTimedOut(service.checkAnswer(question(), clock.now.plusMillis(50)))
+        }
+
+        @Test
+        fun `a timeout from the reply itself is reported the same way`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.error(TimeoutException())))
+
+            assertTimedOut(service.checkAnswer(question()))
+        }
+
+        @Test
+        fun `a tag validation that times out keeps the original tag`() {
+            mockClaude(questionJson, moveToAnalyze, validationReply = Mono.never())
+
+            assertThat(generate(clock.now.plusMillis(200)).ncjmmStep).isEqualTo("recognize_cues")
         }
     }
 
@@ -486,16 +611,7 @@ class QuestionGenerationServiceTest {
             }""".trimIndent()
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson, solves = arrayOf(textReply("""{"numericAnswer":2.5,"flaw":null}""")))
 
             val result = service.generateQuestion("dosage", "dosage", "medium", null, null, "user1")
 
@@ -511,19 +627,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result.partialCredit).isNull()
@@ -534,19 +641,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues","calculation":null}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues","calculation":null}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             assertThat(result.calculation).isNull()
@@ -641,59 +739,41 @@ class QuestionGenerationServiceTest {
     inner class ParseQuestionResponseMissingFields {
 
         @Test
-        fun `JSON with missing option fields uses defaults`() {
+        fun `options with missing text are rejected without calling Claude again`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude("""{"stem":"Q","options":[{"isCorrect":true},{"id":"B"}],"rationale":"R"}""")
 
-            // Options with missing id, text, isCorrect
-            val questionJson = """{
-                "stem":"Q",
-                "options":[{"isCorrect":true},{"id":"B"}],
-                "rationale":"R",
-                "ncjmmStep":"recognize_cues"
-            }""".trimIndent()
-            val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+            }.isInstanceOf(AnswerCheckFailedException::class.java)
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
-
-            val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
-            assertThat(result.options).hasSize(2)
+            assertThat(callsOf("validation")).isZero()
+            assertThat(callsOf("solve")).isZero()
         }
 
         @Test
-        fun `JSON with missing stem, rationale, ncjmmStep, difficulty uses defaults`() {
+        fun `missing stem throws`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude("""{"options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R"}""")
 
-            // Minimal JSON with only options
-            val questionJson = """{
-                "options":[{"id":"A","text":"A","isCorrect":true}]
-            }""".trimIndent()
-            val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+            }.isInstanceOf(ExternalServiceException::class.java)
+                .isNotInstanceOf(AnswerCheckFailedException::class.java)
+        }
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
+        @Test
+        fun `JSON with missing ncjmmStep and difficulty uses defaults`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude(
+                """{"stem":"Q","rationale":"R",
+                    "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
             )
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
-            assertThat(result.stem).isEqualTo("Question generation failed") // default
-            assertThat(result.rationale).isEmpty() // default
             assertThat(result.ncjmmStep).isEqualTo("recognize_cues") // default
             assertThat(result.difficulty).isEqualTo("medium") // default
         }
@@ -705,21 +785,12 @@ class QuestionGenerationServiceTest {
 
             // Omit source and sourceKey entirely so tree["source"] returns null (Java null)
             val questionJson = """{
-                "stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],
+                "stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],
                 "rationale":"R","ncjmmStep":"recognize_cues"
             }""".trimIndent()
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("mytopic", "mc", "medium", null, null, "user1")
             assertThat(result.source).isEqualTo("Generated") // default when missing
@@ -727,34 +798,14 @@ class QuestionGenerationServiceTest {
         }
 
         @Test
-        fun `calculation with missing formula, unit, correctAnswer uses defaults`() {
+        fun `calculation with no answer or unit is rejected`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude("""{"stem":"Q","options":[],"rationale":"R","calculation":{}}""")
 
-            val questionJson = """{
-                "stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],
-                "rationale":"R","ncjmmStep":"recognize_cues",
-                "calculation":{}
-            }""".trimIndent()
-            val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
-
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
-
-            val result = service.generateQuestion("topic", "dosage", "medium", null, null, "user1")
-            assertThat(result.calculation).isNotNull
-            assertThat(result.calculation!!.formula).isEmpty()
-            assertThat(result.calculation!!.correctAnswer).isEqualTo(0.0)
-            assertThat(result.calculation!!.unit).isEmpty()
-            assertThat(result.calculation!!.tolerance).isNull()
+            assertThatThrownBy {
+                service.generateQuestion("topic", "dosage", "medium", null, null, "user1")
+            }.isInstanceOf(AnswerCheckFailedException::class.java)
         }
 
         @Test
@@ -762,20 +813,11 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             // isValid=false but suggestedStep is null
             val validationJson = """{"isValid":false,"suggestedStep":null,"confidence":0.8,"reasoning":"unsure"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
             // suggestedStep is null, so original step is kept
@@ -787,19 +829,10 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             // Use valid UUID string to cover the UUID.fromString success branch
             val validUUID = UUID.randomUUID().toString()
@@ -845,25 +878,14 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"take_action"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"take_action"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            val capturedBodies = mutableListOf<Any>()
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(capture(capturedBodies)) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             service.generateQuestion("topic", "mc", "hard", "take_action", null, "user1")
 
-            @Suppress("UNCHECKED_CAST")
-            val body = capturedBodies[0] as Map<String, Any>
+            val body = sentBodies.first { kind(it) == "generation" }
             val systemPrompt = body["system"] as String
             assertThat(systemPrompt).contains("take_action")
             assertThat(systemPrompt).contains("MUST target")
@@ -874,25 +896,14 @@ class QuestionGenerationServiceTest {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
-            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
+            val questionJson = """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","ncjmmStep":"recognize_cues"}"""
             val validationJson = """{"isValid":true,"confidence":0.9,"reasoning":"ok"}"""
 
-            val capturedBodies = mutableListOf<Any>()
-            every { webClientBuilder.build() } returns webClient
-            every { webClient.post() } returns requestBodyUriSpec
-            every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
-            every { requestBodySpec.header(any(), any()) } returns requestBodySpec
-            every { requestBodySpec.bodyValue(capture(capturedBodies)) } returns requestHeadersSpec
-            every { requestHeadersSpec.retrieve() } returns responseSpec
-            every { responseSpec.bodyToMono(Map::class.java) } returnsMany listOf(
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to questionJson)))),
-                Mono.just(mapOf("content" to listOf(mapOf("type" to "text", "text" to validationJson))))
-            )
+            mockClaude(questionJson, validationJson)
 
             service.generateQuestion("topic", "mc", "medium", null, null, "user1")
 
-            @Suppress("UNCHECKED_CAST")
-            val body = capturedBodies[0] as Map<String, Any>
+            val body = sentBodies.first { kind(it) == "generation" }
             val systemPrompt = body["system"] as String
             assertThat(systemPrompt).contains("Assign the most appropriate")
         }

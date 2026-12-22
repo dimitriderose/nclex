@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -41,7 +43,16 @@ class QuestionBankService(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
 
+    /** Replaced in tests to control how much time is left before a deadline. */
+    internal var clock: Clock = Clock.systemUTC()
+
     companion object {
+        /** How long one request may take; nginx drops it at 120s. */
+        val REQUEST_TIME_BUDGET: Duration = Duration.ofSeconds(110)
+
+        /** Less time than this is not enough to generate and check a question. */
+        private val MIN_TIME_TO_GENERATE = Duration.ofSeconds(50)
+
         // Quality/freshness safeguard (Architect finding): cap how much of a batch can be
         // bank-sourced so high-traffic topics keep generating fresh variety instead of
         // converging on "the same handful of questions" — see plan's "Quality/freshness".
@@ -56,13 +67,16 @@ class QuestionBankService(
      * Returns up to [count] questions for (topic, questionType, difficulty), bank-first.
      * May return fewer than [count] if generation of the shortfall fails for some items
      * (mirrors generateBatch's per-item error swallowing) — callers must handle a short list.
+     * Claude calls are cut off at [deadline], and no generation starts too close to it;
+     * bank rows are served regardless.
      */
     fun getQuestions(
         topic: String,
         questionType: String,
         difficulty: String,
         userId: UUID,
-        count: Int
+        count: Int,
+        deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET)
     ): List<GeneratedQuestionResponse> {
         val effectiveCount = count.coerceAtLeast(1)
         // ceil (not truncating toInt) so small/single-question requests aren't crushed to zero —
@@ -86,7 +100,7 @@ class QuestionBankService(
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall))
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline))
         }
 
         return results
@@ -103,8 +117,10 @@ class QuestionBankService(
         questionType: String,
         difficulty: String,
         userId: UUID,
-        shortfall: Int
+        shortfall: Int,
+        deadline: Instant
     ): List<GeneratedQuestionResponse> {
+        fun outOfTime() = Duration.between(clock.instant(), deadline) < MIN_TIME_TO_GENERATE
         val generated = mutableListOf<GeneratedQuestionResponse>()
         // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
         // which would split a student's results between the two.
@@ -113,15 +129,24 @@ class QuestionBankService(
             .toMutableSet()
 
         for (i in 0 until shortfall) {
+            if (outOfTime()) break
             try {
-                val response = questionGenerationService.generateQuestion(
+                fun generate() = questionGenerationService.generateQuestion(
                     topic = topic,
                     questionType = questionType,
                     difficulty = difficulty,
                     ncjmmStep = null,
                     context = knownSubtopics.takeIf { it.isNotEmpty() }?.let { mapOf("existingSubtopics" to it.toList()) },
-                    userId = userId.toString()
+                    userId = userId.toString(),
+                    deadline = deadline
                 )
+                // A rejected question gets one replacement; other failures don't.
+                val response = try {
+                    generate()
+                } catch (e: AnswerCheckFailedException) {
+                    if (outOfTime()) throw e
+                    generate()
+                }
                 generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response))))
                 generated.last().subtopic?.let { knownSubtopics.add(it) }
             } catch (e: Exception) {
@@ -152,7 +177,9 @@ class QuestionBankService(
      * exists in the DB has a *different* id than the one on the response we just generated.
      * Returning the generated response's id in that case would hand the frontend an id with
      * no matching generated_questions row, breaking the FK when an attempt is later submitted.
-     * So: always resolve and return the persisted/existing row's real id.
+     * So: on a collision return the existing row itself, since its options and answer key may
+     * differ from the generated ones. A row that hasn't passed the answer check is not served:
+     * this throws, so the item is skipped.
      */
     private fun persistGenerated(response: GeneratedQuestionResponse): GeneratedQuestionResponse {
         val contentHash = computeContentHash(response.topic, response.type, response.stem)
@@ -176,15 +203,17 @@ class QuestionBankService(
             subtopic = response.subtopic
         )
 
-        // null => content_hash collision; the row that exists has a different (real) id.
-        val realId: UUID = if (persistedId != null) {
-            persistedId
-        } else {
-            generatedQuestionRepository.findByContentHash(contentHash)?.id
-                ?: throw IllegalStateException("insertIfAbsent returned null but no row found for content_hash=$contentHash")
+        if (persistedId != null) {
+            return if (persistedId.toString() == response.id) response else response.copy(id = persistedId.toString())
         }
 
-        return if (realId.toString() == response.id) response else response.copy(id = realId.toString())
+        // null => content_hash collision
+        val existing = generatedQuestionRepository.findByContentHash(contentHash)
+            ?: throw IllegalStateException("insertIfAbsent returned null but no row found for content_hash=$contentHash")
+        check(existing.answerCheck == GeneratedQuestion.ANSWER_CHECK_PASSED) {
+            "Bank question ${existing.id} has the same content but has not passed its answer check"
+        }
+        return existing.toResponse()
     }
 
     /**
@@ -275,42 +304,42 @@ class QuestionBankService(
         val collapsedWhitespace = foldedQuotes.replace(Regex("\\s+"), " ").trim()
         return collapsedWhitespace.trimEnd('.', '!', '?', ',', ';', ':', ' ')
     }
+}
 
-    private fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {
-        val options = this.options.map {
-            QuestionOptionDTO(
-                id = (it["id"] as? String) ?: "",
-                text = (it["text"] as? String) ?: "",
-                isCorrect = (it["isCorrect"] as? Boolean) ?: false
-            )
-        }
-        @Suppress("UNCHECKED_CAST")
-        val calculation = (this.correctAnswer["calculation"] as? Map<String, Any>)?.let { calc ->
-            CalculationDTO(
-                formula = (calc["formula"] as? String) ?: "",
-                correctAnswer = (calc["correctAnswer"] as? Number)?.toDouble() ?: 0.0,
-                unit = (calc["unit"] as? String) ?: "",
-                tolerance = (calc["tolerance"] as? Number)?.toDouble()
-            )
-        }
-        return GeneratedQuestionResponse(
-            id = this.id.toString(),
-            type = this.questionType,
-            stem = this.stem,
-            options = options,
-            rationale = this.rationale,
-            ncjmmStep = this.ncjmmStep ?: "recognize_cues",
-            ncjmmValidated = true,
-            topic = this.topic,
-            subtopic = this.subtopic,
-            difficulty = this.difficulty,
-            source = this.source ?: "Bank",
-            sourceKey = this.topic,
-            partialCredit = if (this.questionType == "sata") true else null,
-            calculation = calculation,
-            createdAt = this.createdAt.toString()
+internal fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {
+    val options = this.options.map {
+        QuestionOptionDTO(
+            id = (it["id"] as? String) ?: "",
+            text = (it["text"] as? String) ?: "",
+            isCorrect = (it["isCorrect"] as? Boolean) ?: false
         )
     }
+    @Suppress("UNCHECKED_CAST")
+    val calculation = (this.correctAnswer["calculation"] as? Map<String, Any>)?.let { calc ->
+        CalculationDTO(
+            formula = (calc["formula"] as? String) ?: "",
+            correctAnswer = (calc["correctAnswer"] as? Number)?.toDouble() ?: 0.0,
+            unit = (calc["unit"] as? String) ?: "",
+            tolerance = (calc["tolerance"] as? Number)?.toDouble()
+        )
+    }
+    return GeneratedQuestionResponse(
+        id = this.id.toString(),
+        type = this.questionType,
+        stem = this.stem,
+        options = options,
+        rationale = this.rationale,
+        ncjmmStep = this.ncjmmStep ?: "recognize_cues",
+        ncjmmValidated = true,
+        topic = this.topic,
+        subtopic = this.subtopic,
+        difficulty = this.difficulty,
+        source = this.source ?: "Bank",
+        sourceKey = this.topic,
+        partialCredit = if (this.questionType == "sata") true else null,
+        calculation = calculation,
+        createdAt = this.createdAt.toString()
+    )
 }
 
 /**
