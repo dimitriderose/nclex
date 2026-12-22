@@ -15,6 +15,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
@@ -25,7 +26,6 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/questions")
 class QuestionGenerationController(
-    private val questionGenerationService: QuestionGenerationService,
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionAttemptRepository: QuestionAttemptRepository,
@@ -98,19 +98,6 @@ class QuestionGenerationController(
         }
 
         return ResponseEntity.ok(questions)
-    }
-
-    @PostMapping("/validate")
-    fun validateQuestion(
-        @Valid @RequestBody body: ValidateRequest,
-        request: HttpServletRequest
-    ): ResponseEntity<ValidationResult> {
-        val result = questionGenerationService.validateNCJMMTag(
-            questionStem = body.questionStem,
-            assignedStep = body.assignedStep,
-            rationale = body.rationale
-        )
-        return ResponseEntity.ok(result)
     }
 
     /**
@@ -192,9 +179,13 @@ class QuestionGenerationController(
 
 }
 
+private const val DIFFICULTY_PATTERN = "easy|medium|hard"
+private const val DIFFICULTY_MESSAGE = "difficulty must be easy, medium or hard"
+
 data class GenerateRequest(
     @field:NotBlank val topic: String,
     val questionType: String = "mc",
+    @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium",
     // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
@@ -208,6 +199,7 @@ data class BatchGenerateRequest(
     @field:Max(20, message = "count must be <= 20")
     val count: Int = 5,
     val questionTypes: List<String> = listOf("mc"),
+    @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium"
 )
 
@@ -218,15 +210,6 @@ data class RecordAttemptRequest(
     // primary caller is Practice mode; exam attempts are written server-side by
     // ExamSimulationService with source = "exam".
     val source: String? = "practice"
-)
-
-data class ValidateRequest(
-    @field:NotBlank(message = "questionStem is required")
-    val questionStem: String,
-    @field:NotBlank(message = "assignedStep is required")
-    val assignedStep: String,
-    @field:NotBlank(message = "rationale is required")
-    val rationale: String
 )
 
 data class GeneratedQuestionResponse(

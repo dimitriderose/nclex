@@ -27,15 +27,6 @@ class NGNCaseStudyController(
         return ResponseEntity.ok(caseStudy)
     }
 
-    @PostMapping("/validate")
-    fun validateCaseStudy(
-        @RequestBody body: ValidateCaseRequest,
-        request: HttpServletRequest
-    ): ResponseEntity<SafetyValidationResult> {
-        val result = ngnCaseStudyService.safetyValidate(body.caseStudy)
-        return ResponseEntity.ok(result)
-    }
-
     @GetMapping("/templates")
     fun getTemplates(): ResponseEntity<List<CaseTemplateInfo>> {
         return ResponseEntity.ok(ngnCaseStudyService.getAvailableTemplates())
@@ -51,10 +42,6 @@ data class GenerateCaseRequest(
     @field:NotBlank val topic: String,
     val questionTypes: List<String>? = null,
     val difficulty: String? = "medium"
-)
-
-data class ValidateCaseRequest(
-    val caseStudy: CaseStudyResponse
 )
 
 data class CaseStudyResponse(
