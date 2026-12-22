@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountDeactivatedException
 import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.UnauthorizedException
@@ -65,8 +66,10 @@ class AuthService(
             throw UnauthorizedException("Invalid email or password")
         }
 
-        // Checked only after the password, so the pending state is not revealed to guessers.
+        // Checked only after the password, so guessers learn nothing about the account.
+        // Pending deletion comes first, so that a deactivated student can still cancel it.
         user.deletionScheduledAt?.let { throw AccountPendingDeletionException.scheduledFor(it) }
+        if (user.deactivated) throw AccountDeactivatedException()
 
         return user
     }
@@ -99,7 +102,13 @@ class AuthService(
     }
 
     // The refusals below delete tokens first, so those exceptions must not roll back.
-    @Transactional(noRollbackFor = [UnauthorizedException::class, AccountPendingDeletionException::class])
+    @Transactional(
+        noRollbackFor = [
+            UnauthorizedException::class,
+            AccountPendingDeletionException::class,
+            AccountDeactivatedException::class
+        ]
+    )
     fun validateAndRotateRefreshToken(token: String): RefreshedSession {
         val user = lockTokenOwner(token) ?: throw UnauthorizedException(INVALID_REFRESH_TOKEN)
         // Read after the lock: the row may have changed while waiting for it.
@@ -114,6 +123,10 @@ class AuthService(
         user.deletionScheduledAt?.let {
             refreshTokenRepository.deleteByUserId(user.id)
             throw AccountPendingDeletionException.scheduledFor(it)
+        }
+        if (user.deactivated) {
+            refreshTokenRepository.deleteByUserId(user.id)
+            throw AccountDeactivatedException()
         }
 
         val replacedBefore = now.minus(REPLACED_TOKEN_GRACE)

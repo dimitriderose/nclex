@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountDeactivatedException
 import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.UnauthorizedException
@@ -185,6 +186,36 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `login - a deactivated account is refused only after the password matches`() {
+        val user = User(
+            email = "test@test.com",
+            passwordHash = passwordEncoder.encode("validPass123"),
+            deletionRequestedAt = Instant.now()
+        )
+        every { userRepository.findByEmail("test@test.com") } returns user
+
+        assertThatThrownBy { authService.login("test@test.com", "validPass123") }
+            .isInstanceOf(AccountDeactivatedException::class.java)
+            .hasMessage("This account has been deactivated. Contact the site administrator.")
+        assertThatThrownBy { authService.login("test@test.com", "wrongPass123") }
+            .isInstanceOf(UnauthorizedException::class.java)
+    }
+
+    @Test
+    fun `login - pending deletion is reported before deactivation`() {
+        val user = User(
+            email = "test@test.com",
+            passwordHash = passwordEncoder.encode("validPass123"),
+            deletionRequestedAt = Instant.now(),
+            deletionScheduledAt = Instant.parse("2027-01-21T12:00:00Z")
+        )
+        every { userRepository.findByEmail("test@test.com") } returns user
+
+        assertThatThrownBy { authService.login("test@test.com", "validPass123") }
+            .isInstanceOf(AccountPendingDeletionException::class.java)
+    }
+
+    @Test
     fun `login - wrong email throws UnauthorizedException`() {
         every { userRepository.findByEmail("wrong@test.com") } returns null
 
@@ -307,6 +338,18 @@ class AuthServiceTest {
         assertThatThrownBy { authService.validateAndRotateRefreshToken("old") }
             .isInstanceOf(AccountPendingDeletionException::class.java)
             .hasMessage("This account is scheduled for deletion on January 21, 2027.")
+        verify { refreshTokenRepository.deleteByUserId(owner.id) }
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - refuses a deactivated account and drops its tokens`() {
+        owner.deletionRequestedAt = Instant.now()
+        stored(token("old"))
+        every { refreshTokenRepository.deleteByUserId(owner.id) } just Runs
+
+        assertThatThrownBy { authService.validateAndRotateRefreshToken("old") }
+            .isInstanceOf(AccountDeactivatedException::class.java)
         verify { refreshTokenRepository.deleteByUserId(owner.id) }
         verify(exactly = 0) { refreshTokenRepository.save(any()) }
     }

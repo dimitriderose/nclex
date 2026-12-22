@@ -5,6 +5,7 @@ export interface AdminUserDto {
   createdAt: string
   updatedAt: string
   deletionRequestedAt: string | null
+  deactivated: boolean
   lastActiveAt: string | null
   questionsAnswered: number
   readinessScore: number

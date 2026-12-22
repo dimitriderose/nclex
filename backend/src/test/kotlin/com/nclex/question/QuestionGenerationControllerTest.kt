@@ -13,7 +13,6 @@ import java.util.UUID
 
 class QuestionGenerationControllerTest {
 
-    private val service: QuestionGenerationService = mockk()
     private val questionBankService: com.nclex.question.QuestionBankService = mockk()
     private val generatedQuestionRepository: com.nclex.repository.GeneratedQuestionRepository = mockk()
     private val questionAttemptRepository: com.nclex.repository.QuestionAttemptRepository = mockk()
@@ -26,7 +25,6 @@ class QuestionGenerationControllerTest {
     @BeforeEach
     fun setUp() {
         controller = QuestionGenerationController(
-            service,
             questionBankService,
             generatedQuestionRepository,
             questionAttemptRepository,
@@ -131,7 +129,6 @@ class QuestionGenerationControllerTest {
                 .isInstanceOf(com.nclex.exception.ExternalServiceException::class.java)
                 .hasMessage("Could not generate a question. Please try again.")
 
-            verify(exactly = 0) { service.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -200,28 +197,6 @@ class QuestionGenerationControllerTest {
             assertThat(deadlines).hasSize(2)
             assertThat(deadlines.toSet()).hasSize(1)
             assertThat(deadlines.first()).isBetween(before.plusSeconds(110), after.plusSeconds(110))
-        }
-    }
-
-    // ── validateQuestion ───────────────────────────────────────────
-
-    @Nested
-    inner class ValidateQuestion {
-
-        @Test
-        fun `returns validation result`() {
-            every { httpRequest.getAttribute("userId") } returns userId
-            val validationResult = ValidationResult(true, null, 0.95, "Correct")
-            every {
-                service.validateNCJMMTag("What is...", "recognize_cues", "Because...")
-            } returns validationResult
-
-            val body = ValidateRequest("What is...", "recognize_cues", "Because...")
-            val result = controller.validateQuestion(body, httpRequest)
-
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!.isValid).isTrue()
-            assertThat(result.body!!.confidence).isEqualTo(0.95)
         }
     }
 
@@ -488,6 +463,35 @@ class QuestionGenerationControllerTest {
             verify(exactly = 0) { generatedQuestionRepository.findById(any()) }
             verify(exactly = 0) { questionAttemptRepository.save(any()) }
             verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+        }
+    }
+
+    // ── difficulty validation ──────────────────────────────────────
+
+    @Nested
+    inner class DifficultyValidation {
+
+        private val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+
+        private fun violations(difficulty: String?) = listOf(
+            validator.validate(GenerateRequest(topic = "t", difficulty = difficulty)),
+            validator.validate(BatchGenerateRequest(topics = listOf("t"), difficulty = difficulty))
+        )
+
+        @Test
+        fun `easy, medium, hard and null are accepted`() {
+            for (difficulty in listOf("easy", "medium", "hard", null)) {
+                violations(difficulty).forEach { assertThat(it).isEmpty() }
+            }
+        }
+
+        @Test
+        fun `other values are rejected`() {
+            for (difficulty in listOf("", "Hard", "very hard", "extreme", "easy|medium")) {
+                violations(difficulty).forEach { found ->
+                    assertThat(found).extracting<String> { it.propertyPath.toString() }.containsExactly("difficulty")
+                }
+            }
         }
     }
 

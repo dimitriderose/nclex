@@ -175,6 +175,15 @@ class GeneratedQuestionRepositoryTest {
         assertThat(result).extracting<UUID> { it.id }.containsExactly(matching.id)
     }
 
+    @Test
+    fun `a saved hard question is found again by a hard lookup`() {
+        val hard = question(difficulty = "hard")
+
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "hard", userA, 10)
+
+        assertThat(result).extracting<UUID> { it.id }.containsExactly(hard.id)
+    }
+
     // ── insertIfAbsent ───────────────────────────────────────────────
 
     @Test

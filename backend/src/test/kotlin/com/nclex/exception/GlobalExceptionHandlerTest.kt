@@ -375,4 +375,12 @@ class GlobalExceptionHandlerTest {
         assertThat(gone.statusCode.value()).isEqualTo(410)
         assertThat(gone.body!!.error).isEqualTo("GoneException")
     }
+
+    @Test
+    fun `handleNclexException - a deactivated account maps to 403`() {
+        val response = handler.handleNclexException(AccountDeactivatedException())
+
+        assertThat(response.statusCode.value()).isEqualTo(403)
+        assertThat(response.body!!.error).isEqualTo("AccountDeactivatedException")
+    }
 }
