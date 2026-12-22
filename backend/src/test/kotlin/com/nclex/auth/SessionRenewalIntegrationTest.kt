@@ -83,7 +83,7 @@ class SessionRenewalIntegrationTest {
 
     private fun post(url: String, body: Map<String, Any>, vararg cookies: Cookie): ResultActionsDsl =
         mvc.post(url) {
-            header("X-Forwarded-For", "10.1.${clients / 250}.${++clients % 250}")
+            header("X-Real-IP", "10.1.${clients / 250}.${++clients % 250}")
             contentType = MediaType.APPLICATION_JSON
             content = json.writeValueAsString(body)
             if (cookies.isNotEmpty()) cookie(*cookies)

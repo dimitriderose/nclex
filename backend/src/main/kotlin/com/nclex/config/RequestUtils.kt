@@ -10,19 +10,15 @@ import java.util.UUID
 private const val MAX_IP_LENGTH = 45
 
 /**
- * Resolves the client IP address from the request, checking X-Forwarded-For
- * header first (for requests behind a reverse proxy), falling back to remoteAddr.
- * The header is client-controlled, so the result is capped at [MAX_IP_LENGTH].
+ * The client's address, which per-IP rate limits key on: the X-Real-IP the proxy in front sets.
+ * X-Forwarded-For is not read here, but the remoteAddr fallback can reflect it
+ * (forward-headers-strategy NATIVE); that only applies to requests that skipped the proxy.
+ * Capped at [MAX_IP_LENGTH].
  */
 fun resolveClientIp(request: HttpServletRequest): String {
-    val forwarded = request.getHeader("X-Forwarded-For")
-    val ip = if (!forwarded.isNullOrBlank()) {
-        // X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
-        // The first IP is the original client
-        forwarded.split(",").first().trim()
-    } else {
-        request.remoteAddr ?: "unknown"
-    }
+    val ip = request.getHeader("X-Real-IP")?.trim()?.ifEmpty { null }
+        ?: request.remoteAddr
+        ?: "unknown"
     return ip.take(MAX_IP_LENGTH)
 }
 

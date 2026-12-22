@@ -107,7 +107,7 @@ class AccountIntegrationTest {
 
     // Each request comes from its own address, so per-IP limits don't couple the tests.
     private fun MockHttpServletRequestDsl.send(body: Map<String, Any>) {
-        header("X-Forwarded-For", "10.0.${clients / 250}.${++clients % 250}")
+        header("X-Real-IP", "10.0.${clients / 250}.${++clients % 250}")
         contentType = MediaType.APPLICATION_JSON
         content = json.writeValueAsString(body)
     }
@@ -152,6 +152,20 @@ class AccountIntegrationTest {
         post("/api/auth/refresh", emptyMap(), *cookies).andExpect { status { isUnauthorized() } }
         login(email, "password123").andExpect { status { isUnauthorized() } }
         login(email, "newPassword1").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `a new X-Forwarded-For on each login does not escape the per-IP limit`() {
+        fun attempt(realIp: String, forwarded: String) = mvc.post("/api/auth/login") {
+            header("X-Real-IP", realIp)
+            header("X-Forwarded-For", forwarded)
+            contentType = MediaType.APPLICATION_JSON
+            content = json.writeValueAsString(mapOf("email" to "nobody@example.com", "password" to "password123"))
+        }
+
+        repeat(5) { attempt("203.0.113.7", "198.51.100.$it").andExpect { status { isUnauthorized() } } }
+        attempt("203.0.113.7", "198.51.100.99").andExpect { status { isTooManyRequests() } }
+        attempt("203.0.113.8", "198.51.100.99").andExpect { status { isUnauthorized() } }
     }
 
     @Test

@@ -42,7 +42,7 @@ class AuthControllerTest {
     fun setUp() {
         controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails)
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
-        every { httpRequest.getHeader("X-Forwarded-For") } returns null
+        every { httpRequest.getHeader("X-Real-IP") } returns null
     }
 
     // ── register ───────────────────────────────────────────────────
