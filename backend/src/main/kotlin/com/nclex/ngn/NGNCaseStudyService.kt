@@ -1,6 +1,8 @@
 package com.nclex.ngn
 
 import com.nclex.audit.AuditLogger
+import com.nclex.claude.claudeReplyText
+import com.nclex.claude.claudeRequestBody
 import com.nclex.exception.ExternalServiceException
 import com.nclex.config.RateLimitService
 import com.nclex.repository.ContentCacheRepository
@@ -21,7 +23,7 @@ class NGNCaseStudyService(
     caseLibrary: NGNCaseLibrary,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
-    @Value("\${nclex.claude.model-haiku}") private val model: String
+    @Value("\${nclex.claude.models.ngn}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -174,11 +176,12 @@ class NGNCaseStudyService(
     private fun callClaude(systemPrompt: String, userPrompt: String): String {
         if (apiKey.isBlank()) throw ExternalServiceException("Claude API key not configured")
 
-        val requestBody = mapOf(
-            "model" to model,
-            "max_tokens" to 4096,
-            "system" to systemPrompt,
-            "messages" to listOf(mapOf("role" to "user", "content" to userPrompt))
+        val requestBody = claudeRequestBody(
+            model = model,
+            maxTokens = 16000,
+            system = systemPrompt,
+            messages = listOf(mapOf("role" to "user", "content" to userPrompt)),
+            effort = "medium"
         )
 
         val response = webClient.build()
@@ -191,12 +194,7 @@ class NGNCaseStudyService(
             .bodyToMono(Map::class.java)
             .block() ?: throw ExternalServiceException("Empty response")
 
-        @Suppress("UNCHECKED_CAST")
-        val content = response["content"] as? List<Map<String, Any>>
-            ?: throw ExternalServiceException("Invalid response format")
-
-        return content.firstOrNull { it["type"] == "text" }?.get("text") as? String
-            ?: throw ExternalServiceException("No text content")
+        return claudeReplyText(response)
     }
 
     private fun parseCaseStudyResponse(json: String, topic: String): CaseStudyResponse {

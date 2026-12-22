@@ -1,6 +1,8 @@
 package com.nclex.flashcard
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.claude.claudeReplyText
+import com.nclex.claude.claudeRequestBody
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.ValidationException
 import org.slf4j.LoggerFactory
@@ -17,7 +19,7 @@ class FlashcardGenerator(
     private val webClient: WebClient.Builder,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
-    @Value("\${nclex.claude.model-haiku}") private val model: String
+    @Value("\${nclex.claude.models.flashcards}") private val model: String
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -40,11 +42,12 @@ class FlashcardGenerator(
     private fun callClaude(userPrompt: String): String {
         check(apiKey.isNotBlank()) { "Claude API key not configured" }
 
-        val requestBody = mapOf(
-            "model" to model,
-            "max_tokens" to 2048,
-            "system" to SYSTEM_PROMPT,
-            "messages" to listOf(mapOf("role" to "user", "content" to userPrompt))
+        val requestBody = claudeRequestBody(
+            model = model,
+            maxTokens = 4096,
+            system = SYSTEM_PROMPT,
+            messages = listOf(mapOf("role" to "user", "content" to userPrompt)),
+            effort = "low"
         )
 
         val response = webClient.build()
@@ -58,10 +61,7 @@ class FlashcardGenerator(
             .bodyToMono(Map::class.java)
             .block(TIMEOUT) ?: error("Empty response from Claude API")
 
-        val content = response["content"] as? List<*> ?: error("Invalid response format")
-        return content.filterIsInstance<Map<*, *>>()
-            .firstOrNull { it["type"] == "text" }?.get("text") as? String
-            ?: error("No text content in response")
+        return claudeReplyText(response)
     }
 
     private fun parse(reply: String): FlashcardContent {
