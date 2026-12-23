@@ -198,9 +198,11 @@ class ExamSimulationService(
             session.currentDifficulty = max(MIN_DIFFICULTY, session.currentDifficulty - DIFFICULTY_STEP_DOWN)
         }
 
-        // Update topic breakdown
-        val topic = selectTopicForQuestion(session)
-        session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, isCorrect)
+        // A placeholder has no topic to credit.
+        if (servedQuestion != null) {
+            val topic = canonicalTopic(servedQuestion.topic)
+            session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, isCorrect)
+        }
         session.updatedAt = Instant.now()
 
         // Check CAT termination rules
@@ -588,6 +590,12 @@ class ExamSimulationService(
             if (random <= 0) return topics[i]
         }
         return topics.last()
+    }
+
+    // A content-hash collision can serve a row whose topic differs in case, spacing or punctuation.
+    private fun canonicalTopic(topic: String): String {
+        fun plain(name: String) = name.filter(Char::isLetterOrDigit).lowercase()
+        return TOPIC_DISTRIBUTION.keys.firstOrNull { plain(it) == plain(topic) } ?: topic
     }
 
     @Suppress("UNCHECKED_CAST")
