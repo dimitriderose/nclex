@@ -122,32 +122,6 @@ export interface ReviewItem {
   dueToday: boolean;
 }
 
-// Progress/Stats types
-export interface TopicAccuracy {
-  topic: string;
-  correct: number;
-  total: number;
-  percentage: number;
-  trend: number[]; // Last N accuracy percentages
-}
-
-export interface NCJMMAccuracy {
-  step: NCJMMStep;
-  correct: number;
-  total: number;
-  percentage: number;
-}
-
-export type ReadinessBand = 'low' | 'borderline' | 'high' | 'very_high';
-
-export interface ReadinessAssessment {
-  score: number;
-  band: ReadinessBand;
-  topicScores: TopicAccuracy[];
-  ncjmmScores: NCJMMAccuracy[];
-  recommendation: string;
-}
-
 // Voice assistant types
 export interface VoiceState {
   isListening: boolean;
@@ -160,7 +134,7 @@ export interface VoiceState {
 // Offline types
 export interface SyncQueueItem {
   id: string;
-  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create';
+  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create' | 'case_result';
   payload: Record<string, unknown>;
   createdAt: string;
   retries: number;

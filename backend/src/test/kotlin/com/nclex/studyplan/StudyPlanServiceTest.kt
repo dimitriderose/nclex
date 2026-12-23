@@ -5,6 +5,7 @@ import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.model.UserStats
 import com.nclex.repository.AttemptedQuestion
+import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.StudentAnswersLoader
@@ -26,8 +27,9 @@ class StudyPlanServiceTest {
     private val userStatsRepository: UserStatsRepository = mockk()
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
+    private val ngnResultRepository: NgnResultRepository = mockk()
     private val service = StudyPlanService(
-        userStatsRepository, StudentAnswersLoader(questionAttemptRepository), StudyPlanGenerator(), DrugClassMatcher(), auditLogger
+        userStatsRepository, StudentAnswersLoader(questionAttemptRepository, ngnResultRepository), StudyPlanGenerator(), DrugClassMatcher(), auditLogger
     )
 
     private val userId = UUID.randomUUID()
@@ -46,6 +48,7 @@ class StudyPlanServiceTest {
 
     @BeforeEach
     fun setUp() {
+        every { ngnResultRepository.findByUserId(userId) } returns emptyList()
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns emptyList()
         every { questionAttemptRepository.findExamWithQuestion(userId) } returns emptyList()
@@ -95,9 +98,9 @@ class StudyPlanServiceTest {
 
         val item = plan.items.first()
         assertThat(item.topic).isEqualTo("Management of Care")
-        assertThat(item.correct).isEqualTo(4)
+        assertThat(item.correct).isEqualTo(4.0)
         assertThat(item.answered).isEqualTo(10)
-        assertThat(plan.weakestStep).isEqualTo(Accuracy("take_action", 4, 10))
+        assertThat(plan.weakestStep).isEqualTo(Accuracy("take_action", 4.0, 10))
     }
 
     @Test
@@ -131,7 +134,7 @@ class StudyPlanServiceTest {
 
         val pharmacology = service.getPlan(userId, utc, now).items.single { it.topic == "Pharmacological Therapies" }
 
-        assertThat(pharmacology.focusAreas).containsExactly(Accuracy("Beta-Blockers", 2, 5))
+        assertThat(pharmacology.focusAreas).containsExactly(Accuracy("Beta-Blockers", 2.0, 5))
     }
 
     @Test

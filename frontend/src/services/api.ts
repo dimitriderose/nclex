@@ -15,6 +15,8 @@ import type {
   ForgotPasswordResponse,
   AccountDeletion,
   CancelDeletionRequest,
+  Progress,
+  CaseResultSubmission,
 } from '../types'
 import {
   apiFetch,
@@ -209,6 +211,19 @@ export const api = {
       body: JSON.stringify(entry),
     })
     return res.json()
+  },
+
+  // Progress
+  async getProgress(): Promise<Progress> {
+    const res = await authedFetch(`/progress?${timeZoneQuery()}`)
+    return res.json()
+  },
+
+  async saveCaseResult(result: CaseResultSubmission): Promise<void> {
+    await authedFetch('/ngn/results', {
+      method: 'POST',
+      body: JSON.stringify(result),
+    })
   },
 
   // Study plan

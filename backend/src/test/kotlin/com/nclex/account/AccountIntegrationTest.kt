@@ -255,6 +255,11 @@ class AccountIntegrationTest {
         )
         jdbc.update("INSERT INTO readiness_snapshots (user_id, snapshot_date) VALUES (?, current_date)", userId)
         jdbc.update("INSERT INTO exam_sessions (user_id) VALUES (?)", userId)
+        jdbc.update(
+            """INSERT INTO ngn_results (user_id, case_id, question_id, topic, score, max_score, answered_at)
+               VALUES (?, 'c', 'q', 'Sepsis', 1, 1, now())""",
+            userId
+        )
         jdbc.update("INSERT INTO bookmarks (user_id, content_key, page, client_id) VALUES (?, 'k', 1, 'c')", userId)
         jdbc.update(
             """INSERT INTO highlights (user_id, content_key, client_id, color, text, start_xpath, start_offset,

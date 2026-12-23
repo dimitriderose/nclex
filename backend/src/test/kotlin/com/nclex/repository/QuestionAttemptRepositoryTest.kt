@@ -52,6 +52,9 @@ class QuestionAttemptRepositoryTest {
     @Autowired
     private lateinit var questionAttemptRepository: QuestionAttemptRepository
 
+    @Autowired
+    private lateinit var ngnResultRepository: NgnResultRepository
+
     private lateinit var userId: UUID
     private lateinit var questionId: UUID
 
@@ -181,9 +184,9 @@ class QuestionAttemptRepositoryTest {
         }
         entityManager.entityManager.flush()
 
-        val answers = StudentAnswersLoader(questionAttemptRepository).load(UserStats(userId = userId))
+        val answers = StudentAnswersLoader(questionAttemptRepository, ngnResultRepository).load(UserStats(userId = userId))
 
-        assertThat(answers.all.map { it.correct }).containsExactly(true)
+        assertThat(answers.all.map { it.credit }).containsExactly(1.0)
         assertThat(answers.attempts).hasSize(1000).allMatch { it.source == "practice" }
     }
 

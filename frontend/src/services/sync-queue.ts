@@ -59,9 +59,9 @@ export const syncQueue = {
 
   /**
    * Add an operation to the sync queue of the student who did the work. After an await, pass
-   * the student captured before it.
+   * the student captured before it. Returns the item's id.
    */
-  enqueue(type: SyncQueueItem['type'], payload: Record<string, unknown>, student = getStudyDataUser()): void {
+  enqueue(type: SyncQueueItem['type'], payload: Record<string, unknown>, student = getStudyDataUser()): string {
     const queue = this.getQueue(student);
     const item: SyncQueueItem = {
       id: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -72,6 +72,15 @@ export const syncQueue = {
     };
     queue.push(item);
     this.saveQueue(queue, student);
+    return item.id;
+  },
+
+  /** Take out an operation that has been sent by other means. */
+  remove(id: string, student: string | null): void {
+    const queue = this.getQueue(student);
+    const remaining = queue.filter((item) => item.id !== id);
+    // Writing when nothing matched would recreate the key of a cleared account.
+    if (remaining.length < queue.length) this.saveQueue(remaining, student);
   },
 
   /**
@@ -160,6 +169,9 @@ export const syncQueue = {
         break;
       case 'report_create':
         await api.submitReport(item.payload as Parameters<typeof api.submitReport>[0]);
+        break;
+      case 'case_result':
+        await api.saveCaseResult(item.payload as Parameters<typeof api.saveCaseResult>[0]);
         break;
       default:
         console.warn('Unknown sync queue item type:', item.type);

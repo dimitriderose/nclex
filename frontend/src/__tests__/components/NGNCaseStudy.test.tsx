@@ -46,14 +46,14 @@ function pickAnswer() {
 }
 
 describe('NGNCaseStudyComponent', () => {
-  let onComplete: ReturnType<typeof vi.fn>
+  let onAnswer: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
-    onComplete = vi.fn()
+    onAnswer = vi.fn()
   })
 
   it('offers a flashcard for each rationale in the results summary', () => {
-    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />)
     pickAnswer()
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('NGNCaseStudyComponent', () => {
 
   it('renders title, scenario, and tabs', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Heart Failure Case')).toBeInTheDocument()
     expect(screen.getByText('A 68-year-old patient presents with shortness of breath.')).toBeInTheDocument()
@@ -72,7 +72,7 @@ describe('NGNCaseStudyComponent', () => {
 
   it('renders the topic badge and source', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Cardiovascular')).toBeInTheDocument()
     expect(screen.getByText('Source: Saunders')).toBeInTheDocument()
@@ -81,28 +81,28 @@ describe('NGNCaseStudyComponent', () => {
 
   it('shows safety validated badge when safetyValidated is true', () => {
     const cs = makeCaseStudy({ safetyValidated: true })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByTitle('Safety validated')).toBeInTheDocument()
   })
 
   it('does not show safety badge when safetyValidated is false', () => {
     const cs = makeCaseStudy({ safetyValidated: false })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.queryByText('\u2713 Safe')).not.toBeInTheDocument()
   })
 
   it('shows first tab content by default', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Patient is anxious and diaphoretic.')).toBeInTheDocument()
   })
 
   it('switches tab content on click', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByText('Vital Signs'))
     expect(screen.getByText('BP 180/100, HR 110, RR 28, SpO2 89%')).toBeInTheDocument()
@@ -113,14 +113,14 @@ describe('NGNCaseStudyComponent', () => {
 
   it('renders question counter', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Question 1 of 1')).toBeInTheDocument()
   })
 
   it('renders matrix question with rows and columns', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Elevated BNP')).toBeInTheDocument()
     expect(screen.getByText('Normal SpO2')).toBeInTheDocument()
@@ -130,7 +130,7 @@ describe('NGNCaseStudyComponent', () => {
 
   it('allows selecting matrix answers and submitting', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     const radios = screen.getAllByRole('radio')
     fireEvent.click(radios[0])
@@ -139,7 +139,7 @@ describe('NGNCaseStudyComponent', () => {
     fireEvent.click(screen.getByText('Submit Answer'))
 
     // Single question -> goes to summary after submit
-    expect(onComplete).toHaveBeenCalled()
+    expect(onAnswer).toHaveBeenCalled()
     expect(screen.getByText(/Results/)).toBeInTheDocument()
   })
 
@@ -164,7 +164,7 @@ describe('NGNCaseStudyComponent', () => {
         },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Complete the following.')).toBeInTheDocument()
     expect(screen.getByText('blank1:')).toBeInTheDocument()
@@ -179,9 +179,9 @@ describe('NGNCaseStudyComponent', () => {
 
     fireEvent.click(screen.getByText('Submit Answer'))
     // Single question -> goes to summary
-    expect(onComplete).toHaveBeenCalledWith([
+    expect(onAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ questionId: 'q-cloze', score: 2, maxScore: 2 }),
-    ])
+      )
   })
 
   function renderQuestion(type: NGNQuestionType, data: Record<string, unknown>) {
@@ -193,14 +193,14 @@ describe('NGNCaseStudyComponent', () => {
         },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
   }
 
   function submitAndExpect(score: number, maxScore: number) {
     fireEvent.click(screen.getByText('Submit Answer'))
-    expect(onComplete).toHaveBeenCalledWith([
+    expect(onAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ questionId: 'q', scored: true, score, maxScore }),
-    ])
+      )
   }
 
   const highlightText = {
@@ -292,20 +292,20 @@ describe('NGNCaseStudyComponent', () => {
     choose('Condition for Give antibiotics', '')
     expect(submit).toBeDisabled()
     fireEvent.click(submit)
-    expect(onComplete).not.toHaveBeenCalled()
+    expect(onAnswer).not.toHaveBeenCalled()
   })
 
   it('does not submit the next question on the second click of a double-click', () => {
     const matrix = makeCaseStudy().questions[0]
     const cs = makeCaseStudy({ questions: [matrix, { ...matrix, id: 'q2' }] })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     pickAnswer()
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
 
     expect(screen.getByText('Question 2 of 2')).toBeInTheDocument()
-    expect(onComplete).not.toHaveBeenCalled()
+    expect(onAnswer).toHaveBeenCalledTimes(1)
   })
 
   const trend = {
@@ -337,9 +337,9 @@ describe('NGNCaseStudyComponent', () => {
     renderQuestion(type, data)
     expect(screen.getByText(/won't count toward your score/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('Skip Question'))
-    expect(onComplete).toHaveBeenCalledWith([
+    expect(onAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ scored: false, score: 0, maxScore: 0 }),
-    ])
+      )
     expect(screen.getByText('No scored questions')).toBeInTheDocument()
     expect(screen.getByText('Not scored')).toBeInTheDocument()
   })
@@ -353,7 +353,7 @@ describe('NGNCaseStudyComponent', () => {
         { ...matrix, id: 'q3', rationale: 'Third rationale' },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByRole('radio', { name: 'Elevated BNP: Expected' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Normal SpO2: Unexpected' }))
@@ -369,9 +369,25 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.getByText('Third rationale')).toBeInTheDocument()
   })
 
+  it('reports each answer as it is submitted, before the case is finished', () => {
+    const matrix = makeCaseStudy().questions[0]
+    const cs = makeCaseStudy({ questions: [matrix, { ...matrix, id: 'q2' }] })
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
+
+    pickAnswer()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionId: 'q1' }))
+
+    pickAnswer()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    expect(onAnswer).toHaveBeenCalledTimes(2)
+    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ questionId: 'q2' }))
+  })
+
   it('question counter shows correct position', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
     expect(screen.getByText('Question 1 of 1')).toBeInTheDocument()
   })
 
@@ -391,7 +407,7 @@ describe('NGNCaseStudyComponent', () => {
         },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     pickAnswer()
     fireEvent.click(screen.getByText('Submit Answer'))
@@ -415,7 +431,7 @@ describe('NGNCaseStudyComponent', () => {
         },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     pickAnswer()
     fireEvent.click(screen.getByText('Submit Answer'))
@@ -425,7 +441,7 @@ describe('NGNCaseStudyComponent', () => {
 
   it('shows the safety warning while answering when safetyValidated is false', () => {
     const cs = makeCaseStudy({ safetyValidated: false })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('Submit Answer')).toBeInTheDocument()
     expect(screen.getByText(/has not been safety-validated/)).toBeInTheDocument()
@@ -433,14 +449,14 @@ describe('NGNCaseStudyComponent', () => {
 
   it('does not show the safety warning while answering when safetyValidated is true', () => {
     const cs = makeCaseStudy({ safetyValidated: true })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.queryByText(/has not been safety-validated/)).not.toBeInTheDocument()
   })
 
   it('shows ncjmm step badge with underscores replaced by spaces', () => {
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     expect(screen.getByText('recognize cues')).toBeInTheDocument()
   })
@@ -464,7 +480,7 @@ describe('NGNCaseStudyComponent', () => {
         },
       ],
     })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     const radios = screen.getAllByRole('radio')
     // Row1: ColA (index 0), Row2: ColB (index 3)
@@ -472,15 +488,15 @@ describe('NGNCaseStudyComponent', () => {
     fireEvent.click(radios[3])
     fireEvent.click(screen.getByText('Submit Answer'))
 
-    expect(onComplete).toHaveBeenCalledWith([
+    expect(onAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ score: 2, maxScore: 2 }),
-    ])
+      )
   })
 
   it('reports the current question with its case context, and each summary row', () => {
     const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
     const cs = makeCaseStudy()
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
@@ -510,7 +526,7 @@ describe('NGNCaseStudyComponent', () => {
     const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
     const base = makeCaseStudy()
     const cs = makeCaseStudy({ questions: [{ ...base.questions[0], prompt: ' ', data }] })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
@@ -527,7 +543,7 @@ describe('NGNCaseStudyComponent', () => {
     const submit = vi.spyOn(api, 'submitReport').mockResolvedValue({})
     const base = makeCaseStudy()
     const cs = makeCaseStudy({ questions: [base.questions[0], { ...base.questions[0], id: 'q2' }] })
-    render(<NGNCaseStudyComponent caseStudy={cs} onComplete={onComplete} />)
+    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))

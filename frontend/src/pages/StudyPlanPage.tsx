@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
 import { errorMessage } from '../services/form-helpers'
+import { formatScore } from '../services/format-score'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
@@ -141,7 +142,7 @@ function PlanItem({ item }: { item: StudyPlanItem }) {
         {item.focusAreas.length > 0 && (
           <p>
             Weakest areas:{' '}
-            {item.focusAreas.map((area) => `${area.name} (${area.correct} of ${area.answered} correct)`).join(', ')}
+            {item.focusAreas.map((area) => `${area.name} (${formatScore(area.correct)} of ${area.answered} correct)`).join(', ')}
           </p>
         )}
       </div>

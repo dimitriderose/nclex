@@ -24,7 +24,8 @@ import './NGNCaseStudy.css';
 
 interface NGNCaseStudyProps {
   caseStudy: CaseStudyType;
-  onComplete: (results: CaseQuestionResult[]) => void;
+  /** Called as each question is submitted, so a case left halfway keeps what was answered. */
+  onAnswer: (result: CaseQuestionResult) => void;
 }
 
 export interface CaseQuestionResult {
@@ -36,7 +37,7 @@ export interface CaseQuestionResult {
   ncjmmStep: string;
 }
 
-export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyProps) {
+export function NGNCaseStudyComponent({ caseStudy, onAnswer }: NGNCaseStudyProps) {
   const [activeTab, setActiveTab] = useState(caseStudy.tabs[0]?.id || '');
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [results, setResults] = useState<CaseQuestionResult[]>([]);
@@ -59,14 +60,13 @@ export function NGNCaseStudyComponent({ caseStudy, onComplete }: NGNCaseStudyPro
   }
 
   function handleQuestionComplete(result: CaseQuestionResult) {
-    const newResults = [...results, result];
-    setResults(newResults);
+    onAnswer(result);
+    setResults([...results, result]);
 
     if (currentQuestion < caseStudy.questions.length - 1) {
       setCurrentQuestion((prev) => prev + 1);
     } else {
       setShowSummary(true);
-      onComplete(newResults);
     }
   }
 

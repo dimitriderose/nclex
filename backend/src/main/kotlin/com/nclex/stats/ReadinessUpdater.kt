@@ -18,8 +18,11 @@ class ReadinessUpdater(
     private val userStatsRepository: UserStatsRepository
 ) {
     /** Sets the scores on [stats]; saving it is up to the caller. */
-    fun refresh(stats: UserStats): ReadinessScoreService.ReadinessResult {
-        val answers = studentAnswersLoader.load(stats).all
+    fun refresh(stats: UserStats): ReadinessScoreService.ReadinessResult =
+        refresh(stats, studentAnswersLoader.load(stats).all)
+
+    /** For a caller that has already loaded the student's [answers]. */
+    fun refresh(stats: UserStats, answers: List<AnsweredQuestion>): ReadinessScoreService.ReadinessResult {
         val byTopic = answers.groupBy { it.topic }
         val byStep = answers.groupBy { it.ncjmmStep }
 
@@ -30,7 +33,10 @@ class ReadinessUpdater(
         return result
     }
 
-    /** Exam answers don't pass through /api/stats, so finishing an exam updates the scores here. */
+    /**
+     * Exam and case study answers don't pass through /api/stats, so finishing an exam or
+     * answering a case question (which uses this too) updates the scores here.
+     */
     @Transactional
     fun recordExam(userId: UUID) {
         val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: return
@@ -40,8 +46,8 @@ class ReadinessUpdater(
         userStatsRepository.save(stats)
     }
 
-    private fun tally(answers: List<AnsweredQuestion>?): Map<String, Int> =
-        mapOf("correct" to answers.orEmpty().count { it.correct }, "total" to answers.orEmpty().size)
+    private fun tally(answers: List<AnsweredQuestion>?): Map<String, Number> =
+        mapOf("correct" to answers.orEmpty().sumOf { it.credit }, "total" to answers.orEmpty().size)
 
     /** "Recognize Cues" is stored on answers as recognize_cues. */
     private fun stepKey(label: String) = label.lowercase().replace(' ', '_')

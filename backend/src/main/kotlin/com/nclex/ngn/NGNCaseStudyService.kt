@@ -165,7 +165,8 @@ class NGNCaseStudyService(
             ?: return null
 
         return CaseStudyResponse(
-            id = UUID.randomUUID().toString(),
+            // Kept across servings, so that repeating a built-in case is not counted again.
+            id = template.id,
             title = template.title,
             scenario = template.scenario,
             tabs = template.tabs,

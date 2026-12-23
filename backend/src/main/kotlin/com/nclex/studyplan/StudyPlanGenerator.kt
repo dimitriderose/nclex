@@ -20,8 +20,8 @@ enum class PlanLevel { PRIORITY, EXPLORE, REINFORCE, REVIEW }
 /** One answer in [topic], tagged with the drug class or condition it was about. */
 data class FocusAnswer(val topic: String, val area: String, val correct: Boolean)
 
-data class Accuracy(val name: String, val correct: Int, val answered: Int) {
-    val percent: Int = if (answered == 0) 0 else (correct * 100.0 / answered).roundToInt()
+data class Accuracy(val name: String, val correct: Double, val answered: Int) {
+    val percent: Int = if (answered == 0) 0 else (correct * 100 / answered).roundToInt()
 }
 
 data class PlanItem(
@@ -30,7 +30,7 @@ data class PlanItem(
     val questionCount: Int,
     val estimatedMinutes: Int,
     /** Over the most recent answers in this topic, so the plan follows improvement. */
-    val correct: Int,
+    val correct: Double,
     val answered: Int,
     /** Null until there are enough answers for the percentage to mean something. */
     val accuracyPercent: Int?,
@@ -52,7 +52,8 @@ data class StudyPlan(
 
 /**
  * Builds today's study plan (PRD 5.7.2). Nothing is stored: the plan is worked out from the
- * student's answers on every request, which is what makes it change after each session.
+ * student's practice, exam and case study answers on every request, which is what makes it
+ * change after each session.
  */
 @Component
 class StudyPlanGenerator {
@@ -150,14 +151,14 @@ class StudyPlanGenerator {
                 else -> PlanLevel.REVIEW
             }
             // With few answers there is no accuracy to go on, so exam weight alone decides.
-            val gap = if (level == PlanLevel.EXPLORE) 1.0 else 1 - accuracy.correct.toDouble() / accuracy.answered
+            val gap = if (level == PlanLevel.EXPLORE) 1.0 else 1 - accuracy.correct / accuracy.answered
             RankedTopic(accuracy, level, weight * gap)
         }.sortedWith(compareBy<RankedTopic> { it.level }.thenByDescending { it.expectedGain })
     }
 
     private fun recentAccuracy(name: String, newestFirst: List<AnsweredQuestion>): Accuracy {
         val recent = newestFirst.take(RECENT_ANSWERS)
-        return Accuracy(name, recent.count { it.correct }, recent.size)
+        return Accuracy(name, recent.sumOf { it.credit }, recent.size)
     }
 
     private fun weakestStep(newestFirst: List<AnsweredQuestion>): Accuracy? =
@@ -179,7 +180,7 @@ class StudyPlanGenerator {
             .take(MAX_FOCUS_AREAS)
 
     private fun recentAreaAccuracy(recent: List<FocusAnswer>) =
-        Accuracy(recent.first().area, recent.count { it.correct }, recent.size)
+        Accuracy(recent.first().area, recent.count { it.correct }.toDouble(), recent.size)
 
     /** "Beta-Blockers" and "beta blockers" are the same area. */
     private fun areaKey(area: String) = area.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
