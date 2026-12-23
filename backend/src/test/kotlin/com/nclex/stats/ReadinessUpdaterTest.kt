@@ -103,7 +103,7 @@ class ReadinessUpdaterTest {
         every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
         every { userStatsRepository.save(stats) } returns stats
 
-        updater.recordActivity(userId)
+        updater.recordExam(userId)
 
         assertThat(stats.readinessScore).isPositive()
         assertThat(stats.lastActiveAt).isAfter(Instant.now().minusSeconds(60))
@@ -114,7 +114,7 @@ class ReadinessUpdaterTest {
     fun `finishing an exam without a stats row does nothing`() {
         every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
 
-        updater.recordActivity(userId)
+        updater.recordExam(userId)
 
         verify(exactly = 0) { userStatsRepository.save(any()) }
     }

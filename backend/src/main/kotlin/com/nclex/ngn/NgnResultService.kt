@@ -48,7 +48,7 @@ class NgnResultService(
                 answeredAt = minOf(answeredAt, now)
             )
         )
-        readinessUpdater.recordActivity(userId)
+        readinessUpdater.recordExam(userId)
     }
 
     /** "Recognize Cues" is stored as recognize_cues; anything that is not a step is dropped. */

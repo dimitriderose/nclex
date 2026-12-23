@@ -35,10 +35,10 @@ class ReadinessUpdater(
 
     /**
      * Exam and case study answers don't pass through /api/stats, so finishing an exam or
-     * answering a case question updates the scores here.
+     * answering a case question (which uses this too) updates the scores here.
      */
     @Transactional
-    fun recordActivity(userId: UUID) {
+    fun recordExam(userId: UUID) {
         val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: return
         stats.lastActiveAt = Instant.now()
         stats.updatedAt = Instant.now()
