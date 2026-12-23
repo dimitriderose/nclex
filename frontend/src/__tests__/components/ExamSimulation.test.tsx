@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { ExamSimulation } from '../../components/ExamSimulation'
 import { api } from '../../services/api'
 
@@ -11,6 +11,8 @@ const mockStartExam = vi.fn()
 const mockSubmitAnswer = vi.fn()
 const mockFinishExam = vi.fn()
 const mockGetExamHistory = vi.fn()
+const mockGetCurrentExam = vi.fn()
+const mockGetExamState = vi.fn()
 
 vi.mock('../../services/exam-api', () => ({
   examApi: {
@@ -18,6 +20,8 @@ vi.mock('../../services/exam-api', () => ({
     submitAnswer: (...args: unknown[]) => mockSubmitAnswer(...args),
     finishExam: (...args: unknown[]) => mockFinishExam(...args),
     getExamHistory: (...args: unknown[]) => mockGetExamHistory(...args),
+    getCurrentExam: (...args: unknown[]) => mockGetCurrentExam(...args),
+    getExamState: (...args: unknown[]) => mockGetExamState(...args),
   },
 }))
 
@@ -25,6 +29,7 @@ const mockExamStart = {
   sessionId: 'exam-1',
   status: 'IN_PROGRESS',
   timeLimitMinutes: 300,
+  elapsedSeconds: 0,
   currentQuestion: {
     questionId: 'q1',
     questionNumber: 1,
@@ -46,18 +51,36 @@ const mockExamStart = {
   currentDifficulty: 0.5,
 }
 
+async function clickBegin() {
+  const button = screen.getByRole('button', { name: /begin exam/i })
+  await waitFor(() => expect(button).toBeEnabled())
+  // Inside act, so that an already resolved start is applied before the test goes on.
+  await act(async () => {
+    fireEvent.click(button)
+  })
+}
+
+/** Renders the start screen and waits for its check for an exam in progress. */
+async function renderChecked() {
+  await act(async () => {
+    render(<ExamSimulation />)
+  })
+}
+
 describe('ExamSimulation', () => {
   beforeEach(() => {
     mockStartExam.mockReset()
     mockSubmitAnswer.mockReset()
     mockFinishExam.mockReset()
     mockGetExamHistory.mockReset()
+    mockGetCurrentExam.mockReset().mockResolvedValue(null)
+    mockGetExamState.mockReset()
   })
 
   // ── Start Screen ─────────────────────────────────────────────
 
-  it('renders start screen with exam info', () => {
-    render(<ExamSimulation />)
+  it('renders start screen with exam info', async () => {
+    await renderChecked()
     expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
     expect(screen.getByText(/75–145/)).toBeInTheDocument()
     expect(screen.getByText(/5 hours/)).toBeInTheDocument()
@@ -67,19 +90,19 @@ describe('ExamSimulation', () => {
   it('has no report button during the timed exam', async () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await screen.findByText(mockExamStart.currentQuestion.stem)
     expect(screen.queryByRole('button', { name: 'Report question' })).not.toBeInTheDocument()
   })
 
-  it('renders Begin Exam button', () => {
-    render(<ExamSimulation />)
+  it('renders Begin Exam button', async () => {
+    await renderChecked()
     expect(screen.getByRole('button', { name: /begin exam/i })).toBeInTheDocument()
   })
 
-  it('renders View History button', () => {
-    render(<ExamSimulation />)
+  it('renders View History button', async () => {
+    await renderChecked()
     expect(screen.getByRole('button', { name: /view history/i })).toBeInTheDocument()
   })
 
@@ -87,7 +110,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('What is the action of metoprolol?')).toBeInTheDocument()
@@ -99,7 +122,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockReturnValue(new Promise(() => {})) // never resolves
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
     expect(screen.getByText('Starting...')).toBeInTheDocument()
   })
 
@@ -107,7 +130,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockRejectedValue(new Error('Server unavailable'))
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Server unavailable')).toBeInTheDocument()
@@ -118,7 +141,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockRejectedValue('some string error')
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Failed to start exam')).toBeInTheDocument()
@@ -131,7 +154,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('What is the action of metoprolol?')).toBeInTheDocument()
@@ -147,7 +170,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText(/Question 1 of 75–145/)).toBeInTheDocument()
@@ -159,7 +182,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
@@ -170,7 +193,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -206,7 +229,7 @@ describe('ExamSimulation', () => {
     })
 
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -239,7 +262,7 @@ describe('ExamSimulation', () => {
     })
 
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -257,7 +280,7 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /end exam/i })).toBeInTheDocument()
@@ -269,7 +292,7 @@ describe('ExamSimulation', () => {
     mockSubmitAnswer.mockRejectedValue(new Error('Submission failed'))
     render(<ExamSimulation />)
 
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -331,7 +354,9 @@ describe('ExamSimulation', () => {
       expect(screen.getByRole('button', { name: /back/i })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /back/i }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /back/i }))
+    })
     expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
   })
 
@@ -366,7 +391,7 @@ describe('ExamSimulation', () => {
     })
 
     render(<ExamSimulation />)
-    fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+    await clickBegin()
 
     await waitFor(() => {
       expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -452,7 +477,7 @@ describe('ExamSimulation', () => {
       mockSubmitAnswer.mockResolvedValue(resultsWithReview(questionReview, overrides))
 
       render(<ExamSimulation />)
-      fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+      await clickBegin()
 
       await waitFor(() => {
         expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -495,7 +520,7 @@ describe('ExamSimulation', () => {
       })
 
       render(<ExamSimulation />)
-      fireEvent.click(screen.getByRole('button', { name: /begin exam/i }))
+      await clickBegin()
 
       await waitFor(() => {
         expect(screen.getByText('Beta blocker')).toBeInTheDocument()
@@ -724,6 +749,510 @@ describe('ExamSimulation', () => {
       await waitFor(() => {
         expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
       })
+    })
+  })
+
+  // ── Resuming an exam ─────────────────────────────────────────
+
+  describe('resuming an exam', () => {
+    const current = {
+      sessionId: 'exam-1',
+      status: 'IN_PROGRESS',
+      questionsAnswered: 12,
+      elapsedSeconds: 3600,
+      timeLimitMinutes: 300,
+      startedAt: '2026-01-15T10:00:00Z',
+      expired: false,
+    }
+
+    const question = (id: string, stem: string) => ({ ...mockExamStart.currentQuestion, questionId: id, stem })
+
+    const liveState = (overrides: Record<string, unknown> = {}) => ({
+      sessionId: 'exam-1',
+      status: 'IN_PROGRESS',
+      expired: false,
+      totalQuestions: 12,
+      correctCount: 8,
+      currentDifficulty: 0.6,
+      elapsedSeconds: 3600,
+      timeLimitMinutes: 300,
+      startedAt: '2026-01-15T10:00:00Z',
+      nextQuestion: question('q13', 'The thirteenth question'),
+      ...overrides,
+    })
+
+    const results = (overrides: Record<string, unknown> = {}) => ({
+      sessionId: 'exam-1',
+      status: 'TIMED_OUT',
+      passPrediction: true,
+      confidenceLevel: 0.9,
+      totalQuestions: 12,
+      correctCount: 8,
+      accuracy: 66,
+      topicBreakdown: {},
+      questionReview: [],
+      examContinues: false,
+      ...overrides,
+    })
+
+    const conflict = () => Object.assign(new Error('That question is no longer the current one'), { status: 409 })
+
+    async function resume() {
+      mockGetCurrentExam.mockResolvedValue(current)
+      await renderChecked()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Resume Exam' }))
+      })
+    }
+
+    async function answer() {
+      fireEvent.click(screen.getByText('Beta blocker'))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      })
+    }
+
+    it('does not let Begin Exam be clicked while checking', () => {
+      mockGetCurrentExam.mockReturnValue(new Promise(() => {}))
+      render(<ExamSimulation />)
+
+      expect(screen.getByRole('button', { name: 'Begin Exam' })).toBeDisabled()
+      expect(screen.getByRole('status')).toHaveTextContent('Checking for an exam in progress')
+    })
+
+    it('offers to try again instead of Begin Exam when the check fails', async () => {
+      mockGetCurrentExam.mockRejectedValueOnce(new Error('You are offline'))
+      render(<ExamSimulation />)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('You are offline')
+      expect(screen.queryByRole('button', { name: 'Begin Exam' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Begin Exam' })).toBeEnabled())
+    })
+
+    it('shows the exam in progress with its count and remaining time', async () => {
+      mockGetCurrentExam.mockResolvedValue(current)
+      render(<ExamSimulation />)
+
+      expect(await screen.findByText('You have an exam in progress')).toBeInTheDocument()
+      expect(screen.getByText(/Questions answered: 12\. Time left: 4h 0m\./)).toHaveTextContent('clock keeps running')
+      expect(screen.queryByRole('button', { name: 'Begin Exam' })).not.toBeInTheDocument()
+    })
+
+    it('restores the question, count and time on resume', async () => {
+      mockGetExamState.mockResolvedValue(liveState())
+      await resume()
+
+      expect(await screen.findByText('The thirteenth question')).toBeInTheDocument()
+      expect(mockGetExamState).toHaveBeenCalledWith('exam-1')
+      expect(screen.getByText(/Question 13 of/)).toBeInTheDocument()
+      expect(screen.getByText('4:00:00')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+      expect(mockStartExam).not.toHaveBeenCalled()
+    })
+
+    it('stays on the start screen when resuming fails', async () => {
+      mockGetExamState.mockRejectedValue(new Error('Could not load'))
+      await resume()
+
+      expect(await screen.findByText('Could not load')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Resume Exam' })).toBeEnabled()
+    })
+
+    it('finishes an exam that expired before it was resumed', async () => {
+      mockGetExamState.mockResolvedValue(liveState({ expired: true, nextQuestion: undefined }))
+      mockFinishExam.mockResolvedValue(results())
+      await resume()
+
+      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
+    })
+
+    it('shows the results of an exam that was finished elsewhere', async () => {
+      mockGetExamState.mockResolvedValue(results({ status: 'COMPLETED' }))
+      await resume()
+
+      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(mockFinishExam).not.toHaveBeenCalled()
+    })
+
+    it('returns to the start screen if the exam was abandoned', async () => {
+      mockGetExamState.mockResolvedValue(results({ status: 'ABANDONED' }))
+      await resume()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("can't be resumed")
+      expect(mockGetCurrentExam).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks before ending a live exam, and keeps focus on the choice', async () => {
+      mockGetCurrentExam.mockResolvedValue(current)
+      mockStartExam.mockResolvedValue(mockExamStart)
+      render(<ExamSimulation />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Start a New Exam' }))
+      expect(screen.getByText(/ends the current one/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Keep Current Exam' })).toHaveFocus()
+      expect(mockStartExam).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keep Current Exam' }))
+      expect(screen.getByRole('button', { name: 'Start a New Exam' })).toHaveFocus()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start a New Exam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'End It and Start New' }))
+      expect(await screen.findByText(mockExamStart.currentQuestion.stem)).toBeInTheDocument()
+    })
+
+    it('checks again after a failed start', async () => {
+      mockStartExam.mockRejectedValue(new Error('Server unavailable'))
+      render(<ExamSimulation />)
+      mockGetCurrentExam.mockResolvedValue(current)
+
+      await clickBegin()
+
+      expect(await screen.findByRole('button', { name: 'Resume Exam' })).toBeInTheDocument()
+      expect(screen.getByText('Server unavailable')).toBeInTheDocument()
+    })
+
+    it('offers the results of an expired exam', async () => {
+      mockGetCurrentExam.mockResolvedValue({ ...current, expired: true })
+      mockFinishExam.mockResolvedValue(results())
+      render(<ExamSimulation />)
+
+      expect(await screen.findByText('Time ran out on your last exam')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'See Results' }))
+
+      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
+    })
+
+    it('starts a new exam over an expired one without asking', async () => {
+      mockGetCurrentExam.mockResolvedValue({ ...current, expired: true })
+      mockStartExam.mockResolvedValue(mockExamStart)
+      render(<ExamSimulation />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Start a New Exam' }))
+
+      expect(await screen.findByText(mockExamStart.currentQuestion.stem)).toBeInTheDocument()
+    })
+
+    it('does not carry a selected answer into another exam', async () => {
+      mockStartExam.mockResolvedValue(mockExamStart)
+      mockFinishExam.mockResolvedValue(results({ status: 'COMPLETED' }))
+      render(<ExamSimulation />)
+      await clickBegin()
+      fireEvent.click(await screen.findByText('Beta blocker'))
+      fireEvent.click(screen.getByRole('button', { name: /end exam/i }))
+      fireEvent.click(await screen.findByRole('button', { name: /take another exam/i }))
+
+      await clickBegin()
+
+      await screen.findByText(mockExamStart.currentQuestion.stem)
+      expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+    })
+
+    it('says an answer was already saved after a conflict that advanced the exam', async () => {
+      mockGetExamState
+        .mockResolvedValueOnce(liveState())
+        .mockResolvedValueOnce(liveState({ totalQuestions: 13, nextQuestion: question('q14', 'The fourteenth') }))
+      mockSubmitAnswer.mockRejectedValue(conflict())
+      await resume()
+      await screen.findByText('The thirteenth question')
+
+      await answer()
+
+      expect(await screen.findByText('The fourteenth')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "An answer to that question was already saved. You're now on question 14."
+      )
+      expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+    })
+
+    it('does not claim the answer was saved when the count did not move', async () => {
+      mockGetExamState
+        .mockResolvedValueOnce(liveState())
+        .mockResolvedValueOnce(liveState({ nextQuestion: question('other', 'A different question') }))
+      mockSubmitAnswer.mockRejectedValue(conflict())
+      await resume()
+      await screen.findByText('The thirteenth question')
+
+      await answer()
+
+      expect(await screen.findByRole('status')).toHaveTextContent("Your answer was not saved. You're now on question 13.")
+    })
+
+    it('shows results when the conflict was because the exam ended', async () => {
+      mockGetExamState.mockResolvedValueOnce(liveState()).mockResolvedValueOnce(results({ status: 'COMPLETED' }))
+      mockSubmitAnswer.mockRejectedValue(conflict())
+      await resume()
+      await screen.findByText('The thirteenth question')
+
+      await answer()
+
+      expect(await screen.findByText('PASS')).toBeInTheDocument()
+    })
+
+    it('keeps the selection if reloading after a conflict fails', async () => {
+      mockGetExamState.mockResolvedValueOnce(liveState()).mockRejectedValueOnce(new Error('Still offline'))
+      mockSubmitAnswer.mockRejectedValue(conflict())
+      await resume()
+      await screen.findByText('The thirteenth question')
+
+      await answer()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Still offline')
+      expect(screen.getByRole('button', { name: /next/i })).toBeEnabled()
+    })
+
+    it('finishes once when the time runs out', async () => {
+      mockGetExamState.mockResolvedValue(liveState({ elapsedSeconds: 300 * 60 - 2 }))
+      mockFinishExam.mockRejectedValue(new Error('Finish failed'))
+      mockGetCurrentExam.mockResolvedValue(current)
+      render(<ExamSimulation />)
+      const resumeButton = await screen.findByRole('button', { name: 'Resume Exam' })
+
+      vi.useFakeTimers()
+      try {
+        await act(async () => {
+          fireEvent.click(resumeButton)
+        })
+        for (let second = 0; second < 6; second++) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000)
+          })
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+
+      expect(mockFinishExam).toHaveBeenCalledOnce()
+      expect(screen.getByText('Finish failed')).toBeInTheDocument()
+    })
+
+    it('keeps the timer running when ending the exam fails', async () => {
+      mockGetExamState.mockResolvedValue(liveState())
+      mockFinishExam.mockRejectedValue(new Error('Finish failed'))
+      mockGetCurrentExam.mockResolvedValue(current)
+      render(<ExamSimulation />)
+      const resumeButton = await screen.findByRole('button', { name: 'Resume Exam' })
+
+      vi.useFakeTimers()
+      try {
+        await act(async () => {
+          fireEvent.click(resumeButton)
+        })
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /end exam/i }))
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2000)
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+
+      expect(screen.getByText('3:59:58')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['IN_PROGRESS', 'In progress'],
+      ['ABANDONED', 'Abandoned'],
+      ['TIMED_OUT', 'Timed out'],
+    ])('labels a %s exam in history', async (status, label) => {
+      mockGetExamHistory.mockResolvedValue([
+        {
+          sessionId: 's1',
+          status,
+          totalQuestions: 3,
+          correctCount: 1,
+          passPrediction: false,
+          confidenceLevel: 0,
+          startedAt: '2026-01-15T10:00:00Z',
+          completedAt: '',
+          elapsedSeconds: 60,
+        },
+      ])
+      render(<ExamSimulation />)
+      fireEvent.click(screen.getByRole('button', { name: /view history/i }))
+
+      expect(await screen.findByText(label)).toBeInTheDocument()
+      expect(screen.queryByText('FAIL') !== null).toBe(status === 'TIMED_OUT')
+    })
+  })
+
+  it('starts the timer from the elapsed time the server reports', async () => {
+    mockStartExam.mockResolvedValue({ ...mockExamStart, elapsedSeconds: 110 })
+    render(<ExamSimulation />)
+
+    await clickBegin()
+
+    expect(screen.getByText('4:58:10')).toBeInTheDocument()
+  })
+
+  // ── Late responses ───────────────────────────────────────────
+
+  describe('when the time runs out with an answer in flight', () => {
+    const limit = 300 * 60
+
+    const results = {
+      sessionId: 'exam-1',
+      status: 'TIMED_OUT',
+      passPrediction: true,
+      confidenceLevel: 0.9,
+      totalQuestions: 12,
+      correctCount: 8,
+      accuracy: 66,
+      topicBreakdown: {},
+      questionReview: [],
+      examContinues: false,
+    }
+
+    const nextAnswer = {
+      correct: true,
+      questionsAnswered: 13,
+      currentDifficulty: 0.6,
+      elapsedSeconds: 60,
+      examContinues: true,
+      nextQuestion: { ...mockExamStart.currentQuestion, questionId: 'old-2', stem: 'Late old question' },
+    }
+
+    const secondExam = {
+      ...mockExamStart,
+      sessionId: 'exam-2',
+      currentQuestion: { ...mockExamStart.currentQuestion, questionId: 'new-1', stem: 'New exam question' },
+    }
+
+    function deferred() {
+      let resolve!: (value: unknown) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<unknown>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    const conflict = () => Object.assign(new Error('Exam is not in progress'), { status: 409 })
+
+    async function click(name: string | RegExp) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }))
+      })
+    }
+
+    async function submit() {
+      fireEvent.click(screen.getByText('Beta blocker'))
+      await click(/next/i)
+    }
+
+    /** Starts an exam, submits an answer and lets the clock run out before it returns. */
+    async function timeOutDuringAnswer() {
+      const answer = deferred()
+      mockStartExam.mockResolvedValueOnce({ ...mockExamStart, elapsedSeconds: limit - 2 })
+      mockSubmitAnswer.mockReturnValueOnce(answer.promise)
+      await renderChecked()
+      vi.useFakeTimers()
+      try {
+        await click('Begin Exam')
+        await submit()
+        for (let second = 0; second < 3; second++) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000)
+          })
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+      return answer
+    }
+
+    async function startSecondExam() {
+      mockStartExam.mockResolvedValueOnce(secondExam)
+      await click('Take Another Exam')
+      await click('Begin Exam')
+    }
+
+    const lateResponses: [string, (answer: ReturnType<typeof deferred>) => void][] = [
+      ['next question', (answer) => answer.resolve(nextAnswer)],
+      ['results', (answer) => answer.resolve({ ...results, passPrediction: false })],
+      ['error', (answer) => answer.reject(new Error('Late failure'))],
+      ['conflict', (answer) => answer.reject(conflict())],
+    ]
+
+    it.each(lateResponses)('ignores a late %s while the results are shown', async (_, respond) => {
+      mockFinishExam.mockResolvedValue(results)
+      const answer = await timeOutDuringAnswer()
+
+      await act(async () => respond(answer))
+
+      expect(screen.getByText('PASS')).toBeInTheDocument()
+      expect(screen.queryByText('Late failure')).not.toBeInTheDocument()
+      expect(mockGetExamState).not.toHaveBeenCalled()
+    })
+
+    it.each(lateResponses)('keeps a late %s out of the next exam', async (_, respond) => {
+      mockFinishExam.mockResolvedValue(results)
+      const answer = await timeOutDuringAnswer()
+      await startSecondExam()
+
+      await act(async () => respond(answer))
+
+      expect(screen.getByText('New exam question')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(mockGetExamState).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByText('Beta blocker'))
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+    })
+
+    it('does not clear the loading state of the next exam', async () => {
+      mockFinishExam.mockResolvedValue(results)
+      const answer = await timeOutDuringAnswer()
+      await startSecondExam()
+      mockSubmitAnswer.mockReturnValueOnce(new Promise(() => {}))
+      await submit()
+
+      await act(async () => answer.resolve(nextAnswer))
+
+      expect(screen.getByRole('button', { name: 'Submitting...' })).toBeDisabled()
+    })
+
+    it('ignores a late finish after the answer already ended the exam', async () => {
+      const finish = deferred()
+      mockFinishExam.mockReturnValue(finish.promise)
+      const answer = await timeOutDuringAnswer()
+      await act(async () => answer.resolve(results))
+      await startSecondExam()
+
+      await act(async () => finish.resolve(results))
+
+      expect(screen.getByText('New exam question')).toBeInTheDocument()
+    })
+
+    it('stays loading until the finish returns when the answer returns first', async () => {
+      const finish = deferred()
+      mockFinishExam.mockReturnValue(finish.promise)
+      const answer = await timeOutDuringAnswer()
+
+      await act(async () => answer.resolve(nextAnswer))
+      expect(screen.getByRole('button', { name: 'End Exam' })).toBeDisabled()
+
+      await act(async () => finish.reject(new Error('Finish failed')))
+      expect(screen.getByRole('button', { name: 'End Exam' })).toBeEnabled()
+    })
+
+    it('ignores a reload after a conflict that returns once the next exam started', async () => {
+      const finish = deferred()
+      const state = deferred()
+      mockFinishExam.mockReturnValue(finish.promise)
+      mockGetExamState.mockReturnValue(state.promise)
+      const answer = await timeOutDuringAnswer()
+      await act(async () => answer.reject(conflict()))
+      await act(async () => finish.resolve(results))
+      await startSecondExam()
+
+      await act(async () => state.resolve(results))
+
+      expect(screen.getByText('New exam question')).toBeInTheDocument()
     })
   })
 })

@@ -30,6 +30,7 @@ export const handlers = [
     sessionId: 'exam-1',
     status: 'IN_PROGRESS',
     timeLimitMinutes: 300,
+    elapsedSeconds: 0,
     currentQuestion: {
       questionId: 'q1',
       questionNumber: 1,
@@ -89,6 +90,7 @@ export const handlers = [
     completedAt: '2026-01-01T01:00:00Z',
     examContinues: false,
   })),
+  http.get('/api/exam/current', () => HttpResponse.json({ exam: null })),
   http.get('/api/exam/history', () => HttpResponse.json([])),
 
   // Cache

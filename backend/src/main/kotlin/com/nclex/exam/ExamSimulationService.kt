@@ -4,13 +4,16 @@ import com.nclex.model.ExamSession
 import com.nclex.model.ExamStatus
 import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
+import com.nclex.question.GeneratedQuestionResponse
 import com.nclex.question.QuestionBankService
+import com.nclex.question.toResponse
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.ReadinessUpdater
 import com.nclex.audit.AuditLogger
+import com.nclex.exception.ConflictException
 import com.nclex.exception.ForbiddenException
 import com.nclex.exception.NotFoundException
 import org.slf4j.LoggerFactory
@@ -74,13 +77,18 @@ class ExamSimulationService(
 
     @Transactional
     fun startExam(userId: UUID): ExamSession {
-        // Abandon any in-progress exam
-        val existing = examSessionRepository.findByUserIdAndStatus(userId, ExamStatus.IN_PROGRESS)
-        if (existing != null) {
-            existing.status = ExamStatus.ABANDONED
-            existing.completedAt = Instant.now()
-            existing.updatedAt = Instant.now()
-            examSessionRepository.save(existing)
+        // End any in-progress exam
+        examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS).forEach {
+            // One that ran out of time has a result the student should keep.
+            if (isPastTimeLimit(it) && it.totalQuestions > 0) {
+                finishExam(userId, it.id, ExamStatus.TIMED_OUT)
+            } else {
+                it.status = ExamStatus.ABANDONED
+                it.currentQuestionId = null
+                it.completedAt = Instant.now()
+                it.updatedAt = Instant.now()
+                examSessionRepository.save(it)
+            }
         }
 
         val session = ExamSession(
@@ -128,19 +136,27 @@ class ExamSimulationService(
      */
     @Transactional
     fun submitAnswer(userId: UUID, sessionId: UUID, request: AnswerRequest): Map<String, Any> {
-        val session = getSessionForUser(userId, sessionId)
-        check(session.status == ExamStatus.IN_PROGRESS) { "Exam is not in progress" }
+        // Locked so that two submissions of one question cannot both be graded.
+        val session = lockSessionForUser(userId, sessionId)
+        if (session.status != ExamStatus.IN_PROGRESS) throw ConflictException("Exam is not in progress")
 
         // Check time limit
-        val elapsed = Duration.between(session.startedAt, Instant.now()).seconds
-        if (elapsed >= session.timeLimitMinutes * 60L) {
+        val elapsed = elapsedSeconds(session)
+        if (isPastTimeLimit(session, elapsed)) {
             return finishExam(userId, sessionId, ExamStatus.TIMED_OUT)
         }
 
+        // A repeat of a submission whose response was lost must not count twice.
+        val current = session.currentQuestionId
+        val isStale = if (current != null) {
+            current.toString() != request.questionId
+        } else {
+            session.questionHistory.any { it["questionId"] == request.questionId }
+        }
+        if (isStale) throw ConflictException("That question is no longer the current one")
+
         // Real answer-checking: look up the served question's persisted correct_answer
-        // JSONB from the bank by request.questionId (rather than stashing it on the
-        // session — robust against getExamState/getNextQuestion being called multiple
-        // times between submissions, and avoids a migration change to ExamSession).
+        // JSONB from the bank by request.questionId.
         val servedQuestion = lookupServedQuestion(request.questionId)
         val isCorrect = evaluateAnswer(request, servedQuestion)
 
@@ -172,6 +188,7 @@ class ExamSimulationService(
         )
         session.questionHistory = session.questionHistory + historyEntry
         session.totalQuestions = session.questionHistory.size
+        session.currentQuestionId = null
         session.elapsedSeconds = elapsed
 
         if (isCorrect) {
@@ -221,11 +238,15 @@ class ExamSimulationService(
 
     // ── Finish Exam ──────────────────────────────────────────────
 
+    /** The student's own finish. */
     @Transactional
     fun finishExam(userId: UUID, sessionId: UUID): Map<String, Any> {
-        return finishExam(userId, sessionId, ExamStatus.COMPLETED)
+        val session = lockSessionForUser(userId, sessionId)
+        val status = if (isPastTimeLimit(session)) ExamStatus.TIMED_OUT else ExamStatus.COMPLETED
+        return finishExam(userId, sessionId, status)
     }
 
+    /** Ends the exam. One that has already ended is returned unchanged. */
     @Transactional
     fun finishExam(
         userId: UUID,
@@ -233,10 +254,20 @@ class ExamSimulationService(
         status: ExamStatus,
         catDecision: Boolean? = null
     ): Map<String, Any> {
-        val session = getSessionForUser(userId, sessionId)
+        val session = lockSessionForUser(userId, sessionId)
+        if (session.status != ExamStatus.IN_PROGRESS) return buildExamResults(session)
+
         session.status = status
-        session.completedAt = Instant.now()
-        session.elapsedSeconds = Duration.between(session.startedAt, Instant.now()).seconds
+        session.currentQuestionId = null
+        if (status == ExamStatus.TIMED_OUT) {
+            // It may only be opened days later, but it ended when the time ran out.
+            val limit = timeLimitSeconds(session)
+            session.elapsedSeconds = min(elapsedSeconds(session), limit)
+            session.completedAt = session.startedAt.plusSeconds(limit)
+        } else {
+            session.elapsedSeconds = elapsedSeconds(session)
+            session.completedAt = Instant.now()
+        }
         session.updatedAt = Instant.now()
 
         // Calculate pass prediction
@@ -269,7 +300,7 @@ class ExamSimulationService(
 
     fun getExamState(userId: UUID, sessionId: UUID): Map<String, Any> {
         val session = getSessionForUser(userId, sessionId)
-        val elapsed = Duration.between(session.startedAt, Instant.now()).seconds
+        val elapsed = elapsedSeconds(session)
 
         val result = mutableMapOf<String, Any>(
             "sessionId" to session.id,
@@ -283,13 +314,45 @@ class ExamSimulationService(
         )
 
         if (session.status == ExamStatus.IN_PROGRESS) {
-            result["nextQuestion"] = getNextQuestion(session)
-        }
-        if (session.status != ExamStatus.IN_PROGRESS) {
+            var expired = isPastTimeLimit(session, elapsed)
+            if (!expired) {
+                val question = getNextQuestion(session)
+                // Generating the question can take long enough for the clock to matter.
+                val readyElapsed = elapsedSeconds(session)
+                result["elapsedSeconds"] = readyElapsed
+                expired = isPastTimeLimit(session, readyElapsed)
+                if (!expired) result["nextQuestion"] = question
+            }
+            result["expired"] = expired
+        } else {
             result.putAll(buildExamResults(session))
         }
 
         return result
+    }
+
+    /** What the start screen needs to offer a resume. Never generates a question. */
+    fun getCurrentExam(userId: UUID): Map<String, Any?> {
+        val none = mapOf<String, Any?>("exam" to null)
+        val session = examSessionRepository
+            .findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, ExamStatus.IN_PROGRESS)
+            ?: return none
+        val elapsed = elapsedSeconds(session)
+        val expired = isPastTimeLimit(session, elapsed)
+        // Out of time with nothing answered leaves nothing to resume or to show.
+        if (expired && session.totalQuestions == 0) return none
+
+        return mapOf(
+            "exam" to mapOf(
+                "sessionId" to session.id,
+                "status" to session.status.name,
+                "questionsAnswered" to session.totalQuestions,
+                "elapsedSeconds" to elapsed,
+                "timeLimitMinutes" to session.timeLimitMinutes,
+                "startedAt" to session.startedAt.toString(),
+                "expired" to expired
+            )
+        )
     }
 
     fun getExamHistory(userId: UUID): List<Map<String, Any>> {
@@ -310,7 +373,13 @@ class ExamSimulationService(
 
     // ── Question Generation ──────────────────────────────────────
 
+    /**
+     * The question the exam is waiting on, choosing and recording one if there is none. Not
+     * transactional: the bank may call Claude.
+     */
     fun getNextQuestion(session: ExamSession): Map<String, Any> {
+        recordedQuestion(session)?.let { return it }
+
         val topic = selectTopicForQuestion(session)
         val difficulty = session.currentDifficulty
         val difficultyLabel = getDifficultyLabel(difficulty)
@@ -331,19 +400,13 @@ class ExamSimulationService(
         ).firstOrNull()
 
         if (served != null) {
-            return mapOf(
-                "questionId" to served.id,
-                "questionNumber" to questionNumber,
-                "topic" to topic,
-                "difficulty" to difficulty,
-                "difficultyLabel" to difficultyLabel,
-                "stem" to served.stem,
-                "options" to served.options.map { mapOf("id" to it.id, "text" to it.text) },
-                "type" to served.type.uppercase(),
-                "ncjmmStep" to served.ncjmmStep,
-                "maxQuestions" to MAX_QUESTIONS,
-                "minQuestions" to MIN_QUESTIONS
+            val questionId = UUID.fromString(served.id)
+            val recorded = examSessionRepository.recordCurrentQuestion(
+                session.id, questionId, session.totalQuestions, Instant.now()
             )
+            if (recorded == 0) return questionRecordedElsewhere(session)
+            session.currentQuestionId = questionId
+            return questionView(served, session)
         }
 
         // Degrade gracefully if the bank can't serve even one question (e.g. generation
@@ -369,6 +432,35 @@ class ExamSimulationService(
             "minQuestions" to MIN_QUESTIONS
         )
     }
+
+    private fun recordedQuestion(session: ExamSession): Map<String, Any>? {
+        val id = session.currentQuestionId ?: return null
+        val question = generatedQuestionRepository.findById(id).orElse(null) ?: return null
+        return questionView(question.toResponse(), session)
+    }
+
+    /** Another request got there first: serve its question, so both show the same one. */
+    private fun questionRecordedElsewhere(chosenFor: ExamSession): Map<String, Any> {
+        val latest = getSessionForUser(chosenFor.userId, chosenFor.id)
+        val sameQuestionNumber = latest.status == ExamStatus.IN_PROGRESS &&
+            latest.totalQuestions == chosenFor.totalQuestions
+        return (if (sameQuestionNumber) recordedQuestion(latest) else null)
+            ?: throw ConflictException("The exam has moved on")
+    }
+
+    private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> = mapOf(
+        "questionId" to question.id,
+        "questionNumber" to session.totalQuestions + 1,
+        "topic" to question.topic,
+        "difficulty" to session.currentDifficulty,
+        "difficultyLabel" to getDifficultyLabel(session.currentDifficulty),
+        "stem" to question.stem,
+        "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
+        "type" to question.type.uppercase(),
+        "ncjmmStep" to question.ncjmmStep,
+        "maxQuestions" to MAX_QUESTIONS,
+        "minQuestions" to MIN_QUESTIONS
+    )
 
     /**
      * Maps the CAT algorithm's continuous 0.1-0.95 difficulty scale onto the bank's
@@ -658,6 +750,24 @@ class ExamSimulationService(
         if (session.userId != userId) throw ForbiddenException("Exam session does not belong to user")
         return session
     }
+
+    private fun lockSessionForUser(userId: UUID, sessionId: UUID): ExamSession {
+        val session = examSessionRepository.findByIdForUpdate(sessionId)
+            ?: throw NotFoundException("Exam session not found: $sessionId")
+        if (session.userId != userId) throw ForbiddenException("Exam session does not belong to user")
+        return session
+    }
+
+    fun elapsedSeconds(session: ExamSession): Long =
+        Duration.between(session.startedAt, Instant.now()).seconds
+
+    fun elapsedSeconds(userId: UUID, sessionId: UUID): Long =
+        elapsedSeconds(getSessionForUser(userId, sessionId))
+
+    private fun timeLimitSeconds(session: ExamSession): Long = session.timeLimitMinutes * 60L
+
+    private fun isPastTimeLimit(session: ExamSession, elapsed: Long = elapsedSeconds(session)): Boolean =
+        elapsed >= timeLimitSeconds(session)
 
     private fun getDifficultyLabel(difficulty: Double): String = when {
         difficulty >= 0.8 -> "Very Hard"

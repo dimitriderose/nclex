@@ -52,6 +52,26 @@ describe('exam-api', () => {
     })
   })
 
+  describe('error status', () => {
+    it('carries the HTTP status', async () => {
+      mockFetch.mockResolvedValue(mockErrorResponse(409, { message: 'Moved on' }))
+      await expect(examApi.finishExam('s1')).rejects.toMatchObject({ message: 'Moved on', status: 409 })
+    })
+  })
+
+  describe('getCurrentExam', () => {
+    it('returns the exam inside the response', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse({ exam: { sessionId: 's1' } }))
+      await expect(examApi.getCurrentExam()).resolves.toEqual({ sessionId: 's1' })
+      expect(mockFetch).toHaveBeenCalledWith('/api/exam/current', expect.anything())
+    })
+
+    it('returns null when there is none', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse({ exam: null }))
+      await expect(examApi.getCurrentExam()).resolves.toBeNull()
+    })
+  })
+
   // ---- startExam ----
   describe('startExam', () => {
     it('sends POST to /api/exam/start and returns parsed response', async () => {

@@ -118,6 +118,26 @@
   margin: 12px 0;
 }
 
+.exam-notice {
+  color: #0369a1;
+  margin: 12px 0;
+}
+
+.exam-resume h3 {
+  margin-bottom: 8px;
+  color: #1a1a2e;
+}
+
+.exam-resume p,
+.exam-confirm p {
+  color: #555;
+  line-height: 1.6;
+}
+
+.exam-confirm {
+  margin-top: 20px;
+}
+
 /* Exam Header */
 .exam-header {
   display: flex;
@@ -637,6 +657,9 @@
   .exam-info {
     flex-direction: column;
     gap: 16px;
+  }
+  .exam-actions {
+    flex-wrap: wrap;
   }
   .results-grid {
     grid-template-columns: repeat(2, 1fr);
