@@ -43,8 +43,14 @@ function generateClientId(): string {
  * - Server items with newer updatedAt win over local items with same clientId.
  * - New server items are added.
  * - Server items marked deleted are removed locally.
+ * - A page has at most one bookmark: the server's clientId for it wins, unless a local one is
+ *   still queued, as sending it takes over the page on the server.
  */
-function mergeBookmarks(local: Bookmark[], serverItems: BookmarkDTO[]): Bookmark[] {
+function mergeBookmarks(
+  local: Bookmark[],
+  serverItems: BookmarkDTO[],
+  queued: Set<string>,
+): Bookmark[] {
   const merged = new Map<string, Bookmark>()
 
   // Index local by clientId
@@ -53,11 +59,20 @@ function mergeBookmarks(local: Bookmark[], serverItems: BookmarkDTO[]): Bookmark
   }
 
   for (const srv of serverItems) {
+    // Other copies of the page go, except one that is still to be sent
+    let pending = false
+    for (const bm of merged.values()) {
+      if (bm.page !== srv.page || bm.clientId === srv.clientId) continue
+      if (queued.has(bm.clientId)) pending = true
+      else merged.delete(bm.clientId)
+    }
+
     if (srv.deletedAt) {
       // Remove locally if server says deleted
       merged.delete(srv.clientId)
       continue
     }
+    if (pending) continue
 
     const existing = merged.get(srv.clientId)
     if (!existing || new Date(srv.updatedAt) >= new Date(existing.updatedAt)) {
@@ -102,7 +117,7 @@ export function useBookmarks(contentKey: string) {
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.bookmarks.length > 0) {
           const current = loadFromStorage(contentKey, student) // re-read in case of concurrent writes
-          const merged = mergeBookmarks(current, result.bookmarks)
+          const merged = mergeBookmarks(current, result.bookmarks, annotationSync.queuedBookmarkUpserts(student))
           readerLog.info('bookmarks.merged', { localCount: current.length, serverCount: result.bookmarks.length, mergedCount: merged.length })
           setBookmarks(merged)
           bookmarksRef.current = merged
@@ -119,7 +134,7 @@ export function useBookmarks(contentKey: string) {
       annotationSync.fullSync(contentKey).then((result) => {
         if (result && result.bookmarks.length > 0) {
           const current = loadFromStorage(contentKey, student)
-          const merged = mergeBookmarks(current, result.bookmarks)
+          const merged = mergeBookmarks(current, result.bookmarks, annotationSync.queuedBookmarkUpserts(student))
           readerLog.info('bookmarks.merged', { localCount: current.length, serverCount: result.bookmarks.length, mergedCount: merged.length })
           setBookmarks(merged)
           bookmarksRef.current = merged

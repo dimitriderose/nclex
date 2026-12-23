@@ -46,6 +46,24 @@ describe('annotationSync', () => {
       expect(queue).toHaveLength(1)
       expect(queue[0].action).toBe('delete')
     })
+
+    it('moves a replaced entry to the end, so changes to a page are sent in order', () => {
+      annotationSync.enqueueBookmark('delete', { clientId: 'b1', contentKey: 'book1', page: 5 })
+      annotationSync.enqueueBookmark('upsert', { clientId: 'b2', contentKey: 'book1', page: 5 })
+      annotationSync.enqueueBookmark('delete', { clientId: 'b1', contentKey: 'book1', page: 5 })
+      const queue = JSON.parse(localStorage.getItem('nclex:bookmark_queue:user:u1') || '[]')
+      expect(queue.map((e: { clientId: string }) => e.clientId)).toEqual(['b2', 'b1'])
+    })
+  })
+
+  describe('queuedBookmarkUpserts', () => {
+    it("returns the given student's queued upserts, not deletes", () => {
+      annotationSync.enqueueBookmark('upsert', { clientId: 'b1', contentKey: 'book1', page: 5 })
+      annotationSync.enqueueBookmark('delete', { clientId: 'b2', contentKey: 'book1', page: 6 })
+      setStudyDataUser('u2')
+      expect(annotationSync.queuedBookmarkUpserts('u1')).toEqual(new Set(['b1']))
+      expect(annotationSync.queuedBookmarkUpserts('u2')).toEqual(new Set())
+    })
   })
 
   describe('enqueueHighlight', () => {
