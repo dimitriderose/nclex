@@ -59,6 +59,9 @@ class ProgressServiceTest {
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
         assertThat(progress.readiness).isNull()
+        assertThat(progress.readinessUnlock).isEqualTo(
+            ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
+        )
         assertThat(progress.questionsAnswered).isZero()
         assertThat(progress.streak).isZero()
         assertThat(progress.topics).isEmpty()
@@ -97,10 +100,28 @@ class ProgressServiceTest {
             TopicProgress("Reduction of Risk Potential", 0.0, 1)
         )
         assertThat(progress.ncjmmSteps).contains(StepProgress("take_action", 0.5, 1))
-        assertThat(progress.readiness!!.score).isPositive()
-        assertThat(progress.readiness!!.band).isEqualTo("Low")
-        assertThat(progress.readiness!!.recommendation).isNotBlank()
+        assertThat(progress.readiness).isNull()
+        assertThat(progress.readinessUnlock).isEqualTo(
+            ReadinessScoreService.ReadinessUnlock(questionsAnswered = 4, topicsCovered = 4)
+        )
         verify(exactly = 1) { ngnResultRepository.findByUserId(userId) }
+    }
+
+    @Test
+    fun `readiness is shown once 50 answers cover 3 topics`() {
+        givenResults(
+            *Array(50) {
+                val topic = listOf("Sepsis", "Maternal Health", "Postoperative Care")[it % 3]
+                result("2026-12-22T11:00:00Z", topic = topic)
+            }
+        )
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.readinessUnlock).isNull()
+        assertThat(progress.readiness!!.score).isPositive()
+        assertThat(progress.readiness!!.band).isNotBlank()
+        assertThat(progress.readiness!!.recommendation).isNotBlank()
     }
 
     @ParameterizedTest

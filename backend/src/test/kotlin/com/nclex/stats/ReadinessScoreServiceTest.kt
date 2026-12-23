@@ -80,6 +80,41 @@ class ReadinessScoreServiceTest {
         }
     }
 
+    // ── unlock ──────────────────────────────────────────────────────
+
+    @Nested
+    inner class Unlock {
+
+        private fun unlock(vararg totals: Int) = service.calculateReadiness(
+            createStats(ReadinessScoreService.NCLEX_WEIGHTS.keys.zip(totals.map { td(0.5, it) }).toMap())
+        ).unlock
+
+        @Test
+        fun `49 answers stay locked and 50 unlock`() {
+            assertThat(unlock(20, 20, 9)).isEqualTo(
+                ReadinessScoreService.ReadinessUnlock(questionsAnswered = 49, topicsCovered = 3)
+            )
+            assertThat(unlock(20, 20, 10)).isNull()
+        }
+
+        @Test
+        fun `2 topics stay locked and 3 unlock`() {
+            assertThat(unlock(40, 40, 0)).isEqualTo(
+                ReadinessScoreService.ReadinessUnlock(questionsAnswered = 80, topicsCovered = 2)
+            )
+            assertThat(unlock(40, 40, 1)).isNull()
+        }
+
+        @Test
+        fun `only the NCLEX categories count`() {
+            val result = service.calculateReadiness(createStats(mapOf("Sepsis" to td(60, 60))))
+
+            assertThat(result.unlock).isEqualTo(
+                ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
+            )
+        }
+    }
+
     // ── calculateTopicAccuracy ──────────────────────────────────────
 
     @Nested

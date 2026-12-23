@@ -29,7 +29,8 @@ class ReadinessUpdater(
         stats.topicScores = ReadinessScoreService.NCLEX_WEIGHTS.keys.associateWith { tally(byTopic[practiceTopicName(it)]) }
         stats.ncjmmScores = ReadinessScoreService.NCJMM_WEIGHTS.keys.associateWith { tally(byStep[stepKey(it)]) }
         val result = readinessScoreService.calculateReadiness(stats, questionsAnswered = answers.size)
-        stats.readinessScore = result.score
+        // 0 stands for "no score yet": a real score is always above it.
+        stats.readinessScore = if (result.unlock == null) result.score else 0.0
         return result
     }
 

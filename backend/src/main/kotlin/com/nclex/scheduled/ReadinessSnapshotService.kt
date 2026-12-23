@@ -72,13 +72,14 @@ class ReadinessSnapshotService(
         )
     }
 
-    /** False if there was nothing to do: today's snapshot exists, or the account is gone. */
+    /** False if no snapshot was due: today's exists, the account is gone, or the score is still locked. */
     private fun createSnapshot(userId: UUID, today: LocalDate): Boolean {
         val stats = userStatsRepository.findByUserIdForUpdate(userId) ?: return false
         if (readinessSnapshotRepository.findByUserIdAndSnapshotDate(userId, today) != null) return false
 
         // Recency counts, so the score moves even on a day without answers.
         val readiness = readinessUpdater.refresh(stats)
+        if (readiness.unlock != null) return false
         readinessSnapshotRepository.save(
             ReadinessSnapshot(
                 userId = userId,

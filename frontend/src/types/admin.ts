@@ -8,7 +8,7 @@ export interface AdminUserDto {
   deactivated: boolean
   lastActiveAt: string | null
   questionsAnswered: number
-  readinessScore: number
+  readinessScore: number | null
 }
 
 export interface AuditLogEntry {

@@ -24,15 +24,18 @@ class ReadinessController(
         @AuthenticationPrincipal userId: UUID
     ): ResponseEntity<Any> {
         val stats = userStatsRepository.findByUserId(userId)
-            ?: return ResponseEntity.ok(mapOf(
-                "score" to 0,
-                "band" to "Low",
-                "message" to "No study data yet. Start practicing to see your readiness score."
-            ))
+            ?: return locked(ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0))
 
         val result = readinessUpdater.refresh(stats)
-        return ResponseEntity.ok(result)
+        return result.unlock?.let { locked(it) } ?: ResponseEntity.ok(result)
     }
+
+    private fun locked(unlock: ReadinessScoreService.ReadinessUnlock): ResponseEntity<Any> =
+        ResponseEntity.ok(mapOf(
+            "message" to "Answer ${unlock.questionsNeeded} questions across ${unlock.topicsNeeded} topics " +
+                "to unlock your Readiness Score.",
+            "unlock" to unlock
+        ))
 
     /**
      * GET /api/readiness/history?from=2026-01-01&to=2026-03-31
@@ -49,6 +52,8 @@ class ReadinessController(
 
         val snapshots = readinessSnapshotRepository
             .findByUserIdAndSnapshotDateBetweenOrderBySnapshotDateAsc(userId, fromDate, toDate)
+            // Older rows were saved before scores were locked; they stay stored but are not shown.
+            .filter { ReadinessScoreService.unlockProgress(it.topicBreakdown) == null }
 
         return ResponseEntity.ok(mapOf(
             "snapshots" to snapshots,

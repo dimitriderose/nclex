@@ -164,7 +164,7 @@ function UsersPanel() {
                 </select>
               </td>
               <td>{user.questionsAnswered}</td>
-              <td>{user.readinessScore.toFixed(1)}</td>
+              <td>{user.readinessScore?.toFixed(1) ?? 'Not yet'}</td>
               <td>{user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleDateString() : 'Never'}</td>
               <td>{new Date(user.createdAt).toLocaleDateString()}</td>
               <td className="admin-actions">
@@ -458,7 +458,7 @@ function KpiPanel() {
     { label: 'Errors Today', value: kpis.errorCountToday, icon: 'alert', warn: kpis.errorCountToday > 0 },
     { label: 'Rate Limits Today', value: kpis.rateLimitHitsToday, icon: 'shield', warn: kpis.rateLimitHitsToday > 0 },
     { label: 'Signups This Week', value: kpis.signupsThisWeek, icon: 'plus' },
-    { label: 'Avg Readiness', value: kpis.avgReadinessScore.toFixed(1), icon: 'target' },
+    { label: 'Avg Readiness', value: kpis.avgReadinessScore > 0 ? kpis.avgReadinessScore.toFixed(1) : 'Not yet', icon: 'target' },
     { label: 'Client Errors Today', value: kpis.clientErrorsToday, icon: 'alert', warn: kpis.clientErrorsToday > 0 },
     { label: 'Auth Failures Today', value: kpis.authFailuresToday, icon: 'alert', warn: kpis.authFailuresToday > 0 },
     { label: 'External Svc Errors', value: kpis.externalServiceErrorsToday, icon: 'alert', warn: kpis.externalServiceErrorsToday > 0 },
