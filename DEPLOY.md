@@ -77,6 +77,12 @@ Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railw
 
 In Railway, go to your frontend service > **Settings > Networking > Custom Domain** and add your domain.
 
+## Client IP Addresses
+
+Per-IP rate limits (login, register, forgot password, cancel deletion) and the audit log use the `X-Real-IP` header that the frontend's nginx sends, falling back to the connecting address. On Railway nginx takes the address from the edge; elsewhere it uses the address that connected to it. Behind another proxy elsewhere, set `TRUSTED_PROXIES` to that proxy's address as nginx sees it (often the Docker gateway when the proxy runs on the host), or users will share its address and its limits.
+
+Make the backend reachable only through the frontend or Railway's edge, since anyone who connects to it directly can set the header. On Railway, keep nginx pointed at the backend's private address: going through its public domain would replace the header with the frontend's own address. Railway staff say the edge takes the visitor address from Cloudflare's header when the connection comes from Cloudflare's IPv4 ranges. A CDN other than Cloudflare in front may make users share its address, so check the audit log addresses after adding one.
+
 ## Local Development (Docker Compose)
 
 ```bash

@@ -20,6 +20,10 @@ RUN rm /etc/nginx/conf.d/default.conf
 # Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
+# Sets up which proxies may name the client's address
+COPY docker-entrypoint.d/40-real-ip.sh /docker-entrypoint.d/
+RUN chmod +x /docker-entrypoint.d/40-real-ip.sh
+
 # Copy built assets
 COPY --from=builder /app/dist /usr/share/nginx/html
 
