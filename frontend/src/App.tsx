@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
@@ -166,6 +166,32 @@ function AuthenticatedApp({
 }) {
   const location = useLocation()
   const isAdmin = user.role === 'ADMIN'
+  // Small screens only: the stylesheet shows the links in the bar on wide ones.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const navRef = useRef<HTMLElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+
+  // The key changes on Back, and on a link to the current page too.
+  useEffect(() => { setMenuOpen(false) }, [location.key])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      toggleRef.current?.focus()
+    }
+    // Not click: iOS sends none to the document for a tap on plain content.
+    const onPointerDown = (e: Event) => {
+      if (!navRef.current?.contains(e.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [menuOpen])
 
   const navItems = [
     { path: '/', label: 'Practice' },
@@ -181,26 +207,44 @@ function AuthenticatedApp({
 
   return (
     <>
-      <nav className="main-nav">
+      <nav
+        ref={navRef}
+        className={`main-nav${menuOpen ? ' open' : ''}`}
+        onBlur={(e) => {
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false)
+        }}
+      >
         <div className="nav-brand">NCLEX Trainer v5</div>
-        <div className="nav-links">
-          {navItems.map((item) => (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`nav-link${location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path)) ? ' active' : ''}`}
-            >
-              {item.label}
+        <SyncStatusIndicator />
+        <button
+          ref={toggleRef}
+          type="button"
+          className="nav-toggle"
+          aria-expanded={menuOpen}
+          aria-controls="nav-menu"
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          Menu
+        </button>
+        <div id="nav-menu" className="nav-menu">
+          <div className="nav-links">
+            {navItems.map((item) => (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={`nav-link${location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path)) ? ' active' : ''}`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+          <div className="nav-right">
+            <span className="nav-email" title={user.email}>{user.email}</span>
+            <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
+              Settings
             </Link>
-          ))}
-        </div>
-        <div className="nav-right">
-          <SyncStatusIndicator />
-          <span className="nav-email">{user.email}</span>
-          <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
-            Settings
-          </Link>
-          <button className="nav-logout" onClick={onLogout}>Logout</button>
+            <button className="nav-logout" onClick={onLogout}>Logout</button>
+          </div>
         </div>
       </nav>
 

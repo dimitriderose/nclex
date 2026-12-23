@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import App from '../../App'
 
 // Mock all page components to avoid deep rendering
@@ -17,6 +17,7 @@ vi.mock('../../pages/VoicePage', () => ({ VoicePage: () => <div>VoicePage</div> 
 vi.mock('../../pages/AdminDashboard', () => ({ AdminDashboard: () => <div>AdminDashboard</div> }))
 vi.mock('../../pages/ExamPage', () => ({ ExamPage: () => <div>ExamPage</div> }))
 vi.mock('../../pages/LibraryPage', () => ({ LibraryPage: () => <div>LibraryPage</div> }))
+vi.mock('../../pages/SettingsPage', () => ({ SettingsPage: () => <div>SettingsPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => <div>OfflineBanner</div>,
   SyncStatusIndicator: () => <div>SyncIndicator</div>,
@@ -265,6 +266,93 @@ describe('App', () => {
     await waitFor(() => {
       const practiceLink = screen.getByText('Practice')
       expect(practiceLink.className).toContain('active')
+    })
+  })
+
+  // The stylesheet isn't applied here, so these read the button's state, not what is visible.
+  describe('small screen menu', () => {
+    const openMenu = async () => {
+      mockGetMe.mockResolvedValue({ authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' })
+      render(<MemoryRouter><App /></MemoryRouter>)
+      const toggle = await screen.findByRole('button', { name: 'Menu' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      return toggle
+    }
+
+    it('controls the panel with the links, and closes on a second press', async () => {
+      const toggle = await openMenu()
+      const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
+      expect(panel).toContainElement(screen.getByRole('link', { name: 'Settings' }))
+
+      fireEvent.click(toggle)
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it.each(['Study Plan', 'Practice', 'Settings'])('closes on choosing %s', async (name) => {
+      const toggle = await openMenu()
+
+      fireEvent.click(screen.getByRole('link', { name }))
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes on Escape and returns focus to the button', async () => {
+      const toggle = await openMenu()
+      screen.getByRole('link', { name: 'Review' }).focus()
+
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveFocus()
+    })
+
+    it('closes on a press outside the nav, not inside it', async () => {
+      const toggle = await openMenu()
+
+      fireEvent.pointerDown(screen.getByText('user@test.com'))
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.pointerDown(screen.getByText('PracticePage'))
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes when focus moves out of the nav, not within it', async () => {
+      const toggle = await openMenu()
+
+      fireEvent.blur(toggle, { relatedTarget: screen.getByRole('link', { name: 'Review' }) })
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.blur(screen.getByRole('button', { name: 'Logout' }), { relatedTarget: document.body })
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes when the page changes without a click, as on Back', async () => {
+      const BackButton = () => {
+        const navigate = useNavigate()
+        return <button onClick={() => navigate(-1)}>Back</button>
+      }
+      mockGetMe.mockResolvedValue({ authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' })
+      render(<MemoryRouter initialEntries={['/', '/review']}><App /><BackButton /></MemoryRouter>)
+      const toggle = await screen.findByRole('button', { name: 'Menu' })
+      fireEvent.click(toggle)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+      expect(screen.getByText('PracticePage')).toBeInTheDocument()
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('logs out from the menu', async () => {
+      mockLogout.mockResolvedValue({ message: 'ok' })
+      await openMenu()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+
+      expect(mockLogout).toHaveBeenCalled()
+      expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
     })
   })
 

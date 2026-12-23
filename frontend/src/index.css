@@ -32,7 +32,6 @@ body {
 .main-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   padding: 0 24px;
   height: 56px;
   background: #fff;
@@ -46,11 +45,25 @@ body {
   font-size: 18px;
   font-weight: 700;
   color: #1e293b;
+  white-space: nowrap;
+}
+
+/* Lets .nav-links and .nav-right sit in the bar's own row. */
+.nav-menu {
+  display: contents;
 }
 
 .nav-links {
   display: flex;
   gap: 4px;
+  margin: 0 auto;
+  padding: 0 12px;
+}
+
+.main-nav .sync-indicator {
+  order: 1;
+  flex-shrink: 0;
+  margin-right: 12px;
 }
 
 .nav-link {
@@ -60,6 +73,7 @@ body {
   font-size: 14px;
   font-weight: 500;
   color: #64748b;
+  white-space: nowrap;
   transition: all 0.15s;
 }
 
@@ -74,12 +88,18 @@ body {
 }
 
 .nav-right {
+  order: 2;
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 .nav-email {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   color: #64748b;
 }
@@ -96,6 +116,101 @@ body {
 
 .nav-logout:hover {
   background: #f1f5f9;
+}
+
+.nav-toggle {
+  display: none;
+}
+
+/* Tighter links keep the full bar on laptop screens. */
+@media (max-width: 1399px) {
+  .nav-link {
+    padding: 8px;
+  }
+}
+
+/* The full bar with an admin's links doesn't fit below this. */
+@media (max-width: 1199px) {
+  .main-nav {
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .main-nav .sync-indicator {
+    order: 0;
+    flex-shrink: 1;
+    margin: 0 0 0 auto;
+    min-width: 0;
+  }
+
+  .main-nav .sync-dot {
+    flex-shrink: 0;
+  }
+
+  .nav-toggle {
+    display: block;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    color: #1e293b;
+  }
+
+  .nav-menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100vh - 56px);
+    max-height: calc(100dvh - 56px);
+    overflow-y: auto;
+    padding: 8px 12px;
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+    box-shadow: 0 8px 16px rgba(0,0,0,0.08);
+  }
+
+  .main-nav.open .nav-menu {
+    display: block;
+  }
+
+  .nav-links,
+  .nav-right {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .nav-right {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .nav-links {
+    margin: 0;
+    padding: 0;
+  }
+
+  .nav-menu .nav-link,
+  .nav-menu .nav-logout {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .nav-email {
+    max-width: none;
+    padding: 4px 14px;
+  }
 }
 
 /* Main content */
