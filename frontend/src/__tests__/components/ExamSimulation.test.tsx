@@ -407,6 +407,21 @@ describe('ExamSimulation', () => {
     expect(screen.getByRole('button', { name: /take another exam/i })).toBeInTheDocument()
   })
 
+  it.each([
+    ['shows', { 'Management of Care': { correct: 1, total: 2, accuracy: 50 } }, 1],
+    ['hides', {}, 0],
+  ])('%s the topic breakdown depending on whether it has topics', async (_, topicBreakdown, count) => {
+    mockStartExam.mockResolvedValue(mockExamStart)
+    mockFinishExam.mockResolvedValue({ ...mockExamStart, status: 'COMPLETED', passPrediction: false, topicBreakdown })
+    render(<ExamSimulation />)
+    await clickBegin()
+    fireEvent.click(await screen.findByRole('button', { name: 'End Exam' }))
+
+    await screen.findByText('BELOW PASSING')
+    expect(screen.queryAllByText('Topic Breakdown')).toHaveLength(count)
+    expect(screen.queryAllByText('Management of Care')).toHaveLength(count)
+  })
+
   // ── Review Answers screen ────────────────────────────────────
 
   describe('Review Answers screen', () => {
