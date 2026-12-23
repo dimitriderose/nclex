@@ -22,6 +22,10 @@ class ReadinessScoreService {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     companion object {
+        // Below these, a score would say more about luck than about the student.
+        const val UNLOCK_QUESTIONS = 50
+        const val UNLOCK_TOPICS = 3
+
         // 2026 NCLEX-RN Test Plan category weights (midpoint of percentage ranges)
         val NCLEX_WEIGHTS = mapOf(
             "Management of Care" to 0.21,                     // 18-24%
@@ -55,6 +59,17 @@ class ReadinessScoreService {
         private const val VOLUME_WEIGHT = 0.15
         private const val RECENCY_WEIGHT = 0.15
         private const val NCJMM_WEIGHT = 0.20
+
+        /** Null once [topicScores] (NCLEX category to correct/total) unlock the score. */
+        fun unlockProgress(topicScores: Map<String, Any>): ReadinessUnlock? {
+            val totals = NCLEX_WEIGHTS.keys.map {
+                ((topicScores[it] as? Map<*, *>)?.get("total") as? Number)?.toInt() ?: 0
+            }
+            val answered = totals.sum()
+            val covered = totals.count { it > 0 }
+            if (answered >= UNLOCK_QUESTIONS && covered >= UNLOCK_TOPICS) return null
+            return ReadinessUnlock(questionsAnswered = answered, topicsCovered = covered)
+        }
     }
 
     /**
@@ -88,7 +103,8 @@ class ReadinessScoreService {
             volumeScore = volumeScore * 100,
             recencyScore = recencyScore * 100,
             questionsAnswered = questionsAnswered,
-            recommendation = generateRecommendation(band, topicAccuracy, ncjmmScore)
+            recommendation = generateRecommendation(band, topicAccuracy, ncjmmScore),
+            unlock = unlockProgress(userStats.topicScores)
         )
     }
 
@@ -239,7 +255,16 @@ class ReadinessScoreService {
         val volumeScore: Double,
         val recencyScore: Double,
         val questionsAnswered: Int,
-        val recommendation: String
+        val recommendation: String,
+        /** Set while the score is locked: [score], [band] and [recommendation] must not be shown then. */
+        val unlock: ReadinessUnlock? = null
+    )
+
+    data class ReadinessUnlock(
+        val questionsAnswered: Int,
+        val questionsNeeded: Int = UNLOCK_QUESTIONS,
+        val topicsCovered: Int,
+        val topicsNeeded: Int = UNLOCK_TOPICS
     )
 
     data class TopicDetail(

@@ -26,6 +26,7 @@ vi.mock('../../services/api', () => ({
 function makeProgress(overrides: Partial<Progress> = {}): Progress {
   return {
     readiness: { score: 63.4, band: 'Borderline', recommendation: 'Keep going.' },
+    readinessUnlock: null,
     questionsAnswered: 42,
     streak: 3,
     topics: [
@@ -65,6 +66,22 @@ describe('ProgressDashboard', () => {
     mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
     render(<ProgressDashboard />)
     expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
+  })
+
+  it.each([
+    [24, 2, '24 of 50 questions, 2 of 3 topics'],
+    [80, 1, '50 of 50 questions, 1 of 3 topics'],
+    [12, 5, '12 of 50 questions, 3 of 3 topics'],
+  ])('shows how to unlock the score after %i answers in %i topics', async (answered, covered, line) => {
+    await renderProgress(makeProgress({
+      readiness: null,
+      readinessUnlock: { questionsAnswered: answered, questionsNeeded: 50, topicsCovered: covered, topicsNeeded: 3 },
+    }))
+    expect(screen.getByText('Answer 50 questions across 3 topics to unlock your Readiness Score.')).toBeInTheDocument()
+    expect(texts('.readiness-rec')).toEqual([line])
+    expect(texts('.readiness-score')).toEqual([])
+    expect(screen.queryByText(/borderline/i)).not.toBeInTheDocument()
+    expect(texts('.stat-value')).toEqual(['42', '3', '3'])
   })
 
   it('says when progress could not be loaded', async () => {

@@ -70,7 +70,24 @@ class ReadinessUpdaterTest {
         assertThat(stats.ncjmmScores["Take Action"]).isEqualTo(mapOf("correct" to 1.0, "total" to 1))
         assertThat(result.topicBreakdown["Management of Care"]!!.accuracy).isEqualTo(70.0)
         assertThat(result.questionsAnswered).isEqualTo(10)
-        assertThat(stats.readinessScore).isEqualTo(result.score)
+        assertThat(stats.readinessScore).isZero()
+    }
+
+    @Test
+    fun `the score is stored only once unlocked`() {
+        fun stats(perTopic: Int) = UserStats(
+            userId = userId,
+            history = ReadinessScoreService.NCLEX_WEIGHTS.keys.take(5).flatMap { practice(it, 5, perTopic) }.drop(1),
+            lastActiveAt = Instant.now()
+        )
+        val locked = stats(10).apply { readinessScore = 70.0 }
+        val unlocked = stats(11)
+
+        updater.refresh(locked)
+        val result = updater.refresh(unlocked)
+
+        assertThat(locked.readinessScore).isZero()
+        assertThat(unlocked.readinessScore).isPositive().isEqualTo(result.score)
     }
 
     @Test
@@ -98,7 +115,8 @@ class ReadinessUpdaterTest {
 
     @Test
     fun `finishing an exam saves the new scores and counts as activity`() {
-        givenAttempts(Attempt("Management of Care", correct = true, source = "exam"))
+        val topics = ReadinessScoreService.NCLEX_WEIGHTS.keys.take(3)
+        givenAttempts(*Array(50) { Attempt(topics[it % 3], correct = true, source = "exam") })
         val stats = UserStats(userId = userId, lastActiveAt = Instant.now().minus(30, ChronoUnit.DAYS))
         every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
         every { userStatsRepository.save(stats) } returns stats

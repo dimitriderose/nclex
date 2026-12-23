@@ -20,6 +20,8 @@ data class DayActivity(val date: LocalDate, val count: Int)
 
 data class Progress(
     val readiness: ProgressReadiness?,
+    /** Set while [readiness] is locked. */
+    val readinessUnlock: ReadinessScoreService.ReadinessUnlock?,
     val questionsAnswered: Int,
     val streak: Int,
     val topics: List<TopicProgress>,
@@ -49,7 +51,13 @@ class ProgressService(
         val byStep = answers.groupBy { it.ncjmmStep }
 
         return Progress(
-            readiness = readiness?.let { ProgressReadiness(it.score, it.band, it.recommendation) },
+            readiness = readiness?.takeIf { it.unlock == null }
+                ?.let { ProgressReadiness(it.score, it.band, it.recommendation) },
+            readinessUnlock = if (readiness == null) {
+                ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
+            } else {
+                readiness.unlock
+            },
             questionsAnswered = answers.size,
             streak = streak(perDay.keys, today),
             topics = answers.groupBy { it.topic }

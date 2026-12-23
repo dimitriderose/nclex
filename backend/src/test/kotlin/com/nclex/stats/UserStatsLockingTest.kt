@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -82,6 +83,12 @@ class UserStatsLockingTest {
     @Test
     fun `one student's failing snapshot does not stop the others'`() {
         val students = List(3) { newStudent() }
+        // Enough answers to unlock the score, so each student is due a snapshot.
+        val answers = List(50) {
+            val topic = ReadinessScoreService.NCLEX_WEIGHTS.keys.elementAt(it % 3)
+            """{"topic": "$topic", "correct": true, "timestamp": "${Instant.now()}"}"""
+        }.joinToString(prefix = "[", postfix = "]")
+        students.forEach { jdbc.update("UPDATE user_stats SET history = ?::jsonb WHERE user_id = ?", answers, it) }
         val failing = students[1]
         jdbc.execute(
             """

@@ -204,7 +204,7 @@ data class AdminUserDto(
     val deactivated: Boolean,
     val lastActiveAt: Instant?,
     val questionsAnswered: Int,
-    val readinessScore: Double
+    val readinessScore: Double?
 )
 
 data class RoleUpdateRequest(
