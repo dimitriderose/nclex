@@ -5,6 +5,7 @@ import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.repository.*
+import com.nclex.stats.ReadinessScoreService
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
@@ -52,8 +53,8 @@ class AdminService(
                 deletionRequestedAt = user.deletionRequestedAt,
                 deactivated = user.deactivated,
                 lastActiveAt = stats?.lastActiveAt,
-                questionsAnswered = (stats?.history?.size ?: 0),
-                readinessScore = stats?.readinessScore ?: 0.0
+                questionsAnswered = questionsAnswered(stats),
+                readinessScore = stats?.readinessScore?.takeIf { it > 0 }
             )
         }
 
@@ -78,9 +79,18 @@ class AdminService(
             deletionRequestedAt = user.deletionRequestedAt,
             deactivated = user.deactivated,
             lastActiveAt = stats?.lastActiveAt,
-            questionsAnswered = (stats?.history?.size ?: 0),
-            readinessScore = stats?.readinessScore ?: 0.0
+            questionsAnswered = questionsAnswered(stats),
+            readinessScore = stats?.readinessScore?.takeIf { it > 0 }
         )
+    }
+
+    /** Practice history alone leaves out exam and case answers, which the topic totals include. */
+    private fun questionsAnswered(stats: UserStats?): Int {
+        if (stats == null) return 0
+        val inTopics = ReadinessScoreService.NCLEX_WEIGHTS.keys.sumOf {
+            ((stats.topicScores[it] as? Map<*, *>)?.get("total") as? Number)?.toInt() ?: 0
+        }
+        return maxOf(stats.history.size, inTopics)
     }
 
     @Transactional

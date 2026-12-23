@@ -101,7 +101,7 @@ class AdminServiceTest {
             val users = result["users"] as List<AdminUserDto>
             assertThat(users).hasSize(1)
             assertThat(users[0].questionsAnswered).isEqualTo(0) // null stats
-            assertThat(users[0].readinessScore).isEqualTo(0.0)
+            assertThat(users[0].readinessScore).isNull()
             assertThat(users[0].lastActiveAt).isNull()
             verify { userRepository.searchByEmail("admin", any()) }
         }
@@ -119,7 +119,7 @@ class AdminServiceTest {
             @Suppress("UNCHECKED_CAST")
             val users = result["users"] as List<AdminUserDto>
             assertThat(users[0].questionsAnswered).isEqualTo(0)
-            assertThat(users[0].readinessScore).isEqualTo(0.0)
+            assertThat(users[0].readinessScore).isNull()
         }
 
         @Test
@@ -150,6 +150,26 @@ class AdminServiceTest {
             val result = service.getUserDetail(userId)
             assertThat(result.id).isEqualTo(userId)
             assertThat(result.questionsAnswered).isEqualTo(2)
+        }
+
+        @Test
+        fun `counts the topic totals when they exceed the history, and reports no score as null`() {
+            val userId = UUID.randomUUID()
+            val stats = createStats(userId).apply {
+                topicScores = mapOf(
+                    "Management of Care" to mapOf("correct" to 20, "total" to 30),
+                    "Basic Care and Comfort" to mapOf("correct" to 1.5, "total" to 4),
+                    "Psychosocial Integrity" to "free-form"
+                )
+                readinessScore = 0.0
+            }
+            every { userRepository.findById(userId) } returns Optional.of(createUser(id = userId))
+            every { userStatsRepository.findByUserId(userId) } returns stats
+
+            val result = service.getUserDetail(userId)
+
+            assertThat(result.questionsAnswered).isEqualTo(34)
+            assertThat(result.readinessScore).isNull()
         }
 
         @Test
@@ -467,7 +487,7 @@ class AdminServiceTest {
             val result = service.getUserDetail(userId)
             assertThat(result.lastActiveAt).isNull()
             assertThat(result.questionsAnswered).isEqualTo(0)
-            assertThat(result.readinessScore).isEqualTo(0.0)
+            assertThat(result.readinessScore).isNull()
         }
     }
 

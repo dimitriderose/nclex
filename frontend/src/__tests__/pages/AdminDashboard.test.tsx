@@ -114,7 +114,7 @@ describe('AdminDashboard', () => {
           deletionRequestedAt: '2024-07-01T00:00:00Z',
           lastActiveAt: null,
           questionsAnswered: 0,
-          readinessScore: 0,
+          readinessScore: null,
         },
       ],
       totalPages: 1,
@@ -128,6 +128,7 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('42')).toBeInTheDocument()
     expect(screen.getByText('78.5')).toBeInTheDocument()
     expect(screen.getByText('Never')).toBeInTheDocument()
+    expect(screen.getByText('Not yet')).toBeInTheDocument()
   })
 
   it('renders audit log with data', async () => {
@@ -201,6 +202,18 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('Questions Today')).toBeInTheDocument()
     expect(screen.getByText('Avg Readiness')).toBeInTheDocument()
     expect(screen.getByText('72.5')).toBeInTheDocument()
+  })
+
+  it('shows no average readiness while nobody has a score', async () => {
+    vi.mocked(adminApi.getKpis).mockResolvedValueOnce({
+      totalUsers: 1, activeUsersToday: 0, questionsAnsweredToday: 0,
+      claudeApiCallsToday: 0, errorCountToday: 0, rateLimitHitsToday: 0,
+      signupsThisWeek: 0, avgReadinessScore: 0,
+      clientErrorsToday: 0, authFailuresToday: 0, externalServiceErrorsToday: 0,
+    })
+    render(<AdminDashboard />)
+    fireEvent.click(screen.getByText('KPIs'))
+    expect(await screen.findByText('Not yet')).toBeInTheDocument()
   })
 
   it('renders content cache panel with data', async () => {

@@ -33,7 +33,7 @@ class ReadinessControllerTest {
     inner class GetCurrentReadiness {
 
         @Test
-        fun `no stats returns default response`() {
+        fun `no stats returns the locked response`() {
             every { userStatsRepository.findByUserId(userId) } returns null
 
             val response = controller.getCurrentReadiness(userId)
@@ -41,9 +41,28 @@ class ReadinessControllerTest {
             assertThat(response.statusCode.value()).isEqualTo(200)
             @Suppress("UNCHECKED_CAST")
             val body = response.body as Map<String, Any>
-            assertThat(body["score"]).isEqualTo(0)
-            assertThat(body["band"]).isEqualTo("Low")
-            assertThat(body["message"]).isNotNull
+            assertThat(body).isEqualTo(
+                mapOf(
+                    "message" to "Answer 50 questions across 3 topics to unlock your Readiness Score.",
+                    "unlock" to ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
+                )
+            )
+        }
+
+        @Test
+        fun `a locked score sends only the message and counts`() {
+            val stats = UserStats(userId = userId)
+            val unlock = ReadinessScoreService.ReadinessUnlock(questionsAnswered = 24, topicsCovered = 2)
+            every { userStatsRepository.findByUserId(userId) } returns stats
+            every { readinessUpdater.refresh(stats) } returns
+                ReadinessScoreService().calculateReadiness(stats).copy(unlock = unlock)
+
+            val response = controller.getCurrentReadiness(userId)
+
+            @Suppress("UNCHECKED_CAST")
+            val body = response.body as Map<String, Any>
+            assertThat(body.keys).containsExactlyInAnyOrder("message", "unlock")
+            assertThat(body["unlock"]).isEqualTo(unlock)
         }
 
         @Test

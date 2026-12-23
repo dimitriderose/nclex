@@ -96,6 +96,24 @@ class ReadinessSnapshotServiceTest {
         }
 
         @Test
+        fun `a locked score makes no snapshot and counts as skipped`() {
+            val stats = createStats(readinessScore = 0.0)
+            givenActive(stats)
+            every { readinessSnapshotRepository.findByUserIdAndSnapshotDate(stats.userId, any()) } returns null
+            every { readinessUpdater.refresh(stats) } returns ReadinessScoreService().calculateReadiness(stats)
+
+            service.generateDailySnapshots()
+
+            verify(exactly = 0) { readinessSnapshotRepository.save(any()) }
+            verify {
+                auditLogger.log(
+                    eq("DAILY_SNAPSHOT_COMPLETE"), any(), any(), any(),
+                    match { it["created"] == 0 && it["skipped"] == 1 && it["failed"] == 0 }
+                )
+            }
+        }
+
+        @Test
         fun `skips existing snapshots for today`() {
             val stats = createStats()
             val existingSnapshot = ReadinessSnapshot(

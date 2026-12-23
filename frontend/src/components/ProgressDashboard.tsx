@@ -35,10 +35,10 @@ export function ProgressDashboard() {
 
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
   if (failed) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
-  if (!progress?.readiness) return <div className="dashboard-empty">No study data yet. Start answering questions!</div>;
+  if (!progress?.questionsAnswered) return <div className="dashboard-empty">No study data yet. Start answering questions!</div>;
 
-  const { readiness, questionsAnswered, streak, ncjmmSteps, activity } = progress;
-  const band = BANDS[readiness.band];
+  const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity } = progress;
+  const band = readiness && BANDS[readiness.band];
   const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
 
   return (
@@ -46,14 +46,27 @@ export function ProgressDashboard() {
       <h2>Progress Dashboard</h2>
 
       {/* Readiness Score */}
-      <div className="readiness-card" style={{ borderColor: band.color }}>
-        <div className="readiness-score" style={{ color: band.color }}>
-          {/* Rounding down keeps the number inside its band's range */}
-          {Math.floor(readiness.score)}%
+      {readiness && band && (
+        <div className="readiness-card" style={{ borderColor: band.color }}>
+          <div className="readiness-score" style={{ color: band.color }}>
+            {/* Rounding down keeps the number inside its band's range */}
+            {Math.floor(readiness.score)}%
+          </div>
+          <div className="readiness-band">{band.label}</div>
+          <p className="readiness-rec">{readiness.recommendation}</p>
         </div>
-        <div className="readiness-band">{band.label}</div>
-        <p className="readiness-rec">{readiness.recommendation}</p>
-      </div>
+      )}
+      {unlock && (
+        <div className="readiness-card" style={{ borderColor: '#cbd5e1' }}>
+          <div className="readiness-band">
+            Answer {unlock.questionsNeeded} questions across {unlock.topicsNeeded} topics to unlock your Readiness Score.
+          </div>
+          <p className="readiness-rec">
+            {Math.min(unlock.questionsAnswered, unlock.questionsNeeded)} of {unlock.questionsNeeded} questions,{' '}
+            {Math.min(unlock.topicsCovered, unlock.topicsNeeded)} of {unlock.topicsNeeded} topics
+          </p>
+        </div>
+      )}
 
       {/* Quick stats */}
       <div className="stats-row">
