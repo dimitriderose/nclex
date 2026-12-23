@@ -59,6 +59,17 @@ class ReadinessScoreService {
         private const val VOLUME_WEIGHT = 0.15
         private const val RECENCY_WEIGHT = 0.15
         private const val NCJMM_WEIGHT = 0.20
+
+        /** Null once [topicScores] (NCLEX category to correct/total) unlock the score. */
+        fun unlockProgress(topicScores: Map<String, Any>): ReadinessUnlock? {
+            val totals = NCLEX_WEIGHTS.keys.map {
+                ((topicScores[it] as? Map<*, *>)?.get("total") as? Number)?.toInt() ?: 0
+            }
+            val answered = totals.sum()
+            val covered = totals.count { it > 0 }
+            if (answered >= UNLOCK_QUESTIONS && covered >= UNLOCK_TOPICS) return null
+            return ReadinessUnlock(questionsAnswered = answered, topicsCovered = covered)
+        }
     }
 
     /**
@@ -93,16 +104,8 @@ class ReadinessScoreService {
             recencyScore = recencyScore * 100,
             questionsAnswered = questionsAnswered,
             recommendation = generateRecommendation(band, topicAccuracy, ncjmmScore),
-            unlock = unlockProgress(topicAccuracy.breakdown)
+            unlock = unlockProgress(userStats.topicScores)
         )
-    }
-
-    /** Null once the score is unlocked. */
-    private fun unlockProgress(breakdown: Map<String, TopicDetail>): ReadinessUnlock? {
-        val answered = breakdown.values.sumOf { it.questionsAnswered }
-        val covered = breakdown.values.count { it.questionsAnswered > 0 }
-        if (answered >= UNLOCK_QUESTIONS && covered >= UNLOCK_TOPICS) return null
-        return ReadinessUnlock(questionsAnswered = answered, topicsCovered = covered)
     }
 
     // ── Topic Accuracy (weighted by NCLEX-RN test plan) ───────────

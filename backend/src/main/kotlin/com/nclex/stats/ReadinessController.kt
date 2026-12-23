@@ -52,6 +52,8 @@ class ReadinessController(
 
         val snapshots = readinessSnapshotRepository
             .findByUserIdAndSnapshotDateBetweenOrderBySnapshotDateAsc(userId, fromDate, toDate)
+            // Older rows were saved before scores were locked; they stay stored but are not shown.
+            .filter { ReadinessScoreService.unlockProgress(it.topicBreakdown) == null }
 
         return ResponseEntity.ok(mapOf(
             "snapshots" to snapshots,

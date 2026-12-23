@@ -108,7 +108,8 @@ class ReadinessControllerTest {
                 userId = userId,
                 snapshotDate = LocalDate.of(2026, 2, 15),
                 readinessScore = 80.0,
-                readinessBand = "High"
+                readinessBand = "High",
+                topicBreakdown = topics(20, 20, 10)
             )
             every {
                 readinessSnapshotRepository.findByUserIdAndSnapshotDateBetweenOrderBySnapshotDateAsc(userId, from, to)
@@ -126,6 +127,39 @@ class ReadinessControllerTest {
             val snapshots = body["snapshots"] as List<ReadinessSnapshot>
             assertThat(snapshots).hasSize(1)
         }
+
+        @Test
+        fun `leaves out snapshots that would be locked, and counts only the rest`() {
+            val from = LocalDate.of(2026, 1, 1)
+            val to = LocalDate.of(2026, 3, 31)
+            fun snapshot(day: Int, breakdown: Map<String, Any>) = ReadinessSnapshot(
+                userId = userId,
+                snapshotDate = from.plusDays(day.toLong()),
+                readinessScore = 70.0,
+                readinessBand = "Borderline",
+                topicBreakdown = breakdown
+            )
+            val unlocked = snapshot(5, topics(20, 20, 10))
+            every {
+                readinessSnapshotRepository.findByUserIdAndSnapshotDateBetweenOrderBySnapshotDateAsc(userId, from, to)
+            } returns listOf(
+                snapshot(1, emptyMap()),
+                snapshot(2, topics(20, 20, 9)),
+                snapshot(3, topics(40, 40)),
+                snapshot(4, mapOf("Cardiac" to mapOf("total" to 90), "Management of Care" to "free-form")),
+                unlocked
+            )
+
+            val response = controller.getReadinessHistory(userId, from, to)
+
+            @Suppress("UNCHECKED_CAST")
+            val body = response.body as Map<String, Any>
+            assertThat(body["snapshots"]).isEqualTo(listOf(unlocked))
+            assertThat(body["count"]).isEqualTo(1)
+        }
+
+        private fun topics(vararg totals: Int): Map<String, Any> =
+            ReadinessScoreService.NCLEX_WEIGHTS.keys.zip(totals.map { mapOf("correct" to 0, "total" to it) }).toMap()
 
         @Test
         fun `null from defaults to 30 days ago`() {
