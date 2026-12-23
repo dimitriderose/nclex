@@ -67,6 +67,13 @@ class ExamSimulationServiceTest {
 
     private val readinessUpdater: ReadinessUpdater = mockk(relaxed = true)
 
+    /** Answers a bank question of [topic], rightly or wrongly. */
+    private fun answer(session: ExamSession, topic: String, correct: Boolean) {
+        val id = UUID.randomUUID()
+        every { generatedQuestionRepository.findById(id) } returns Optional.of(bankQuestion(id = id, topic = topic))
+        service.submitAnswer(userId, session.id, AnswerRequest(id.toString(), if (correct) "a" else "b", 30))
+    }
+
     @BeforeEach
     fun setUp() {
         service = ExamSimulationService(
@@ -1274,14 +1281,6 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            // Note: Random.nextDouble() is no longer consulted for answer-correctness — that's
-            // now a deterministic JSONB comparison (see evaluateAnswer's doc). It still drives
-            // selectTopicForQuestion's weighted topic pick, so pin it for a stable topic here;
-            // it has no bearing on this test's correct/pass assertions, which are dominated by
-            // the 99-question CI history regardless of how this single q100 submission grades.
-            mockkObject(kotlin.random.Random)
-            every { kotlin.random.Random.nextDouble() } returns 0.01
-
             val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
 
             // With 96%+ correct at 100 questions, lower CI bound should be > 0 -> pass
@@ -1289,8 +1288,6 @@ class ExamSimulationServiceTest {
             if (result["examContinues"] == false) {
                 assertThat(result["passPrediction"]).isEqualTo(true)
             }
-
-            unmockkObject(kotlin.random.Random)
         }
 
         @Test
@@ -1317,19 +1314,12 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            // Pins selectTopicForQuestion's weighted topic pick only — evaluateAnswer no
-            // longer consults Random (deterministic JSONB comparison; see doc above).
-            mockkObject(kotlin.random.Random)
-            every { kotlin.random.Random.nextDouble() } returns 0.99
-
             val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
 
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
             if (result["examContinues"] == false) {
                 assertThat(result["passPrediction"]).isEqualTo(false)
             }
-
-            unmockkObject(kotlin.random.Random)
         }
     }
 
@@ -1787,10 +1777,11 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+            answer(session, "Management of Care", correct = true)
 
-            // Topic breakdown should be updated
-            assertThat(session.topicBreakdown).isNotEmpty
+            assertThat(session.topicBreakdown).isEqualTo(
+                mapOf("Management of Care" to mapOf("correct" to 4, "total" to 6, "accuracy" to 4.0 / 6 * 100))
+            )
         }
     }
 
@@ -2124,10 +2115,12 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+            answer(session, "Management of Care", correct = false)
 
             // The topic breakdown should now have a proper map entry
-            assertThat(session.topicBreakdown).isNotEmpty
+            assertThat(session.topicBreakdown).isEqualTo(
+                mapOf("Management of Care" to mapOf("correct" to 0, "total" to 1, "accuracy" to 0.0))
+            )
         }
 
         @Test
@@ -2151,17 +2144,92 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            // Force the topic selection to pick "Management of Care" by mocking Random
+            answer(session, "Management of Care", correct = true)
+
+            // Should not crash; the unreadable counts start again from zero
+            assertThat(session.topicBreakdown).isEqualTo(
+                mapOf("Management of Care" to mapOf("correct" to 1, "total" to 1, "accuracy" to 100.0))
+            )
+        }
+    }
+
+    // ================================================================
+    // topic breakdown — credited to the answered question's topic
+    // ================================================================
+
+    @Nested
+    inner class TopicCredit {
+
+        private fun openSession(topicBreakdown: Map<String, Any> = emptyMap()): ExamSession {
+            val session = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS, topicBreakdown = topicBreakdown)
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            return session
+        }
+
+        @Test
+        fun `each answer is credited to its own question's topic`() {
+            val session = openSession()
+
+            answer(session, "Physiological Adaptation", correct = true)
+            answer(session, "Psychosocial Integrity", correct = false)
+
+            assertThat(session.topicBreakdown).isEqualTo(
+                mapOf(
+                    "Physiological Adaptation" to mapOf("correct" to 1, "total" to 1, "accuracy" to 100.0),
+                    "Psychosocial Integrity" to mapOf("correct" to 0, "total" to 1, "accuracy" to 0.0)
+                )
+            )
+        }
+
+        @Test
+        fun `a bank topic spelled differently is credited to the exam's topic`() {
+            val session = openSession()
+
+            answer(session, "management of  care.", correct = true)
+
+            assertThat(session.topicBreakdown).isEqualTo(
+                mapOf("Management of Care" to mapOf("correct" to 1, "total" to 1, "accuracy" to 100.0))
+            )
+        }
+
+        @Test
+        fun `a placeholder answer leaves the breakdown unchanged`() {
+            val breakdown = mapOf<String, Any>(
+                "Management of Care" to mapOf("correct" to 3, "total" to 5, "accuracy" to 60.0)
+            )
+            val session = openSession(breakdown)
+
+            service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), "A", 30))
+
+            assertThat(session.totalQuestions).isEqualTo(1)
+            assertThat(session.topicBreakdown).isEqualTo(breakdown)
+        }
+
+        @Test
+        fun `later questions favour the topic answered wrongly`() {
+            val weak = "Basic Care and Comfort"
+            val session = openSession()
+            repeat(10) { answer(session, weak, correct = false) }
+            ExamSimulationService.TOPIC_DISTRIBUTION.keys.filter { it != weak }.forEach {
+                answer(session, it, correct = true)
+            }
+
+            // Evenly spaced draws make each topic's count its exact share of 1000.
+            val draws = (0 until 1000).map { (it + 0.5) / 1000 }
             mockkObject(kotlin.random.Random)
-            // Make Random.nextDouble() return 0.0 to always pick first topic
-            every { kotlin.random.Random.nextDouble() } returns 0.0
+            try {
+                every { kotlin.random.Random.nextDouble() } returnsMany draws
+                repeat(draws.size) { service.getNextQuestion(session) }
+            } finally {
+                unmockkObject(kotlin.random.Random)
+            }
 
-            service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
-
-            unmockkObject(kotlin.random.Random)
-
-            // Should not crash; breakdown should be updated
-            assertThat(session.topicBreakdown).isNotEmpty
+            // Weight 0.09 * 1.3 against 0.91 * 0.3 for the rest: 30%, not the base 9%.
+            val requested = mutableListOf<String>()
+            verify { questionBankService.getQuestions(capture(requested), any(), any(), any(), any(), any()) }
+            assertThat(requested).hasSize(1000)
+            assertThat(requested.count { it == weak }).isBetween(299, 301)
         }
     }
 
@@ -2198,15 +2266,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            // Pins selectTopicForQuestion's weighted topic pick only — evaluateAnswer no
-            // longer consults Random (deterministic JSONB comparison; "q100" is a non-UUID
-            // id so lookupServedQuestion resolves it to null -> graded incorrect anyway).
-            mockkObject(kotlin.random.Random)
-            every { kotlin.random.Random.nextDouble() } returns 0.99
-
             val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
-
-            unmockkObject(kotlin.random.Random)
 
             // With 2% correct at 100 questions, upper CI bound should be well below 0
             // This covers the `if (upperBound < PASSING_STANDARD) return false` branch

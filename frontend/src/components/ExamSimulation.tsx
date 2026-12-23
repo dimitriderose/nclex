@@ -585,7 +585,7 @@ export function ExamSimulation() {
           </div>
 
           {/* Topic Breakdown */}
-          {results.topicBreakdown && (
+          {Object.keys(results.topicBreakdown ?? {}).length > 0 && (
             <div className="topic-breakdown">
               <h3>Topic Breakdown</h3>
               {Object.entries(results.topicBreakdown).map(([topic, data]) => (
