@@ -395,6 +395,21 @@ class QuestionBankServiceTest {
         }
 
         @Test
+        fun `a collision with a pulled row serves nothing`() {
+            stubNoBankRows()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
+            } returns generatedResponse()
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns null
+            every { generatedQuestionRepository.findByContentHash(any()) } returns
+                bankRow().copy(answerCheck = "passed", pulledAt = java.time.Instant.now())
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).isEmpty()
+        }
+
+        @Test
         fun `unresolvable hash collision yields no question for that slot`() {
             stubNoBankRows()
 
@@ -597,13 +612,6 @@ class QuestionBankServiceTest {
 
     @Nested
     inner class BuildCorrectAnswer {
-
-        private fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
-            val method = QuestionBankService::class.java.getDeclaredMethod("buildCorrectAnswer", GeneratedQuestionResponse::class.java)
-            method.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            return method.invoke(service, response) as Map<String, Any>
-        }
 
         @Test
         fun `mc question yields correctOptionIds only`() {

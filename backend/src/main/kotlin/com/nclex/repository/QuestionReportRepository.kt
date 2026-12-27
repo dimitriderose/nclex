@@ -5,8 +5,10 @@ import com.nclex.model.ReportStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 import java.util.UUID
 
 interface QuestionReportRepository : JpaRepository<QuestionReport, UUID> {
@@ -65,6 +67,96 @@ interface QuestionReportRepository : JpaRepository<QuestionReport, UUID> {
         @Param("userNotes") userNotes: String?,
         @Param("questionData") questionData: String
     ): QuestionReport?
+
+    /** matchingReports, as above, for one report. */
+    @Query(
+        value = """
+            SELECT COUNT(DISTINCT m.user_id)
+            FROM question_reports r
+            JOIN question_reports m
+              ON m.question_data->>'stem' = r.question_data->>'stem'
+             AND m.question_data->>'scenario' IS NOT DISTINCT FROM r.question_data->>'scenario'
+             AND m.report_reason = r.report_reason
+            WHERE r.id = :id AND m.status IN ('PENDING', 'REVIEWED')
+        """,
+        nativeQuery = true
+    )
+    fun countMatching(@Param("id") id: UUID): Long
+
+    /**
+     * Marks report [id], and every open report on the same bank question, FIXED.
+     * [reviewNotes] goes on [id] only.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE question_reports
+            SET status = 'FIXED', reviewed_at = :now, updated_at = :now,
+                review_notes = CASE WHEN id = :id THEN COALESCE(CAST(:reviewNotes AS text), review_notes)
+                                    ELSE review_notes END
+            WHERE id = :id OR (status IN ('PENDING', 'REVIEWED') AND question_data->>'id' = :questionId)
+        """,
+        nativeQuery = true
+    )
+    fun fixForQuestion(
+        @Param("id") id: UUID,
+        @Param("questionId") questionId: String,
+        @Param("reviewNotes") reviewNotes: String?,
+        @Param("now") now: Instant
+    ): Int
+
+    /** As [fixForQuestion], for a built-in case. */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE question_reports
+            SET status = 'FIXED', reviewed_at = :now, updated_at = :now,
+                review_notes = CASE WHEN id = :id THEN COALESCE(CAST(:reviewNotes AS text), review_notes)
+                                    ELSE review_notes END
+            WHERE id = :id OR (status IN ('PENDING', 'REVIEWED')
+                AND question_data->>'caseTitle' = :caseTitle AND question_data->>'id' IN (:questionIds))
+        """,
+        nativeQuery = true
+    )
+    fun fixForCase(
+        @Param("id") id: UUID,
+        @Param("caseTitle") caseTitle: String,
+        @Param("questionIds") questionIds: Collection<String>,
+        @Param("reviewNotes") reviewNotes: String?,
+        @Param("now") now: Instant
+    ): Int
+
+    /** Reopens the reports closed by the pull made at [pulledAt], or since. */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE question_reports SET status = 'REVIEWED', updated_at = :now
+            WHERE status = 'FIXED' AND reviewed_at >= :pulledAt AND question_data->>'id' = :questionId
+        """,
+        nativeQuery = true
+    )
+    fun reopenForQuestion(
+        @Param("questionId") questionId: String,
+        @Param("pulledAt") pulledAt: Instant,
+        @Param("now") now: Instant
+    ): Int
+
+    /** As [reopenForQuestion], for a built-in case. */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE question_reports SET status = 'REVIEWED', updated_at = :now
+            WHERE status = 'FIXED' AND reviewed_at >= :pulledAt
+              AND question_data->>'caseTitle' = :caseTitle AND question_data->>'id' IN (:questionIds)
+        """,
+        nativeQuery = true
+    )
+    fun reopenForCase(
+        @Param("caseTitle") caseTitle: String,
+        @Param("questionIds") questionIds: Collection<String>,
+        @Param("pulledAt") pulledAt: Instant,
+        @Param("now") now: Instant
+    ): Int
 
     fun findByUserId(userId: UUID): List<QuestionReport>
     fun countByStatus(status: ReportStatus): Long

@@ -1103,7 +1103,8 @@ class ExamSimulationServiceTest {
                     "correctAnswer" to mapOf("correctOptionIds" to listOf("a")),
                     "rationale" to resolvableQuestion.rationale,
                     "topic" to "Physiological Adaptation",
-                    "ncjmmStep" to "take_action"
+                    "ncjmmStep" to "take_action",
+                    "notice" to ""
                 )
             )
         }
@@ -1130,7 +1131,8 @@ class ExamSimulationServiceTest {
                     "correctAnswer" to emptyMap<String, Any>(),
                     "rationale" to "",
                     "topic" to "",
-                    "ncjmmStep" to ""
+                    "ncjmmStep" to "",
+                    "notice" to ""
                 )
             )
         }

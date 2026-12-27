@@ -23,7 +23,10 @@ class AdminService(
     private val contentCacheRepository: ContentCacheRepository,
     private val questionReportRepository: QuestionReportRepository,
     private val flaggedQuestionRepository: FlaggedQuestionRepository,
-    private val refreshTokenRepository: RefreshTokenRepository
+    private val refreshTokenRepository: RefreshTokenRepository,
+    private val questionAttemptRepository: QuestionAttemptRepository,
+    private val ngnResultRepository: NgnResultRepository,
+    private val reportedQuestionService: ReportedQuestionService
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -131,6 +134,7 @@ class AdminService(
 
     @Transactional
     fun hardDeleteUser(userId: UUID) {
+        if (!userRepository.existsById(userId)) throw NotFoundException("User not found: $userId")
         userStatsRepository.deleteByUserId(userId)
         flaggedQuestionRepository.deleteByUserId(userId)
         userRepository.deleteById(userId)
@@ -195,8 +199,11 @@ class AdminService(
         )
         val reportsById = questionReportRepository.findAllById(rankedPage.content.map { it.id })
             .associateBy { it.id }
+        val targets = reportedQuestionService.targets(reportsById.values.toList())
         val reports = rankedPage.content.mapNotNull { ranked ->
-            reportsById[ranked.id]?.let { AdminReportDto.from(it, ranked.matchingReports) }
+            reportsById[ranked.id]?.let {
+                AdminReportDto.from(it, ranked.matchingReports, targets.getValue(it.id))
+            }
         }
         return mapOf(
             "reports" to reports,
@@ -210,8 +217,13 @@ class AdminService(
     fun updateReport(reportId: UUID, status: String, reviewNotes: String?): Map<String, Any> {
         val report = questionReportRepository.findById(reportId)
             .orElseThrow { NotFoundException("Report not found: $reportId") }
-        report.status = ReportStatus.valueOf(status.uppercase())
-        report.reviewNotes = reviewNotes
+        val newStatus = ReportStatus.valueOf(status.uppercase())
+        // "Fixed" must not leave the question being served.
+        if (newStatus == ReportStatus.FIXED && reportedQuestionService.mayStillBeServed(report)) {
+            throw ConflictException("Pull or correct the question instead")
+        }
+        report.status = newStatus
+        reviewNotes?.let { report.reviewNotes = it }
         report.reviewedAt = Instant.now()
         report.updatedAt = Instant.now()
         questionReportRepository.save(report)
@@ -252,13 +264,15 @@ class AdminService(
         val activeToday = userStatsRepository.countByLastActiveAtAfter(startOfDay)
         val signupsThisWeek = userRepository.countByCreatedAtAfter(startOfWeek)
 
-        // Count audit events as proxies for API calls and errors
-        val claudeCallsToday = auditLogRepository.countByEventTypeAndCreatedAtAfter("CLAUDE_CHAT", startOfDay)
+        // Count audit events as proxies for API calls and errors. Chat logs its own event.
+        val claudeCallsToday = listOf("CLAUDE_CALL", "CLAUDE_CHAT")
+            .sumOf { auditLogRepository.countByEventTypeAndCreatedAtAfter(it, startOfDay) }
         val errorsToday = auditLogRepository.countByEventTypeAndCreatedAtAfter("ERROR", startOfDay)
         val rateLimitHits = auditLogRepository.countByEventTypeAndCreatedAtAfter("RATE_LIMIT_HIT", startOfDay)
 
-        // Questions answered from history entries today
-        val questionsToday = auditLogRepository.countByEventTypeAndCreatedAtAfter("QUESTION_ANSWERED", startOfDay)
+        // Practice and exam attempts, plus case study answers
+        val questionsToday = questionAttemptRepository.countByAttemptedAtGreaterThanEqual(startOfDay) +
+            ngnResultRepository.countByAnsweredAtGreaterThanEqual(startOfDay)
 
         val avgReadiness = userStatsRepository.averageReadinessScore() ?: 0.0
 

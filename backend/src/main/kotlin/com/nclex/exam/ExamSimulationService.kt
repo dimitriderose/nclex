@@ -438,6 +438,12 @@ class ExamSimulationService(
     private fun recordedQuestion(session: ExamSession): Map<String, Any>? {
         val id = session.currentQuestionId ?: return null
         val question = generatedQuestionRepository.findById(id).orElse(null) ?: return null
+        if (question.pulledAt != null) {
+            // Cleared so that another can be recorded in its place.
+            examSessionRepository.clearCurrentQuestion(session.id, id, Instant.now())
+            session.currentQuestionId = null
+            return null
+        }
         return questionView(question.toResponse(), session)
     }
 
@@ -733,6 +739,8 @@ class ExamSimulationService(
                 runCatching { UUID.fromString(idStr) }.getOrNull()?.let { questionsById[it] }
             }
             val isCorrect = entry["correct"] as? Boolean ?: false
+            val notice = question?.let { reviewNotice(it, entry["timestamp"]) } ?: ""
+            val withdrawn = notice == "WITHDRAWN"
 
             mapOf<String, Any>(
                 "questionId" to questionIdStr,
@@ -742,12 +750,21 @@ class ExamSimulationService(
                     mapOf("id" to (it["id"] as? String ?: ""), "text" to (it["text"] as? String ?: ""))
                 } ?: emptyList<Map<String, String>>()),
                 "selectedAnswer" to (entry["selectedAnswer"] as? String ?: ""),
-                "correctAnswer" to (question?.correctAnswer ?: emptyMap<String, Any>()),
-                "rationale" to (question?.rationale ?: ""),
+                "correctAnswer" to (question?.correctAnswer?.takeUnless { withdrawn } ?: emptyMap<String, Any>()),
+                "rationale" to (question?.rationale?.takeUnless { withdrawn } ?: ""),
                 "topic" to (question?.topic ?: ""),
-                "ncjmmStep" to (question?.ncjmmStep ?: "")
+                "ncjmmStep" to (question?.ncjmmStep ?: ""),
+                "notice" to notice
             )
         }
+    }
+
+    /** What to tell the student about a question that has changed since they answered it. */
+    private fun reviewNotice(question: GeneratedQuestion, answeredAt: Any?): String {
+        if (question.pulledAt != null) return "WITHDRAWN"
+        val corrected = question.correctedAt ?: return ""
+        val answered = runCatching { Instant.parse(answeredAt as String) }.getOrNull() ?: return ""
+        return if (corrected.isAfter(answered)) "CORRECTED" else ""
     }
 
     // ── Helpers ───────────────────────────────────────────────────

@@ -9,12 +9,21 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
+// The review queue shows copies of bank questions and cards made from rationales, so anything
+// pulled or withdrawn has to be left out here.
+private const val NOT_PULLED =
+    "NOT EXISTS (SELECT 1 FROM GeneratedQuestion q WHERE q.id = f.questionId AND q.pulledAt IS NOT NULL) " +
+        "AND NOT EXISTS (SELECT 1 FROM WithdrawnRationale w WHERE w.rationaleHash = f.rationaleHash)"
+
 interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
     fun findByUserId(userId: UUID): List<FlaggedQuestion>
+    @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND $NOT_PULLED")
     fun findByUserId(userId: UUID, pageable: Pageable): Page<FlaggedQuestion>
     fun findByUserIdAndCategory(userId: UUID, category: FlagCategory): List<FlaggedQuestion>
+    @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND f.category = :category AND $NOT_PULLED")
     fun findByUserIdAndCategory(userId: UUID, category: FlagCategory, pageable: Pageable): Page<FlaggedQuestion>
     fun findByUserIdAndTopic(userId: UUID, topic: String): List<FlaggedQuestion>
+    @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND f.topic = :topic AND $NOT_PULLED")
     fun findByUserIdAndTopic(userId: UUID, topic: String, pageable: Pageable): Page<FlaggedQuestion>
 
     /**
@@ -27,6 +36,17 @@ interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
     fun existsByUserIdAndQuestionIdAndCategory(userId: UUID, questionId: UUID, category: FlagCategory): Boolean
 
     fun findByUserIdAndCategoryAndRationaleHash(userId: UUID, category: FlagCategory, rationaleHash: String): FlaggedQuestion?
+
+    /** Merges [patch], a JSON object, into students' copies of a corrected question. */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE flagged_questions SET question = question || CAST(:patch AS jsonb)
+            WHERE question_id = :questionId
+        """,
+        nativeQuery = true
+    )
+    fun updateCopies(questionId: UUID, patch: String): Int
 
     @Modifying
     @Query("DELETE FROM FlaggedQuestion fq WHERE fq.id = :id AND fq.userId = :userId")

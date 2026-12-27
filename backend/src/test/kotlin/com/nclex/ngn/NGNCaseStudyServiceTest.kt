@@ -7,6 +7,7 @@ import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.model.AuditLog
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.repository.PulledCaseStudyRepository
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -27,18 +28,21 @@ class NGNCaseStudyServiceTest {
     private val contentCacheRepository: ContentCacheRepository = mockk()
     private val rateLimitService: RateLimitService = mockk()
     private val auditLogger: AuditLogger = mockk()
+    private val pulledCases: PulledCaseStudyRepository = mockk()
 
     private lateinit var service: NGNCaseStudyService
 
     @BeforeEach
     fun setUp() {
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
+        every { pulledCases.findCaseIds() } returns emptyList()
         service = NGNCaseStudyService(
             webClient = webClientBuilder,
             contentCacheRepository = contentCacheRepository,
             rateLimitService = rateLimitService,
             auditLogger = auditLogger,
             caseLibrary = NGNCaseLibrary(),
+            pulledCaseStudyRepository = pulledCases,
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -374,6 +378,7 @@ class NGNCaseStudyServiceTest {
                 rateLimitService = rateLimitService,
                 auditLogger = auditLogger,
                 caseLibrary = NGNCaseLibrary(),
+                pulledCaseStudyRepository = pulledCases,
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"

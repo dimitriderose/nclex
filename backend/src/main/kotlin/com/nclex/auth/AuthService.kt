@@ -144,14 +144,15 @@ class AuthService(
 
     /** Also deletes the token's successors, so a refresh in flight cannot outlive a logout. */
     @Transactional
-    fun deleteRefreshToken(token: String) {
-        lockTokenOwner(token) ?: return
+    fun deleteRefreshToken(token: String): UUID? {
+        val owner = lockTokenOwner(token) ?: return null
         var next: String? = token
         while (next != null) {
             val successor = refreshTokenRepository.findByToken(next)?.replacedBy
             refreshTokenRepository.deleteByToken(next)
             next = successor
         }
+        return owner.id
     }
 
     @Transactional

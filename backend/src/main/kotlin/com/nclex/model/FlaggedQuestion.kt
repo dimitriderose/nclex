@@ -2,6 +2,7 @@ package com.nclex.model
 
 import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.persistence.*
+import org.hibernate.annotations.DynamicUpdate
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.Instant
@@ -9,6 +10,8 @@ import java.util.UUID
 
 @Entity
 @Table(name = "flagged_questions")
+// Writing only changed columns keeps an old copy of `question` from undoing a correction.
+@DynamicUpdate
 data class FlaggedQuestion(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

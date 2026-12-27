@@ -26,6 +26,9 @@ class AdminServiceTest {
     private val questionReportRepository: QuestionReportRepository = mockk()
     private val flaggedQuestionRepository: FlaggedQuestionRepository = mockk()
     private val refreshTokenRepository: RefreshTokenRepository = mockk()
+    private val questionAttemptRepository: QuestionAttemptRepository = mockk()
+    private val ngnResultRepository: NgnResultRepository = mockk()
+    private val reportedQuestionService: ReportedQuestionService = mockk()
 
     private lateinit var service: AdminService
 
@@ -38,7 +41,10 @@ class AdminServiceTest {
             contentCacheRepository,
             questionReportRepository,
             flaggedQuestionRepository,
-            refreshTokenRepository
+            refreshTokenRepository,
+            questionAttemptRepository,
+            ngnResultRepository,
+            reportedQuestionService
         )
     }
 
@@ -361,6 +367,7 @@ class AdminServiceTest {
         fun `deletes user stats and flags`() {
             val userId = UUID.randomUUID()
 
+            every { userRepository.existsById(userId) } returns true
             every { userStatsRepository.deleteByUserId(userId) } just Runs
             every { flaggedQuestionRepository.deleteByUserId(userId) } just Runs
             every { userRepository.deleteById(userId) } just Runs
@@ -370,6 +377,15 @@ class AdminServiceTest {
             verify { userStatsRepository.deleteByUserId(userId) }
             verify { flaggedQuestionRepository.deleteByUserId(userId) }
             verify { userRepository.deleteById(userId) }
+        }
+
+        @Test
+        fun `an unknown user is a 404`() {
+            val userId = UUID.randomUUID()
+            every { userRepository.existsById(userId) } returns false
+
+            assertThatThrownBy { service.hardDeleteUser(userId) }.isInstanceOf(NotFoundException::class.java)
+            verify(exactly = 0) { userRepository.deleteById(any()) }
         }
     }
 
@@ -573,13 +589,19 @@ class AdminServiceTest {
             every { questionReportRepository.findRankedByStatus("PENDING", pageable) } returns page
             every { questionReportRepository.findAllById(listOf(first.id, second.id)) } returns listOf(second, first)
 
+            every { reportedQuestionService.targets(any()) } answers {
+                firstArg<List<QuestionReport>>().associate {
+                    it.id to ReportTargetDto(TargetKind.NONE, inUse = false, pulled = false)
+                }
+            }
+
             val result = service.getReports("pending", 1, 2)
 
             @Suppress("UNCHECKED_CAST")
             val reports = result["reports"] as List<AdminReportDto>
             assertThat(reports).containsExactly(
-                AdminReportDto.from(first, 3),
-                AdminReportDto.from(second, 1)
+                AdminReportDto.from(first, 3, ReportTargetDto(TargetKind.NONE, inUse = false, pulled = false)),
+                AdminReportDto.from(second, 1, ReportTargetDto(TargetKind.NONE, inUse = false, pulled = false))
             )
             assertThat(result["totalElements"]).isEqualTo(4L)
             assertThat(result["totalPages"]).isEqualTo(2)
@@ -591,6 +613,44 @@ class AdminServiceTest {
 
     @Nested
     inner class UpdateReport {
+
+        private fun openReport(inUse: Boolean): QuestionReport {
+            val report = QuestionReport(userId = UUID.randomUUID(), questionTopic = "Pharm", reportReason = "Wrong")
+            every { questionReportRepository.findById(report.id) } returns Optional.of(report)
+            every { reportedQuestionService.mayStillBeServed(report) } returns inUse
+            return report
+        }
+
+        @Test
+        fun `cannot be marked fixed while the question is in use`() {
+            val report = openReport(inUse = true)
+
+            assertThatThrownBy { service.updateReport(report.id, "fixed", null) }
+                .isInstanceOf(ConflictException::class.java)
+                .hasMessage("Pull or correct the question instead")
+            assertThat(report.status).isEqualTo(ReportStatus.PENDING)
+        }
+
+        @Test
+        fun `can be marked fixed once the question is out of use`() {
+            val report = openReport(inUse = false)
+            every { questionReportRepository.save(any()) } answers { firstArg() }
+
+            service.updateReport(report.id, "FIXED", null)
+
+            assertThat(report.status).isEqualTo(ReportStatus.FIXED)
+        }
+
+        @Test
+        fun `keeps the notes when none are sent`() {
+            val report = openReport(inUse = false)
+            report.reviewNotes = "Earlier note"
+            every { questionReportRepository.save(any()) } answers { firstArg() }
+
+            service.updateReport(report.id, "FIXED", null)
+
+            assertThat(report.reviewNotes).isEqualTo("Earlier note")
+        }
 
         @Test
         fun `success updates report`() {
@@ -673,7 +733,9 @@ class AdminServiceTest {
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter("CLAUDE_CHAT", any()) } returns 50L
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter("ERROR", any()) } returns 3L
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter("RATE_LIMIT_HIT", any()) } returns 5L
-            every { auditLogRepository.countByEventTypeAndCreatedAtAfter("QUESTION_ANSWERED", any()) } returns 200L
+            every { auditLogRepository.countByEventTypeAndCreatedAtAfter("CLAUDE_CALL", any()) } returns 7L
+            every { questionAttemptRepository.countByAttemptedAtGreaterThanEqual(any()) } returns 180L
+            every { ngnResultRepository.countByAnsweredAtGreaterThanEqual(any()) } returns 20L
             every { userStatsRepository.averageReadinessScore() } returns 72.5
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter("CLIENT_ERROR", any()) } returns 2L
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter("AUTH_FAILURE", any()) } returns 1L
@@ -684,7 +746,7 @@ class AdminServiceTest {
             assertThat(result.totalUsers).isEqualTo(100L)
             assertThat(result.activeUsersToday).isEqualTo(25L)
             assertThat(result.questionsAnsweredToday).isEqualTo(200L)
-            assertThat(result.claudeApiCallsToday).isEqualTo(50L)
+            assertThat(result.claudeApiCallsToday).isEqualTo(57L)
             assertThat(result.errorCountToday).isEqualTo(3L)
             assertThat(result.rateLimitHitsToday).isEqualTo(5L)
             assertThat(result.signupsThisWeek).isEqualTo(10L)
@@ -701,6 +763,8 @@ class AdminServiceTest {
             every { userRepository.countByCreatedAtAfter(any()) } returns 0L
             every { auditLogRepository.countByEventTypeAndCreatedAtAfter(any(), any()) } returns 0L
             every { userStatsRepository.averageReadinessScore() } returns null
+            every { questionAttemptRepository.countByAttemptedAtGreaterThanEqual(any()) } returns 0L
+            every { ngnResultRepository.countByAnsweredAtGreaterThanEqual(any()) } returns 0L
 
             val result = service.getKpis()
             assertThat(result.avgReadinessScore).isEqualTo(0.0)

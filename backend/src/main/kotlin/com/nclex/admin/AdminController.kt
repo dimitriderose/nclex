@@ -4,6 +4,8 @@ import com.nclex.audit.AuditLogger
 import com.nclex.exception.ValidationException
 import com.nclex.model.QuestionReport
 import com.nclex.model.ReportStatus
+import com.nclex.question.CalculationDTO
+import com.nclex.question.QuestionOptionDTO
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
@@ -21,7 +23,8 @@ import java.util.UUID
 @PreAuthorize("hasRole('ADMIN')")
 class AdminController(
     private val adminService: AdminService,
-    private val auditLogger: AuditLogger
+    private val auditLogger: AuditLogger,
+    private val reportedQuestionService: ReportedQuestionService
 ) {
 
     // ── User Management ──────────────────────────────────────────────
@@ -98,11 +101,15 @@ class AdminController(
         if (!confirm) {
             return ResponseEntity.badRequest().body(mapOf("error" to "Must confirm=true to hard delete"))
         }
+        if (userId == UUID.fromString(principal.name)) {
+            throw ValidationException("You cannot delete your own account")
+        }
         adminService.hardDeleteUser(userId)
+        // The user row is gone, so the id can only go in the metadata.
         auditLogger.log(
             eventType = "ADMIN_HARD_DELETE",
-            userId = userId,
-            actorId = UUID.fromString(principal.name)
+            actorId = UUID.fromString(principal.name),
+            metadata = mapOf("targetUserId" to userId.toString())
         )
         return ResponseEntity.ok(mapOf("status" to "deleted"))
     }
@@ -163,6 +170,31 @@ class AdminController(
         return ResponseEntity.ok(updated)
     }
 
+    @PostMapping("/reports/{reportId}/pull")
+    fun pullQuestion(
+        @PathVariable reportId: UUID,
+        @Valid @RequestBody(required = false) body: PullQuestionRequest?,
+        principal: Principal
+    ): ResponseEntity<AdminReportDto> =
+        audited("ADMIN_QUESTION_PULLED", reportedQuestionService.pull(reportId, body?.reviewNotes), principal)
+
+    @PostMapping("/reports/{reportId}/restore")
+    fun restoreQuestion(@PathVariable reportId: UUID, principal: Principal): ResponseEntity<AdminReportDto> =
+        audited("ADMIN_QUESTION_RESTORED", reportedQuestionService.restore(reportId), principal)
+
+    @PutMapping("/reports/{reportId}/question")
+    fun correctQuestion(
+        @PathVariable reportId: UUID,
+        @Valid @RequestBody body: CorrectQuestionRequest,
+        principal: Principal
+    ): ResponseEntity<AdminReportDto> =
+        audited("ADMIN_QUESTION_CORRECTED", reportedQuestionService.correct(reportId, body), principal)
+
+    private fun audited(eventType: String, action: ReportAction, principal: Principal): ResponseEntity<AdminReportDto> {
+        auditLogger.log(eventType = eventType, actorId = UUID.fromString(principal.name), metadata = action.audit)
+        return ResponseEntity.ok(action.report)
+    }
+
     // ── Content Cache ────────────────────────────────────────────────
 
     @GetMapping("/content-cache")
@@ -219,6 +251,53 @@ data class ReportUpdateRequest(
     val reviewNotes: String? = null
 )
 
+data class PullQuestionRequest(
+    @field:Size(max = 1000, message = "reviewNotes must be at most 1000 characters")
+    val reviewNotes: String? = null
+)
+
+// Nullable for the same reason as SubmitReportRequest: a missing value must be a 400, not a 500.
+data class CorrectQuestionRequest(
+    val stem: String?,
+    val options: List<CorrectedOption?>?,
+    val rationale: String?,
+    val calculation: CorrectedCalculation? = null,
+    @field:Size(max = 1000, message = "reviewNotes must be at most 1000 characters")
+    val reviewNotes: String? = null,
+    /** The target's correctedAt as the admin opened it. */
+    val correctedAt: Instant? = null
+)
+
+data class CorrectedOption(val id: String?, val text: String?, val isCorrect: Boolean?)
+
+data class CorrectedCalculation(
+    val formula: String?,
+    val correctAnswer: Double?,
+    val unit: String?,
+    val tolerance: Double?
+)
+
+enum class TargetKind { BANK, CASE, NONE }
+
+/** What a report is about, as it stands now. */
+data class ReportTargetDto(
+    val kind: TargetKind,
+    val inUse: Boolean,
+    val pulled: Boolean,
+    val question: TargetQuestionDto? = null,
+    val changedSinceReport: Boolean = false
+)
+
+data class TargetQuestionDto(
+    val type: String,
+    val stem: String,
+    val options: List<QuestionOptionDTO>,
+    val rationale: String,
+    val ncjmmStep: String?,
+    val calculation: CalculationDTO?,
+    val correctedAt: Instant? = null
+)
+
 data class AdminReportDto(
     val id: UUID,
     val userId: UUID?,
@@ -231,10 +310,11 @@ data class AdminReportDto(
     val reviewedAt: Instant?,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val matchingReports: Long
+    val matchingReports: Long,
+    val target: ReportTargetDto
 ) {
     companion object {
-        fun from(report: QuestionReport, matchingReports: Long) = AdminReportDto(
+        fun from(report: QuestionReport, matchingReports: Long, target: ReportTargetDto) = AdminReportDto(
             id = report.id,
             userId = report.userId,
             questionTopic = report.questionTopic,
@@ -246,7 +326,8 @@ data class AdminReportDto(
             reviewedAt = report.reviewedAt,
             createdAt = report.createdAt,
             updatedAt = report.updatedAt,
-            matchingReports = matchingReports
+            matchingReports = matchingReports,
+            target = target
         )
     }
 }
