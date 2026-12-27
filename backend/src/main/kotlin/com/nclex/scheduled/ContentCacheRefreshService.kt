@@ -46,6 +46,12 @@ class ContentCacheRefreshService(
             refresh(ContentCatalogue.SOURCES, onlyDue = true)
             val deleted = contentCacheRepository.deleteExpired(Instant.now())
             if (deleted > 0) logger.info("Cleaned up {} expired cache entries", deleted)
+            // Text search reaches any row, such as one written while a version with a public PUT still served.
+            val keys = ContentCatalogue.SOURCES.flatMap { source ->
+                ContentCatalogue.subjects(source).map { ContentCatalogue.key(source, it) }
+            }
+            val unknown = contentCacheRepository.deleteKeysNotIn(keys)
+            if (unknown > 0) logger.warn("Deleted {} cache entries that are not in the catalogue", unknown)
         } finally {
             release()
         }

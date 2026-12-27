@@ -256,6 +256,24 @@ class QuestionBankServiceTest {
         }
 
         @Test
+        fun `a citation or step longer than its column is cut to fit`() {
+            stubNoBankRows()
+            val source = slot<String>()
+            val step = slot<String>()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
+            } returns generatedResponse().copy(source = "s".repeat(400), ncjmmStep = "n".repeat(150))
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), capture(step), any(), any(), any(), any(), capture(source), any(), any())
+            } returns UUID.randomUUID()
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).hasSize(1)
+
+            assertThat(source.captured).hasSize(255)
+            assertThat(step.captured).hasSize(100)
+        }
+
+        @Test
         fun `the sub-topic is tidied, saved and returned`() {
             assertThat(savedSubtopicFor("  Beta-blockers\n therapy ")).isEqualTo("Beta-blockers therapy")
             assertThat(savedSubtopicFor("x".repeat(150))).hasSize(100)

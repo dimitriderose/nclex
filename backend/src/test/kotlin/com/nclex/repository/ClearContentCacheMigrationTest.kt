@@ -19,7 +19,7 @@ class ClearContentCacheMigrationTest {
     }
 
     @Test
-    fun `V19 removes everything students wrote to the content cache`() {
+    fun `V21 removes everything students wrote to the content cache`() {
         val dataSource = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         fun flyway() = Flyway.configure().dataSource(dataSource)
         flyway().target("18").load().migrate()

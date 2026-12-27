@@ -116,20 +116,31 @@ class ContentSourceClient(
     // ── RxNorm ───────────────────────────────────────────────────────
 
     private fun drugClasses(drug: String): Map<String, Any> {
-        val body = get("$rxNormBaseUrl/REST/rxclass/class/byDrugName.json?drugName={drug}&relaSource=ATC", drug)
-            ?: throw ContentSourceException("No drug class found")
-        val classes = mapper.readTree(body).path("rxclassDrugInfoList").path("rxclassDrugInfo")
+        // ATC also returns the classes of combination products that contain the drug, so the label's
+        // own class is asked for first, and ATC only counts where it speaks of the drug alone.
+        val classes = classNames(drug, "relaSource=FDASPL&relas=has_epc") { true }.ifEmpty {
+            classNames(drug, "relaSource=ATC") {
+                it.path("tty").asText() == "IN" && it.path("name").asText().equals(drug, ignoreCase = true)
+            }
+        }
+        if (classes.isEmpty()) throw ContentSourceException("No drug class found")
+        return mapOf("drug" to drug, "drugClasses" to classes)
+    }
+
+    private fun classNames(drug: String, relation: String, wanted: (JsonNode) -> Boolean): List<String> {
+        val body = get("$rxNormBaseUrl/REST/rxclass/class/byDrugName.json?drugName={drug}&$relation", drug)
+            ?: return emptyList()
+        return mapper.readTree(body).path("rxclassDrugInfoList").path("rxclassDrugInfo")
+            .filter { wanted(it.path("minConcept")) }
             .map { it.path("rxclassMinConceptItem").path("className").asText() }
             .filter { it.isNotBlank() }
             .distinct()
-        if (classes.isEmpty()) throw ContentSourceException("No drug class found")
-        return mapOf("drug" to drug, "drugClasses" to classes)
     }
 
     // ── MedlinePlus ──────────────────────────────────────────────────
 
     private fun healthTopic(topic: String): Map<String, Any> {
-        val body = get("$medlinePlusBaseUrl/ws/query?db=healthTopics&term={term}&retmax=5", "title:\"$topic\"")
+        val body = get("$medlinePlusBaseUrl/ws/query?db=healthTopics&term={term}&retmax=50", "title:\"$topic\"")
             ?: throw ContentSourceException("No health topic found")
 
         val documents = parseXml(body).getElementsByTagName("document").elements()

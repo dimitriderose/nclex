@@ -7,6 +7,7 @@ import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.scheduled.FakeContentSources.Companion.classes
 import com.nclex.scheduled.FakeContentSources.Companion.document
+import com.nclex.scheduled.FakeContentSources.Companion.drugClass
 import com.nclex.scheduled.FakeContentSources.Companion.label
 import com.nclex.scheduled.FakeContentSources.Companion.labels
 import com.nclex.scheduled.FakeContentSources.Companion.searchResult
@@ -38,6 +39,7 @@ class ContentCacheRefreshServiceTest {
         every { repository.findByContentKey(any()) } answers { rows[firstArg()] }
         every { repository.save(any()) } answers { firstArg<ContentCache>().also { rows[it.contentKey] = it } }
         every { repository.deleteExpired(any()) } returns 2
+        every { repository.deleteKeysNotIn(any()) } returns 1
     }
 
     @AfterEach
@@ -101,16 +103,63 @@ class ContentCacheRefreshServiceTest {
     }
 
     @Test
-    fun `drug classes are stored once each`() {
-        sources.override = { Reply(body = classes("Beta blocking agents", "Beta blocking agents", "Antiarrhythmics")) }
+    fun `drug classes are the label's own, stored once each, and ATC is not asked`() {
+        sources.override = {
+            Reply(
+                body = classes(
+                    drugClass("Angiotensin Converting Enzyme Inhibitor", "lisinopril"),
+                    drugClass("Angiotensin Converting Enzyme Inhibitor", "lisinopril anhydrous", tty = "PIN"),
+                    drugClass("Other Class", "lisinopril anhydrous", tty = "PIN")
+                )
+            )
+        }
 
         adminRefresh("rxnorm")
 
-        assertThat(rows.getValue("rxnorm:metoprolol").data["drugClasses"])
-            .isEqualTo(listOf("Beta blocking agents", "Antiarrhythmics"))
-        assertThat(rows.getValue("rxnorm:metoprolol").ttlDays).isEqualTo(180)
+        assertThat(rows.getValue("rxnorm:lisinopril").data["drugClasses"])
+            .isEqualTo(listOf("Angiotensin Converting Enzyme Inhibitor", "Other Class"))
+        assertThat(rows.getValue("rxnorm:lisinopril").ttlDays).isEqualTo(180)
         assertThat(rows).hasSize(ContentCatalogue.DRUGS.size)
-        assertThat(sources.requests.first().query).containsEntry("relaSource", "ATC")
+        assertThat(sources.requests).hasSize(ContentCatalogue.DRUGS.size)
+        assertThat(sources.requests.first().query).containsEntry("relaSource", "FDASPL").containsEntry("relas", "has_epc")
+    }
+
+    @Test
+    fun `without a label class, ATC counts only for the drug on its own`() {
+        sources.override = {
+            val drug = it.query.getValue("drugName")
+            when {
+                it.query["relaSource"] == "FDASPL" -> Reply(body = classes())
+                else -> Reply(
+                    body = classes(
+                        drugClass("Renin-inhibitors", "aliskiren / $drug", tty = "MIN", relaSource = "ATC"),
+                        drugClass("Salt of it", "$drug sodium", tty = "PIN", relaSource = "ATC"),
+                        drugClass("Another drug's", "aliskiren", relaSource = "ATC"),
+                        drugClass("Anilides", drug.replaceFirstChar(Char::uppercase), relaSource = "ATC")
+                    )
+                )
+            }
+        }
+
+        adminRefresh("rxnorm")
+
+        assertThat(rows.getValue("rxnorm:acetaminophen").data["drugClasses"]).isEqualTo(listOf("Anilides"))
+        assertThat(sources.requests.take(2).map { it.query["relaSource"] }).containsExactly("FDASPL", "ATC")
+    }
+
+    @Test
+    fun `a drug ATC only knows in combinations gets no class`() {
+        sources.override = {
+            when {
+                it.query["relaSource"] == "FDASPL" -> Reply(body = classes())
+                else -> Reply(body = classes(drugClass("Renin-inhibitors", "aliskiren / x", "MIN", "ATC")))
+            }
+        }
+
+        adminRefresh("rxnorm")
+
+        assertThat(rows).isEmpty()
+        assertThat(result("rxnorm")["failed"]).isEqualTo(ContentCatalogue.DRUGS.size)
     }
 
     @Test
@@ -124,6 +173,8 @@ class ContentCacheRefreshServiceTest {
         assertThat(saved.ttlDays).isEqualTo(30)
         assertThat(rows).hasSize(ContentCatalogue.HEALTH_TOPICS.values.sumOf { it.size })
         assertThat(sources.requests.map { it.query["term"] }).contains("title:\"Heart Failure\"")
+        // "Pain" comes well down its own search results.
+        assertThat(sources.requests.map { it.query["retmax"] }).containsOnly("50")
     }
 
     @Test
@@ -264,13 +315,27 @@ class ContentCacheRefreshServiceTest {
         }
         rows.remove("rxnorm:warfarin")
         row("rxnorm:heparin", "rxnorm", Duration.ofDays(6))
-        row("rxnorm:insulin", "rxnorm", Duration.ofDays(-1))
+        row("rxnorm:insulin glargine", "rxnorm", Duration.ofDays(-1))
 
         service.refreshAllSources()
 
         assertThat(sources.requests.map { it.query["drugName"] })
-            .containsExactlyInAnyOrder("warfarin", "heparin", "insulin")
+            .containsExactlyInAnyOrder("warfarin", "heparin", "insulin glargine")
         verify { repository.deleteExpired(any()) }
+    }
+
+    @Test
+    fun `the scheduled run deletes rows outside the catalogue`() {
+        val kept = slot<List<String>>()
+        every { repository.deleteKeysNotIn(capture(kept)) } returns 0
+
+        service.refreshAllSources()
+
+        assertThat(kept.captured)
+            .containsExactlyInAnyOrderElementsOf(
+                ContentCatalogue.DRUGS.flatMap(ContentCatalogue::keys) +
+                    ContentCatalogue.HEALTH_TOPICS.values.flatten().flatMap(ContentCatalogue::keys)
+            )
     }
 
     @Test
@@ -302,6 +367,7 @@ class ContentCacheRefreshServiceTest {
         assertThat(rows.getValue("rxnorm:metoprolol").data).containsKey("drugClasses")
         assertThat(sources.requests).allMatch { it.path.startsWith("/REST/") }
         verify(exactly = 0) { repository.deleteExpired(any()) }
+        verify(exactly = 0) { repository.deleteKeysNotIn(any()) }
     }
 
     @Test

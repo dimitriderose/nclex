@@ -42,6 +42,7 @@ class ContentCacheRepositoryTest {
 
     @Test
     fun `deleteExpired works outside a transaction`() {
+        repository.deleteAll()
         val now = Instant.now()
         repository.save(ContentCache(contentKey = "old", source = "rxnorm", expiresAt = now.minusSeconds(60)))
         repository.save(ContentCache(contentKey = "new", source = "rxnorm", expiresAt = now.plusSeconds(60)))
@@ -49,5 +50,19 @@ class ContentCacheRepositoryTest {
         assertThat(repository.findUnexpiredKeys(listOf("old", "new", "none"), now)).containsExactly("new")
         assertThat(repository.deleteExpired(now)).isEqualTo(1)
         assertThat(repository.findAll().map { it.contentKey }).containsExactly("new")
+    }
+
+    @Test
+    fun `deleteKeysNotIn works outside a transaction and keeps the listed keys`() {
+        repository.deleteAll()
+        val expiresAt = Instant.now().plusSeconds(60)
+        for (key in listOf("rxnorm:warfarin", "medlineplus:Falls", "rxnorm:insulin", "planted")) {
+            repository.save(ContentCache(contentKey = key, source = "rxnorm", expiresAt = expiresAt))
+        }
+
+        assertThat(repository.deleteKeysNotIn(listOf("rxnorm:warfarin", "medlineplus:Falls", "rxnorm:absent")))
+            .isEqualTo(2)
+        assertThat(repository.findAll().map { it.contentKey })
+            .containsExactlyInAnyOrder("rxnorm:warfarin", "medlineplus:Falls")
     }
 }

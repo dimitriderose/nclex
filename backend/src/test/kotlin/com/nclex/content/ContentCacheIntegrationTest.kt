@@ -211,6 +211,16 @@ class ContentCacheIntegrationTest {
     }
 
     @Test
+    fun `the scheduled run removes a row planted under a key outside the catalogue`() {
+        insert("medlineplus:Heart Failure and my own notes")
+
+        refreshService.refreshAllSources()
+
+        assertThat(count()).isEqualTo(ContentCatalogue.SOURCES.sumOf { ContentCatalogue.subjects(it).size })
+        assertThat(table()).doesNotContain("my own notes")
+    }
+
+    @Test
     fun `dosage and pharmacology questions use drugs under any category`() {
         insert("fda_labels:warfarin")
         insert("rxnorm:warfarin")

@@ -33,6 +33,9 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
+  // Books are up to 144 MB and nothing expires Cache Storage, so they are left to the browser
+  if (url.pathname.startsWith('/books/')) return;
+
   // API requests: network only (queued offline by sync-queue)
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(

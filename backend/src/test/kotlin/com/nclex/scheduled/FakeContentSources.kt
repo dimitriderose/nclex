@@ -62,7 +62,8 @@ class FakeContentSources {
             val drug = quoted(request.query.getValue("search"))
             Reply(body = labels(label("${drug.uppercase()} TARTRATE")))
         }
-        "/REST/rxclass/class/byDrugName.json" -> Reply(body = classes("Beta blocking agents, selective"))
+        "/REST/rxclass/class/byDrugName.json" ->
+            Reply(body = classes(drugClass("beta-Adrenergic Blocker", request.query.getValue("drugName"))))
         "/ws/query" -> Reply(body = healthTopics(quoted(request.query.getValue("term"))))
         else -> Reply(status = 500)
     }
@@ -92,18 +93,22 @@ class FakeContentSources {
             mapOf("meta" to mapOf("results" to mapOf("total" to labels.size)), "results" to labels.toList())
         )
 
-        fun classes(vararg names: String): String = mapper.writeValueAsString(
-            mapOf(
-                "rxclassDrugInfoList" to mapOf(
-                    "rxclassDrugInfo" to names.map {
-                        mapOf(
-                            "minConcept" to mapOf("rxcui" to "6918", "name" to "metoprolol", "tty" to "IN"),
-                            "rxclassMinConceptItem" to mapOf("classId" to "C07AB", "className" to it, "classType" to "ATC1-4"),
-                            "relaSource" to "ATC"
-                        )
-                    }
-                )
-            )
+        /** One class of a drug; [name] is the drug or product RxNorm says it belongs to. */
+        fun drugClass(className: String, name: String, tty: String = "IN", relaSource: String = "FDASPL") = mapOf(
+            "minConcept" to mapOf("rxcui" to "6918", "name" to name, "tty" to tty),
+            "rxclassMinConceptItem" to mapOf(
+                "classId" to "N0000175556",
+                "className" to className,
+                "classType" to if (relaSource == "ATC") "ATC1-4" else "EPC"
+            ),
+            "rela" to if (relaSource == "ATC") "" else "has_epc",
+            "relaSource" to relaSource
+        )
+
+        /** RxNorm answers `{}` when it has no class. */
+        fun classes(vararg entries: Map<String, Any>): String = mapper.writeValueAsString(
+            if (entries.isEmpty()) emptyMap()
+            else mapOf("rxclassDrugInfoList" to mapOf("rxclassDrugInfo" to entries.toList()))
         )
 
         private fun escape(html: String) =

@@ -9,6 +9,7 @@ import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.repository.findUnexpiredBySubject
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -240,17 +241,9 @@ class QuestionGenerationService(
     }
 
     /** One part for each of up to three random [subjects] that have something stored. */
-    private fun catalogueContent(subjects: List<String>): List<String> {
-        val stored = contentCacheRepository
-            .findUnexpiredKeys(subjects.flatMap(ContentCatalogue::keys), Instant.now())
-            .toSet()
-        val chosen = subjects.map { ContentCatalogue.keys(it).filter(stored::contains) }
-            .filter { it.isNotEmpty() }
-            .shuffled()
-            .take(MAX_CONTENT_PARTS)
-        val entries = contentCacheRepository.findByContentKeyIn(chosen.flatten()).associateBy { it.contentKey }
-        return chosen.map { keys -> keys.mapNotNull(entries::get).joinToString("\n", transform = ::excerpt) }
-    }
+    private fun catalogueContent(subjects: List<String>): List<String> =
+        contentCacheRepository.findUnexpiredBySubject(subjects.shuffled(), MAX_CONTENT_PARTS)
+            .map { rows -> rows.joinToString("\n", transform = ::excerpt) }
 
     private fun excerpt(entry: ContentCache) = "[Source: ${entry.source}/${entry.contentKey}] ${entry.data}"
 
