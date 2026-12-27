@@ -27,6 +27,8 @@ export interface GenerateOptions {
   difficulty?: 'easy' | 'medium' | 'hard';
   ncjmmStep?: NCJMMStep;
   context?: Record<string, unknown>;
+  /** Bank questions not to return. The server refuses more than 500, or any that isn't a UUID. */
+  excludeIds?: string[];
 }
 
 export interface BatchGenerateOptions {
@@ -34,6 +36,7 @@ export interface BatchGenerateOptions {
   count?: number;
   questionTypes?: QuestionType[];
   difficulty?: 'easy' | 'medium' | 'hard';
+  excludeIds?: string[];
 }
 
 export const questionService = {
@@ -46,6 +49,7 @@ export const questionService = {
         difficulty: options.difficulty || 'medium',
         ncjmmStep: options.ncjmmStep,
         context: options.context,
+        excludeIds: options.excludeIds,
       }),
     });
     return res.json();
@@ -59,6 +63,7 @@ export const questionService = {
         count: options.count || 5,
         questionTypes: options.questionTypes || ['mc'],
         difficulty: options.difficulty || 'medium',
+        excludeIds: options.excludeIds,
       }),
     });
     return res.json();

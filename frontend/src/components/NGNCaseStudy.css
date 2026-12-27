@@ -267,6 +267,10 @@
   color: #475569;
 }
 
+.start-another {
+  margin-top: 20px;
+}
+
 .safety-warning {
   margin-top: 16px;
   padding: 12px;

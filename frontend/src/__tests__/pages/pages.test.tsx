@@ -608,6 +608,125 @@ describe('PracticePage', () => {
     })
   })
 
+  // ---- Repeats ----
+  describe('avoiding repeats', () => {
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const q = (n: number) => makeQuestion({ id: uuid(n), stem: `Stem ${n}` })
+
+    async function mocks() {
+      const { questionService } = await import('../../services/question-service')
+      return {
+        batch: vi.mocked(questionService.generateBatch),
+        single: vi.mocked(questionService.generate),
+      }
+    }
+    const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+    const renderPage = () => act(async () => { render(<PracticePage />, { wrapper: MemoryRouter }) })
+    const changeTopic = (value: string) => act(async () => {
+      fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value } })
+    })
+
+    it('excludes shown and queued questions from both calls, leaving out other ids', async () => {
+      const { batch, single } = await mocks()
+      batch.mockResolvedValueOnce([makeQuestion({ id: 'offline-1' }), q(1), q(2), q(3), q(4)])
+      single.mockResolvedValue(q(9))
+      await renderPage()
+
+      await click('New Question')
+      await click('Next Question')
+      await click('Next Question')
+      expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2), uuid(3), uuid(4)])
+
+      // The shown ids are kept across topics.
+      await changeTopic('Management of Care')
+      expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
+      await click('Next Question')
+      expect(single.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
+    })
+
+    it('sends only the newest 500', async () => {
+      const { batch } = await mocks()
+      batch.mockResolvedValueOnce(Array.from({ length: 505 }, (_, i) => q(i + 1))).mockResolvedValue([])
+      await renderPage()
+      await click('New Question')
+      for (let i = 1; i < 503; i++) await click('Next Question')
+
+      // 503 shown and 2 still queued, when the queue was last refilled.
+      const sent = batch.mock.lastCall![0].excludeIds!
+      expect(sent).toHaveLength(500)
+      expect(sent[0]).toBe(uuid(6))
+      expect(sent[499]).toBe(uuid(505))
+    }, 30000)
+
+    it('drops shown, queued and duplicated questions from a batch', async () => {
+      const { batch, single } = await mocks()
+      batch.mockResolvedValueOnce([q(1), q(2), q(2)])
+      batch.mockResolvedValueOnce([q(1), q(2), q(3), q(3)])
+      single.mockReturnValue(new Promise(() => {}))
+      await renderPage()
+
+      const seen: string[] = []
+      for (const button of ['New Question', 'Next Question', 'Next Question']) {
+        await click(button)
+        seen.push(screen.getByText(/^Stem /).textContent!)
+      }
+      expect(seen).toEqual(['Stem 1', 'Stem 2', 'Stem 3'])
+      await click('Next Question')
+      expect(single).toHaveBeenCalledTimes(1)
+    })
+
+    it('removes a question shown by the single call from the queue, or from a batch still in flight', async () => {
+      const { batch, single } = await mocks()
+      let arrive!: (questions: GeneratedQuestion[]) => void
+      batch.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+      let answer!: (question: GeneratedQuestion) => void
+      single.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+      await renderPage()
+
+      // The batch lands first, holding the question the single call then returns.
+      await click('New Question')
+      await act(async () => arrive([q(1), q(2)]))
+      await act(async () => answer(q(1)))
+      await click('Next Question')
+
+      expect(screen.getByText('Stem 2')).toBeInTheDocument()
+    })
+
+    it('drops a question from a batch that arrives after it was shown', async () => {
+      const { batch, single } = await mocks()
+      let arrive!: (questions: GeneratedQuestion[]) => void
+      batch.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+      single.mockResolvedValueOnce(q(1))
+      await renderPage()
+
+      await click('New Question')
+      await act(async () => arrive([q(1), q(2)]))
+      await click('Next Question')
+
+      expect(screen.getByText('Stem 2')).toBeInTheDocument()
+    })
+
+    it('tells the offline bank what has been shown, oldest first', async () => {
+      const { batch, single } = await mocks()
+      const { offlineBank } = await import('../../services/offline-bank')
+      batch.mockResolvedValue([])
+      single.mockRejectedValue(new Error('offline'))
+      vi.mocked(offlineBank.getRandomQuestion)
+        .mockReturnValueOnce(makeQuestion({ id: 'a' }))
+        .mockReturnValueOnce(makeQuestion({ id: 'b' }))
+        .mockReturnValueOnce(makeQuestion({ id: 'a' }))
+        .mockReturnValue(null)
+      await renderPage()
+
+      await click('New Question')
+      await click('Next Question')
+      await click('Next Question')
+      await click('Next Question')
+
+      expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'])
+    })
+  })
+
   // ---- Fallback chain ----
   describe('fallback chain on batch failure', () => {
     it('falls back to generate() when generateBatch rejects', async () => {
@@ -654,7 +773,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('New Question'))
 
       await waitFor(() => {
-        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies')
+        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies', [])
       })
       await waitFor(() => {
         expect(screen.getByText('Offline fallback question')).toBeInTheDocument()

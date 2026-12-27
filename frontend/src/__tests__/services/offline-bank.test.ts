@@ -264,6 +264,27 @@ describe('offline-bank', () => {
     })
   })
 
+  describe('getRandomQuestion with ids already shown', () => {
+    const store = (...ids: string[]) =>
+      localStorage.setItem('nclex:offline_bank', JSON.stringify(ids.map((id) => makeQuestion({ id }))))
+    const pick = (shown: string[]) => offlineBank.getRandomQuestion(undefined, shown)!.id
+
+    it('prefers a question not shown yet', () => {
+      store('q1', 'q2', 'q3')
+      for (let i = 0; i < 20; i++) expect(pick(['q1', 'q3'])).toBe('q2')
+    })
+
+    it('repeats one other than the last shown once all have been shown', () => {
+      store('q1', 'q2')
+      for (let i = 0; i < 20; i++) expect(pick(['q2', 'q1'])).toBe('q2')
+    })
+
+    it('repeats the only question there is', () => {
+      store('q1')
+      expect(pick(['q1'])).toBe('q1')
+    })
+  })
+
   describe('removeQuestion', () => {
     it('removes question by id and updates bank', () => {
       const questions = [makeQuestion({ id: 'q1' }), makeQuestion({ id: 'q2' })]

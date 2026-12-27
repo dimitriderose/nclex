@@ -3,11 +3,7 @@ package com.nclex.question
 import com.nclex.config.extractUserId
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.NotFoundException
-import com.nclex.model.FlagCategory
-import com.nclex.model.FlaggedQuestion
-import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
-import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import jakarta.servlet.http.HttpServletRequest
@@ -31,7 +27,7 @@ class QuestionGenerationController(
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionAttemptRepository: QuestionAttemptRepository,
-    private val flaggedQuestionRepository: FlaggedQuestionRepository
+    private val wrongAnswerFlagger: WrongAnswerFlagger
 ) {
     /**
      * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService], which
@@ -49,7 +45,8 @@ class QuestionGenerationController(
             questionType = body.questionType,
             difficulty = body.difficulty ?: "medium",
             userId = userId,
-            count = 1
+            count = 1,
+            excludeIds = body.excludeIds.orEmpty().filterNotNull()
         ).firstOrNull() ?: throw ExternalServiceException("Could not generate a question. Please try again.")
         return ResponseEntity.ok(question)
     }
@@ -71,6 +68,7 @@ class QuestionGenerationController(
         // One deadline for the whole request, not one per group.
         val deadline = Instant.now().plus(QuestionBankService.REQUEST_TIME_BUDGET)
 
+        val excludeIds = body.excludeIds.orEmpty().filterNotNull()
         val questions = mutableListOf<GeneratedQuestionResponse>()
         var i = 0
         while (i < effectiveCount) {
@@ -93,7 +91,8 @@ class QuestionGenerationController(
                     difficulty = difficulty,
                     userId = userId,
                     count = groupSize,
-                    deadline = deadline
+                    deadline = deadline,
+                    excludeIds = excludeIds + questions.map { UUID.fromString(it.id) }
                 )
             )
             i += groupSize
@@ -105,14 +104,10 @@ class QuestionGenerationController(
     /**
      * POST /api/questions/{id}/attempt — records a per-user attempt against a bank question
      * (Phase 4: "record every attempt in question_attempts"). `id` must reference an existing
-     * `generated_questions` row (FK constraint) — 404 if it doesn't, so a stale/placeholder
+     * `generated_questions` row (FK constraint) — 404 if it doesn't, so a stale
      * id can't silently create an orphaned attempt row.
      *
-     * Also implements Phase 4's "when the answer is incorrect, auto-create a
-     * `flagged_questions` entry with `category = WRONG` linked via `question_id`" — the
-     * frontend (question-service.ts: recordAttempt doc) deliberately does NOT duplicate this
-     * logic client-side ("the client doesn't need to duplicate that logic"), so it must live
-     * here for the contract to actually be fulfilled end to end.
+     * A wrong answer also goes into the review queue; the client relies on this.
      */
     @PostMapping("/{id}/attempt")
     @Transactional
@@ -134,7 +129,7 @@ class QuestionGenerationController(
         )
 
         if (!body.correct) {
-            autoFlagWrongAnswer(userId, question)
+            wrongAnswerFlagger.flag(userId, question)
         }
 
         return ResponseEntity.status(201).body(
@@ -147,38 +142,6 @@ class QuestionGenerationController(
             )
         )
     }
-
-    /**
-     * Auto-creates a WRONG-category flag linked via question_id when the user misses a
-     * bank question — feeds "questions that gave you trouble" directly into the existing,
-     * tested ReviewQueue/SM-2 flow (plan's Phase 4) rather than building a parallel feature.
-     * Idempotent per (user, question): skips creation if a WRONG flag for this question
-     * already exists, so repeatedly missing the same question doesn't spam duplicate rows
-     * (SM-2's repetitionCount/easinessFactor already capture "keeps getting this wrong").
-     */
-    private fun autoFlagWrongAnswer(userId: UUID, question: GeneratedQuestion) {
-        if (flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, question.id, FlagCategory.WRONG)) {
-            return
-        }
-        flaggedQuestionRepository.save(
-            FlaggedQuestion(
-                userId = userId,
-                topic = question.topic,
-                question = buildMap {
-                    put("stem", question.stem)
-                    put("options", question.options)
-                    put("rationale", question.rationale)
-                    put("type", question.questionType)
-                    put("difficulty", question.difficulty)
-                    // Dosage questions can't be shown or scored in review without it.
-                    question.correctAnswer["calculation"]?.let { put("calculation", it) }
-                },
-                category = FlagCategory.WRONG,
-                questionId = question.id
-            )
-        )
-    }
-
 }
 
 // Also used by the NGN case request.
@@ -188,6 +151,9 @@ internal const val DIFFICULTY_MESSAGE = "difficulty must be easy, medium or hard
 // The size of the topic column.
 internal const val TOPIC_MAX_LENGTH = 255
 internal const val TOPIC_LENGTH_MESSAGE = "topic must be at most $TOPIC_MAX_LENGTH characters"
+
+private const val MAX_EXCLUDE_IDS = 500
+private const val EXCLUDE_IDS_MESSAGE = "excludeIds must have at most $MAX_EXCLUDE_IDS entries"
 
 private const val QUESTION_TYPE_MESSAGE = "questionType must be one of mc, sata, dosage, pharmacology"
 
@@ -200,7 +166,10 @@ data class GenerateRequest(
     val difficulty: String? = "medium",
     // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
-    val context: Map<String, Any>? = null
+    val context: Map<String, Any>? = null,
+    // Questions not to serve again. A JSON null can reach the list or its elements.
+    @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
+    val excludeIds: List<UUID?>? = emptyList()
 ) {
     @get:AssertTrue(message = QUESTION_TYPE_MESSAGE)
     val isQuestionTypeKnown: Boolean
@@ -216,7 +185,9 @@ data class BatchGenerateRequest(
     @field:NotEmpty(message = "At least one questionType is required")
     val questionTypes: List<String> = listOf("mc"),
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
-    val difficulty: String? = "medium"
+    val difficulty: String? = "medium",
+    @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
+    val excludeIds: List<UUID?>? = emptyList()
 ) {
     // Checked here because Kotlin drops annotations on list elements by default.
     // A JSON null can reach these lists despite their type.

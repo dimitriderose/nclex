@@ -3,6 +3,8 @@ package com.nclex.exam
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Min
+import com.nclex.exception.ExternalServiceException
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
@@ -13,6 +15,8 @@ import java.util.UUID
 class ExamSimulationController(
     private val examSimulationService: ExamSimulationService
 ) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
     /**
      * POST /api/exam/start
      * Start a new timed exam simulation.
@@ -22,7 +26,13 @@ class ExamSimulationController(
         @AuthenticationPrincipal userId: UUID
     ): ResponseEntity<Any> {
         val session = examSimulationService.startExam(userId)
-        val question = examSimulationService.getNextQuestion(session)
+        val question = try {
+            examSimulationService.getNextQuestion(session)
+        } catch (e: Exception) {
+            // Its clock would otherwise run on an exam with no question.
+            examSimulationService.discardExam(userId, session.id)
+            throw e
+        }
         return ResponseEntity.ok(mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
@@ -39,13 +49,8 @@ class ExamSimulationController(
      * POST /api/exam/{id}/answer
      * Submit an answer to the current question.
      *
-     * Two-step orchestration (Architect "Transaction boundaries" finding): submitAnswer
-     * grades + persists everything in one short @Transactional and returns without a
-     * `nextQuestion` when the exam continues; getNextQuestionForSession is then called
-     * separately, *after* that transaction has committed, because it can fall through to
-     * a multi-second blocking Claude call on a cold bank — which must never run while a
-     * grading transaction holds a DB connection open. See ExamSimulationService.submitAnswer's
-     * doc for the full reasoning.
+     * The next question is fetched after grading has committed; nextQuestion is null if it
+     * couldn't be loaded.
      */
     @PostMapping("/{id}/answer")
     fun submitAnswer(
@@ -56,7 +61,13 @@ class ExamSimulationController(
         val result = examSimulationService.submitAnswer(userId, id, request)
         val examContinues = result["examContinues"] as? Boolean ?: false
         val response = if (examContinues) {
-            val question = examSimulationService.getNextQuestionForSession(userId, id)
+            val question = try {
+                examSimulationService.getNextQuestionForSession(userId, id)
+            } catch (e: ExternalServiceException) {
+                // The answer is saved, so this must not look like a failed submission.
+                logger.warn("No next question for exam {}: {}", id, e.message)
+                null
+            }
             // Replaces the value from grading, which predates the wait for the question.
             result + mapOf(
                 "nextQuestion" to question,

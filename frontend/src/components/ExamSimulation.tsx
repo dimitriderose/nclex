@@ -14,6 +14,9 @@ import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
 
+const MIN_QUESTIONS = 85
+const MAX_QUESTIONS = 150
+
 function ncjmmLabel(step: string): string {
   return NCJMM_STEPS.find((s) => s.key === step)?.label || step
 }
@@ -68,6 +71,9 @@ export function ExamSimulation() {
   const timeUpHandledRef = useRef(false)
   const newExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreFocusRef = useRef(false)
+  const [confirmingEnd, setConfirmingEnd] = useState(false)
+  const endExamButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreEndFocusRef = useRef(false)
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)
@@ -124,6 +130,13 @@ export function ExamSimulation() {
     }
   }, [confirmingNew])
 
+  useEffect(() => {
+    if (!confirmingEnd && restoreEndFocusRef.current) {
+      restoreEndFocusRef.current = false
+      endExamButtonRef.current?.focus()
+    }
+  }, [confirmingEnd])
+
   const showResults = useCallback((data: ExamResults) => {
     // The exam is over, so anything still in flight for it no longer matters.
     attemptRef.current += 1
@@ -149,6 +162,8 @@ export function ExamSimulation() {
     elapsedSeconds: number
   }) => {
     timeUpHandledRef.current = false
+    restoreEndFocusRef.current = false
+    setConfirmingEnd(false)
     setSessionId(exam.sessionId)
     setCurrentQuestion(exam.question)
     setQuestionsAnswered(exam.questionsAnswered)
@@ -293,16 +308,16 @@ export function ExamSimulation() {
         timeSpent
       )
       if (request.isStale()) return
-      if (data.examContinues && data.nextQuestion) {
-        setCurrentQuestion(data.nextQuestion)
-        setQuestionsAnswered(data.questionsAnswered)
-        setCurrentDifficulty(data.currentDifficulty)
-        setElapsedSeconds(data.elapsedSeconds)
-        setSelectedAnswer(null)
-        setQuestionStartTime(Date.now())
-      } else {
+      if (data.examContinues === false) {
         showResults(data as unknown as ExamResults)
+        return
       }
+      setCurrentQuestion(data.nextQuestion ?? null)
+      setQuestionsAnswered(data.questionsAnswered)
+      setCurrentDifficulty(data.currentDifficulty)
+      setElapsedSeconds(data.elapsedSeconds)
+      setSelectedAnswer(null)
+      setQuestionStartTime(Date.now())
     } catch (err: unknown) {
       if (request.isStale()) return
       if (!isConflict(err)) {
@@ -451,7 +466,7 @@ export function ExamSimulation() {
           <div className="exam-info">
             <div className="info-item">
               <span className="info-label">Questions</span>
-              <span className="info-value">75–145 (CAT)</span>
+              <span className="info-value">{MIN_QUESTIONS}–{MAX_QUESTIONS} (CAT)</span>
             </div>
             <div className="info-item">
               <span className="info-label">Time Limit</span>
@@ -464,7 +479,7 @@ export function ExamSimulation() {
           </div>
           <p className="exam-description">
             This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level.
-            The exam ends when the algorithm can predict pass/fail with 95% confidence, or at 145 questions.
+            The exam ends when the algorithm can predict pass/fail with 95% confidence, or at {MAX_QUESTIONS} questions.
           </p>
           {notice && <p className="exam-notice" role="alert">{notice}</p>}
           {error && <p className="exam-error" role="alert">{error}</p>}
@@ -476,9 +491,9 @@ export function ExamSimulation() {
 
   // ── Exam Screen ───────────────────────────────────────────────
 
-  if (phase === 'exam' && currentQuestion) {
+  if (phase === 'exam') {
     const remaining = getRemainingTime()
-    const progress = questionsAnswered / 145 * 100
+    const progress = questionsAnswered / MAX_QUESTIONS * 100
     const isLowTime = remaining < 30 * 60 // less than 30 min
 
     return (
@@ -492,57 +507,109 @@ export function ExamSimulation() {
             <span className="timer-label">remaining</span>
           </div>
           <div className="exam-question-count">
-            Question {questionsAnswered + 1} of 75–145
+            Question {questionsAnswered + 1} of {MIN_QUESTIONS}–{MAX_QUESTIONS}
           </div>
-          <div className="exam-difficulty-badge">
-            {currentQuestion.difficultyLabel}
-          </div>
+          {currentQuestion && (
+            <div className="exam-difficulty-badge">
+              {currentQuestion.difficultyLabel}
+            </div>
+          )}
         </div>
 
         {/* Progress Bar */}
         <div className="exam-progress">
           <div className="exam-progress-bar" style={{ width: `${Math.min(100, progress)}%` }} />
           <div className="progress-markers">
-            <span className="marker" style={{ left: `${75 / 145 * 100}%` }}>75</span>
-            <span className="marker" style={{ left: '100%' }}>145</span>
+            <span className="marker" style={{ left: `${MIN_QUESTIONS / MAX_QUESTIONS * 100}%` }}>
+              {MIN_QUESTIONS}
+            </span>
+            <span className="marker" style={{ left: '100%' }}>{MAX_QUESTIONS}</span>
           </div>
         </div>
 
         {notice && <p className="exam-notice" role="status">{notice}</p>}
 
         {/* Question */}
-        <div className="exam-question-card">
-          <div className="question-topic">{currentQuestion.topic}</div>
-          <p className="question-stem">{currentQuestion.stem}</p>
-          <div className="question-options">
-            {currentQuestion.options.map((option) => (
-              <button
-                key={option.id}
-                className={`option-btn ${selectedAnswer === option.id ? 'selected' : ''}`}
-                onClick={() => setSelectedAnswer(option.id)}
-              >
-                <span className="option-letter">{option.id}</span>
-                <span className="option-text">{option.text}</span>
-              </button>
-            ))}
+        {currentQuestion ? (
+          <div className="exam-question-card">
+            <div className="question-topic">{currentQuestion.topic}</div>
+            <p className="question-stem">{currentQuestion.stem}</p>
+            <div className="question-options">
+              {currentQuestion.options.map((option) => (
+                <button
+                  key={option.id}
+                  className={`option-btn ${selectedAnswer === option.id ? 'selected' : ''}`}
+                  onClick={() => setSelectedAnswer(option.id)}
+                >
+                  <span className="option-letter">{option.id}</span>
+                  <span className="option-text">{option.text}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="exam-question-card exam-unloaded">
+            <p className="exam-notice" role="status">
+              Your answer was saved, but the next question couldn't be loaded.
+            </p>
+            <button
+              className="btn-primary"
+              onClick={() => sessionId && handleResume(sessionId)}
+              disabled={loading || confirmingEnd}
+            >
+              Try again
+            </button>
+          </div>
+        )}
 
         {error && <p className="exam-error" role="alert">{error}</p>}
 
         {/* Actions */}
-        <div className="exam-footer">
-          <button
-            className="btn-primary"
-            onClick={handleAnswer}
-            disabled={!selectedAnswer || loading}
-          >
-            {loading ? 'Submitting...' : 'Next'}
-          </button>
-          <button className="btn-danger" onClick={handleFinish} disabled={loading}>
-            End Exam
-          </button>
-        </div>
+        {confirmingEnd ? (
+          <div className="exam-confirm exam-end-confirm" role="group" aria-labelledby="exam-end-text">
+            <p id="exam-end-text">
+              If you end the exam now, it can't be resumed.
+              {questionsAnswered < MIN_QUESTIONS &&
+                ` You've answered fewer than ${MIN_QUESTIONS} questions, so there will be no pass prediction.`}
+            </p>
+            <div className="exam-actions">
+              <button
+                className="btn-secondary"
+                autoFocus
+                onClick={() => {
+                  restoreEndFocusRef.current = true
+                  setConfirmingEnd(false)
+                }}
+                disabled={loading}
+              >
+                Keep Going
+              </button>
+              <button className="btn-danger" onClick={handleFinish} disabled={loading}>
+                {loading ? 'Ending...' : 'End Exam'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="exam-footer">
+            {currentQuestion && (
+              <button
+                className="btn-primary"
+                onClick={handleAnswer}
+                disabled={!selectedAnswer || loading}
+              >
+                {loading ? 'Submitting...' : 'Next'}
+              </button>
+            )}
+            <button
+              className="btn-danger"
+              ref={endExamButtonRef}
+              onClick={() => setConfirmingEnd(true)}
+              disabled={loading}
+            >
+              End Exam
+            </button>
+          </div>
+        )}
       </div>
     )
   }
@@ -551,15 +618,27 @@ export function ExamSimulation() {
 
   if (phase === 'results' && results) {
     const passed = results.passPrediction
+    const answered = results.totalQuestions
     return (
       <div className="exam-container">
         <div className="exam-results-card">
-          <div className={`result-banner ${passed ? 'pass' : 'fail'}`}>
-            <h2>{passed ? 'PASS' : 'BELOW PASSING'}</h2>
-            <span className="confidence">
-              {Math.round((results.confidenceLevel || 0) * 100)}% confidence
-            </span>
-          </div>
+          {passed === null ? (
+            <div className="result-banner none">
+              <h2>No prediction</h2>
+              <p>
+                You answered {answered} {answered === 1 ? 'question' : 'questions'}. A prediction needs
+                at least {MIN_QUESTIONS}. On the real exam, stopping or running out of time before{' '}
+                {MIN_QUESTIONS} counts as a fail.
+              </p>
+            </div>
+          ) : (
+            <div className={`result-banner ${passed ? 'pass' : 'fail'}`}>
+              <h2>{passed ? 'PASS' : 'BELOW PASSING'}</h2>
+              <span className="confidence">
+                {Math.round((results.confidenceLevel || 0) * 100)}% confidence
+              </span>
+            </div>
+          )}
 
           <div className="results-grid">
             <div className="result-stat">
@@ -691,11 +770,14 @@ export function ExamSimulation() {
               {history.map((item) => (
                 <div key={item.sessionId} className="history-item">
                   <div className="history-result">
-                    {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') && (
-                      <span className={`badge ${item.passPrediction ? 'pass' : 'fail'}`}>
-                        {item.passPrediction ? 'PASS' : 'FAIL'}
-                      </span>
-                    )}
+                    {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') &&
+                      (item.passPrediction === null ? (
+                        <span className="badge none">No prediction</span>
+                      ) : (
+                        <span className={`badge ${item.passPrediction ? 'pass' : 'fail'}`}>
+                          {item.passPrediction ? 'PASS' : 'FAIL'}
+                        </span>
+                      ))}
                     <span className="history-status">{STATUS_LABELS[item.status] ?? item.status}</span>
                   </div>
                   <div className="history-details">

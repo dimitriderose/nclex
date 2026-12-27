@@ -28,6 +28,9 @@ const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
 const QUEUE_TARGET = 5
 const QUEUE_REPLENISH_THRESHOLD = 2
 
+const MAX_EXCLUDE_IDS = 500
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 interface PracticePageProps {
   /** Set when practice was started from the study plan. */
   planned?: { topic: string; count: number }
@@ -55,8 +58,24 @@ export function PracticePage({ planned }: PracticePageProps) {
   // Guards against a stale async batch (from a topic/type the user has since changed away
   // from) landing in the queue after the fact.
   const queueKeyRef = useRef('')
+  // Ids shown this session, oldest first.
+  const shownRef = useRef(new Set<string>())
 
   const queueKey = `${selectedTopic}::${selectedType}`
+
+  const excludeIds = useCallback(() => {
+    // Offline questions can have other ids, and one of those would fail the whole request.
+    const ids = [...shownRef.current, ...queueRef.current.map((q) => q.id)].filter((id) => UUID.test(id))
+    return ids.length > 0 ? ids.slice(-MAX_EXCLUDE_IDS) : undefined
+  }, [])
+
+  const show = useCallback((next: GeneratedQuestion) => {
+    // Re-added so that the question just shown is always last.
+    shownRef.current.delete(next.id)
+    shownRef.current.add(next.id)
+    queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
+    setQuestion(next)
+  }, [])
 
   const fillQueue = useCallback(async (topic: string, questionType: QuestionType, count: number) => {
     if (count <= 0) return
@@ -66,6 +85,7 @@ export function PracticePage({ planned }: PracticePageProps) {
         questionTypes: [questionType],
         count,
         difficulty: 'medium',
+        excludeIds: excludeIds(),
       })
       // Stale response — the user switched topic/type while this was in flight.
       if (queueKeyRef.current !== `${topic}::${questionType}`) return
@@ -73,14 +93,21 @@ export function PracticePage({ planned }: PracticePageProps) {
       // are swallowed server-side) — append whatever came back rather than assuming the
       // queue is always fully topped up; the "always have N" guarantee degrades gracefully
       // to "have whatever the bank could produce" instead of silently breaking.
-      if (batch.length > 0) {
-        queueRef.current = [...queueRef.current, ...batch]
+      // Checked on arrival: a question may have been shown while this was in flight.
+      const taken = new Set([...shownRef.current, ...queueRef.current.map((q) => q.id)])
+      const fresh = batch.filter((q) => {
+        if (taken.has(q.id)) return false
+        taken.add(q.id)
+        return true
+      })
+      if (fresh.length > 0) {
+        queueRef.current = [...queueRef.current, ...fresh]
       }
     } catch {
       // Swallow — the single-question generate()/offline-bank fallback in
       // generateQuestion() remains the error path when the queue runs dry.
     }
-  }, [])
+  }, [excludeIds])
 
   const replenishIfLow = useCallback((topic: string, questionType: QuestionType) => {
     if (replenishingRef.current) return
@@ -101,7 +128,7 @@ export function PracticePage({ planned }: PracticePageProps) {
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
     if (queued) {
-      setQuestion(queued)
+      show(queued)
       replenishIfLow(selectedTopic, selectedType)
       return
     }
@@ -114,20 +141,21 @@ export function PracticePage({ planned }: PracticePageProps) {
         topic: selectedTopic,
         questionType: selectedType,
         difficulty: 'medium',
+        excludeIds: excludeIds(),
       })
-      setQuestion(q)
+      show(q)
     } catch {
       // Try offline bank
-      const offlineQ = offlineBank.getRandomQuestion(selectedTopic)
+      const offlineQ = offlineBank.getRandomQuestion(selectedTopic, [...shownRef.current])
       if (offlineQ) {
-        setQuestion(offlineQ)
+        show(offlineQ)
       } else {
         setError('Could not generate a question. Check your connection or try a different topic.')
       }
     } finally {
       setLoading(false)
     }
-  }, [selectedTopic, selectedType, replenishIfLow])
+  }, [selectedTopic, selectedType, replenishIfLow, excludeIds, show])
 
   // On topic/type selection, (re)fill the queue from scratch for the new combination —
   // discard whatever was queued for the previous selection (it no longer matches) and

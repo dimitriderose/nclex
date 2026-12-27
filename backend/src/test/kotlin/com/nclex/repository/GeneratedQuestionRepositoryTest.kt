@@ -144,7 +144,7 @@ class GeneratedQuestionRepositoryTest {
         attempt(userB, attemptedByUserB.id)
         entityManager.entityManager.flush()
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10)
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
 
         val ids = result.map { it.id }
         assertThat(ids).contains(attemptedByUserB.id, untouched.id)
@@ -157,7 +157,7 @@ class GeneratedQuestionRepositoryTest {
         val low = question(usageCount = 0)
         val mid = question(usageCount = 2)
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10)
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
 
         val ids = result.map { it.id }
         assertThat(ids).containsExactly(low.id, mid.id, high.id)
@@ -170,7 +170,7 @@ class GeneratedQuestionRepositoryTest {
         question(topic = "Pharmacology", questionType = "sata", difficulty = "medium")
         question(topic = "Pharmacology", questionType = "mc", difficulty = "hard")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10)
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(matching.id)
     }
@@ -179,7 +179,7 @@ class GeneratedQuestionRepositoryTest {
     fun `a saved hard question is found again by a hard lookup`() {
         val hard = question(difficulty = "hard")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "hard", userA, 10)
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "hard", userA, 10, emptyArray())
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(hard.id)
     }
@@ -252,12 +252,46 @@ class GeneratedQuestionRepositoryTest {
     }
 
     @Test
+    fun `excluded ids are not returned`() {
+        val first = question()
+        val second = question()
+        val third = question()
+
+        fun find(vararg excluded: UUID) = generatedQuestionRepository
+            .findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, arrayOf(*excluded))
+            .map { it.id }
+
+        assertThat(find()).containsExactlyInAnyOrder(first.id, second.id, third.id)
+        assertThat(find(second.id)).containsExactlyInAnyOrder(first.id, third.id)
+        assertThat(find(first.id, second.id, third.id)).isEmpty()
+    }
+
+    @Test
+    fun `the fallback takes the preferred topic first, then the least used`() {
+        val preferred = question(topic = "A", difficulty = "hard", usageCount = 9)
+        val rare = question(topic = "B", difficulty = "easy", usageCount = 1)
+        val common = question(topic = "B", usageCount = 5)
+        question(topic = "Elsewhere")
+        question(topic = "A", questionType = "sata")
+        question(topic = "A", answerCheck = "unchecked")
+        question(topic = "A", answerCheck = "failed")
+
+        fun next() = generatedQuestionRepository.findFallbackForUser(listOf("A", "B"), "A", userA)?.id
+
+        for (expected in listOf(preferred, rare, common)) {
+            assertThat(next()).isEqualTo(expected.id)
+            attempt(userA, expected.id)
+        }
+        assertThat(next()).isNull()
+    }
+
+    @Test
     fun `only rows that passed the answer check are served`() {
         val passed = question(answerCheck = "passed")
         question(answerCheck = "unchecked")
         question(answerCheck = "failed")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10)
+        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(passed.id)
     }

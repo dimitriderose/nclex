@@ -7,14 +7,16 @@ import { syncQueue } from '../../services/sync-queue'
 import { clearUserStudyData, setStudyDataUser } from '../../services/user-study-data'
 
 vi.mock('../../components/NGNCaseStudy', () => ({
-  NGNCaseStudyComponent: ({ caseStudy, onAnswer }: {
+  NGNCaseStudyComponent: ({ caseStudy, onAnswer, onStartAnother }: {
     caseStudy: { title: string }
     onAnswer: (result: CaseQuestionResult) => void
+    onStartAnother?: () => void
   }) => {
     const result = { questionId: 'q1', scored: true, score: 1, maxScore: 2, ncjmmStep: 'take_action' }
     return (
       <div>
         CaseStudy: {caseStudy.title}
+        <button onClick={onStartAnother}>Another</button>
         <button onClick={() => onAnswer(result)}>Answer</button>
         <button onClick={() => onAnswer({ ...result, scored: false, score: 0, maxScore: 0 })}>Skip</button>
       </div>
@@ -69,6 +71,29 @@ describe('NGNCasePage', () => {
     await waitFor(() => {
       expect(screen.getByText(/could not generate case study/i)).toBeInTheDocument()
     })
+  })
+
+  it('returns to the picker with the next topic for another case, wrapping at the end', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ title: 'A Case' }) })
+    render(<NGNCasePage />)
+    expect(screen.getByRole('combobox')).not.toHaveFocus()
+
+    async function playCase() {
+      fireEvent.click(screen.getByText('Start Case Study'))
+      fireEvent.click(await screen.findByText('Another'))
+    }
+
+    await playCase()
+    expect(screen.queryByText('CaseStudy: A Case')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveValue('Diabetic Ketoacidosis')
+    expect(screen.getByRole('combobox')).toHaveFocus()
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Pediatric Assessment' } })
+    await playCase()
+    expect(screen.getByRole('combobox')).toHaveValue('Heart Failure')
+    scrollTo.mockRestore()
   })
 
   describe('saving answers', () => {

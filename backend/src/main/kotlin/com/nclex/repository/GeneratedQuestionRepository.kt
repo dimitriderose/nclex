@@ -19,6 +19,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
      * least-used first (with random tiebreak) so the pool rotates fairly. Correlated NOT EXISTS
      * scales far better than NOT IN/LEFT JOIN for this anti-join shape.
      * Only rows that passed the answer check are served.
+     * [excludeIds] is an array because an empty one works with ALL, unlike an empty IN list.
      */
     @Query(
         value = """
@@ -29,6 +30,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
               )
+              AND gq.id <> ALL(:excludeIds)
             ORDER BY gq.usage_count ASC, random()
             LIMIT :limit
         """,
@@ -39,8 +41,29 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("questionType") questionType: String,
         @Param("difficulty") difficulty: String,
         @Param("userId") userId: UUID,
-        @Param("limit") limit: Int
+        @Param("limit") limit: Int,
+        @Param("excludeIds") excludeIds: Array<UUID>
     ): List<GeneratedQuestion>
+
+    /** A checked "mc" row from [topics] the user hasn't attempted: [preferredTopic] first, then least used. */
+    @Query(
+        value = """
+            SELECT gq.* FROM generated_questions gq
+            WHERE gq.topic IN (:topics) AND gq.question_type = 'mc' AND gq.answer_check = 'passed'
+              AND NOT EXISTS (
+                  SELECT 1 FROM question_attempts qa
+                  WHERE qa.user_id = :userId AND qa.question_id = gq.id
+              )
+            ORDER BY (gq.topic = :preferredTopic) DESC, gq.usage_count ASC, random()
+            LIMIT 1
+        """,
+        nativeQuery = true
+    )
+    fun findFallbackForUser(
+        @Param("topics") topics: Collection<String>,
+        @Param("preferredTopic") preferredTopic: String,
+        @Param("userId") userId: UUID
+    ): GeneratedQuestion?
 
     /**
      * Native upsert-by-content-hash. Returns the new row's id, or null if a row with this

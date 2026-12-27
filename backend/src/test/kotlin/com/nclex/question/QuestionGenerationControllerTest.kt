@@ -28,10 +28,10 @@ class QuestionGenerationControllerTest {
             questionBankService,
             generatedQuestionRepository,
             questionAttemptRepository,
-            flaggedQuestionRepository
+            WrongAnswerFlagger(flaggedQuestionRepository)
         )
         every {
-            questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+            questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
         } returns emptyList()
     }
 
@@ -83,7 +83,7 @@ class QuestionGenerationControllerTest {
 
         private fun bankReturns(vararg questions: GeneratedQuestionResponse) {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns questions.toList()
         }
 
@@ -108,7 +108,7 @@ class QuestionGenerationControllerTest {
                 httpRequest
             )
 
-            verify { questionBankService.getQuestions("Cardio", "sata", "hard", userId, 1, any()) }
+            verify { questionBankService.getQuestions("Cardio", "sata", "hard", userId, 1, any(), any()) }
         }
 
         @Test
@@ -118,7 +118,7 @@ class QuestionGenerationControllerTest {
 
             controller.generateQuestion(GenerateRequest(topic = "Pharm", difficulty = null), httpRequest)
 
-            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any()) }
+            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any(), any()) }
         }
 
         @Test
@@ -155,10 +155,10 @@ class QuestionGenerationControllerTest {
             // (was: stubbing service.generateBatch, which the controller never invokes now).
             mockAuth()
             every {
-                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any())
+                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any(), any())
             } returns listOf(createQuestionResponse(topic = "Pharm"))
             every {
-                questionBankService.getQuestions("Cardio", "mc", "medium", userId, 1, any())
+                questionBankService.getQuestions("Cardio", "mc", "medium", userId, 1, any(), any())
             } returns listOf(createQuestionResponse(topic = "Cardio"))
 
             val body = BatchGenerateRequest(topics = listOf("Pharm", "Cardio"), count = 2)
@@ -172,20 +172,20 @@ class QuestionGenerationControllerTest {
         fun `null difficulty defaults to medium`() {
             mockAuth()
             every {
-                questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any(), any())
             } returns emptyList()
 
             val body = BatchGenerateRequest(topics = listOf("t"), difficulty = null)
             controller.generateBatch(body, httpRequest)
 
-            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any()) }
+            verify { questionBankService.getQuestions(any(), any(), eq("medium"), any(), any(), any(), any()) }
         }
 
         @Test
         fun `all groups share one deadline 110 seconds out`() {
             mockAuth()
             val deadlines = mutableListOf<java.time.Instant?>()
-            every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) } answers {
+            every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) } answers {
                 deadlines.add(arg(5))
                 emptyList()
             }
@@ -197,6 +197,53 @@ class QuestionGenerationControllerTest {
             assertThat(deadlines).hasSize(2)
             assertThat(deadlines.toSet()).hasSize(1)
             assertThat(deadlines.first()).isBetween(before.plusSeconds(110), after.plusSeconds(110))
+        }
+    }
+
+    // ── excludeIds ─────────────────────────────────────────────────
+
+    @Nested
+    inner class ExcludedQuestions {
+
+        private val excluded = UUID.randomUUID()
+
+        private fun recordExclusions(vararg served: GeneratedQuestionResponse): List<List<UUID>> {
+            val calls = mutableListOf<List<UUID>>()
+            var next = 0
+            every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) } answers {
+                calls.add(arg(6))
+                listOfNotNull(served.getOrNull(next++))
+            }
+            return calls
+        }
+
+        @Test
+        fun `a single request passes them on, without nulls`() {
+            mockAuth()
+            val calls = recordExclusions(createQuestionResponse())
+
+            controller.generateQuestion(GenerateRequest(topic = "t", excludeIds = listOf(excluded, null)), httpRequest)
+
+            assertThat(calls).containsExactly(listOf(excluded))
+        }
+
+        @Test
+        fun `later batch groups also exclude what earlier groups chose`() {
+            mockAuth()
+            val first = createQuestionResponse()
+            val second = createQuestionResponse()
+            val calls = recordExclusions(first, second, createQuestionResponse())
+
+            controller.generateBatch(
+                BatchGenerateRequest(topics = listOf("a", "b"), count = 3, excludeIds = listOf(excluded)),
+                httpRequest
+            )
+
+            assertThat(calls).containsExactly(
+                listOf(excluded),
+                listOf(excluded, UUID.fromString(first.id)),
+                listOf(excluded, UUID.fromString(first.id), UUID.fromString(second.id))
+            )
         }
     }
 
@@ -244,7 +291,7 @@ class QuestionGenerationControllerTest {
             val uuidString = userId.toString()
             every { httpRequest.getAttribute("userId") } returns uuidString
             every {
-                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any())
+                questionBankService.getQuestions("Pharm", "mc", "medium", userId, 1, any(), any())
             } returns listOf(createQuestionResponse())
 
             val body = GenerateRequest(topic = "Pharm")
@@ -255,7 +302,7 @@ class QuestionGenerationControllerTest {
 
     // ── recordAttempt ──────────────────────────────────────────────
     // Phase 4: POST /{id}/attempt records a per-user attempt against a bank question and
-    // (per QuestionGenerationController.autoFlagWrongAnswer) auto-creates a WRONG-category
+    // (per WrongAnswerFlagger) auto-creates a WRONG-category
     // flag — idempotently per (user, question) — when the answer is incorrect.
 
     @Nested

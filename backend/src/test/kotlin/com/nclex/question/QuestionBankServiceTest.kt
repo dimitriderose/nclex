@@ -2,7 +2,9 @@ package com.nclex.question
 
 import com.nclex.exception.ExternalServiceException
 import com.nclex.model.GeneratedQuestion
+import com.nclex.model.QuestionAttempt
 import com.nclex.repository.GeneratedQuestionRepository
+import com.nclex.repository.QuestionAttemptRepository
 import io.mockk.every
 import io.mockk.MockKMatcherScope
 import io.mockk.mockk
@@ -23,6 +25,8 @@ class QuestionBankServiceTest {
     private val questionGenerationService: QuestionGenerationService = mockk()
     private val persistence: QuestionBankPersistence = mockk()
 
+    private val questionAttemptRepository: QuestionAttemptRepository = mockk()
+
     private lateinit var service: QuestionBankService
 
     private val userId: UUID = UUID.randomUUID()
@@ -32,9 +36,11 @@ class QuestionBankServiceTest {
         service = QuestionBankService(
             generatedQuestionRepository = generatedQuestionRepository,
             questionGenerationService = questionGenerationService,
-            persistence = persistence
+            persistence = persistence,
+            questionAttemptRepository = questionAttemptRepository
         )
         every { generatedQuestionRepository.findSubtopics(any(), any()) } returns emptyList()
+        every { questionAttemptRepository.findByUserIdAndQuestionId(any(), any()) } returns emptyList()
     }
 
     // ── helpers ─────────────────────────────────────────────────────
@@ -98,7 +104,7 @@ class QuestionBankServiceTest {
 
     private fun stubNoBankRows() {
         every {
-            generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any())
+            generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any())
         } returns emptyList()
     }
 
@@ -111,7 +117,7 @@ class QuestionBankServiceTest {
         fun `fully satisfied request never invokes generation`() {
             val rows = listOf(bankRow(), bankRow(), bankRow())
             every {
-                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, any())
+                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, any(), any())
             } returns rows
             every { persistence.bumpUsage(any()) } returns Unit
 
@@ -131,7 +137,7 @@ class QuestionBankServiceTest {
         fun `bank lookup limit is rounded up from the bank fraction of the requested count`() {
             val limitSlot = slot<Int>()
             every {
-                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), capture(limitSlot))
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), capture(limitSlot), any())
             } returns emptyList()
             every {
                 questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
@@ -147,7 +153,7 @@ class QuestionBankServiceTest {
         fun `large request caps bank-sourced rows at the bank fraction limit`() {
             val cappedRows = (1..14).map { bankRow(usageCount = it) }
             every {
-                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, 14)
+                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, 14, any())
             } returns cappedRows
             every { persistence.bumpUsage(any()) } returns Unit
             every {
@@ -157,7 +163,7 @@ class QuestionBankServiceTest {
 
             service.getQuestions("Pharmacology", "mc", "medium", userId, 20)
 
-            verify { generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, 14) }
+            verify { generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, 14, any()) }
         }
     }
 
@@ -170,7 +176,7 @@ class QuestionBankServiceTest {
         fun `generates and persists exactly the gap between bank rows and requested count`() {
             val bankRows = listOf(bankRow(), bankRow())
             every {
-                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, any())
+                generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userId, any(), any())
             } returns bankRows
             every { persistence.bumpUsage(any()) } returns Unit
 
@@ -268,7 +274,7 @@ class QuestionBankServiceTest {
 
         @Test
         fun `a bank question is served with its sub-topic`() {
-            every { generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any()) } returns
+            every { generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any()) } returns
                 listOf(bankRow().copy(subtopic = "Insulin"))
             every { persistence.bumpUsage(any()) } returns Unit
 
@@ -428,17 +434,116 @@ class QuestionBankServiceTest {
 
             val response = generatedResponse()
             val method: Method = QuestionBankService::class.java.getDeclaredMethod(
-                "persistGenerated", GeneratedQuestionResponse::class.java
+                "persistGenerated", GeneratedQuestionResponse::class.java, UUID::class.java, Set::class.java
             )
             method.isAccessible = true
 
             assertThatThrownBy {
                 try {
-                    method.invoke(service, response)
+                    method.invoke(service, response, userId, emptySet<UUID>())
                 } catch (e: java.lang.reflect.InvocationTargetException) {
                     throw e.targetException
                 }
             }.isInstanceOf(IllegalStateException::class.java)
+        }
+    }
+
+    // ── Questions that must not be served again ─────────────────────
+
+    @Nested
+    inner class ExcludedQuestions {
+
+        /** Every generated question collides with [existing]. */
+        private fun collideWith(existing: GeneratedQuestion) {
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
+            } answers { generatedResponse() }
+            every {
+                persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } returns null
+            every { generatedQuestionRepository.findByContentHash(any()) } returns existing
+        }
+
+        private val existing = bankRow().copy(answerCheck = GeneratedQuestion.ANSWER_CHECK_PASSED)
+
+        private fun ask(count: Int = 1, excludeIds: List<UUID> = emptyList()) =
+            service.getQuestions("Pharmacology", "mc", "medium", userId, count, excludeIds = excludeIds)
+
+        @Test
+        fun `the bank lookup is given the excluded ids`() {
+            val excluded = UUID.randomUUID()
+            val given = slot<Array<UUID>>()
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), capture(given))
+            } returns emptyList()
+            collideWith(existing)
+
+            ask(excludeIds = listOf(excluded))
+
+            assertThat(given.captured).containsExactly(excluded)
+        }
+
+        @Test
+        fun `a collision with an unseen row serves that row`() {
+            stubNoBankRows()
+            collideWith(existing)
+
+            assertThat(ask().map { it.id }).containsExactly(existing.id.toString())
+        }
+
+        @Test
+        fun `a collision with an excluded row is skipped`() {
+            stubNoBankRows()
+            collideWith(existing)
+
+            assertThat(ask(excludeIds = listOf(existing.id))).isEmpty()
+        }
+
+        @Test
+        fun `a collision with an attempted row is skipped`() {
+            stubNoBankRows()
+            collideWith(existing)
+            every { questionAttemptRepository.findByUserIdAndQuestionId(userId, existing.id) } returns
+                listOf(QuestionAttempt(userId = userId, questionId = existing.id, correct = true))
+
+            assertThat(ask()).isEmpty()
+        }
+
+        @Test
+        fun `one call never returns a row twice`() {
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any())
+            } returns listOf(existing)
+            every { persistence.bumpUsage(any()) } returns Unit
+            collideWith(existing)
+
+            assertThat(ask(count = 3).map { it.id }).containsExactly(existing.id.toString())
+
+            stubNoBankRows()
+            assertThat(ask(count = 3).map { it.id }).containsExactly(existing.id.toString())
+        }
+    }
+
+    @Nested
+    inner class Fallback {
+
+        @Test
+        fun `serves the row found, counting its use, without generating`() {
+            val row = bankRow()
+            every { generatedQuestionRepository.findFallbackForUser(listOf("a", "b"), "b", userId) } returns row
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            assertThat(service.findFallbackQuestion(listOf("a", "b"), "b", userId)?.id).isEqualTo(row.id.toString())
+
+            verify { persistence.bumpUsage(listOf(row.id)) }
+            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `is null when there is no row`() {
+            every { generatedQuestionRepository.findFallbackForUser(any(), any(), any()) } returns null
+
+            assertThat(service.findFallbackQuestion(listOf("a"), "a", userId)).isNull()
         }
     }
 
@@ -452,7 +557,7 @@ class QuestionBankServiceTest {
             val rows = listOf(bankRow(), bankRow(), bankRow())
             val idsSlot = slot<List<UUID>>()
             every {
-                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any())
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any())
             } returns rows
             every { persistence.bumpUsage(capture(idsSlot)) } returns Unit
 
@@ -716,7 +821,7 @@ class QuestionBankServiceTest {
         fun `a passed deadline still serves bank rows but generates nothing`() {
             val row = bankRow()
             every {
-                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any())
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any())
             } returns listOf(row)
             every { persistence.bumpUsage(any()) } returns Unit
 

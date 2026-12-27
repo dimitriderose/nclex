@@ -196,7 +196,7 @@ class ExamResumeTest {
         assertThat(ended.status).isEqualTo(ExamStatus.TIMED_OUT)
         assertThat(ended.elapsedSeconds).isEqualTo(ended.timeLimitMinutes * 60L)
         assertThat(ended.completedAt).isEqualTo(startedAt.plusSeconds(ended.timeLimitMinutes * 60L))
-        assertThat(ended.passPrediction).isTrue()
+        assertThat(ended.passPrediction).isNull()
         assertThat(stored(started.id).status).isEqualTo(ExamStatus.IN_PROGRESS)
     }
 

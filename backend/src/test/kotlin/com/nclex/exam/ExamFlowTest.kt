@@ -1,0 +1,213 @@
+package com.nclex.exam
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.exception.ExternalServiceException
+import com.nclex.model.ExamSession
+import com.nclex.model.ExamStatus
+import com.nclex.model.GeneratedQuestion
+import com.nclex.question.QuestionGenerationService
+import com.nclex.repository.ExamSessionRepository
+import com.nclex.repository.GeneratedQuestionRepository
+import io.mockk.every
+import io.mockk.mockk
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import java.util.UUID
+
+/** The exam over HTTP, with a bank that runs short and generation that always fails. */
+@SpringBootTest(properties = ["nclex.account-deletion.cron=-", "nclex.snapshot.cron=-", "nclex.answer-check.batch-size=0"])
+@AutoConfigureMockMvc
+@Testcontainers
+class ExamFlowTest {
+
+    companion object {
+        @Container
+        @JvmStatic
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun registerProperties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+        }
+    }
+
+    @TestConfiguration
+    class FailingGeneration {
+        @Bean
+        @Primary
+        fun failingGenerationService(): QuestionGenerationService = mockk {
+            every {
+                generateQuestion(any(), any(), any(), any(), any(), any(), any())
+            } throws ExternalServiceException("down")
+        }
+    }
+
+    @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var sessions: ExamSessionRepository
+    @Autowired private lateinit var questions: GeneratedQuestionRepository
+    @Autowired private lateinit var mockMvc: MockMvc
+
+    private val userId = UUID.randomUUID()
+
+    @BeforeEach
+    fun setUp() {
+        jdbc.update("DELETE FROM question_attempts")
+        jdbc.update("DELETE FROM generated_questions")
+        jdbc.update("INSERT INTO users (id, email, password_hash) VALUES (?, ?, 'hash')", userId, "$userId@example.com")
+    }
+
+    /** One question, whose right answer is "a". */
+    private fun bankQuestion(difficulty: String = "medium"): GeneratedQuestion = questions.save(
+        GeneratedQuestion(
+            topic = "Management of Care",
+            questionType = "mc",
+            difficulty = difficulty,
+            stem = "Stem ${UUID.randomUUID()}",
+            options = listOf(mapOf("id" to "a", "text" to "A"), mapOf("id" to "b", "text" to "B")),
+            correctAnswer = mapOf("correctOptionIds" to listOf("a")),
+            rationale = "Because",
+            contentHash = UUID.randomUUID().toString(),
+            answerCheck = GeneratedQuestion.ANSWER_CHECK_PASSED
+        )
+    )
+
+    private val login get() = authentication(UsernamePasswordAuthenticationToken(userId, null, emptyList()))
+
+    private fun post(path: String, json: String? = null) = mockMvc.post(path) {
+        with(login)
+        with(csrf())
+        requestAttr("userId", userId)
+        if (json != null) {
+            contentType = MediaType.APPLICATION_JSON
+            content = json
+        }
+    }
+
+    private fun get(path: String) = mockMvc.get(path) { with(login) }
+
+    private fun ResultActionsDsl.body(status: Int = 200): JsonNode {
+        val response = andReturn().response
+        assertThat(response.status).describedAs(response.contentAsString).isEqualTo(status)
+        return ObjectMapper().readTree(response.contentAsString)
+    }
+
+    private fun answer(sessionId: String, questionId: String, option: String) =
+        post("/api/exam/$sessionId/answer", """{"questionId":"$questionId","selectedAnswer":"$option"}""")
+
+    private fun start(): Pair<String, String> {
+        val body = post("/api/exam/start").body()
+        return body["sessionId"].asText() to body["currentQuestion"]["questionId"].asText()
+    }
+
+    private fun count(table: String): Int =
+        jdbc.queryForObject("SELECT COUNT(*) FROM $table WHERE user_id = ?", Int::class.java, userId)!!
+
+    private fun JsonNode.assertNoPrediction() {
+        for (field in listOf("passPrediction", "confidenceLevel")) {
+            assertThat(has(field)).describedAs(field).isTrue()
+            assertThat(get(field).isNull).describedAs(field).isTrue()
+        }
+    }
+
+    @Test
+    fun `a question of another difficulty is served, and a saved answer survives there being no next one`() {
+        val only = bankQuestion(difficulty = "easy")
+        val (sessionId, questionId) = start()
+        assertThat(questionId).isEqualTo(only.id.toString())
+
+        val body = answer(sessionId, questionId, "b").body()
+
+        assertThat(body["correct"].asBoolean()).isFalse()
+        assertThat(body["examContinues"].asBoolean()).isTrue()
+        assertThat(body.has("nextQuestion")).isTrue()
+        assertThat(body["nextQuestion"].isNull).isTrue()
+        assertThat(count("question_attempts")).isEqualTo(1)
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flagged_questions WHERE user_id = ? AND question_id = ? AND category = 'WRONG'",
+                Int::class.java, userId, only.id
+            )
+        ).isEqualTo(1)
+
+        val failed = get("/api/exam/$sessionId").body(502)
+        assertThat(failed["message"].asText()).isEqualTo("The next question couldn't be loaded. Please try again.")
+    }
+
+    @Test
+    fun `a question missed in practice and in the exam is flagged once`() {
+        bankQuestion()
+        val (sessionId, questionId) = start()
+        post("/api/questions/$questionId/attempt", """{"correct":false}""").body(201)
+
+        answer(sessionId, questionId, "b").body()
+
+        assertThat(count("flagged_questions")).isEqualTo(1)
+    }
+
+    @Test
+    fun `an answer to an unknown question is refused and counts for nothing`() {
+        bankQuestion()
+        val (sessionId, _) = start()
+        jdbc.update("UPDATE exam_sessions SET current_question_id = NULL WHERE id = ?::uuid", sessionId)
+
+        answer(sessionId, UUID.randomUUID().toString(), "a").body(409)
+
+        assertThat(sessions.findById(UUID.fromString(sessionId)).orElseThrow().totalQuestions).isZero()
+        assertThat(count("question_attempts")).isZero()
+    }
+
+    @Test
+    fun `a start with an empty bank leaves no exam behind`() {
+        post("/api/exam/start").body(502)
+
+        assertThat(count("exam_sessions")).isZero()
+    }
+
+    @Test
+    fun `a short exam and an old stored one report no prediction`() {
+        bankQuestion()
+        val old = sessions.save(
+            ExamSession(
+                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 1, correctCount = 1,
+                passPrediction = true, confidenceLevel = 0.99
+            )
+        )
+        val (sessionId, questionId) = start()
+        answer(sessionId, questionId, "a").body()
+
+        val results = post("/api/exam/$sessionId/finish").body()
+
+        results.assertNoPrediction()
+        assertThat(results["minQuestions"].asInt()).isEqualTo(85)
+        get("/api/exam/$sessionId").body().assertNoPrediction()
+        get("/api/exam/${old.id}").body().assertNoPrediction()
+        val history = get("/api/exam/history").body()
+        assertThat(history).hasSize(2)
+        history.forEach { it.assertNoPrediction() }
+    }
+}
