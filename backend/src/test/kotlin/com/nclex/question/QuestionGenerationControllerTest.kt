@@ -17,6 +17,7 @@ class QuestionGenerationControllerTest {
     private val generatedQuestionRepository: com.nclex.repository.GeneratedQuestionRepository = mockk()
     private val questionAttemptRepository: com.nclex.repository.QuestionAttemptRepository = mockk()
     private val flaggedQuestionRepository: com.nclex.repository.FlaggedQuestionRepository = mockk()
+    private val userStatsRepository: com.nclex.repository.UserStatsRepository = mockk()
     private val httpRequest: HttpServletRequest = mockk()
 
     private lateinit var controller: QuestionGenerationController
@@ -28,8 +29,10 @@ class QuestionGenerationControllerTest {
             questionBankService,
             generatedQuestionRepository,
             questionAttemptRepository,
-            flaggedQuestionRepository
+            flaggedQuestionRepository,
+            userStatsRepository
         )
+        every { userStatsRepository.findByUserIdForUpdate(userId) } returns null
         every {
             questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
         } returns emptyList()
@@ -310,6 +313,133 @@ class QuestionGenerationControllerTest {
             assertThat(result.body!!["correct"]).isEqualTo(true)
             assertThat(result.body!!["source"]).isEqualTo("practice")
             assertThat(result.body!!["attemptedAt"]).isEqualTo(saved.attemptedAt.toString())
+        }
+
+        private fun mockQuestion() {
+            mockAuth()
+            every { generatedQuestionRepository.findById(questionId) } returns
+                java.util.Optional.of(createGeneratedQuestion())
+        }
+
+        private val sentAt = java.time.Instant.parse("2026-12-20T12:00:00.123Z")
+
+        @Test
+        fun `sent attemptedAt is stored`() {
+            mockQuestion()
+            val saved = slot<com.nclex.model.QuestionAttempt>()
+            every {
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, sentAt)
+            } returns null
+            every { questionAttemptRepository.save(capture(saved)) } answers { firstArg() }
+
+            val result = controller.recordAttempt(
+                questionId, RecordAttemptRequest(correct = true, attemptedAt = sentAt), httpRequest
+            )
+
+            assertThat(result.statusCode.value()).isEqualTo(201)
+            assertThat(saved.captured.attemptedAt).isEqualTo(sentAt)
+            assertThat(result.body!!["attemptedAt"]).isEqualTo(sentAt.toString())
+        }
+
+        @Test
+        fun `future attemptedAt is replaced with now`() {
+            mockQuestion()
+            val saved = slot<com.nclex.model.QuestionAttempt>()
+            every { questionAttemptRepository.save(capture(saved)) } answers { firstArg() }
+            val before = java.time.Instant.now()
+
+            controller.recordAttempt(
+                questionId,
+                RecordAttemptRequest(correct = true, attemptedAt = before.plusSeconds(3600)),
+                httpRequest
+            )
+
+            assertThat(saved.captured.attemptedAt).isBetween(before, java.time.Instant.now())
+        }
+
+        @Test
+        fun `attemptedAt from a clock slightly ahead is kept as sent`() {
+            mockQuestion()
+            val saved = slot<com.nclex.model.QuestionAttempt>()
+            every { questionAttemptRepository.save(capture(saved)) } answers { firstArg() }
+            val ahead = java.time.Instant.now().plusSeconds(60).truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+
+            every {
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, ahead)
+            } returns null
+
+            controller.recordAttempt(questionId, RecordAttemptRequest(correct = true, attemptedAt = ahead), httpRequest)
+
+            assertThat(saved.captured.attemptedAt).isEqualTo(ahead)
+        }
+
+        @Test
+        fun `repeated attempt returns the existing one without saving`() {
+            mockQuestion()
+            val existing = createAttempt().copy(attemptedAt = sentAt)
+            every {
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, sentAt)
+            } returns existing
+
+            val result = controller.recordAttempt(
+                questionId, RecordAttemptRequest(correct = true, attemptedAt = sentAt), httpRequest
+            )
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            assertThat(result.body).isEqualTo(
+                mapOf(
+                    "id" to existing.id,
+                    "questionId" to questionId,
+                    "correct" to true,
+                    "source" to "practice",
+                    "attemptedAt" to sentAt.toString()
+                )
+            )
+            verify(exactly = 0) { questionAttemptRepository.save(any()) }
+        }
+
+        @Test
+        fun `user row is locked before looking for a repeat`() {
+            mockQuestion()
+            every {
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, sentAt)
+            } returns createAttempt().copy(attemptedAt = sentAt)
+
+            controller.recordAttempt(questionId, RecordAttemptRequest(correct = true, attemptedAt = sentAt), httpRequest)
+
+            verifyOrder {
+                userStatsRepository.findByUserIdForUpdate(userId)
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, sentAt)
+            }
+        }
+
+        @Test
+        fun `attempt without a time takes no lock`() {
+            mockQuestion()
+            every { questionAttemptRepository.save(any()) } answers { firstArg() }
+
+            controller.recordAttempt(questionId, RecordAttemptRequest(correct = true), httpRequest)
+
+            verify(exactly = 0) { userStatsRepository.findByUserIdForUpdate(any()) }
+        }
+
+        @Test
+        fun `late or repeated wrong answer is still flagged`() {
+            mockQuestion()
+            every {
+                questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, questionId, sentAt)
+            } returnsMany listOf(null, createAttempt(correct = false).copy(attemptedAt = sentAt))
+            every { questionAttemptRepository.save(any()) } answers { firstArg() }
+            every {
+                flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, questionId, FlagCategory.WRONG)
+            } returns false
+            every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
+            val body = RecordAttemptRequest(correct = false, attemptedAt = sentAt)
+
+            repeat(2) { controller.recordAttempt(questionId, body, httpRequest) }
+
+            // The repository says no flag exists both times, so both calls must create it
+            verify(exactly = 2) { flaggedQuestionRepository.save(any()) }
         }
 
         @Test

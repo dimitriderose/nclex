@@ -141,6 +141,26 @@ class QuestionAttemptRepositoryTest {
         assertThat(result).isEmpty()
     }
 
+    // ── findFirstByUserIdAndQuestionIdAndAttemptedAt ─────────────────
+
+    @Test
+    fun `finds an attempt by its stored time, to the microsecond`() {
+        val attemptedAt = Instant.parse("2026-12-20T12:00:00.123456Z")
+        val saved = entityManager.entityManager.merge(
+            QuestionAttempt(userId = userId, questionId = questionId, correct = true, attemptedAt = attemptedAt)
+        )
+        entityManager.entityManager.flush()
+        entityManager.entityManager.clear()
+
+        fun find(user: UUID, question: UUID, at: Instant) =
+            questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(user, question, at)
+
+        assertThat(find(userId, questionId, attemptedAt)?.id).isEqualTo(saved.id)
+        assertThat(find(userId, questionId, attemptedAt.plusNanos(1000))).isNull()
+        assertThat(find(UUID.randomUUID(), questionId, attemptedAt)).isNull()
+        assertThat(find(userId, UUID.randomUUID(), attemptedAt)).isNull()
+    }
+
     // ── findRecentWithQuestion ───────────────────────────────────────
 
     @Test
