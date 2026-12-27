@@ -4,6 +4,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockBulkPut = vi.fn().mockResolvedValue(undefined)
 
+// Node 20's own Response gives a buffer that crypto.subtle rejects under jsdom, so the test's is kept
+const jsonResponse = (buffer: ArrayBuffer) =>
+  Object.assign(new Response(), { arrayBuffer: () => Promise.resolve(buffer) })
+
 describe('indexBundledContent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -57,7 +61,7 @@ describe('indexBundledContent', () => {
     }
 
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(buffer))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -98,7 +102,7 @@ describe('indexBundledContent', () => {
     const bundled = { openrn: {}, openstax: { ngn: {} } }
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(buffer))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -125,7 +129,7 @@ describe('indexBundledContent', () => {
     }
 
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(buffer))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -147,7 +151,7 @@ describe('indexBundledContent', () => {
     const bundled = { openrn: {}, openstax: { ngn: {} } }
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(buffer))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
