@@ -5,6 +5,7 @@ import { questionService } from '../services/question-service';
 import { AddFlashcardButton } from './AddFlashcardButton';
 import { FlagQuestion } from './FlagQuestion';
 import { ReportQuestion } from './ReportQuestion';
+import './QuestionCard.css';
 
 interface QuestionCardProps {
   question: GeneratedQuestion;
