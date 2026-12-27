@@ -68,6 +68,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # The books are mounted below, so the image need not download them
+        SKIP_BOOKS: "1"
     ports:
       - "3000:80"
     environment:

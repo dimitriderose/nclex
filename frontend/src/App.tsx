@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from './services/api'
 import type { ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
+import { logger } from './services/logger'
 import {
   clearPlannedProgress,
   clearUserStudyData,
@@ -78,12 +79,17 @@ function App() {
   useEffect(() => {
     if (user && !setupDone) {
       if (contentSetup.needsSetup()) {
+        const finish = () => {
+          setSetupDone(true)
+          setSetupProgress(null)
+        }
         contentSetup.runFullSetup((progress) => {
           setSetupProgress(progress)
-          if (progress.phase === 'complete') {
-            setSetupDone(true)
-            setSetupProgress(null)
-          }
+          if (progress.phase === 'complete') finish()
+        })?.catch((err) => {
+          // Full or blocked storage. The app still works, and the next start tries again.
+          logger.warn('Content setup failed', { error: String(err) })
+          finish()
         })
       } else {
         setSetupDone(true)

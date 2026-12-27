@@ -1,414 +1,346 @@
 package com.nclex.scheduled
 
 import com.nclex.audit.AuditLogger
+import com.nclex.content.ContentCatalogue
 import com.nclex.model.AuditLog
 import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.scheduled.FakeContentSources.Companion.classes
+import com.nclex.scheduled.FakeContentSources.Companion.document
+import com.nclex.scheduled.FakeContentSources.Companion.label
+import com.nclex.scheduled.FakeContentSources.Companion.labels
+import com.nclex.scheduled.FakeContentSources.Companion.searchResult
+import com.nclex.scheduled.FakeContentSources.Reply
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class ContentCacheRefreshServiceTest {
 
-    private val contentCacheRepository: ContentCacheRepository = mockk()
+    private val sources = FakeContentSources()
+    private val rows = mutableMapOf<String, ContentCache>()
+    private val repository: ContentCacheRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
-
-    private lateinit var service: ContentCacheRefreshService
+    private val audited = slot<Map<String, Any>>()
+    private val service = ContentCacheRefreshService(repository, auditLogger, sources.client())
 
     @BeforeEach
     fun setUp() {
-        every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
-        service = ContentCacheRefreshService(
-            contentCacheRepository = contentCacheRepository,
-            auditLogger = auditLogger,
-            fdaBaseUrl = "https://api.fda.gov",
-            medlinePlusBaseUrl = "https://connect.medlineplus.gov",
-            rxNormBaseUrl = "https://rxnav.nlm.nih.gov"
-        )
+        every { auditLogger.log(any(), any(), any(), any(), capture(audited)) } returns AuditLog(eventType = "test")
+        every { repository.findByContentKey(any()) } answers { rows[firstArg()] }
+        every { repository.save(any()) } answers { firstArg<ContentCache>().also { rows[it.contentKey] = it } }
+        every { repository.deleteExpired(any()) } returns 2
     }
 
-    // ── refreshBySource ─────────────────────────────────────────────
+    @AfterEach
+    fun stop() = sources.stop()
 
-    @Nested
-    inner class RefreshBySource {
-
-        @Test
-        fun `unknown source triggers refreshAllSources`() {
-            // All drug cache lookups return unexpired entries so no actual HTTP calls happen
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            val result = service.refreshBySource(null)
-            assertThat(result["source"]).isEqualTo("all")
-            assertThat(result["status"]).isEqualTo("completed")
-        }
-
-        @Test
-        fun `fda_labels source returns result map`() {
-            // All entries are cached and not expired, so no HTTP calls
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "fda_labels",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
-            assertThat(result).containsKey("success")
-            assertThat(result).containsKey("failed")
-        }
-
-        @Test
-        fun `medlineplus source returns result map`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "medlineplus",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-
-            val result = service.refreshBySource("medlineplus")
-            assertThat(result["source"]).isEqualTo("medlineplus")
-        }
-
-        @Test
-        fun `rxnorm source returns result map`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "rxnorm",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-
-            val result = service.refreshBySource("rxnorm")
-            assertThat(result["source"]).isEqualTo("rxnorm")
-        }
+    private fun adminRefresh(source: String?) {
+        assertThat(service.reserve()).isTrue()
+        service.refreshReserved(source)
     }
 
-    // ── refreshAllSources ───────────────────────────────────────────
-
-    @Nested
-    inner class RefreshAllSources {
-
-        @Test
-        fun `completes when all entries are cached`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            service.refreshAllSources()
-
-            verify { auditLogger.log(eq("CACHE_REFRESH_COMPLETE"), any(), any(), any(), any()) }
-            verify { contentCacheRepository.deleteExpired(any()) }
-        }
-
-        @Test
-        fun `cleans up expired entries`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 5
-
-            service.refreshAllSources()
-
-            verify { contentCacheRepository.deleteExpired(any()) }
-        }
+    private fun row(key: String, source: String, expiresIn: Duration, data: Map<String, Any> = mapOf("old" to "text")) {
+        rows[key] = ContentCache(contentKey = key, source = source, data = data, expiresAt = Instant.now() + expiresIn)
     }
 
-    // ── upsertCacheEntry (tested indirectly) ────────────────────────
+    @Suppress("UNCHECKED_CAST")
+    private fun result(source: String) =
+        (audited.captured["results"] as List<Map<String, Any>>).single { it["source"] == source }
 
-    @Nested
-    inner class UpsertCacheEntry {
+    private fun daysLeft(key: String) = ChronoUnit.HOURS.between(Instant.now(), rows.getValue(key).expiresAt) / 24.0
 
-        @Test
-        fun `expired entries trigger new fetch and upsert`() {
-            // Return expired cache entries to trigger fetching
-            val expired = ContentCache(
-                contentKey = "fda_label:metoprolol",
-                source = "fda_labels",
-                data = emptyMap(),
-                expiresAt = Instant.now().minus(1, ChronoUnit.DAYS) // expired
-            )
+    // ── Happy paths ──────────────────────────────────────────────────
 
-            // For most drugs return unexpired, but for first drug return expired
-            var callCount = 0
-            every { contentCacheRepository.findByContentKey(any()) } answers {
-                callCount++
-                if (callCount == 1) expired else ContentCache(
-                    contentKey = "test",
-                    source = "fda_labels",
-                    data = emptyMap(),
-                    expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
+    @Test
+    fun `drug labels are stored by section, trimmed, under the source's own key`() {
+        sources.override = {
+            Reply(
+                body = labels(
+                    label(
+                        "METOPROLOL TARTRATE",
+                        sections = mapOf(
+                            "boxed_warning" to listOf("Do not stop", "suddenly."),
+                            "warnings" to listOf("x".repeat(5000)),
+                            "description" to listOf("Chemistry nobody needs")
+                        )
+                    )
                 )
+            )
+        }
+
+        adminRefresh("fda_labels")
+
+        val saved = rows.getValue("fda_labels:metoprolol")
+        assertThat(saved.source).isEqualTo("fda_labels")
+        assertThat(saved.data.keys).containsExactlyInAnyOrder("generic_name", "effective_time", "boxed_warning", "warnings")
+        assertThat(saved.data["boxed_warning"]).isEqualTo("Do not stop suddenly.")
+        assertThat(saved.data["effective_time"]).isEqualTo("20240115")
+        assertThat(saved.data["warnings"] as String).hasSize(1500)
+        assertThat(saved.ttlDays).isEqualTo(90)
+        assertThat(daysLeft(saved.contentKey)).isBetween(89.0, 90.0)
+    }
+
+    @Test
+    fun `the label search quotes and encodes the name and asks for prescription drugs first`() {
+        adminRefresh("fda_labels")
+
+        val request = sources.requests.first { "potassium" in it.query.getValue("search") }
+        assertThat(request.query["search"])
+            .isEqualTo("openfda.generic_name:\"potassium chloride\" AND openfda.product_type:\"HUMAN PRESCRIPTION DRUG\"")
+        assertThat(request.query["limit"]).isEqualTo("25")
+        assertThat(request.rawQuery).contains("%22potassium%20chloride%22")
+    }
+
+    @Test
+    fun `drug classes are stored once each`() {
+        sources.override = { Reply(body = classes("Beta blocking agents", "Beta blocking agents", "Antiarrhythmics")) }
+
+        adminRefresh("rxnorm")
+
+        assertThat(rows.getValue("rxnorm:metoprolol").data["drugClasses"])
+            .isEqualTo(listOf("Beta blocking agents", "Antiarrhythmics"))
+        assertThat(rows.getValue("rxnorm:metoprolol").ttlDays).isEqualTo(180)
+        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size)
+        assertThat(sources.requests.first().query).containsEntry("relaSource", "ATC")
+    }
+
+    @Test
+    fun `health topics are stored as plain text from the document with that title`() {
+        adminRefresh("medlineplus")
+
+        val saved = rows.getValue("medlineplus:Heart Failure")
+        assertThat(saved.data["title"]).isEqualTo("Heart Failure")
+        assertThat(saved.data["url"]).isEqualTo("https://medlineplus.gov/topic.html")
+        assertThat(saved.data["summary"]).isEqualTo("What is it? About Heart Failure. One & two")
+        assertThat(saved.ttlDays).isEqualTo(30)
+        assertThat(rows).hasSize(ContentCatalogue.HEALTH_TOPICS.values.sumOf { it.size })
+        assertThat(sources.requests.map { it.query["term"] }).contains("title:\"Heart Failure\"")
+    }
+
+    @Test
+    fun `a long summary is trimmed`() {
+        sources.override = { Reply(body = searchResult(document("Falls", "<p>${"word ".repeat(2000)}</p>"))) }
+
+        adminRefresh("medlineplus")
+
+        assertThat(rows.getValue("medlineplus:Falls").data["summary"] as String).hasSize(3000)
+    }
+
+    // ── Choosing a label ─────────────────────────────────────────────
+
+    @Test
+    fun `combination labels are passed over for the single ingredient with the most sections`() {
+        val three = mapOf(
+            "indications_and_usage" to listOf("a"),
+            "contraindications" to listOf("b"),
+            "adverse_reactions" to listOf("c")
+        )
+        sources.override = {
+            Reply(
+                body = labels(
+                    label("METOPROLOL TARTRATE AND HYDROCHLOROTHIAZIDE", sections = three),
+                    label("METOPROLOL, AMLODIPINE", sections = three),
+                    label("METOPROLOL", substances = listOf("METOPROLOL", "DEXTROSE"), sections = three),
+                    label("ESMOLOL", sections = three),
+                    label("METOPROLOL TARTRATE", sections = mapOf("indications_and_usage" to listOf("a"))),
+                    label("METOPROLOL SUCCINATE", sections = three)
+                )
+            )
+        }
+
+        adminRefresh("fda_labels")
+
+        assertThat(rows.getValue("fda_labels:metoprolol").data["generic_name"]).isEqualTo("METOPROLOL SUCCINATE")
+    }
+
+    @Test
+    fun `an over-the-counter drug is found without the prescription filter`() {
+        sources.override = {
+            when {
+                "product_type" in it.query.getValue("search") -> Reply(404, """{"error":{"code":"NOT_FOUND"}}""")
+                else -> Reply(body = labels(label(FakeContentSources.quoted(it.query.getValue("search")).uppercase())))
             }
-            // The actual HTTP call will fail since we're not running a real server
-            // but the refreshSource method handles errors gracefully
-
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
         }
+
+        adminRefresh("fda_labels")
+
+        assertThat(rows.getValue("fda_labels:ibuprofen").data["generic_name"]).isEqualTo("IBUPROFEN")
+        assertThat(result("fda_labels")["failed"]).isEqualTo(0)
     }
 
-    // ── getDrugNamesForRefresh branches ────────────────────────────
+    // ── Failures ─────────────────────────────────────────────────────
 
-    @Nested
-    inner class GetDrugNamesForRefresh {
+    @Test
+    fun `a 404 is not retried and saves nothing`() {
+        sources.override = { Reply(404) }
 
-        @Test
-        fun `null cached entry means drug needs refresh`() {
-            // When findByContentKey returns null, drug is included for refresh
-            every { contentCacheRepository.findByContentKey(any()) } returns null
+        adminRefresh("fda_labels")
 
-            // This triggers actual fetches that will fail (no real server)
-            // but refreshSource handles failures
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
-            // Failures are counted since HTTP calls fail
-            assertThat(result["failed"] as Int).isGreaterThanOrEqualTo(0)
-        }
-
-        @Test
-        fun `non-expired cached entry skips refresh for that drug`() {
-            // All drugs are cached and not expired
-            val fresh = ContentCache(
-                contentKey = "test",
-                source = "fda_labels",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS) // not expired
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns fresh
-
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
-            assertThat(result["success"] as Int).isEqualTo(0) // nothing to refresh
-            assertThat(result["failed"] as Int).isEqualTo(0)
-        }
+        assertThat(rows).isEmpty()
+        assertThat(sources.requests).hasSize(2 * ContentCatalogue.DRUGS.size)
+        assertThat(result("fda_labels")["failed"]).isEqualTo(ContentCatalogue.DRUGS.size)
     }
 
-    // ── refreshSource fetcher failure branch ──────────────────────
+    @Test
+    fun `a server error is retried`() {
+        sources.override = { if (sources.requests.size == 1) Reply(500) else null }
 
-    @Nested
-    inner class RefreshSourceFailure {
+        adminRefresh("rxnorm")
 
-        @Test
-        fun `fetcher throwing exception returns failure result`() {
-            // Make getDrugNamesForRefresh throw to cover the runCatching getOrElse branch
-            every { contentCacheRepository.findByContentKey(any()) } throws RuntimeException("DB connection failed")
-
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
-            // The fetcher fails entirely due to the DB error
-            assertThat(result["failed"] as Int).isGreaterThanOrEqualTo(0)
-        }
+        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size)
+        assertThat(sources.requests).hasSize(ContentCatalogue.DRUGS.size + 1)
+        assertThat(result("rxnorm")["failed"]).isEqualTo(0)
     }
 
-    // ── refreshBySource string matching branches ──────────────────
+    @Test
+    fun `one failing subject does not stop the rest, and is reported`() {
+        sources.override = { if (it.query["drugName"] == "lisinopril") Reply(500) else null }
 
-    @Nested
-    inner class RefreshBySourceStringMatching {
+        adminRefresh("rxnorm")
 
-        @Test
-        fun `explicit null source triggers refreshAllSources`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            val result = service.refreshBySource(null)
-            assertThat(result["source"]).isEqualTo("all")
-        }
-
-        @Test
-        fun `unknown source string triggers refreshAllSources`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            val result = service.refreshBySource("unknown_source")
-            assertThat(result["source"]).isEqualTo("all")
-        }
-
-        @Test
-        fun `empty string source triggers refreshAllSources`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            val result = service.refreshBySource("")
-            assertThat(result["source"]).isEqualTo("all")
-        }
+        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size - 1).doesNotContainKey("rxnorm:lisinopril")
+        assertThat(sources.requests.count { it.query["drugName"] == "lisinopril" }).isEqualTo(3)
+        assertThat(result("rxnorm")["success"]).isEqualTo(ContentCatalogue.DRUGS.size - 1)
+        assertThat(result("rxnorm")["failed"]).isEqualTo(1)
+        assertThat(result("rxnorm")["errors"].toString()).contains("rxnorm:lisinopril")
     }
 
-    // ── upsertCacheEntry success branch (via successful fetch) ──────
+    @Test
+    fun `empty, malformed and unusable answers never replace good text`() {
+        val bad = mapOf(
+            "fda_labels" to listOf("", "{", "{}", """{"results":[]}""", labels(label("METOPROLOL", sections = emptyMap()))),
+            "rxnorm" to listOf("", "{", "{}", classes()),
+            "medlineplus" to listOf(
+                "",
+                "<nlmSearchResult><list>",
+                searchResult(),
+                searchResult(document("Falls in Children", "text")),
+                searchResult(document("Falls", "<p> </p>"))
+            )
+        )
+        val keys = mapOf("fda_labels" to "metoprolol", "rxnorm" to "metoprolol", "medlineplus" to "Falls")
+        keys.forEach { (source, subject) -> row("$source:$subject", source, Duration.ofDays(1)) }
 
-    @Nested
-    inner class UpsertCacheEntrySuccess {
+        bad.forEach { (source, bodies) ->
+            bodies.forEach { body ->
+                sources.override = { Reply(body = body) }
 
-        @Test
-        fun `successful upsert of existing entry increments success count`() {
-            // Return expired for first drug so it triggers a fetch, unexpired for the rest
-            var callCount = 0
-            every { contentCacheRepository.findByContentKey(any()) } answers {
-                callCount++
-                if (callCount == 1) {
-                    // First call: getDrugNamesForRefresh -> expired entry triggers refresh
-                    ContentCache(
-                        contentKey = "fda_label:metoprolol",
-                        source = "fda_labels",
-                        data = emptyMap(),
-                        expiresAt = Instant.now().minus(1, ChronoUnit.DAYS)
-                    )
-                } else if (callCount == 2) {
-                    // Second call: upsertCacheEntry -> findByContentKey for existing entry
-                    ContentCache(
-                        contentKey = "fda_label:metoprolol",
-                        source = "fda_labels",
-                        data = mapOf("old" to "data"),
-                        expiresAt = Instant.now().minus(1, ChronoUnit.DAYS)
-                    )
-                } else {
-                    // Remaining drugs: unexpired so they are skipped
-                    ContentCache(
-                        contentKey = "test",
-                        source = "fda_labels",
-                        data = emptyMap(),
-                        expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-                    )
-                }
+                adminRefresh(source)
+
+                assertThat(result(source)["success"]).describedAs("$source: $body").isEqualTo(0)
             }
-            every { contentCacheRepository.save(any()) } answers { firstArg() }
-
-            // The WebClient call will fail, leading to the error path
-            // but the test ensures the code path through upsert is exercised
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
         }
 
-        @Test
-        fun `upsertCacheEntry with null existing entry creates new entry`() {
-            // Return expired for first drug, then null for upsert lookup
-            var callCount = 0
-            every { contentCacheRepository.findByContentKey(any()) } answers {
-                callCount++
-                if (callCount == 1) {
-                    // getDrugNamesForRefresh -> expired
-                    ContentCache(
-                        contentKey = "fda_label:metoprolol",
-                        source = "fda_labels",
-                        data = emptyMap(),
-                        expiresAt = Instant.now().minus(1, ChronoUnit.DAYS)
-                    )
-                } else if (callCount == 2) {
-                    // upsertCacheEntry -> not found -> create new
-                    null
-                } else {
-                    ContentCache(
-                        contentKey = "test",
-                        source = "fda_labels",
-                        data = emptyMap(),
-                        expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-                    )
-                }
-            }
-            every { contentCacheRepository.save(any()) } answers { firstArg() }
-
-            val result = service.refreshBySource("fda_labels")
-            assertThat(result["source"]).isEqualTo("fda_labels")
-        }
+        verify(exactly = 0) { repository.save(any()) }
     }
 
-    // ── refreshAllSources with various deleteExpired results ────────
+    @Test
+    fun `a document type declaration is refused, so entities are never read`() {
+        val xml = searchResult(document("Falls", "text"))
+            .replace("?>", """?><!DOCTYPE nlmSearchResult [<!ENTITY secret SYSTEM "file:///etc/passwd">]>""")
+        sources.override = { Reply(body = xml) }
 
-    @Nested
-    inner class RefreshAllSourcesDeleteExpired {
+        adminRefresh("medlineplus")
 
-        @Test
-        fun `no expired entries does not log cleanup`() {
-            val cached = ContentCache(
-                contentKey = "test",
-                source = "test",
-                data = emptyMap(),
-                expiresAt = Instant.now().plus(30, ChronoUnit.DAYS)
-            )
-            every { contentCacheRepository.findByContentKey(any()) } returns cached
-            every { contentCacheRepository.deleteExpired(any()) } returns 0
-
-            service.refreshAllSources()
-
-            // deleteExpired returned 0, so no "Cleaned up" log line
-            verify { contentCacheRepository.deleteExpired(any()) }
-        }
+        assertThat(rows).isEmpty()
+        assertThat(result("medlineplus")["errors"].toString()).contains("DOCTYPE")
     }
 
-    // ── fetchWithRetry success on first attempt ────────────────────
+    // ── What gets refetched ──────────────────────────────────────────
 
-    @Nested
-    inner class FetchWithRetrySuccess {
-
-        @Test
-        fun `medlineplus with all drugs expired triggers fetcher`() {
-            // All drugs are expired for medlineplus
-            every { contentCacheRepository.findByContentKey(any()) } returns ContentCache(
-                contentKey = "test",
-                source = "medlineplus",
-                data = emptyMap(),
-                expiresAt = Instant.now().minus(1, ChronoUnit.DAYS)
-            )
-
-            // The WebClient calls will fail (no real server), so refreshSource
-            // catches the error
-            val result = service.refreshBySource("medlineplus")
-            assertThat(result["source"]).isEqualTo("medlineplus")
+    @Test
+    fun `the scheduled run fetches only missing rows and rows expiring within 7 days`() {
+        ContentCatalogue.SOURCES.forEach { source ->
+            ContentCatalogue.subjects(source).forEach { row("$source:$it", source, Duration.ofDays(8)) }
         }
+        rows.remove("rxnorm:warfarin")
+        row("rxnorm:heparin", "rxnorm", Duration.ofDays(6))
+        row("rxnorm:insulin", "rxnorm", Duration.ofDays(-1))
 
-        @Test
-        fun `rxnorm with all drugs expired triggers fetcher`() {
-            every { contentCacheRepository.findByContentKey(any()) } returns ContentCache(
-                contentKey = "test",
-                source = "rxnorm",
-                data = emptyMap(),
-                expiresAt = Instant.now().minus(1, ChronoUnit.DAYS)
-            )
+        service.refreshAllSources()
 
-            val result = service.refreshBySource("rxnorm")
-            assertThat(result["source"]).isEqualTo("rxnorm")
+        assertThat(sources.requests.map { it.query["drugName"] })
+            .containsExactlyInAnyOrder("warfarin", "heparin", "insulin")
+        verify { repository.deleteExpired(any()) }
+    }
+
+    @Test
+    fun `saving over a row renews its expiry, TTL, text and update time`() {
+        val created = Instant.now().minus(100, ChronoUnit.DAYS)
+        val old = ContentCache(
+            contentKey = "rxnorm:metoprolol", source = "rxnorm", data = mapOf("old" to "text"),
+            ttlDays = 7, expiresAt = Instant.now(), createdAt = created, updatedAt = created
+        )
+        rows[old.contentKey] = old
+
+        service.refreshAllSources()
+
+        val saved = rows.getValue(old.contentKey)
+        assertThat(saved.id).isEqualTo(old.id)
+        assertThat(saved.createdAt).isEqualTo(created)
+        assertThat(saved.updatedAt).isAfter(created)
+        assertThat(saved.ttlDays).isEqualTo(180)
+        assertThat(saved.data).containsKey("drugClasses")
+        assertThat(daysLeft(old.contentKey)).isBetween(179.0, 180.0)
+    }
+
+    @Test
+    fun `an admin refresh refetches fresh rows of the chosen source only`() {
+        row("rxnorm:metoprolol", "rxnorm", Duration.ofDays(150))
+
+        adminRefresh("rxnorm")
+
+        assertThat(rows.getValue("rxnorm:metoprolol").data).containsKey("drugClasses")
+        assertThat(sources.requests).allMatch { it.path.startsWith("/REST/") }
+        verify(exactly = 0) { repository.deleteExpired(any()) }
+    }
+
+    @Test
+    fun `an admin refresh of everything covers all three sources`() {
+        adminRefresh(null)
+
+        assertThat(rows.values.map { it.source }.toSet()).containsExactlyInAnyOrderElementsOf(ContentCatalogue.SOURCES)
+    }
+
+    // ── One at a time ────────────────────────────────────────────────
+
+    @Test
+    fun `only one refresh runs at a time`() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        sources.override = {
+            started.countDown()
+            finish.await(10, TimeUnit.SECONDS)
+            null
         }
+        val running = thread { service.refreshAllSources() }
+        assertThat(started.await(10, TimeUnit.SECONDS)).isTrue()
+
+        assertThat(service.reserve()).isFalse()
+        service.refreshAllSources() // returns at once, without fetching
+        assertThat(sources.requests).hasSize(1)
+
+        finish.countDown()
+        running.join(30_000)
+        assertThat(service.reserve()).isTrue()
+    }
+
+    @Test
+    fun `a run that blows up still lets the next one start`() {
+        every { auditLogger.log(any(), any(), any(), any(), any()) } throws IllegalStateException("database is gone")
+
+        runCatching { service.refreshAllSources() }
+        assertThat(service.reserve()).isTrue()
+        runCatching { service.refreshReserved("rxnorm") }
+        assertThat(service.reserve()).isTrue()
     }
 }

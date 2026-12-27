@@ -4,8 +4,10 @@ import com.nclex.audit.AuditLogger
 import com.nclex.claude.claudeReplyText
 import com.nclex.claude.claudeRequestBody
 import com.nclex.config.RateLimitService
+import com.nclex.content.ContentCatalogue
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
+import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
@@ -61,6 +63,7 @@ class QuestionGenerationService(
 
         private val CALL_TIMEOUT = Duration.ofSeconds(90)
         private const val TIMEOUT_MESSAGE = "Claude did not answer in time"
+        private const val MAX_CONTENT_PARTS = 3
     }
 
     fun generateQuestion(
@@ -77,7 +80,7 @@ class QuestionGenerationService(
         }
 
         // Gather content context from ContentDB
-        val contentContext = gatherContentContext(topic, context)
+        val contentContext = gatherContentContext(topic, questionType, context)
 
         // Build the generation prompt
         val systemPrompt = buildGenerationSystemPrompt(questionType, difficulty, ncjmmStep)
@@ -208,24 +211,21 @@ class QuestionGenerationService(
         }
     }
 
-    private fun gatherContentContext(topic: String, extraContext: Map<String, Any>?): String {
+    private fun gatherContentContext(topic: String, questionType: String, extraContext: Map<String, Any>?): String {
         val parts = mutableListOf<String>()
 
-        // Search content cache for relevant content.
-        //
-        // Variety note: searchByKeyOrSource orders deterministically by updatedAt DESC, so a
-        // naive `.take(3)` would hand Claude the *same* top-3 excerpts on every call for a given
-        // topic — exactly the kind of repeated input that nudges regenerations toward the same
-        // scenario framing (the convergence risk the bank's "quality/freshness" safeguard exists
-        // to counter; see plan). Shuffling the candidate pool before sampling is a one-line, pure
-        // in-memory transform (no extra DB/LLM calls) that rotates which excerpts get surfaced
-        // across calls, while still only ever surfacing genuinely relevant (topic-matched,
-        // unexpired) content — it doesn't change *what* can be cited, only *which subset* of an
-        // already-relevant pool is shown this time.
+        // A Client Needs category names no stored page, so it is grounded in subjects picked from the
+        // catalogue. Any other topic is searched for by text. Both pick at random, so that repeated
+        // calls for one topic are not all fed the same excerpts and drift toward the same scenario.
         try {
-            val cached = contentCacheRepository.searchByKeyOrSource(topic, Instant.now())
-            for (entry in cached.shuffled().take(3)) {
-                parts.add("[Source: ${entry.source}/${entry.contentKey}] ${entry.data}")
+            val subjects = ContentCatalogue.subjectsFor(topic, questionType)
+            if (subjects != null) {
+                parts.addAll(catalogueContent(subjects))
+            } else {
+                val cached = contentCacheRepository.searchByKeyOrSource(topic, Instant.now())
+                for (entry in cached.shuffled().take(MAX_CONTENT_PARTS)) {
+                    parts.add(excerpt(entry))
+                }
             }
         } catch (e: Exception) {
             logger.debug("Content cache search failed: ${e.message}")
@@ -238,6 +238,21 @@ class QuestionGenerationService(
 
         return if (parts.isNotEmpty()) parts.joinToString("\n\n") else "No additional context available."
     }
+
+    /** One part for each of up to three random [subjects] that have something stored. */
+    private fun catalogueContent(subjects: List<String>): List<String> {
+        val stored = contentCacheRepository
+            .findUnexpiredKeys(subjects.flatMap(ContentCatalogue::keys), Instant.now())
+            .toSet()
+        val chosen = subjects.map { ContentCatalogue.keys(it).filter(stored::contains) }
+            .filter { it.isNotEmpty() }
+            .shuffled()
+            .take(MAX_CONTENT_PARTS)
+        val entries = contentCacheRepository.findByContentKeyIn(chosen.flatten()).associateBy { it.contentKey }
+        return chosen.map { keys -> keys.mapNotNull(entries::get).joinToString("\n", transform = ::excerpt) }
+    }
+
+    private fun excerpt(entry: ContentCache) = "[Source: ${entry.source}/${entry.contentKey}] ${entry.data}"
 
     // --- Variety tuning for the persistent shared bank (Context Engineer) ---------------------
     //

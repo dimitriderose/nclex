@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 
 import { logger } from '../../services/logger'
 
@@ -418,7 +418,7 @@ describe('AdminDashboard', () => {
         lastIndexedAt: null, oldestEntry: null, newestEntry: null,
       },
     ])
-    vi.mocked(adminApi.triggerCacheRefresh).mockResolvedValue(undefined as any)
+    vi.mocked(adminApi.triggerCacheRefresh).mockResolvedValue({ status: 'refresh_triggered' })
 
     render(<AdminDashboard />)
     fireEvent.click(screen.getByText('Content'))
@@ -430,6 +430,68 @@ describe('AdminDashboard', () => {
     fireEvent.click(screen.getByText('Refresh All Sources'))
     await waitFor(() => {
       expect(adminApi.triggerCacheRefresh).toHaveBeenCalled()
+    })
+  })
+
+  describe('content cache refresh', () => {
+    const openContent = async () => {
+      render(<AdminDashboard />)
+      fireEvent.click(screen.getByText('Content'))
+      await act(async () => {})
+    }
+    const refresh = () => act(async () => { fireEvent.click(screen.getByText('Refresh All Sources')) })
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const loads = () => vi.mocked(adminApi.getContentCacheStatus).mock.calls.length
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.mocked(adminApi.getContentCacheStatus).mockResolvedValue([])
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it.each([
+      ['refresh_triggered', 'Refresh started. The table updates as it runs.'],
+      ['already_running', 'A refresh is already running.'],
+    ])('says so for %s and reloads the table for a few minutes', async (status, message) => {
+      vi.mocked(adminApi.triggerCacheRefresh).mockResolvedValue({ status })
+      await openContent()
+
+      await refresh()
+
+      expect(screen.getByRole('status')).toHaveTextContent(message)
+      const before = loads()
+      await pass(10_000)
+      expect(loads()).toBe(before + 1)
+      await pass(10 * 60_000)
+      const after = loads()
+      await pass(60_000)
+      expect(loads()).toBe(after)
+      expect(after - before).toBeGreaterThanOrEqual(29)
+    })
+
+    it('says so when the request fails, and does not poll', async () => {
+      vi.mocked(adminApi.triggerCacheRefresh).mockRejectedValue(new Error('down'))
+      await openContent()
+
+      await refresh()
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not start the refresh. Please try again.')
+      expect(screen.getByText('Refresh All Sources')).toBeEnabled()
+      const before = loads()
+      await pass(60_000)
+      expect(loads()).toBe(before)
+    })
+
+    it('stops reloading on unmount', async () => {
+      vi.mocked(adminApi.triggerCacheRefresh).mockResolvedValue({ status: 'refresh_triggered' })
+      await openContent()
+      await refresh()
+
+      fireEvent.click(screen.getByText('Users'))
+
+      const before = loads()
+      await pass(60_000)
+      expect(loads()).toBe(before)
     })
   })
 

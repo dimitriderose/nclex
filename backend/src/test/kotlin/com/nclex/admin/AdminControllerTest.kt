@@ -288,7 +288,7 @@ class AdminControllerTest {
 
         @Test
         fun `with source triggers and logs`() {
-            every { adminService.triggerCacheRefresh("fda_labels") } just Runs
+            every { adminService.triggerCacheRefresh("fda_labels") } returns "refresh_triggered"
 
             val response = controller.triggerCacheRefresh("fda_labels", principal)
 
@@ -305,11 +305,12 @@ class AdminControllerTest {
 
         @Test
         fun `null source triggers all and logs`() {
-            every { adminService.triggerCacheRefresh(null) } just Runs
+            every { adminService.triggerCacheRefresh(null) } returns "already_running"
 
             val response = controller.triggerCacheRefresh(null, principal)
 
             assertThat(response.statusCode.value()).isEqualTo(200)
+            assertThat(response.body!!["status"]).isEqualTo("already_running")
             verify {
                 auditLogger.log(
                     eventType = "ADMIN_CACHE_REFRESH",

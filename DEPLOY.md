@@ -73,6 +73,13 @@ The frontend's nginx config proxies `/api/` requests to the backend. In Railway,
 
 Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railway's service networking.
 
+**Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 0.7 GB of the repository owner's GitHub LFS bandwidth. Set these as service variables if needed:
+
+| Variable | Effect |
+|----------|--------|
+| `SKIP_BOOKS` | `1` builds without the books, for when the download is unavailable. The library then can't open or download them |
+| `BOOKS_BASE_URL` | Where to download from: the folder holding `epubs/` and `pdfs/`. Defaults to `docs/books` on this repo's `main`, so change it for a fork with different books |
+
 ### 5. Set up a custom domain (optional)
 
 In Railway, go to your frontend service > **Settings > Networking > Custom Domain** and add your domain.

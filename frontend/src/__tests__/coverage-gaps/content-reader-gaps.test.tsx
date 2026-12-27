@@ -220,6 +220,17 @@ describe('ContentReader — retry and error recovery', () => {
     await waitFor(() => expect(screen.getByText('Test content here')).toBeInTheDocument())
   })
 
+  it.each([
+    ['a 404', new Response('Not found', { status: 404 })],
+    ['an HTML page', new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })],
+  ])('says the book is not available for %s', async (_, response) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
+
+    render(<ContentReader {...defaultProps} />)
+
+    expect(await screen.findByText("This book isn't available right now.")).toBeInTheDocument()
+  })
+
   it('shows error for too-large EPUB (content-length check)', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,

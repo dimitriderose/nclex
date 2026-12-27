@@ -92,8 +92,8 @@ nclex:
   account-deletion:
     cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
   cache:
-    # "-" disables the job: it has never run on a schedule and needs fixing before it does.
-    refresh-cron: "${CACHE_REFRESH_CRON:-}"
+    # Nightly reference-content refresh; CACHE_REFRESH_CRON="-" turns it off.
+    refresh-cron: "${CACHE_REFRESH_CRON:0 30 2 * * *}"
   content-cache:
     retry-max-attempts: 3
     retry-initial-delay-ms: 200

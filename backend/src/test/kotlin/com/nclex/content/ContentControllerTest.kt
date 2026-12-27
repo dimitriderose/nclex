@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Instant
-import java.util.UUID
 
 class ContentControllerTest {
 
@@ -55,7 +54,7 @@ class ContentControllerTest {
         }
 
         @Test
-        fun `expired content deletes and throws NotFoundException`() {
+        fun `expired content throws NotFoundException and is kept`() {
             val cache = ContentCache(
                 contentKey = "expired",
                 source = "src",
@@ -63,70 +62,11 @@ class ContentControllerTest {
                 expiresAt = Instant.now().minusSeconds(3600)
             )
             every { contentCacheRepository.findByContentKey("expired") } returns cache
-            every { contentCacheRepository.delete(cache) } just Runs
-
             assertThatThrownBy { controller.getContent("expired", httpRequest) }
                 .isInstanceOf(NotFoundException::class.java)
                 .hasMessageContaining("Content expired")
 
-            verify { contentCacheRepository.delete(cache) }
-        }
-    }
-
-    // ── upsertContent ──────────────────────────────────────────────
-
-    @Nested
-    inner class UpsertContent {
-
-        @Test
-        fun `new content creates entry`() {
-            every { contentCacheRepository.findByContentKey("new-key") } returns null
-            every { contentCacheRepository.save(any()) } answers { firstArg() }
-
-            val request = UpsertContentRequest(
-                contentKey = "new-key",
-                source = "openstax",
-                data = mapOf("chapter" to "2"),
-                ttlDays = 14
-            )
-            val result = controller.upsertContent(request, httpRequest)
-
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            verify { contentCacheRepository.save(match { it.contentKey == "new-key" && it.ttlDays == 14 }) }
-        }
-
-        @Test
-        fun `existing content updates entry`() {
-            val existing = ContentCache(
-                contentKey = "existing-key",
-                source = "old-src",
-                data = mapOf("old" to "data"),
-                expiresAt = Instant.now().plusSeconds(3600)
-            )
-            every { contentCacheRepository.findByContentKey("existing-key") } returns existing
-            every { contentCacheRepository.save(any()) } answers { firstArg() }
-
-            val request = UpsertContentRequest(
-                contentKey = "existing-key",
-                source = "new-src",
-                data = mapOf("new" to "data"),
-                ttlDays = 7
-            )
-            val result = controller.upsertContent(request, httpRequest)
-
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            verify { contentCacheRepository.save(match { it.source == "new-src" }) }
-        }
-
-        @Test
-        fun `null ttlDays defaults to 30`() {
-            every { contentCacheRepository.findByContentKey("key") } returns null
-            every { contentCacheRepository.save(any()) } answers { firstArg() }
-
-            val request = UpsertContentRequest(contentKey = "key", source = "s", data = emptyMap(), ttlDays = null)
-            controller.upsertContent(request, httpRequest)
-
-            verify { contentCacheRepository.save(match { it.ttlDays == 30 }) }
+            verify(exactly = 0) { contentCacheRepository.delete(any()) }
         }
     }
 
@@ -189,32 +129,10 @@ class ContentControllerTest {
         }
     }
 
-    // ── deleteExpired ──────────────────────────────────────────────
-
-    @Nested
-    inner class DeleteExpired {
-
-        @Test
-        fun `returns count of deleted`() {
-            every { contentCacheRepository.deleteExpired(any()) } returns 3
-
-            val result = controller.deleteExpired()
-
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!["deleted"]).isEqualTo(3)
-        }
-    }
-
     // ── DTOs ───────────────────────────────────────────────────────
 
     @Nested
     inner class DTOs {
-
-        @Test
-        fun `UpsertContentRequest defaults`() {
-            val req = UpsertContentRequest(contentKey = "k", source = "s", data = emptyMap())
-            assertThat(req.ttlDays).isEqualTo(30)
-        }
 
         @Test
         fun `BulkKeysRequest holds keys`() {

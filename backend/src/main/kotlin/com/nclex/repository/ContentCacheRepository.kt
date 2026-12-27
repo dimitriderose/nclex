@@ -4,6 +4,7 @@ import com.nclex.model.ContentCache
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
@@ -23,12 +24,13 @@ interface ContentCacheRepository : JpaRepository<ContentCache, UUID> {
     """)
     fun searchByKeyOrSource(query: String, now: Instant): List<ContentCache>
 
+    @Transactional
     @Modifying
     @Query("DELETE FROM ContentCache c WHERE c.expiresAt < :now")
     fun deleteExpired(now: Instant): Int
 
-    @Query("SELECT DISTINCT c.source FROM ContentCache c")
-    fun findDistinctSources(): List<String>
+    @Query("SELECT c.contentKey FROM ContentCache c WHERE c.contentKey IN :keys AND c.expiresAt > :now")
+    fun findUnexpiredKeys(keys: List<String>, now: Instant): List<String>
 
     @Query("""
         SELECT new map(
