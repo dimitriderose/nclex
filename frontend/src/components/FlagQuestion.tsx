@@ -78,6 +78,8 @@ function FlagButtons({ questionId }: { questionId: string }) {
     try {
       if (navigator.onLine) {
         try {
+          // A flush may be sending the older choice, and it must not land last.
+          if (older) await syncQueue.settled(student);
           if (next) await api.setQuestionFlag(questionId, next);
           else await api.clearQuestionFlag(questionId);
           setMessage(savedMessage(next));

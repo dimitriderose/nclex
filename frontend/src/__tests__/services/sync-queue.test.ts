@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { syncQueue } from '../../services/sync-queue'
 import { api } from '../../services/api'
-import { setStudyDataUser } from '../../services/user-study-data'
+import { getStudyDataUser, setStudyDataUser } from '../../services/user-study-data'
 import { onSessionEnded } from '../../services/session'
 
 // Mock the api module
@@ -161,6 +161,15 @@ describe('syncQueue', () => {
       syncQueue.enqueue('history_append', { topic: 'next' })
       await syncQueue.flush()
       expect(api.appendHistory).toHaveBeenCalledTimes(2)
+    })
+
+    it('can be waited for', async () => {
+      syncQueue.enqueue('history_append', { topic: 'test' })
+      const flushed = syncQueue.flush()
+
+      await syncQueue.settled(getStudyDataUser())
+      expect(api.appendHistory).toHaveBeenCalledTimes(1)
+      await flushed
     })
 
     it('keeps items enqueued while it was sending', async () => {

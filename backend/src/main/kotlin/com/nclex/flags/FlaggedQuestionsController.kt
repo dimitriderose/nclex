@@ -51,6 +51,9 @@ data class UpdateFlagReviewRequest(
 // A string, so that an unknown value is refused like any other wrong one.
 data class SetQuestionFlagRequest(val category: String? = null)
 
+// Must match PASSES_TO_MASTER in spaced-repetition.ts.
+private const val PASSES_TO_MASTER = 3
+
 private val FIRST_REVIEW_DAYS = mapOf(
     FlagCategory.CONFUSED to 1,
     FlagCategory.GUESSED to 3,
@@ -196,10 +199,12 @@ class FlaggedQuestionsController(
         request: HttpServletRequest
     ): ResponseEntity<Map<String, FlagCategory?>> {
         val userId = extractUserId(request)
-        return ResponseEntity.ok(mapOf("category" to findStudentFlag(userId, questionId)?.category))
+        // A mastered flag is finished, so the question can be flagged afresh.
+        val flag = findStudentFlag(userId, questionId)?.takeIf { it.repetitionCount < PASSES_TO_MASTER }
+        return ResponseEntity.ok(mapOf("category" to flag?.category))
     }
 
-    /** Sets the student's flag on a bank question. A changed reason starts a new schedule. */
+    /** Sets the student's flag on a bank question. Setting it again starts a new schedule. */
     @PutMapping("/questions/{questionId}")
     @Transactional
     fun setQuestionFlag(
@@ -215,7 +220,6 @@ class FlaggedQuestionsController(
             .orElseThrow { NotFoundException("Question not found") }
 
         val existing = findStudentFlag(userId, questionId)
-        if (existing?.category == category) return ResponseEntity.ok(existing)
         if (existing != null) {
             // A new row, because browsers cache review schedules by flag id. Flushed first,
             // or the insert would hit the unique index.

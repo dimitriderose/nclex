@@ -112,6 +112,11 @@ export const syncQueue = {
     return run;
   },
 
+  /** Waits for the student's running flush, if any. */
+  async settled(student: string | null): Promise<void> {
+    if (student !== null) await inFlight.get(student);
+  },
+
   async sendQueued(student: string): Promise<{ success: number; failed: number }> {
     const queue = this.getQueue(student);
     if (queue.length === 0) return { success: 0, failed: 0 };

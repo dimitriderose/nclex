@@ -554,15 +554,17 @@ class FlaggedQuestionsControllerTest {
         }
 
         @Test
-        fun `PUT with the current category keeps the flag and its schedule`() {
+        fun `a mastered flag reads as no flag, and PUT with its category starts over`() {
             val question = bankQuestion()
-            val existing = createFlag(FlagCategory.GUESSED)
-            given(question, existing)
+            val mastered = createFlag(FlagCategory.GUESSED).apply { repetitionCount = 3 }
+            given(question, mastered)
 
-            assertThat(set(question.id, "GUESSED").body).isSameAs(existing)
+            assertThat(controller.getQuestionFlag(question.id, httpRequest).body).isEqualTo(mapOf("category" to null))
+            val flag = set(question.id, "GUESSED").body!!
 
-            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
-            verify(exactly = 0) { flaggedQuestionRepository.delete(any<FlaggedQuestion>()) }
+            assertThat(flag.id).isNotEqualTo(mastered.id)
+            assertThat(flag.repetitionCount).isZero()
+            verify { flaggedQuestionRepository.delete(mastered) }
         }
 
         @Test

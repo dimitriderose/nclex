@@ -778,7 +778,12 @@ describe('student flags', () => {
     vi.useRealTimers()
   })
 
-  const daysAhead = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 86_400_000)
+  // Whole days from today's local midnight.
+  const daysAhead = (iso: string) => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return (Date.parse(iso) - today.getTime()) / 86_400_000
+  }
 
   function flag(id: string, category: FlagCategory, extra: Partial<FlaggedQuestion> = {}): FlaggedQuestion {
     return {

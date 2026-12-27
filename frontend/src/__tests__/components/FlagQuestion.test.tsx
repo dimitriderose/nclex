@@ -199,6 +199,18 @@ describe('FlagQuestion', () => {
     expect(queued()).toEqual([])
   })
 
+  it('waits for a sync that is sending the older choice', async () => {
+    syncQueue.enqueue('question_flag', { questionId: 'q1', category: 'GUESSED' })
+    const settled = deferred<void>()
+    vi.spyOn(syncQueue, 'settled').mockReturnValueOnce(settled.promise)
+    await renderFlag()
+
+    await click('Confused')
+    expect(api.setQuestionFlag).not.toHaveBeenCalled()
+    await act(async () => settled.resolve())
+    expect(api.setQuestionFlag).toHaveBeenCalledWith('q1', 'CONFUSED')
+  })
+
   it("queues for the student who chose, and not after their data is cleared", async () => {
     let fail!: (e: unknown) => void
     vi.mocked(api.setQuestionFlag).mockImplementation(() => new Promise((_, reject) => { fail = reject }))

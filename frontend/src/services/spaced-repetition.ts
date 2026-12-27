@@ -42,6 +42,8 @@ function calculateStudentReview(
   const interval = steps[Math.min(repetitions, steps.length - 1)];
   const nextReviewDate = new Date();
   nextReviewDate.setDate(nextReviewDate.getDate() + interval);
+  // Due all day, like the first review, whatever time this one was done.
+  nextReviewDate.setHours(0, 0, 0, 0);
 
   return {
     easeFactor: current.easeFactor,
