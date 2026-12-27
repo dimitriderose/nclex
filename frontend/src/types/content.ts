@@ -2,6 +2,8 @@
  * Types for the ContentDB three-layer storage system
  */
 
+import type { FlagCategory } from '.';
+
 export type ContentLayer = 'localStorage' | 'indexedDB' | 'api';
 
 export interface ContentResult {
@@ -115,11 +117,19 @@ export interface SM2Data {
   lastGrade: number; // 0-5
 }
 
-export interface ReviewItem {
-  flagId: string;
-  question: GeneratedQuestion;
+export interface ReviewFlag {
+  id: string;
+  category: FlagCategory;
   sm2: SM2Data;
+}
+
+// One thing to review: a question (with every flag on it) or a flashcard.
+export interface ReviewItem {
+  flagId: string; // of the flag that is due first
+  question: GeneratedQuestion;
+  sm2: SM2Data; // and its schedule
   dueToday: boolean;
+  flags: ReviewFlag[];
 }
 
 // Voice assistant types
@@ -134,7 +144,7 @@ export interface VoiceState {
 // Offline types
 export interface SyncQueueItem {
   id: string;
-  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create' | 'case_result';
+  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create' | 'case_result' | 'question_flag';
   payload: Record<string, unknown>;
   createdAt: string;
   retries: number;

@@ -4,13 +4,54 @@
  */
 
 import type { SM2Data, ReviewItem, GeneratedQuestion } from '../types/content';
-import type { FlaggedQuestion } from '../types';
+import type { FlagCategory, FlaggedQuestion, StudentFlagCategory } from '../types';
 import { api } from './api';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 import { isSignedInAs } from './sync-queue';
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
+
+// Student flags follow fixed steps (PRD 5.7.3), not SM-2: days until the next review after
+// 0, 1 and 2 passes in a row. The first of each must match FlaggedQuestionsController.
+export const STUDENT_FLAG_STEPS: Record<StudentFlagCategory, number[]> = {
+  CONFUSED: [1, 3, 7],
+  GUESSED: [3, 7, 7],
+  REVIEW: [7, 7, 7],
+};
+
+const PASSES_TO_MASTER = 3;
+
+export function isStudentFlag(category: FlagCategory): category is StudentFlagCategory {
+  return category in STUDENT_FLAG_STEPS;
+}
+
+/** A mastered flag is never due again. */
+export function isMastered(category: FlagCategory, sm2: SM2Data): boolean {
+  return isStudentFlag(category) && sm2.repetitions >= PASSES_TO_MASTER;
+}
+
+function calculateStudentReview(
+  current: SM2Data,
+  grade: number,
+  category: StudentFlagCategory,
+  correct: boolean
+): SM2Data {
+  const repetitions = correct && grade >= 3 ? current.repetitions + 1 : 0;
+  const steps = STUDENT_FLAG_STEPS[category];
+  const interval = steps[Math.min(repetitions, steps.length - 1)];
+  const nextReviewDate = new Date();
+  nextReviewDate.setDate(nextReviewDate.getDate() + interval);
+
+  return {
+    easeFactor: current.easeFactor,
+    interval,
+    repetitions,
+    nextReviewDate: nextReviewDate.toISOString(),
+    lastReviewDate: new Date().toISOString(),
+    lastGrade: grade,
+  };
+}
 
 /**
  * SM-2 Algorithm implementation
@@ -99,7 +140,7 @@ function sm2FromFlag(flag: FlaggedQuestion): SM2Data {
  * Reads the clock after `sm2` is resolved: an unreviewed flag defaults to "due now", so
  * comparing it with a timestamp taken earlier could make it look like it's in the future.
  */
-function isDueNow(sm2: SM2Data): boolean {
+export function isDueNow(sm2: SM2Data): boolean {
   return sm2.nextReviewDate <= new Date().toISOString();
 }
 
@@ -135,6 +176,9 @@ export const spacedRepetitionService = {
    * honour a scheduled first review (a new flashcard); otherwise the flag is due now.
    */
   resolveSM2Data(flag: FlaggedQuestion): SM2Data {
+    // Mastery is final, so it counts even if the server never got the last review.
+    const local = isStudentFlag(flag.category) ? this.getAllSM2Data()[flag.id] : undefined;
+    if (local && isMastered(flag.category, local)) return local;
     if (hasBackendProgress(flag)) {
       return sm2FromFlag(flag);
     }
@@ -163,10 +207,19 @@ export const spacedRepetitionService = {
    * cache (immediate, always succeeds, keeps the queue responsive offline) and the backend
    * (durable — survives refresh/cache-clear/device switch): cache-then-sync, not
    * cache-instead-of-sync. Pass the resolved state as `current` so progress made on another
-   * device (or before the cache was cleared) carries on.
+   * device (or before the cache was cleared) carries on. Pass `student` for a student flag,
+   * with whether the question was answered correctly.
    */
-  reviewQuestion(flagId: string, grade: number, current?: SM2Data): SM2Data {
-    const updated = calculateSM2(current ?? this.getSM2Data(flagId), grade);
+  reviewQuestion(
+    flagId: string,
+    grade: number,
+    current?: SM2Data,
+    student?: { category: StudentFlagCategory; correct: boolean }
+  ): SM2Data {
+    const from = current ?? this.getSM2Data(flagId);
+    const updated = student
+      ? calculateStudentReview(from, grade, student.category, student.correct)
+      : calculateSM2(from, grade);
     this.saveSM2Data(flagId, updated);
     this.pushReviewState(flagId, updated).catch((e) => {
       console.warn('Failed to sync review state to backend (will retry on next review/reconciliation):', e);
@@ -270,27 +323,39 @@ export const spacedRepetitionService = {
   /**
    * Get all items due for review, sorted by priority. Hydrates from the backend's durable
    * SM-2 columns when a flag has real progress there; falls back to the localStorage cache
-   * otherwise — see resolveSM2Data.
+   * otherwise — see resolveSM2Data. Flags on the same bank question make one item, and a
+   * question whose flags are all mastered is left out.
    */
   getDueItems(flags: FlaggedQuestion[]): ReviewItem[] {
-    const items: ReviewItem[] = [];
-
+    const groups = new Map<string, FlaggedQuestion[]>();
     for (const flag of flags) {
-      const sm2 = this.resolveSM2Data(flag);
-      const isDue = isDueNow(sm2);
+      const key = flag.questionId ?? flag.id;
+      groups.set(key, [...(groups.get(key) ?? []), flag]);
+    }
 
+    const items: ReviewItem[] = [];
+    for (const group of groups.values()) {
+      const resolved = group.map((flag) => ({ flag, sm2: this.resolveSM2Data(flag) }));
+      const [first] = resolved
+        .filter(({ flag, sm2 }) => !isMastered(flag.category, sm2))
+        .sort((a, b) => a.sm2.nextReviewDate.localeCompare(b.sm2.nextReviewDate));
+      if (!first) continue;
+
+      // A student flag's copy of the question is the fullest.
+      const { flag } = resolved.find((r) => isStudentFlag(r.flag.category)) ?? first;
       const question = flag.question as unknown as GeneratedQuestion;
 
       items.push({
-        flagId: flag.id,
+        flagId: first.flag.id,
         // Auto-created flags keep the topic and bank id on the flag, not in the stored question.
         question: {
           ...question,
           topic: question.topic || flag.topic,
           ...(!question.id && flag.questionId ? { id: flag.questionId } : {}),
         },
-        sm2,
-        dueToday: isDue,
+        sm2: first.sm2,
+        dueToday: isDueNow(first.sm2),
+        flags: resolved.map((r) => ({ id: r.flag.id, category: r.flag.category, sm2: r.sm2 })),
       });
     }
 
@@ -309,10 +374,7 @@ export const spacedRepetitionService = {
    * Get count of items due today
    */
   getDueCount(flags: FlaggedQuestion[]): number {
-    return flags.filter((flag) => {
-      const sm2 = this.resolveSM2Data(flag);
-      return isDueNow(sm2);
-    }).length;
+    return this.getDueItems(flags).filter((item) => item.dueToday).length;
   },
 
   /**

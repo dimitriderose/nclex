@@ -9,6 +9,8 @@ vi.mock('../../services/api', () => ({
   api: {
     getMe: vi.fn(),
     updateStats: vi.fn().mockResolvedValue({}),
+    setQuestionFlag: vi.fn().mockResolvedValue({}),
+    clearQuestionFlag: vi.fn().mockResolvedValue(undefined),
     createFlag: vi.fn().mockResolvedValue({}),
     updateFlag: vi.fn().mockResolvedValue({}),
     deleteFlag: vi.fn().mockResolvedValue(undefined),
@@ -416,5 +418,49 @@ describe('syncQueue', () => {
 
       expect(syncQueue.getQueue('u1')).toMatchObject([{ retries: 0 }])
     })
+  })
+})
+
+describe('queued question flags', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.clearAllMocks()
+    signedInAs('u1')
+  })
+
+  const item = (category: string | null) =>
+    ({ id: '1', type: 'question_flag' as const, payload: { questionId: 'q1', category }, createdAt: '', retries: 0 })
+
+  it('sends a flag with PUT and its removal with DELETE', async () => {
+    await syncQueue.processItem(item('GUESSED'))
+    expect(api.setQuestionFlag).toHaveBeenCalledWith('q1', 'GUESSED')
+
+    await syncQueue.processItem(item(null))
+    expect(api.clearQuestionFlag).toHaveBeenCalledWith('q1')
+  })
+
+  it('finds and removes only that question', () => {
+    syncQueue.enqueue('question_flag', { questionId: 'q1', category: 'REVIEW' })
+    syncQueue.enqueue('question_flag', { questionId: 'q2', category: null })
+
+    expect(syncQueue.queuedQuestionFlag('q1')?.payload.category).toBe('REVIEW')
+    syncQueue.removeQuestionFlag('q1')
+    syncQueue.removeQuestionFlag('q3')
+
+    expect(syncQueue.getQueue().map((i) => i.payload.questionId)).toEqual(['q2'])
+  })
+
+  it('does not send a choice that was replaced during the flush', async () => {
+    syncQueue.enqueue('stats_update', {})
+    syncQueue.enqueue('question_flag', { questionId: 'q1', category: 'REVIEW' })
+    vi.mocked(api.updateStats).mockImplementationOnce(async () => {
+      syncQueue.removeQuestionFlag('q1')
+      return {} as never
+    })
+
+    await syncQueue.flush()
+
+    expect(api.setQuestionFlag).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toEqual([])
   })
 })

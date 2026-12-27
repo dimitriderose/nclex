@@ -154,7 +154,7 @@ class FlashcardPersistenceTest {
     @Test
     fun `DELETE removes only the owner's card`() {
         val auditLogger: AuditLogger = mockk(relaxed = true)
-        val controller = FlaggedQuestionsController(repository, auditLogger)
+        val controller = FlaggedQuestionsController(repository, mockk(), auditLogger)
         // Stands in for the @Transactional proxy around deleteFlag.
         val transaction = TransactionTemplate(transactionManager)
         fun requestFrom(userId: UUID) = mockk<HttpServletRequest> {

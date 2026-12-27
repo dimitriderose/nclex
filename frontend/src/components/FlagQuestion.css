@@ -1,0 +1,47 @@
+.flag-question {
+  margin-top: 16px;
+}
+
+.flag-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.flag-buttons button {
+  padding: 6px 12px;
+  border: 2px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.flag-buttons button[aria-pressed='true'] {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.flag-buttons button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.flag-message {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.flag-message:empty {
+  margin: 0;
+}
+
+.flag-error {
+  color: #ef4444;
+}

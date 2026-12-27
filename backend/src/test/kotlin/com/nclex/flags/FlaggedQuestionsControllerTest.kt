@@ -7,7 +7,9 @@ import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
+import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.FlaggedQuestionRepository
+import com.nclex.repository.GeneratedQuestionRepository
 import io.mockk.*
 import jakarta.servlet.http.HttpServletRequest
 import org.assertj.core.api.Assertions.assertThat
@@ -18,6 +20,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.*
 
@@ -25,6 +29,7 @@ class FlaggedQuestionsControllerTest {
 
     private val flaggedQuestionRepository: FlaggedQuestionRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
+    private val generatedQuestionRepository: GeneratedQuestionRepository = mockk()
     private val httpRequest: HttpServletRequest = mockk()
 
     private lateinit var controller: FlaggedQuestionsController
@@ -33,7 +38,7 @@ class FlaggedQuestionsControllerTest {
     @BeforeEach
     fun setUp() {
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
-        controller = FlaggedQuestionsController(flaggedQuestionRepository, auditLogger)
+        controller = FlaggedQuestionsController(flaggedQuestionRepository, generatedQuestionRepository, auditLogger)
     }
 
     private fun mockAuth() {
@@ -435,6 +440,179 @@ class FlaggedQuestionsControllerTest {
             val result = controller.updateFlag(flagId, UpdateFlagRequest(notes = "mnemonic"), httpRequest)
 
             assertThat(result.body!!.notes).isEqualTo("mnemonic")
+        }
+    }
+
+    // ── flags on a bank question ────────────────────────────────────
+
+    @Nested
+    inner class QuestionFlags {
+
+        private val zone = ZoneId.of("Pacific/Auckland")
+
+        private fun bankQuestion(
+            ncjmmStep: String? = "take_action",
+            source: String? = "openFDA",
+            correctAnswer: Map<String, Any> = mapOf("correctOptionIds" to listOf("A"))
+        ) = GeneratedQuestion(
+            topic = "Pharm",
+            questionType = "mc",
+            difficulty = "hard",
+            ncjmmStep = ncjmmStep,
+            stem = "Which first?",
+            options = listOf(mapOf("id" to "A", "text" to "x", "isCorrect" to true)),
+            correctAnswer = correctAnswer,
+            rationale = "Because.",
+            source = source,
+            contentHash = "hash"
+        )
+
+        private fun given(question: GeneratedQuestion, existing: FlaggedQuestion? = null) {
+            mockAuth()
+            every { generatedQuestionRepository.findById(question.id) } returns Optional.of(question)
+            every {
+                flaggedQuestionRepository.findByUserIdAndQuestionIdAndCategoryIn(userId, question.id, FlagCategory.STUDENT_FLAGS)
+            } returns existing
+            every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
+            every { flaggedQuestionRepository.delete(any<FlaggedQuestion>()) } just Runs
+            every { flaggedQuestionRepository.flush() } just Runs
+        }
+
+        private fun set(questionId: UUID, category: String?) =
+            controller.setQuestionFlag(questionId, SetQuestionFlagRequest(category), zone.id, httpRequest)
+
+        @Test
+        fun `student flags are guessed, confused and review later`() {
+            assertThat(FlagCategory.STUDENT_FLAGS)
+                .containsExactlyInAnyOrder(FlagCategory.GUESSED, FlagCategory.CONFUSED, FlagCategory.REVIEW)
+        }
+
+        @Test
+        fun `GET gives the category, or null without a flag`() {
+            val question = bankQuestion()
+            given(question, existing = createFlag(FlagCategory.GUESSED))
+            assertThat(controller.getQuestionFlag(question.id, httpRequest).body)
+                .isEqualTo(mapOf("category" to FlagCategory.GUESSED))
+
+            given(question)
+            assertThat(controller.getQuestionFlag(question.id, httpRequest).body).isEqualTo(mapOf("category" to null))
+        }
+
+        @Test
+        fun `PUT schedules the first review from the start of the local day`() {
+            val question = bankQuestion()
+            given(question)
+
+            mapOf("CONFUSED" to 1, "GUESSED" to 3, "REVIEW" to 7).forEach { (category, days) ->
+                val before = LocalDate.now(zone)
+                val flag = set(question.id, category).body!!
+
+                assertThat(flag.category.name).isEqualTo(category)
+                assertThat(flag.intervalDays).isEqualTo(days)
+                assertThat(flag.nextReviewDate).isIn(
+                    listOf(before, LocalDate.now(zone)).map { it.plusDays(days.toLong()).atStartOfDay(zone).toInstant() }
+                )
+            }
+        }
+
+        @Test
+        fun `PUT stores the bank question's content`() {
+            val question = bankQuestion()
+            given(question)
+
+            val flag = set(question.id, "CONFUSED").body!!
+
+            assertThat(flag.userId).isEqualTo(userId)
+            assertThat(flag.questionId).isEqualTo(question.id)
+            assertThat(flag.topic).isEqualTo("Pharm")
+            assertThat(flag.question).isEqualTo(
+                mapOf(
+                    "stem" to "Which first?",
+                    "options" to question.options,
+                    "rationale" to "Because.",
+                    "type" to "mc",
+                    "difficulty" to "hard",
+                    "ncjmmStep" to "take_action",
+                    "ncjmmValidated" to true,
+                    "source" to "openFDA",
+                    "sourceKey" to "Pharm"
+                )
+            )
+            verify { auditLogger.log(eq("QUESTION_FLAGGED"), eq(userId), any(), any(), any()) }
+        }
+
+        @Test
+        fun `PUT leaves out what the bank row lacks and keeps a dosage calculation`() {
+            val calculation = mapOf("correctAnswer" to 25.0)
+            val question = bankQuestion(ncjmmStep = null, source = null, correctAnswer = mapOf("calculation" to calculation))
+            given(question)
+
+            val content = set(question.id, "GUESSED").body!!.question
+
+            assertThat(content).containsEntry("calculation", calculation)
+            assertThat(content).doesNotContainKeys("ncjmmStep", "ncjmmValidated", "source", "sourceKey")
+        }
+
+        @Test
+        fun `PUT with the current category keeps the flag and its schedule`() {
+            val question = bankQuestion()
+            val existing = createFlag(FlagCategory.GUESSED)
+            given(question, existing)
+
+            assertThat(set(question.id, "GUESSED").body).isSameAs(existing)
+
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+            verify(exactly = 0) { flaggedQuestionRepository.delete(any<FlaggedQuestion>()) }
+        }
+
+        @Test
+        fun `PUT with another category replaces the row, deleting before inserting`() {
+            val question = bankQuestion()
+            val existing = createFlag(FlagCategory.GUESSED)
+            given(question, existing)
+
+            val flag = set(question.id, "CONFUSED").body!!
+
+            assertThat(flag.id).isNotEqualTo(existing.id)
+            verifyOrder {
+                flaggedQuestionRepository.delete(existing)
+                flaggedQuestionRepository.flush()
+                flaggedQuestionRepository.save(any())
+            }
+        }
+
+        @Test
+        fun `PUT refuses other categories`() {
+            val question = bankQuestion()
+            given(question)
+
+            listOf("WRONG", "FLASHCARD", "HARD", "BOOKMARK", "NOPE", null).forEach {
+                assertThatThrownBy { set(question.id, it) }.isInstanceOf(ValidationException::class.java)
+            }
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+        }
+
+        @Test
+        fun `PUT on a question that is not in the bank is a 404`() {
+            mockAuth()
+            val questionId = UUID.randomUUID()
+            every { generatedQuestionRepository.findById(questionId) } returns Optional.empty()
+
+            assertThatThrownBy { set(questionId, "REVIEW") }.isInstanceOf(NotFoundException::class.java)
+        }
+
+        @Test
+        fun `DELETE removes the student flag and succeeds without one`() {
+            val question = bankQuestion()
+            val existing = createFlag(FlagCategory.CONFUSED)
+            given(question, existing)
+
+            assertThat(controller.deleteQuestionFlag(question.id, httpRequest).statusCode.value()).isEqualTo(200)
+            given(question)
+            assertThat(controller.deleteQuestionFlag(question.id, httpRequest).statusCode.value()).isEqualTo(200)
+
+            verify(exactly = 1) { flaggedQuestionRepository.delete(existing) }
+            verify(exactly = 1) { auditLogger.log(eq("FLAG_DELETED"), eq(userId), any(), any(), any()) }
         }
     }
 

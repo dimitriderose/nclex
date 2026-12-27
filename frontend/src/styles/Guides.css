@@ -1,0 +1,245 @@
+.guides-page {
+  overflow-wrap: break-word;
+}
+
+.guides-page h1 {
+  margin-bottom: 16px;
+  font-size: 24px;
+}
+
+.guides-page h2 {
+  margin: 20px 0 8px;
+  font-size: 18px;
+}
+
+.guides-page h3 {
+  font-size: 15px;
+}
+
+.guide-back {
+  display: inline-block;
+  padding: 10px 0;
+  margin-bottom: 4px;
+  color: #2563eb;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.guides-list,
+.guide-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+
+.guides-list {
+  list-style: none;
+}
+
+.guides-list a {
+  display: block;
+  height: 100%;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.guides-list a:hover {
+  border-color: #3b82f6;
+  color: #2563eb;
+}
+
+.guide-card {
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.guide-card > h2:first-child {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.guide-card h3 {
+  margin-bottom: 8px;
+}
+
+.guide-group {
+  grid-column: 1 / -1;
+}
+
+.guide-group > h2 {
+  margin-top: 8px;
+}
+
+.guide-card dl > div + div {
+  margin-top: 8px;
+}
+
+.guide-card dt {
+  font-weight: 600;
+  color: #475569;
+}
+
+.guide-card ul {
+  padding-left: 20px;
+}
+
+.guide-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.guide-filters label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 220px;
+  max-width: 360px;
+  gap: 4px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.guide-filters input,
+.guide-filters select {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  /* Smaller text makes iOS zoom in on focus. */
+  font-size: 16px;
+}
+
+.guide-count {
+  margin: 12px 0;
+  font-size: 14px;
+  color: #475569;
+}
+
+.guide-drug-category .guide-card {
+  margin-bottom: 12px;
+}
+
+.guide-drugs > div {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 2px 16px;
+  padding: 8px 0;
+}
+
+.guide-card .guide-drugs > div + div {
+  margin-top: 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.guide-card .guide-drugs dt {
+  color: #1e293b;
+}
+
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 14px;
+}
+
+.guide-table th,
+.guide-table td {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.guide-table thead th {
+  background: #f1f5f9;
+}
+
+.guide-table td:empty::after {
+  content: '—';
+  color: #94a3b8;
+}
+
+.guide-unit {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+}
+
+.guide-value-label {
+  color: #64748b;
+}
+
+/* Phones: each row becomes a block, with the column name beside each value. */
+@media (max-width: 600px) {
+  .guide-drugs > div {
+    grid-template-columns: 1fr;
+  }
+
+  .guide-filters label {
+    max-width: none;
+  }
+
+  .guide-table,
+  .guide-table tbody,
+  .guide-table tr,
+  .guide-table tbody th {
+    display: block;
+  }
+
+  .guide-table {
+    background: none;
+  }
+
+  .guide-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .guide-table tr {
+    margin-bottom: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+  }
+
+  .guide-table th,
+  .guide-table td {
+    border: none;
+  }
+
+  .guide-table tbody th {
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .guide-table td {
+    display: grid;
+    grid-template-columns: 96px 1fr;
+    gap: 8px;
+    padding: 6px 12px;
+  }
+
+  .guide-table td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: #475569;
+  }
+
+  .guide-table td:empty {
+    display: none;
+  }
+}

@@ -3,12 +3,14 @@ import type { GeneratedQuestion, NCJMMStep } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
 import { AddFlashcardButton } from './AddFlashcardButton';
+import { FlagQuestion } from './FlagQuestion';
 import { ReportQuestion } from './ReportQuestion';
 
 interface QuestionCardProps {
   question: GeneratedQuestion;
   onAnswer: (result: AnswerResult) => void;
   showRationale?: boolean;
+  allowFlag?: boolean;
 }
 
 export interface AnswerResult {
@@ -21,7 +23,7 @@ export interface AnswerResult {
   timeTaken: number;
 }
 
-export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale }: QuestionCardProps) {
+export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag }: QuestionCardProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -188,6 +190,8 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
           </span>
         </div>
       )}
+
+      {allowFlag !== false && <FlagQuestion questionId={question.id} source={question.source} />}
 
       <ReportQuestion topic={question.topic} questionData={{ ...question }} />
     </div>

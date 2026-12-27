@@ -26,6 +26,12 @@ interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
      */
     fun existsByUserIdAndQuestionIdAndCategory(userId: UUID, questionId: UUID, category: FlagCategory): Boolean
 
+    fun findByUserIdAndQuestionIdAndCategoryIn(
+        userId: UUID,
+        questionId: UUID,
+        categories: Collection<FlagCategory>
+    ): FlaggedQuestion?
+
     fun findByUserIdAndCategoryAndRationaleHash(userId: UUID, category: FlagCategory, rationaleHash: String): FlaggedQuestion?
 
     @Modifying

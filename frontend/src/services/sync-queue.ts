@@ -4,6 +4,7 @@
  */
 
 import type { SyncQueueItem } from '../types/content';
+import type { StudentFlagCategory } from '../types';
 import { api } from './api';
 import { endSession, withTimeout } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
@@ -83,6 +84,18 @@ export const syncQueue = {
     if (remaining.length < queue.length) this.saveQueue(remaining, student);
   },
 
+  /** The question's flag change that has yet to be sent, if any. */
+  queuedQuestionFlag(questionId: string, student = getStudyDataUser()): SyncQueueItem | undefined {
+    return this.getQueue(student).find(
+      (item) => item.type === 'question_flag' && item.payload.questionId === questionId
+    );
+  },
+
+  removeQuestionFlag(questionId: string, student = getStudyDataUser()): void {
+    const queued = this.queuedQuestionFlag(questionId, student);
+    if (queued) this.remove(queued.id, student);
+  },
+
   /**
    * Flush the queue - process all pending operations
    * Returns number of successful operations.
@@ -116,6 +129,8 @@ export const syncQueue = {
       if (cleared()) return { success, failed };
       // The rest waits until this student is signed in again.
       if (getStudyDataUser() !== student) break;
+      // A newer choice has replaced this one since the flush began.
+      if (item.type === 'question_flag' && !this.getQueue(student).some((q) => q.id === item.id)) continue;
 
       try {
         await this.processItem(item);
@@ -173,6 +188,12 @@ export const syncQueue = {
       case 'case_result':
         await api.saveCaseResult(item.payload as Parameters<typeof api.saveCaseResult>[0]);
         break;
+      case 'question_flag': {
+        const { questionId, category } = item.payload as { questionId: string; category: StudentFlagCategory | null };
+        if (category) await api.setQuestionFlag(questionId, category);
+        else await api.clearQuestionFlag(questionId);
+        break;
+      }
       default:
         console.warn('Unknown sync queue item type:', item.type);
     }

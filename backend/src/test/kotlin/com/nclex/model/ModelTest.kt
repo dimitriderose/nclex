@@ -217,7 +217,8 @@ class ModelTest {
         @Test
         fun `FlagCategory enum has all values`() {
             assertThat(FlagCategory.values()).containsExactly(
-                FlagCategory.REVIEW, FlagCategory.WRONG, FlagCategory.BOOKMARK, FlagCategory.HARD, FlagCategory.FLASHCARD
+                FlagCategory.REVIEW, FlagCategory.WRONG, FlagCategory.BOOKMARK, FlagCategory.HARD, FlagCategory.FLASHCARD,
+                FlagCategory.GUESSED, FlagCategory.CONFUSED
             )
         }
 
