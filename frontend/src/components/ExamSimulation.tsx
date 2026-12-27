@@ -155,7 +155,7 @@ export function ExamSimulation() {
 
   const enterExam = (exam: {
     sessionId: string
-    question: ExamQuestion
+    question: ExamQuestion | null
     questionsAnswered: number
     difficulty: number
     timeLimitMinutes: number
@@ -550,14 +550,14 @@ export function ExamSimulation() {
         ) : (
           <div className="exam-question-card exam-unloaded">
             <p className="exam-notice" role="status">
-              Your answer was saved, but the next question couldn't be loaded.
+              The next question couldn't be loaded. Your answers so far are saved.
             </p>
             <button
               className="btn-primary"
               onClick={() => sessionId && handleResume(sessionId)}
               disabled={loading || confirmingEnd}
             >
-              Try again
+              {loading && !confirmingEnd ? 'Loading...' : 'Try again'}
             </button>
           </div>
         )}

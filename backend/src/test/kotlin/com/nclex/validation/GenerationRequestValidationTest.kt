@@ -67,6 +67,8 @@ class GenerationRequestValidationTest {
     fun `single requests the frontend sends pass validation`(json: String) {
         every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) } returns emptyList()
 
+        every { questionBankService.findRepeatQuestion(any(), any(), any(), any(), any()) } returns null
+
         // An empty bank result is a 502, which is only reached once validation has passed.
         send(SINGLE, json).andExpect { status { isBadGateway() } }
     }

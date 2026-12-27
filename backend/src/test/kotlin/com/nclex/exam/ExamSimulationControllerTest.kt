@@ -41,6 +41,7 @@ class ExamSimulationControllerTest {
             every { examSimulationService.startExam(userId) } returns session
             every { examSimulationService.getNextQuestion(session) } returns nextQuestion
             every { examSimulationService.elapsedSeconds(session) } returns 90L
+            every { examSimulationService.endOtherExams(userId, session.id) } just Runs
 
             val result = controller.startExam(userId)
 
@@ -56,6 +57,7 @@ class ExamSimulationControllerTest {
             assertThat(body["elapsedSeconds"]).isEqualTo(90L)
             verifyOrder {
                 examSimulationService.getNextQuestion(session)
+                examSimulationService.endOtherExams(userId, session.id)
                 examSimulationService.elapsedSeconds(session)
             }
         }
@@ -169,11 +171,25 @@ class ExamSimulationControllerTest {
             val session = ExamSession(userId = userId)
             every { examSimulationService.startExam(userId) } returns session
             every { examSimulationService.getNextQuestion(session) } throws failure
-            every { examSimulationService.discardExam(userId, session.id) } just Runs
+            every { examSimulationService.discardExam(userId, session.id) } returns true
 
             assertThatThrownBy { controller.startExam(userId) }.isSameAs(failure)
 
             verify { examSimulationService.discardExam(userId, session.id) }
+            verify(exactly = 0) { examSimulationService.endOtherExams(any(), any()) }
+        }
+
+        @Test
+        fun `a failed start still ends the old exams when another request got a question`() {
+            val session = ExamSession(userId = userId)
+            every { examSimulationService.startExam(userId) } returns session
+            every { examSimulationService.getNextQuestion(session) } throws failure
+            every { examSimulationService.discardExam(userId, session.id) } returns false
+            every { examSimulationService.endOtherExams(userId, session.id) } just Runs
+
+            assertThatThrownBy { controller.startExam(userId) }.isSameAs(failure)
+
+            verify { examSimulationService.endOtherExams(userId, session.id) }
         }
     }
 

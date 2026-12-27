@@ -131,7 +131,7 @@ interface ExamStateBase {
 }
 
 export type ExamState =
-  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: false; nextQuestion: ExamQuestion })
+  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: false; nextQuestion: ExamQuestion | null })
   | (ExamStateBase & { status: 'IN_PROGRESS'; expired: true })
   | (ExamResults & { status: Exclude<ExamStatus, 'IN_PROGRESS'>; currentDifficulty: number })
 

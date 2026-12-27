@@ -530,20 +530,44 @@ class QuestionBankServiceTest {
         @Test
         fun `serves the row found, counting its use, without generating`() {
             val row = bankRow()
-            every { generatedQuestionRepository.findFallbackForUser(listOf("a", "b"), "b", userId) } returns row
+            val names = listOf("Pharmacological Therapies", "Pharmacological and Parenteral Therapies")
+            every {
+                generatedQuestionRepository.findFallbackForUser(listOf("a") + names, names, "hard", userId)
+            } returns row
             every { persistence.bumpUsage(any()) } returns Unit
 
-            assertThat(service.findFallbackQuestion(listOf("a", "b"), "b", userId)?.id).isEqualTo(row.id.toString())
+            val served = service.findFallbackQuestion(listOf("a", names[1]), names[1], "hard", userId)
 
+            assertThat(served?.id).isEqualTo(row.id.toString())
             verify { persistence.bumpUsage(listOf(row.id)) }
             verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
         fun `is null when there is no row`() {
-            every { generatedQuestionRepository.findFallbackForUser(any(), any(), any()) } returns null
+            every { generatedQuestionRepository.findFallbackForUser(any(), any(), any(), any()) } returns null
 
-            assertThat(service.findFallbackQuestion(listOf("a"), "a", userId)).isNull()
+            assertThat(service.findFallbackQuestion(listOf("a"), "a", "easy", userId)).isNull()
+        }
+
+        @Test
+        fun `a repeat excludes only the last shown, counting its use, without generating`() {
+            val row = bankRow()
+            val last = UUID.randomUUID()
+            val excluded = slot<Array<UUID>>()
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(
+                    "Pharmacology", "mc", "medium", userId, 1, capture(excluded)
+                )
+            } returns listOf(row)
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            val served = service.findRepeatQuestion("Pharmacology", "mc", "medium", userId, last)
+
+            assertThat(served?.id).isEqualTo(row.id.toString())
+            assertThat(excluded.captured).containsExactly(last)
+            verify { persistence.bumpUsage(listOf(row.id)) }
+            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
         }
     }
 

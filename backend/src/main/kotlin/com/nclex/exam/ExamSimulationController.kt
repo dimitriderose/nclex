@@ -30,9 +30,12 @@ class ExamSimulationController(
             examSimulationService.getNextQuestion(session)
         } catch (e: Exception) {
             // Its clock would otherwise run on an exam with no question.
-            examSimulationService.discardExam(userId, session.id)
+            if (!examSimulationService.discardExam(userId, session.id)) {
+                examSimulationService.endOtherExams(userId, session.id)
+            }
             throw e
         }
+        examSimulationService.endOtherExams(userId, session.id)
         return ResponseEntity.ok(mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,

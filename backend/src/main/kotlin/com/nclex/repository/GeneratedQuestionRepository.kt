@@ -45,7 +45,10 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("excludeIds") excludeIds: Array<UUID>
     ): List<GeneratedQuestion>
 
-    /** A checked "mc" row from [topics] the user hasn't attempted: [preferredTopic] first, then least used. */
+    /**
+     * A checked "mc" row from [topics] the user hasn't attempted: [preferredTopics] first, then the
+     * difficulty closest to [difficulty], then least used.
+     */
     @Query(
         value = """
             SELECT gq.* FROM generated_questions gq
@@ -54,14 +57,18 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
               )
-            ORDER BY (gq.topic = :preferredTopic) DESC, gq.usage_count ASC, random()
+            ORDER BY (gq.topic IN (:preferredTopics)) DESC,
+              abs(CASE gq.difficulty WHEN 'easy' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END
+                - CASE :difficulty WHEN 'easy' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END),
+              gq.usage_count ASC, random()
             LIMIT 1
         """,
         nativeQuery = true
     )
     fun findFallbackForUser(
         @Param("topics") topics: Collection<String>,
-        @Param("preferredTopic") preferredTopic: String,
+        @Param("preferredTopics") preferredTopics: Collection<String>,
+        @Param("difficulty") difficulty: String,
         @Param("userId") userId: UUID
     ): GeneratedQuestion?
 

@@ -267,18 +267,22 @@ class GeneratedQuestionRepositoryTest {
     }
 
     @Test
-    fun `the fallback takes the preferred topic first, then the least used`() {
-        val preferred = question(topic = "A", difficulty = "hard", usageCount = 9)
-        val rare = question(topic = "B", difficulty = "easy", usageCount = 1)
-        val common = question(topic = "B", usageCount = 5)
-        question(topic = "Elsewhere")
-        question(topic = "A", questionType = "sata")
-        question(topic = "A", answerCheck = "unchecked")
-        question(topic = "A", answerCheck = "failed")
+    fun `the fallback takes the preferred topic, then the closest difficulty, then the least used`() {
+        val preferredFar = question(topic = "A", difficulty = "hard", usageCount = 0)
+        val preferredNear = question(topic = "A2", difficulty = "medium", usageCount = 9)
+        val sameRare = question(topic = "B", difficulty = "easy", usageCount = 1)
+        val sameCommon = question(topic = "B", difficulty = "easy", usageCount = 5)
+        val nextDoor = question(topic = "B", difficulty = "medium", usageCount = 0)
+        val farthest = question(topic = "B", difficulty = "hard", usageCount = 0)
+        question(topic = "Elsewhere", difficulty = "easy")
+        question(topic = "A", questionType = "sata", difficulty = "easy")
+        question(topic = "A", difficulty = "easy", answerCheck = "unchecked")
+        question(topic = "A", difficulty = "easy", answerCheck = "failed")
 
-        fun next() = generatedQuestionRepository.findFallbackForUser(listOf("A", "B"), "A", userA)?.id
+        fun next() = generatedQuestionRepository
+            .findFallbackForUser(listOf("A", "A2", "B"), listOf("A", "A2"), "easy", userA)?.id
 
-        for (expected in listOf(preferred, rare, common)) {
+        for (expected in listOf(preferredNear, preferredFar, sameRare, sameCommon, nextDoor, farthest)) {
             assertThat(next()).isEqualTo(expected.id)
             attempt(userA, expected.id)
         }

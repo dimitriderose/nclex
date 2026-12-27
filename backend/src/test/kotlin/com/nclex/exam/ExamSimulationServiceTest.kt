@@ -106,7 +106,7 @@ class ExamSimulationServiceTest {
         every {
             questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
         } returns listOf(bankQuestion().toResponse())
-        every { questionBankService.findFallbackQuestion(any(), any(), any()) } returns null
+        every { questionBankService.findFallbackQuestion(any(), any(), any(), any()) } returns null
     }
 
     // ================================================================
@@ -134,20 +134,61 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `existing IN_PROGRESS session gets abandoned before creating new`() {
-            val existingSession = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS)
-            every {
-                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns listOf(existingSession)
+        fun `starting leaves an exam in progress alone`() {
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val session = service.startExam(userId)
+            service.startExam(userId)
 
-            // First save: abandon existing, second save: new session
-            verify(exactly = 2) { examSessionRepository.save(any()) }
+            verify(exactly = 1) { examSessionRepository.save(any()) }
+            verify(exactly = 0) { examSessionRepository.findAllByUserIdAndStatusForUpdate(any(), any()) }
+        }
+
+        @Test
+        fun `existing IN_PROGRESS session gets abandoned once the new one is ready`() {
+            val existingSession = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS)
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            val session = ExamSession(userId = userId)
+            every {
+                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+            } returns listOf(existingSession, session)
+
+            service.endOtherExams(userId, session.id)
+
+            verify(exactly = 1) { examSessionRepository.save(any()) }
             assertThat(existingSession.status).isEqualTo(ExamStatus.ABANDONED)
             assertThat(existingSession.completedAt).isNotNull()
             assertThat(session.status).isEqualTo(ExamStatus.IN_PROGRESS)
+        }
+
+        @Test
+        fun `an exam that another start already ended ends nothing`() {
+            val newer = ExamSession(userId = userId)
+            every {
+                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+            } returns listOf(newer)
+
+            service.endOtherExams(userId, UUID.randomUUID())
+
+            assertThat(newer.status).isEqualTo(ExamStatus.IN_PROGRESS)
+            verify(exactly = 0) { examSessionRepository.save(any()) }
+        }
+
+        @Test
+        fun `only an unused exam is discarded`() {
+            every { examSessionRepository.delete(any()) } just Runs
+            fun discard(session: ExamSession): Boolean {
+                every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+                return service.discardExam(userId, session.id)
+            }
+
+            val unused = ExamSession(userId = userId)
+            assertThat(discard(unused)).isTrue()
+            assertThat(discard(ExamSession(userId = userId, currentQuestionId = knownId))).isFalse()
+            assertThat(discard(ExamSession(userId = userId, totalQuestions = 1))).isFalse()
+            assertThat(discard(ExamSession(userId = userId, status = ExamStatus.COMPLETED))).isFalse()
+
+            verify(exactly = 1) { examSessionRepository.delete(any()) }
+            verify { examSessionRepository.delete(unused) }
         }
 
         @Test
@@ -592,7 +633,7 @@ class ExamSimulationServiceTest {
         @Test
         fun `another unattempted exam question is served and recorded`() {
             val other = bankQuestion()
-            every { questionBankService.findFallbackQuestion(any(), any(), userId) } returns other.toResponse()
+            every { questionBankService.findFallbackQuestion(any(), any(), any(), userId) } returns other.toResponse()
 
             val question = service.getNextQuestion(session)
 
@@ -603,6 +644,7 @@ class ExamSimulationServiceTest {
                 questionBankService.findFallbackQuestion(
                     ExamSimulationService.TOPIC_DISTRIBUTION.keys,
                     match { it in ExamSimulationService.TOPIC_DISTRIBUTION },
+                    "medium",
                     userId
                 )
             }
@@ -1405,8 +1447,21 @@ class ExamSimulationServiceTest {
 
             val state = service.getExamState(userId, session.id)
 
-            assertThat(state).containsKey("nextQuestion")
+            assertThat(state["nextQuestion"]).isNotNull()
             assertThat(state["status"]).isEqualTo("IN_PROGRESS")
+        }
+
+        @Test
+        fun `IN_PROGRESS state has a null question when none can be loaded`() {
+            val session = ExamSession(userId = userId)
+            every { examSessionRepository.findById(session.id) } returns Optional.of(session)
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } returns emptyList()
+
+            val state = service.getExamState(userId, session.id)
+
+            assertThat(state).containsEntry("nextQuestion", null).containsEntry("expired", false)
         }
 
         @Test
@@ -1541,6 +1596,9 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.IN_PROGRESS,
                 currentDifficulty = difficulty
             )
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } answers { listOf(bankQuestion(difficulty = arg(2)).toResponse()) }
             val question = service.getNextQuestion(session)
             return question["difficultyLabel"] as String
         }
@@ -1567,6 +1625,21 @@ class ExamSimulationServiceTest {
         fun `difficulty within the easy range maps to "Easy"`() {
             assertThat(getDifficultyLabelViaNextQuestion(0.2)).isEqualTo("Easy")
             assertThat(getDifficultyLabelViaNextQuestion(0.39)).isEqualTo("Easy")
+        }
+
+        @Test
+        fun `a question from another bank difficulty is labelled as what it is`() {
+            for ((level, served, shown) in listOf(
+                Triple(0.9, "easy", 0.2), Triple(0.1, "medium", 0.5), Triple(0.5, "hard", 0.7), Triple(0.9, "hard", 0.9)
+            )) {
+                every {
+                    questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+                } returns listOf(bankQuestion(difficulty = served).toResponse())
+
+                val question = service.getNextQuestion(ExamSession(userId = userId, currentDifficulty = level))
+
+                assertThat(question["difficulty"]).isEqualTo(shown)
+            }
         }
 
         @Test
@@ -2622,29 +2695,31 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `starting abandons every exam in progress and clears its question`() {
+            val current = session(answered = 0)
             val old = listOf(session(currentQuestionId = UUID.randomUUID()), session())
             every {
                 examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns old
+            } returns old + current
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.startExam(userId)
+            service.endOtherExams(userId, current.id)
 
             assertThat(old).allMatch { it.status == ExamStatus.ABANDONED && it.currentQuestionId == null }
         }
 
         @Test
         fun `starting keeps the result of an expired exam that has answers`() {
+            val current = session(answered = 0)
             val answered = session(startedAt = expiredStart(), currentQuestionId = UUID.randomUUID())
             val unanswered = session(answered = 0, startedAt = expiredStart())
             val live = session()
             every {
                 examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns listOf(answered, unanswered, live)
+            } returns listOf(answered, unanswered, live) + current
             every { examSessionRepository.findByIdForUpdate(answered.id) } returns answered
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.startExam(userId)
+            service.endOtherExams(userId, current.id)
 
             assertThat(answered.status).isEqualTo(ExamStatus.TIMED_OUT)
             assertThat(answered.elapsedSeconds).isEqualTo(limit)

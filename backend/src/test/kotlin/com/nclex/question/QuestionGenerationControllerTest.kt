@@ -228,6 +228,32 @@ class QuestionGenerationControllerTest {
         }
 
         @Test
+        fun `with nothing new, repeats one other than the last shown`() {
+            mockAuth()
+            val repeat = createQuestionResponse()
+            val last = UUID.randomUUID()
+            every { questionBankService.findRepeatQuestion("t", "mc", "medium", userId, last) } returns repeat
+
+            val result = controller.generateQuestion(
+                GenerateRequest(topic = "t", excludeIds = listOf(excluded, last, null)), httpRequest
+            )
+
+            assertThat(result.body).isEqualTo(repeat)
+        }
+
+        @Test
+        fun `the batch does not repeat`() {
+            mockAuth()
+
+            val result = controller.generateBatch(
+                BatchGenerateRequest(topics = listOf("t"), count = 1, excludeIds = listOf(excluded)), httpRequest
+            )
+
+            assertThat(result.body).isEmpty()
+            verify(exactly = 0) { questionBankService.findRepeatQuestion(any(), any(), any(), any(), any()) }
+        }
+
+        @Test
         fun `later batch groups also exclude what earlier groups chose`() {
             mockAuth()
             val first = createQuestionResponse()

@@ -113,15 +113,36 @@ class QuestionBankService(
     }
 
     /**
-     * A checked multiple-choice question from [topics] that the user hasn't attempted,
-     * [preferredTopic] first. Never calls Claude.
+     * A checked multiple-choice question from [topics] that the user hasn't attempted:
+     * [preferredTopic] first, then the difficulty closest to [difficulty]. Never calls Claude.
      */
     fun findFallbackQuestion(
         topics: Collection<String>,
         preferredTopic: String,
+        difficulty: String,
         userId: UUID
     ): GeneratedQuestionResponse? {
-        val row = generatedQuestionRepository.findFallbackForUser(topics, preferredTopic, userId) ?: return null
+        val row = generatedQuestionRepository.findFallbackForUser(
+            topics.flatMap(::topicNames), topicNames(preferredTopic), difficulty, userId
+        ) ?: return null
+        persistence.bumpUsage(listOf(row.id))
+        return row.toResponse()
+    }
+
+    /**
+     * A bank question the user hasn't attempted, which may be one already shown to them, but
+     * not [lastShownId]. Never calls Claude.
+     */
+    fun findRepeatQuestion(
+        topic: String,
+        questionType: String,
+        difficulty: String,
+        userId: UUID,
+        lastShownId: UUID
+    ): GeneratedQuestionResponse? {
+        val row = generatedQuestionRepository.findUnattemptedForUser(
+            topic, questionType, difficulty, userId, 1, arrayOf(lastShownId)
+        ).firstOrNull() ?: return null
         persistence.bumpUsage(listOf(row.id))
         return row.toResponse()
     }

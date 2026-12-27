@@ -32,7 +32,8 @@ class QuestionGenerationController(
     /**
      * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService], which
      * generates and saves a question when the bank has none. Only saved questions are returned,
-     * since an attempt on an unsaved id would be lost; if there is none, the request fails.
+     * since an attempt on an unsaved id would be lost. If that gives nothing, an excluded bank
+     * question other than the last is served again; with none, the request fails.
      */
     @PostMapping("/generate")
     fun generateQuestion(
@@ -40,14 +41,20 @@ class QuestionGenerationController(
         request: HttpServletRequest
     ): ResponseEntity<GeneratedQuestionResponse> {
         val userId = extractUserId(request)
+        val difficulty = body.difficulty ?: "medium"
+        val excludeIds = body.excludeIds.orEmpty().filterNotNull()
         val question = questionBankService.getQuestions(
             topic = body.topic,
             questionType = body.questionType,
-            difficulty = body.difficulty ?: "medium",
+            difficulty = difficulty,
             userId = userId,
             count = 1,
-            excludeIds = body.excludeIds.orEmpty().filterNotNull()
-        ).firstOrNull() ?: throw ExternalServiceException("Could not generate a question. Please try again.")
+            excludeIds = excludeIds
+        ).firstOrNull()
+            ?: excludeIds.lastOrNull()?.let {
+                questionBankService.findRepeatQuestion(body.topic, body.questionType, difficulty, userId, it)
+            }
+            ?: throw ExternalServiceException("Could not generate a question. Please try again.")
         return ResponseEntity.ok(question)
     }
 
@@ -167,7 +174,8 @@ data class GenerateRequest(
     // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
     val context: Map<String, Any>? = null,
-    // Questions not to serve again. A JSON null can reach the list or its elements.
+    // Questions already shown, oldest first. They are not served again unless nothing else is
+    // left, and the last one, just shown, never is. A JSON null can reach the list or its elements.
     @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
     val excludeIds: List<UUID?>? = emptyList()
 ) {

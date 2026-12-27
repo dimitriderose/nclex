@@ -528,11 +528,11 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     })
 
-    it('stays in the exam and says the answer was saved', async () => {
+    it('stays in the exam and says the answers are saved', async () => {
       await answerWithoutNext()
 
       expect(screen.getByRole('status')).toHaveTextContent(
-        "Your answer was saved, but the next question couldn't be loaded."
+        "The next question couldn't be loaded. Your answers so far are saved."
       )
       expect(screen.queryByText(mockExamStart.currentQuestion.stem)).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
@@ -553,6 +553,45 @@ describe('ExamSimulation', () => {
       expect(screen.getByText('The reloaded question')).toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(screen.getByText('4:57:50')).toBeInTheDocument()
+    })
+
+    it('shows that Try again is running', async () => {
+      let respond: (value: unknown) => void = () => {}
+      mockGetExamState.mockReturnValue(new Promise((resolve) => { respond = resolve }))
+      await answerWithoutNext()
+
+      await retry()
+      expect(screen.getByRole('button', { name: 'Loading...' })).toBeDisabled()
+      await act(async () => respond({ ...state, nextQuestion: null }))
+
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+    })
+
+    it('is entered by resuming an exam with no question, and can be ended there', async () => {
+      mockGetCurrentExam.mockResolvedValue({
+        sessionId: 'exam-1',
+        status: 'IN_PROGRESS',
+        questionsAnswered: 1,
+        elapsedSeconds: 130,
+        timeLimitMinutes: 300,
+        startedAt: '2026-01-15T10:00:00Z',
+        expired: false,
+      })
+      mockGetExamState.mockResolvedValue({ ...state, nextQuestion: null })
+      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', passPrediction: null, totalQuestions: 1 })
+      await renderChecked()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Resume Exam' }))
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "The next question couldn't be loaded. Your answers so far are saved."
+      )
+      expect(screen.getByText('Question 2 of 85–150')).toBeInTheDocument()
+      await endExam()
+
+      expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
+      expect(screen.getByRole('heading', { name: 'No prediction' })).toBeInTheDocument()
     })
 
     it('can still be ended', async () => {

@@ -13,6 +13,7 @@ import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.ReadinessUpdater
+import com.nclex.stats.topicNames
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ConflictException
 import com.nclex.exception.ExternalServiceException
@@ -81,20 +82,6 @@ class ExamSimulationService(
 
     @Transactional
     fun startExam(userId: UUID): ExamSession {
-        // End any in-progress exam
-        examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS).forEach {
-            // One that ran out of time has a result the student should keep.
-            if (isPastTimeLimit(it) && it.totalQuestions > 0) {
-                finishExam(userId, it.id, ExamStatus.TIMED_OUT)
-            } else {
-                it.status = ExamStatus.ABANDONED
-                it.currentQuestionId = null
-                it.completedAt = Instant.now()
-                it.updatedAt = Instant.now()
-                examSessionRepository.save(it)
-            }
-        }
-
         val session = ExamSession(
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
@@ -110,6 +97,30 @@ class ExamSimulationService(
         )
 
         return saved
+    }
+
+    /**
+     * Ends every exam in progress except [sessionId]. Called once that one has a question, so a
+     * failed start costs nothing.
+     */
+    @Transactional
+    fun endOtherExams(userId: UUID, sessionId: UUID) {
+        val open = examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+        // Another start ended this one first; ending the rest would leave no exam at all.
+        if (open.none { it.id == sessionId }) return
+
+        open.filter { it.id != sessionId }.forEach {
+            // One that ran out of time has a result the student should keep.
+            if (isPastTimeLimit(it) && it.totalQuestions > 0) {
+                finishExam(userId, it.id, ExamStatus.TIMED_OUT)
+            } else {
+                it.status = ExamStatus.ABANDONED
+                it.currentQuestionId = null
+                it.completedAt = Instant.now()
+                it.updatedAt = Instant.now()
+                examSessionRepository.save(it)
+            }
+        }
     }
 
     // ── Submit Answer ────────────────────────────────────────────
@@ -159,7 +170,7 @@ class ExamSimulationService(
             "questionId" to request.questionId,
             "selectedAnswer" to request.selectedAnswer,
             "correct" to isCorrect,
-            "difficulty" to session.currentDifficulty,
+            "difficulty" to shownDifficulty(session, servedQuestion.difficulty),
             "timeSpentSeconds" to request.timeSpentSeconds,
             "timestamp" to Instant.now().toString()
         )
@@ -202,11 +213,17 @@ class ExamSimulationService(
         return getNextQuestion(session)
     }
 
-    /** Removes an exam that never got its first question. */
+    /**
+     * Removes an exam that never got its first question. False if it was kept, for instance
+     * because another request has given it one.
+     */
     @Transactional
-    fun discardExam(userId: UUID, sessionId: UUID) {
+    fun discardExam(userId: UUID, sessionId: UUID): Boolean {
         val session = lockSessionForUser(userId, sessionId)
-        if (session.totalQuestions == 0) examSessionRepository.delete(session)
+        val unused = session.status == ExamStatus.IN_PROGRESS &&
+            session.totalQuestions == 0 && session.currentQuestionId == null
+        if (unused) examSessionRepository.delete(session)
+        return unused
     }
 
     // ── Finish Exam ──────────────────────────────────────────────
@@ -290,7 +307,13 @@ class ExamSimulationService(
         if (session.status == ExamStatus.IN_PROGRESS) {
             var expired = isPastTimeLimit(session, elapsed)
             if (!expired) {
-                val question = getNextQuestion(session)
+                val question = try {
+                    getNextQuestion(session)
+                } catch (e: ExternalServiceException) {
+                    // The exam can still be opened, and ended.
+                    logger.warn("No next question for exam {}: {}", sessionId, e.message)
+                    null
+                }
                 // Generating the question can take long enough for the clock to matter.
                 val readyElapsed = elapsedSeconds(session)
                 result["elapsedSeconds"] = readyElapsed
@@ -355,14 +378,15 @@ class ExamSimulationService(
         recordedQuestion(session)?.let { return it }
 
         val topic = selectTopicForQuestion(session)
+        val difficulty = toBankDifficulty(session.currentDifficulty)
         val served = questionBankService.getQuestions(
             topic = topic,
             questionType = "mc",
-            difficulty = toBankDifficulty(session.currentDifficulty),
+            difficulty = difficulty,
             userId = session.userId,
             count = 1
         ).firstOrNull()
-            ?: questionBankService.findFallbackQuestion(TOPIC_DISTRIBUTION.keys, topic, session.userId)
+            ?: questionBankService.findFallbackQuestion(TOPIC_DISTRIBUTION.keys, topic, difficulty, session.userId)
             ?: throw ExternalServiceException("The next question couldn't be loaded. Please try again.")
 
         val questionId = UUID.fromString(served.id)
@@ -389,19 +413,32 @@ class ExamSimulationService(
             ?: throw ConflictException("The exam has moved on")
     }
 
-    private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> = mapOf(
-        "questionId" to question.id,
-        "questionNumber" to session.totalQuestions + 1,
-        "topic" to question.topic,
-        "difficulty" to session.currentDifficulty,
-        "difficultyLabel" to getDifficultyLabel(session.currentDifficulty),
-        "stem" to question.stem,
-        "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
-        "type" to question.type.uppercase(),
-        "ncjmmStep" to question.ncjmmStep,
-        "maxQuestions" to MAX_QUESTIONS,
-        "minQuestions" to MIN_QUESTIONS
-    )
+    private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> {
+        val difficulty = shownDifficulty(session, question.difficulty)
+        return mapOf(
+            "questionId" to question.id,
+            "questionNumber" to session.totalQuestions + 1,
+            "topic" to canonicalTopic(question.topic),
+            "difficulty" to difficulty,
+            "difficultyLabel" to getDifficultyLabel(difficulty),
+            "stem" to question.stem,
+            "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
+            "type" to question.type.uppercase(),
+            "ncjmmStep" to question.ncjmmStep,
+            "maxQuestions" to MAX_QUESTIONS,
+            "minQuestions" to MIN_QUESTIONS
+        )
+    }
+
+    /** The exam's level, unless the question served is from another bank difficulty. */
+    private fun shownDifficulty(session: ExamSession, bankDifficulty: String): Double {
+        if (bankDifficulty == toBankDifficulty(session.currentDifficulty)) return session.currentDifficulty
+        return when (bankDifficulty) {
+            "hard" -> 0.7
+            "easy" -> 0.2
+            else -> 0.5
+        }
+    }
 
     /**
      * Maps the CAT algorithm's continuous 0.1-0.95 difficulty scale onto the bank's
@@ -531,10 +568,12 @@ class ExamSimulationService(
         return topics.last()
     }
 
-    // A content-hash collision can serve a row whose topic differs in case, spacing or punctuation.
+    // The bank also has the practice name for a category, and a content-hash collision can serve a
+    // row whose topic differs in case, spacing or punctuation.
     private fun canonicalTopic(topic: String): String {
         fun plain(name: String) = name.filter(Char::isLetterOrDigit).lowercase()
-        return TOPIC_DISTRIBUTION.keys.firstOrNull { plain(it) == plain(topic) } ?: topic
+        return TOPIC_DISTRIBUTION.keys.firstOrNull { key -> topicNames(key).any { plain(it) == plain(topic) } }
+            ?: topic
     }
 
     @Suppress("UNCHECKED_CAST")

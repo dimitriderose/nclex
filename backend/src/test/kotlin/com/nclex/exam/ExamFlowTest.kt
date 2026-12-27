@@ -82,9 +82,12 @@ class ExamFlowTest {
     }
 
     /** One question, whose right answer is "a". */
-    private fun bankQuestion(difficulty: String = "medium"): GeneratedQuestion = questions.save(
+    private fun bankQuestion(
+        difficulty: String = "medium",
+        topic: String = "Management of Care"
+    ): GeneratedQuestion = questions.save(
         GeneratedQuestion(
-            topic = "Management of Care",
+            topic = topic,
             questionType = "mc",
             difficulty = difficulty,
             stem = "Stem ${UUID.randomUUID()}",
@@ -154,8 +157,106 @@ class ExamFlowTest {
             )
         ).isEqualTo(1)
 
-        val failed = get("/api/exam/$sessionId").body(502)
-        assertThat(failed["message"].asText()).isEqualTo("The next question couldn't be loaded. Please try again.")
+        val state = get("/api/exam/$sessionId").body()
+        assertThat(state["status"].asText()).isEqualTo("IN_PROGRESS")
+        assertThat(state["expired"].asBoolean()).isFalse()
+        assertThat(state.has("nextQuestion")).isTrue()
+        assertThat(state["nextQuestion"].isNull).isTrue()
+    }
+
+    private fun statusOf(sessionId: String) = sessions.findById(UUID.fromString(sessionId)).orElseThrow().status
+
+    @Test
+    fun `a start that cannot get a question keeps the old exam`() {
+        bankQuestion()
+        val (sessionId, questionId) = start()
+        answer(sessionId, questionId, "a").body()
+
+        post("/api/exam/start").body(502)
+
+        assertThat(statusOf(sessionId)).isEqualTo(ExamStatus.IN_PROGRESS)
+        assertThat(count("exam_sessions")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a start with a question ends the old exam, keeping the result of a timed-out one`() {
+        repeat(2) { bankQuestion() }
+        val (first, _) = start()
+        val (second, questionId) = start()
+        assertThat(statusOf(first)).isEqualTo(ExamStatus.ABANDONED)
+
+        answer(second, questionId, "a").body()
+        jdbc.update("UPDATE exam_sessions SET started_at = started_at - INTERVAL '2 days' WHERE id = ?::uuid", second)
+        val (third, _) = start()
+
+        assertThat(statusOf(second)).isEqualTo(ExamStatus.TIMED_OUT)
+        assertThat(statusOf(third)).isEqualTo(ExamStatus.IN_PROGRESS)
+    }
+
+    @Test
+    fun `an exam still opens with no question, and can be ended`() {
+        val only = bankQuestion()
+        val (sessionId, questionId) = start()
+        jdbc.update("UPDATE exam_sessions SET current_question_id = NULL WHERE id = ?::uuid", sessionId)
+        post("/api/questions/$questionId/attempt", """{"correct":true}""").body(201)
+        assertThat(questionId).isEqualTo(only.id.toString())
+
+        assertThat(get("/api/exam/$sessionId").body()["nextQuestion"].isNull).isTrue()
+        post("/api/exam/$sessionId/finish").body()
+
+        assertThat(statusOf(sessionId)).isEqualTo(ExamStatus.COMPLETED)
+    }
+
+    @Test
+    fun `a stand-in question is labelled, stored and resumed with its own difficulty`() {
+        val easy = bankQuestion(difficulty = "easy")
+
+        val body = post("/api/exam/start").body()
+        val sessionId = body["sessionId"].asText()
+        val question = body["currentQuestion"]
+        assertThat(question["questionId"].asText()).isEqualTo(easy.id.toString())
+        assertThat(question["difficulty"].asDouble()).isEqualTo(0.2)
+        assertThat(question["difficultyLabel"].asText()).isEqualTo("Easy")
+        assertThat(get("/api/exam/$sessionId").body()["nextQuestion"]).isEqualTo(question)
+
+        val answered = answer(sessionId, easy.id.toString(), "a").body()
+
+        // The level steps from where the exam was, not from the question served.
+        assertThat(answered["currentDifficulty"].asDouble()).isEqualTo(0.55)
+        val stored = sessions.findById(UUID.fromString(sessionId)).orElseThrow()
+        assertThat(stored.questionHistory.single()["difficulty"]).isEqualTo(0.2)
+    }
+
+    @Test
+    fun `a question stored under the practice topic name counts as the exam's topic`() {
+        bankQuestion(topic = "Pharmacological Therapies")
+
+        val body = post("/api/exam/start").body()
+        val question = body["currentQuestion"]
+        assertThat(question["topic"].asText()).isEqualTo("Pharmacological and Parenteral Therapies")
+        answer(body["sessionId"].asText(), question["questionId"].asText(), "a").body()
+
+        val stored = sessions.findById(UUID.fromString(body["sessionId"].asText())).orElseThrow()
+        assertThat(stored.topicBreakdown.keys).containsExactly("Pharmacological and Parenteral Therapies")
+    }
+
+    private fun practise(vararg shown: UUID) = post(
+        "/api/questions/generate",
+        """{"topic":"Management of Care","excludeIds":[${shown.joinToString(",") { "\"$it\"" }}]}"""
+    )
+
+    @Test
+    fun `practice repeats a skipped question rather than failing, but not the one just shown`() {
+        val skipped = bankQuestion()
+        val justShown = bankQuestion()
+
+        val repeated = practise(skipped.id, justShown.id).body()
+
+        assertThat(repeated["id"].asText()).isEqualTo(skipped.id.toString())
+        assertThat(questions.findById(skipped.id).orElseThrow().usageCount).isEqualTo(1)
+
+        post("/api/questions/${skipped.id}/attempt", """{"correct":true}""").body(201)
+        practise(skipped.id, justShown.id).body(502)
     }
 
     @Test
