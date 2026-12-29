@@ -641,9 +641,7 @@ class ExamSimulationService(
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
-            // Nothing answered: no rows, rather than a list of empty ones.
-            "topicBreakdown" to
-                if (session.totalQuestions > 0) inTestPlanOrder(session.topicBreakdown) else emptyMap(),
+            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown, session.totalQuestions),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -658,10 +656,13 @@ class ExamSimulationService(
         ) + OLD_PAGE_FIELDS
     }
 
-    /** Every exam topic, including those the exam never reached. Unknown topics go last. */
-    private fun inTestPlanOrder(breakdown: Map<String, Any>): Map<String, Any> {
+    /** Stored topics, plus those the exam never reached if that can be told. Unknown topics go last. */
+    private fun inTestPlanOrder(breakdown: Map<String, Any>, answered: Int): Map<String, Any> {
         val stored = breakdown.entries.groupBy({ canonicalTopic(it.key) }, { it.key to it.value })
-        return (TOPIC_DISTRIBUTION.keys + stored.keys).associateWith { topic ->
+        // Some older exams counted answers that never reached the breakdown: a missing topic may not be unreached.
+        val complete = answered > 0 && combinedRow(breakdown.values.toList())["total"] == answered
+        val topics = (TOPIC_DISTRIBUTION.keys + stored.keys).filter { complete || it in stored }
+        return topics.associateWith { topic ->
             val rows = stored[topic].orEmpty()
             val only = rows.singleOrNull()
             if (only != null && only.first == topic) only.second else combinedRow(rows.map { it.second })

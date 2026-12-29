@@ -2023,6 +2023,24 @@ class ExamSimulationServiceTest {
         }
 
         @Test
+        fun `a breakdown missing some answers gives only the stored topics`() {
+            val stored = mapOf(
+                "Physiological Adaptation" to row(1, 2, 50.0),
+                "Management of Care" to row(2, 2, 100.0)
+            )
+
+            val rows = rowsOf(stored, totalQuestions = 10)
+
+            assertThat(rows.keys.toList()).containsExactly("Management of Care", "Physiological Adaptation")
+            assertThat(rows).isEqualTo(stored)
+        }
+
+        @Test
+        fun `answers with an empty breakdown give no topic rows`() {
+            assertThat(rowsOf(emptyMap(), totalQuestions = 10)).isEmpty()
+        }
+
+        @Test
         fun `another spelling of a topic is shown under the exam's name`() {
             val rows = rowsOf(mapOf("Pharmacological Therapies" to row(1, 4, 25.0)), totalQuestions = 4)
 
