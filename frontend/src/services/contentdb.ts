@@ -83,9 +83,9 @@ export const contentDB = {
   },
 
   /**
-   * Set content, routing to the appropriate storage layer
+   * Set content, routing to the appropriate storage layer. Server content is read-only.
    */
-  async set(contentKey: string, data: Record<string, unknown>, source?: string): Promise<void> {
+  async set(contentKey: string, data: Record<string, unknown>): Promise<void> {
     const layer = resolveLayer(contentKey);
 
     switch (layer) {
@@ -96,13 +96,7 @@ export const contentDB = {
         await indexedDBStore.put(contentKey, data);
         break;
       case 'api':
-        await contentApi.setCachedContent({
-          contentKey,
-          source: source || 'manual',
-          data,
-          ttlDays: 30,
-        });
-        break;
+        throw new Error(`Server content is read-only: ${contentKey}`);
     }
   },
 

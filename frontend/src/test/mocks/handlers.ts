@@ -93,9 +93,6 @@ export const handlers = [
   http.get('/api/exam/current', () => HttpResponse.json({ exam: null })),
   http.get('/api/exam/history', () => HttpResponse.json([])),
 
-  // Cache
-  http.get('/api/cache', () => HttpResponse.json({ id: '1', contentKey: 'test', source: 'api', data: {}, ttlDays: 7 })),
-  http.put('/api/cache', () => HttpResponse.json({ id: '1', contentKey: 'test', source: 'api', data: {} })),
 
   // Reading positions
   http.get('/api/reading-positions', () => HttpResponse.json([])),

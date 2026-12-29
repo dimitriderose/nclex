@@ -63,6 +63,8 @@ class QuestionBankService(
         /** How many existing sub-topic names the generator is offered for reuse. */
         private const val MAX_KNOWN_SUBTOPICS = 40
         private const val MAX_SUBTOPIC_LENGTH = 100
+        private const val MAX_NCJMM_STEP_LENGTH = 100
+        private const val MAX_SOURCE_LENGTH = 255
     }
 
     /**
@@ -241,12 +243,13 @@ class QuestionBankService(
             topic = response.topic,
             questionType = response.type,
             difficulty = response.difficulty,
-            ncjmmStep = response.ncjmmStep,
+            // The model writes these two; anything over the column size would lose a question already paid for.
+            ncjmmStep = response.ncjmmStep.take(MAX_NCJMM_STEP_LENGTH),
             stem = response.stem,
             optionsJson = optionsJson,
             correctAnswerJson = correctAnswerJson,
             rationale = response.rationale,
-            source = response.source,
+            source = response.source.take(MAX_SOURCE_LENGTH),
             contentHash = contentHash,
             subtopic = response.subtopic
         )

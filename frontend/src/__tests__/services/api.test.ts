@@ -342,22 +342,6 @@ describe('api service', () => {
     })
   })
 
-  // ── Content cache ─────────────────────────────────────────────
-
-  describe('getCachedContent', () => {
-    it('calls GET /api/cache with key', async () => {
-      const result = await api.getCachedContent('test-key')
-      expect(result).toHaveProperty('contentKey', 'test')
-    })
-  })
-
-  describe('setCachedContent', () => {
-    it('calls PUT /api/cache', async () => {
-      const result = await api.setCachedContent({ contentKey: 'test', source: 'api', data: {} })
-      expect(result).toHaveProperty('contentKey')
-    })
-  })
-
   // ── Reading positions ─────────────────────────────────────────
 
   describe('getReadingPositions', () => {
