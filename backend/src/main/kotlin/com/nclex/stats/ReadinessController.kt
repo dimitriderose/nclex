@@ -1,5 +1,6 @@
 package com.nclex.stats
 
+import com.nclex.model.ReadinessSnapshot
 import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
 import org.springframework.http.ResponseEntity
@@ -7,6 +8,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import java.time.LocalDate
 import java.util.UUID
+
+/** Older rows were saved before scores were locked; they stay stored but are not shown. */
+fun List<ReadinessSnapshot>.unlocked(): List<ReadinessSnapshot> =
+    filter { ReadinessScoreService.unlockProgress(it.topicBreakdown) == null }
 
 @RestController
 @RequestMapping("/api/readiness")
@@ -52,8 +57,7 @@ class ReadinessController(
 
         val snapshots = readinessSnapshotRepository
             .findByUserIdAndSnapshotDateBetweenOrderBySnapshotDateAsc(userId, fromDate, toDate)
-            // Older rows were saved before scores were locked; they stay stored but are not shown.
-            .filter { ReadinessScoreService.unlockProgress(it.topicBreakdown) == null }
+            .unlocked()
 
         return ResponseEntity.ok(mapOf(
             "snapshots" to snapshots,

@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { ReviewFlag, ReviewItem } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
@@ -7,6 +7,8 @@ import { api } from '../services/api';
 import { syncQueue } from '../services/sync-queue';
 import { getStudyDataUser } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
+import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
+import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
 import './ReviewQueue.css';
 
@@ -167,6 +169,7 @@ export function ReviewQueue() {
           {visited.includes(id) && (
             <ReviewSession
               kind={id}
+              visible={activeTab === id}
               items={itemsFor[id]}
               total={totals[id]}
               onDone={() => setDone((prev) => ({ ...prev, [id]: prev[id] + 1 }))}
@@ -180,16 +183,19 @@ export function ReviewQueue() {
 
 interface ReviewSessionProps {
   kind: Tab;
+  visible: boolean;
   items: ReviewItem[];
   /** All flags of this kind, due or not. */
   total: number;
   onDone: () => void;
 }
 
-function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
+function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   // Whether the answer shown was correct; null until answered or flipped.
   const [answer, setAnswer] = useState<boolean | null>(null);
+  const [result, setResult] = useState<AnswerResult | null>(null);
+  const cardRef = useRef<QuestionCardHandle>(null);
   // nextReviewDate is null once nothing on the question is left to review.
   const [results, setResults] = useState<{ flagId: string; grade: number; nextReviewDate: string | null }[]>([]);
   const [removedCount, setRemovedCount] = useState(0);
@@ -202,6 +208,7 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
 
   function advance() {
     setAnswer(null);
+    setResult(null);
     setConfirmingRemove(false);
     setRemoveError(false);
     setCurrentIndex((prev) => prev + 1);
@@ -321,10 +328,25 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
           ))}
           <QuestionCard
             question={currentItem.question}
-            onAnswer={(result) => setAnswer(result.correct)}
+            onAnswer={(result) => {
+              setAnswer(result.correct);
+              setResult(result);
+            }}
             allowFlag={false}
+            voiceRef={cardRef}
           />
         </Fragment>
+      )}
+
+      {!isCards && (
+        <QuestionVoice
+          question={currentItem.question}
+          questionKey={currentItem.flagId}
+          result={result}
+          card={cardRef}
+          active={visible}
+          inReview
+        />
       )}
 
       {answer !== null && (

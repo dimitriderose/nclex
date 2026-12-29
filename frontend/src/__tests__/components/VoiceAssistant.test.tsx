@@ -11,6 +11,7 @@ const mockUseSpeechRecognition = vi.fn().mockReturnValue({
   isSupported: true,
   startListening: vi.fn(),
   stopListening: vi.fn(),
+  cancelListening: vi.fn(),
   resetTranscript: vi.fn(),
 })
 
@@ -69,6 +70,7 @@ describe('VoiceAssistant - unsupported browser', () => {
       isSupported: false,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -86,6 +88,7 @@ describe('VoiceAssistant - with transcript', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -104,6 +107,7 @@ describe('VoiceAssistant - listening state', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -121,6 +125,7 @@ describe('VoiceAssistant - error display', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -139,7 +144,8 @@ describe('VoiceAssistant - handleSend flow', () => {
       error: null,
       isSupported: true,
       startListening: vi.fn(),
-      stopListening: mockStopListening,
+      stopListening: vi.fn(),
+      cancelListening: mockStopListening,
       resetTranscript: mockResetTranscript,
     })
 
@@ -171,6 +177,7 @@ describe('VoiceAssistant - handleSend flow', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
     render(<VoiceAssistant isQuestionActive={false} />)
@@ -186,6 +193,7 @@ describe('VoiceAssistant - handleSend flow', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -211,6 +219,7 @@ describe('VoiceAssistant - handleSend flow', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 
@@ -235,6 +244,7 @@ describe('VoiceAssistant - handleSend flow', () => {
       isSupported: true,
       startListening: vi.fn(),
       stopListening: vi.fn(),
+      cancelListening: vi.fn(),
       resetTranscript: vi.fn(),
     })
 

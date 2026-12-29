@@ -120,6 +120,9 @@ export function ExamSimulation() {
   }, [])
 
   const goToStart = useCallback((message: string | null = null) => {
+    // A response still on its way must not pull the student away again.
+    attemptRef.current += 1
+    setLoading(false)
     setError(null)
     setNotice(message)
     setSelectedAnswer(null)
@@ -274,14 +277,14 @@ export function ExamSimulation() {
     }
   }
 
-  const handleResume = async (id: string) => {
+  const handleResume = async (id: string, failure = 'Failed to resume exam') => {
     const request = beginRequest()
     setError(null)
     setNotice(null)
     try {
       await loadExam(id, request.isStale)
     } catch (err: unknown) {
-      if (!request.isStale()) setError(errorMessage(err, 'Failed to resume exam'))
+      if (!request.isStale()) setError(errorMessage(err, failure))
     } finally {
       request.done()
     }
@@ -359,7 +362,7 @@ export function ExamSimulation() {
   if (phase === 'start') {
     const exam = current.status === 'loaded' ? current.exam : null
     const historyButton = (
-      <button className="btn-secondary" onClick={handleViewHistory}>
+      <button className="btn-secondary" onClick={handleViewHistory} disabled={loading}>
         View History
       </button>
     )
@@ -628,6 +631,8 @@ export function ExamSimulation() {
             <h2>{scoreText(results.correctCount, results.totalQuestions)}</h2>
           </div>
 
+          <p className="exam-taken">Taken on {new Date(results.startedAt).toLocaleDateString()}</p>
+
           <div className="result-time">
             <span className="stat-value">
               {results.timeAnalysis ? Math.round(results.timeAnalysis.totalTimeMinutes) : 0}m
@@ -665,7 +670,7 @@ export function ExamSimulation() {
                 Review Answers
               </button>
             )}
-            <button className="btn-secondary" onClick={handleViewHistory}>
+            <button className="btn-secondary" onClick={handleViewHistory} disabled={loading}>
               View History
             </button>
           </div>
@@ -730,10 +735,21 @@ export function ExamSimulation() {
                     <span>{Math.round(item.elapsedSeconds / 60)}m</span>
                     <span>{new Date(item.startedAt).toLocaleDateString()}</span>
                   </div>
+                  {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') && (
+                    <button
+                      className="btn-secondary history-view"
+                      aria-label={`View Results for exam on ${new Date(item.startedAt).toLocaleString()}`}
+                      onClick={() => handleResume(item.sessionId, 'Failed to load results')}
+                      disabled={loading}
+                    >
+                      View Results
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
           )}
+          {error && <p className="exam-error" role="alert">{error}</p>}
           <button className="btn-secondary" onClick={() => goToStart()}>
             Back
           </button>
