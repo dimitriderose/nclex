@@ -16,6 +16,12 @@
   font-size: 15px;
 }
 
+.guide-review-note {
+  margin-bottom: 16px;
+  color: #475569;
+  font-size: 14px;
+}
+
 .guide-back {
   display: inline-block;
   padding: 10px 0;
@@ -178,6 +184,14 @@
 }
 
 .guide-value-label {
+  color: #64748b;
+}
+
+.guide-note {
+  /* Keeps it in the value column of the phone layout. */
+  grid-column: 2;
+  margin-top: 4px;
+  font-size: 12px;
   color: #64748b;
 }
 
