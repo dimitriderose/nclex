@@ -33,5 +33,9 @@ data class NgnResult(
     val maxScore: Int,
 
     @Column(name = "answered_at", nullable = false, updatable = false)
-    val answeredAt: Instant
+    val answeredAt: Instant,
+
+    /** Client Needs category; null when the client sent none. */
+    @Column
+    val category: String? = null
 )
