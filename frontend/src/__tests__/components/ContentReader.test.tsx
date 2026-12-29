@@ -102,7 +102,7 @@ describe('ContentReader', () => {
   it('shows error state on fetch failure', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
-      status: 404,
+      status: 500,
       headers: new Headers({ 'content-length': '0' }),
     } as Response)
     render(<ContentReader {...defaultProps} />)
