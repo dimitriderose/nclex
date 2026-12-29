@@ -57,6 +57,14 @@ describe('PasskeySettings', () => {
     expect(await screen.findByText('Server down')).toBeInTheDocument()
   })
 
+  it('still lets one be removed in a browser without passkeys', async () => {
+    browser.remove()
+    await renderSettings()
+
+    expect(await screen.findByRole('button', { name: 'Remove iPhone' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(PASSWORD)).not.toBeInTheDocument()
+  })
+
   it('adds one, named after the device unless changed', async () => {
     api.listPasskeys.mockResolvedValue([])
     api.registerPasskey.mockResolvedValue({ ...phone, label: 'Study laptop' })

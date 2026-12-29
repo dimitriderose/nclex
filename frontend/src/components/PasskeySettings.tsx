@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogKeys } from '../hooks/useDialogKeys'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
-import { addPasskey, addPasskeyProblem, deviceLabel } from '../services/passkeys'
+import { addPasskey, addPasskeyProblem, deviceLabel, isPasskeySupported } from '../services/passkeys'
 import type { Passkey } from '../types'
 
 const NAME_NEEDED = 'Enter a name for this passkey.'
@@ -15,12 +15,16 @@ export function PasskeySettings({ email }: { email: string }) {
   // With the button that asked, to give focus back to. Safari does not focus a clicked button.
   const [removing, setRemoving] = useState<{ passkey: Passkey; opener: HTMLElement } | null>(null)
   const closeDialog = useCallback(() => setRemoving(null), [])
+  const supported = isPasskeySupported()
 
   useEffect(() => {
     api.listPasskeys()
       .then(setPasskeys)
       .catch((err) => setLoadError(errorMessage(err, 'Could not load your passkeys.')))
   }, [])
+
+  // A browser without passkeys can still remove one, such as a lost device's.
+  if (!supported && !passkeys?.length) return null
 
   return (
     <section aria-labelledby="settings-passkeys">
@@ -43,7 +47,9 @@ export function PasskeySettings({ email }: { email: string }) {
           ))}
         </ul>
       )}
-      <AddPasskeyForm email={email} onAdded={(added) => setPasskeys((list) => [...(list ?? []), added])} />
+      {supported && (
+        <AddPasskeyForm email={email} onAdded={(added) => setPasskeys((list) => [...(list ?? []), added])} />
+      )}
       {removing && (
         <RemovePasskeyDialog
           passkey={removing.passkey}

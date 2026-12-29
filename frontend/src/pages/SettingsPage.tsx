@@ -42,7 +42,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
         <ChangePasswordForm email={email} />
       </section>
 
-      {isPasskeySupported() && <PasskeySettings email={email} />}
+      <PasskeySettings email={email} />
 
       <section aria-labelledby="settings-study">
         <h3 id="settings-study">Study preferences</h3>

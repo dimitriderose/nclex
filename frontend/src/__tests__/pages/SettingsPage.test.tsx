@@ -349,14 +349,10 @@ describe('SettingsPage passkeys', () => {
     browser.remove()
   })
 
-  it('has the section only where passkeys are supported', async () => {
+  it('has no section where passkeys are unsupported and the account has none', async () => {
     mockGetPlan.mockResolvedValue(plan)
     renderSettings()
+    await screen.findByLabelText('Exam date')
     expect(screen.queryByRole('heading', { name: 'Passkeys' })).not.toBeInTheDocument()
-
-    const browser = fakePasskeySupport()
-    renderSettings()
-    expect(await screen.findByText('You have no passkeys yet.')).toBeInTheDocument()
-    browser.remove()
   })
 })

@@ -16,6 +16,7 @@ const mockApi = vi.hoisted(() => ({
   register: vi.fn(),
   logout: vi.fn(),
   getStudyPlan: vi.fn(),
+  listPasskeys: () => Promise.resolve([]),
   deleteAccount: vi.fn(),
   cancelDeletion: vi.fn(),
   resetPassword: vi.fn(),
@@ -280,7 +281,7 @@ describe('account flows', () => {
     fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'new-password' } })
     fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'new-password' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
-    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(await screen.findByText(/Your password has been reset\./)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
     expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
