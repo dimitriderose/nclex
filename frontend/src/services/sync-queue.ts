@@ -3,6 +3,7 @@
  * Queues stats/flags operations when offline, flushes on reconnect
  */
 
+import type { AuthUser } from '../types';
 import type { SyncQueueItem } from '../types/content';
 import type { StudentFlagCategory } from '../types';
 import { api } from './api';
@@ -21,7 +22,7 @@ const inFlight = new Map<string, Promise<{ success: number; failed: number }>>()
  * someone else. Ask the server before sending what was stored for them. If it says that
  * someone else or nobody is signed in, this tab's session is over.
  */
-export async function isSignedInAs(userId: string): Promise<boolean> {
+export async function isSignedInAs(userId: string): Promise<AuthUser | null> {
   try {
     // A request that never settles would hold up every later sync.
     const me = await withTimeout(CHECK_TIMEOUT_MS, (signal) =>
@@ -30,13 +31,13 @@ export async function isSignedInAs(userId: string): Promise<boolean> {
         new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
       ])
     );
-    if (me.authenticated === true && me.userId === userId) return true;
+    if (me.authenticated === true && me.userId === userId) return me as unknown as AuthUser;
     // Still renewable means that the server could not be reached to renew it.
     if (!me.renewable && getStudyDataUser() === userId) endSession();
   } catch {
     // Unreachable: the login may well be fine.
   }
-  return false;
+  return null;
 }
 
 // A timeout, an expired login or an unreachable server says nothing about the item itself.

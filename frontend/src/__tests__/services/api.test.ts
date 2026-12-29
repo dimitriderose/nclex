@@ -468,6 +468,9 @@ describe('account endpoints', () => {
     ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password'), { token: 't', newPassword: 'new-password' }],
     ['put', '/api/account/password', () => api.changePassword('old', 'new-password'), { currentPassword: 'old', newPassword: 'new-password' }],
     ['post', '/api/account/delete', () => api.deleteAccount('a@b.com'), { confirmEmail: 'a@b.com' }],
+    ['put', '/api/account/email', () => api.changeEmail('old', 'new@b.com'), { currentPassword: 'old', newEmail: 'new@b.com' }],
+    ['put', '/api/account/profile', () => api.updateProfile('Sam'), { displayName: 'Sam' }],
+    ['put', '/api/account/question-mode', () => api.updateQuestionMode('NGN'), { questionMode: 'NGN' }],
     ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' }), { token: 't' }],
   ] as const)('%s %s', async (method, path, call, body) => {
     let sent: unknown
@@ -501,6 +504,7 @@ describe('requests that are sent only once', () => {
   const calls = [
     ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password')],
     ['put', '/api/account/password', () => api.changePassword('old', 'new-password')],
+    ['put', '/api/account/email', () => api.changeEmail('old', 'new@b.com')],
     ['post', '/api/account/delete', () => api.deleteAccount('a@b.com')],
     ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' })],
   ] as const

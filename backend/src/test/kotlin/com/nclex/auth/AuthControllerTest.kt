@@ -325,6 +325,8 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("userId") } returns userId
             every { httpRequest.getAttribute("userEmail") } returns "test@test.com"
             every { httpRequest.getAttribute("userRole") } returns "USER"
+            every { httpRequest.getAttribute("displayName") } returns "Sam"
+            every { httpRequest.getAttribute("questionMode") } returns "NGN"
 
             val result = controller.me(httpRequest)
 
@@ -334,6 +336,8 @@ class AuthControllerTest {
             assertThat(body["userId"]).isEqualTo(userId.toString())
             assertThat(body["email"]).isEqualTo("test@test.com")
             assertThat(body["role"]).isEqualTo("USER")
+            assertThat(body["displayName"]).isEqualTo("Sam")
+            assertThat(body["questionMode"]).isEqualTo("NGN")
         }
 
         @Test
@@ -382,6 +386,8 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("userId") } returns userId
             every { httpRequest.getAttribute("userEmail") } returns null
             every { httpRequest.getAttribute("userRole") } returns null
+            every { httpRequest.getAttribute("displayName") } returns null
+            every { httpRequest.getAttribute("questionMode") } returns null
 
             val result = controller.me(httpRequest)
 

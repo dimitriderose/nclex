@@ -18,7 +18,8 @@
   color: #475569;
 }
 
-.settings-password {
+.settings-form {
+  margin-bottom: 16px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -29,7 +30,7 @@
   background: #fff;
 }
 
-.settings-password label,
+.settings-form label,
 .settings-dialog label {
   display: flex;
   flex-direction: column;
@@ -40,7 +41,8 @@
   color: #475569;
 }
 
-.settings-password input,
+.settings-form input,
+.settings-form select,
 .settings-dialog input {
   height: 38px;
   padding: 0 12px;
@@ -51,7 +53,7 @@
   font-size: 14px;
 }
 
-.settings-password button,
+.settings-form button,
 .settings-danger-button,
 .settings-secondary {
   padding: 9px 18px;
@@ -74,7 +76,7 @@
   color: #475569;
 }
 
-.settings-password button:disabled,
+.settings-form button:disabled,
 .settings-danger-button:disabled {
   background: #94a3b8;
   cursor: not-allowed;
@@ -82,6 +84,12 @@
 
 .settings-secondary:disabled {
   cursor: not-allowed;
+}
+
+.settings-help {
+  max-width: 420px;
+  font-size: 13px;
+  color: #64748b;
 }
 
 .settings-saved,

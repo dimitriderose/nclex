@@ -42,6 +42,20 @@ class AccountEmails(
         )
     }
 
+    /** Tells the old address, so its owner hears of a change they didn't make. */
+    @Async
+    fun sendEmailChanged(userId: UUID, oldEmail: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, oldEmail, "Your NCLEX Trainer email address was changed",
+            """
+            |The email address on your NCLEX Trainer account was changed, so you can no longer sign in with this one.
+            |
+            |If you didn't make this change, contact the site administrator.
+            """.trimMargin()
+        )
+    }
+
     @Async
     fun sendDeletionConfirmation(userId: UUID, email: String, deletionScheduledAt: Instant) {
         val link = link("cancel-deletion", jwtUtil.createCancelDeletionToken(userId, deletionScheduledAt))

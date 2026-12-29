@@ -16,7 +16,7 @@ data class User(
     val id: UUID = UUID.randomUUID(),
 
     @Column(nullable = false, unique = true)
-    val email: String,
+    var email: String,
 
     @Column(name = "password_hash", nullable = false)
     var passwordHash: String,
@@ -27,6 +27,13 @@ data class User(
 
     @Column(name = "token_version", nullable = false)
     var tokenVersion: Int = 0,
+
+    @Column(name = "display_name", length = 50)
+    var displayName: String? = null,
+
+    @Column(name = "question_mode", nullable = false, length = 10)
+    @Enumerated(EnumType.STRING)
+    var questionMode: QuestionMode = QuestionMode.MC,
 
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,
@@ -53,4 +60,9 @@ data class User(
 
 enum class UserRole {
     USER, ADMIN
+}
+
+/** What Practice opens on; NGN opens the case studies instead. */
+enum class QuestionMode {
+    MC, MIXED, NGN
 }

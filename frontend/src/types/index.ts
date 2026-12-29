@@ -1,11 +1,22 @@
 import type { NCJMMStep } from './content'
 
 // Auth types
+export type QuestionMode = 'MC' | 'MIXED' | 'NGN'
+
 export interface AuthUser {
   authenticated: true
   userId: string
   email: string
   role: string
+  // Missing from logins saved by earlier versions.
+  displayName?: string | null
+  questionMode?: QuestionMode
+}
+
+export interface EmailChange {
+  message: string
+  email: string
+  emailAvailable: boolean
 }
 
 export interface AuthResponse {

@@ -45,6 +45,8 @@ class JwtCookieFilter(
                         request.setAttribute("userId", userId)
                         request.setAttribute("userEmail", email)
                         request.setAttribute("userRole", role)
+                        request.setAttribute("displayName", user.displayName)
+                        request.setAttribute("questionMode", user.questionMode.name)
 
                         // MDC for structured logging
                         MDC.put("userId", userId.toString())

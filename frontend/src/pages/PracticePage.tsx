@@ -22,6 +22,21 @@ const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: 'pharmacology', label: 'Pharmacology' },
 ]
 
+type PracticeType = QuestionType | 'mixed'
+
+const TYPE_CHOICES: { value: PracticeType; label: string }[] = [...QUESTION_TYPES, { value: 'mixed', label: 'Mixed' }]
+
+const randomTypeIndex = () => Math.floor(Math.random() * QUESTION_TYPES.length)
+
+// The server deals the types out in the order given, so a mixed batch starts at a random one;
+// otherwise small top-ups would rarely reach the last.
+function batchTypes(selection: PracticeType): QuestionType[] {
+  if (selection !== 'mixed') return [selection]
+  const types = QUESTION_TYPES.map((t) => t.value)
+  const start = randomTypeIndex()
+  return [...types.slice(start), ...types.slice(0, start)]
+}
+
 // Prefetch queue tuning: fill to QUEUE_TARGET on (re)selection, top back up in the
 // background once the queue drops to QUEUE_REPLENISH_THRESHOLD remaining (after serving
 // the current question, so the user always has a couple buffered while we fetch more).
@@ -34,14 +49,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 interface PracticePageProps {
   /** Set when practice was started from the study plan. */
   planned?: { topic: string; count: number }
+  initialType?: PracticeType
+  greetingName?: string
 }
 
-export function PracticePage({ planned }: PracticePageProps) {
+export function PracticePage({ planned, initialType = 'mc', greetingName }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
-  const [selectedType, setSelectedType] = useState<QuestionType>('mc')
+  const [selectedType, setSelectedType] = useState<PracticeType>(initialType)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
@@ -77,18 +94,18 @@ export function PracticePage({ planned }: PracticePageProps) {
     setQuestion(next)
   }, [])
 
-  const fillQueue = useCallback(async (topic: string, questionType: QuestionType, count: number) => {
+  const fillQueue = useCallback(async (topic: string, selection: PracticeType, count: number) => {
     if (count <= 0) return
     try {
       const batch = await questionService.generateBatch({
         topics: [topic],
-        questionTypes: [questionType],
+        questionTypes: batchTypes(selection),
         count,
         difficulty: 'medium',
         excludeIds: excludeIds(),
       })
       // Stale response — the user switched topic/type while this was in flight.
-      if (queueKeyRef.current !== `${topic}::${questionType}`) return
+      if (queueKeyRef.current !== `${topic}::${selection}`) return
       // QuestionBankService can return fewer than requested (Claude generation failures
       // are swallowed server-side) — append whatever came back rather than assuming the
       // queue is always fully topped up; the "always have N" guarantee degrades gracefully
@@ -109,7 +126,7 @@ export function PracticePage({ planned }: PracticePageProps) {
     }
   }, [excludeIds])
 
-  const replenishIfLow = useCallback((topic: string, questionType: QuestionType) => {
+  const replenishIfLow = useCallback((topic: string, selection: PracticeType) => {
     if (replenishingRef.current) return
     if (queueRef.current.length > QUEUE_REPLENISH_THRESHOLD) return
 
@@ -117,7 +134,7 @@ export function PracticePage({ planned }: PracticePageProps) {
     if (needed <= 0) return
 
     replenishingRef.current = true
-    fillQueue(topic, questionType, needed).finally(() => {
+    fillQueue(topic, selection, needed).finally(() => {
       replenishingRef.current = false
     })
   }, [fillQueue])
@@ -139,7 +156,7 @@ export function PracticePage({ planned }: PracticePageProps) {
     try {
       const q = await questionService.generate({
         topic: selectedTopic,
-        questionType: selectedType,
+        questionType: selectedType === 'mixed' ? QUESTION_TYPES[randomTypeIndex()].value : selectedType,
         difficulty: 'medium',
         excludeIds: excludeIds(),
       })
@@ -237,12 +254,14 @@ export function PracticePage({ planned }: PracticePageProps) {
         </div>
       )}
 
+      {greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
+
       <div className="practice-controls">
         <select value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
           {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select value={selectedType} onChange={(e) => setSelectedType(e.target.value as QuestionType)}>
-          {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        <select value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
+          {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
         <button onClick={generateQuestion} disabled={loading}>
           {loading ? 'Generating...' : 'New Question'}

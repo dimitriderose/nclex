@@ -7,10 +7,13 @@ import com.nclex.exception.ConflictException
 import com.nclex.exception.GoneException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
+import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.RefreshTokenRepository
 import com.nclex.repository.UserRepository
 import io.mockk.*
+import jakarta.validation.Validation
+import org.springframework.dao.DataIntegrityViolationException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -25,7 +28,8 @@ class AccountServiceTest {
     private val refreshTokenRepository: RefreshTokenRepository = mockk(relaxUnitFun = true)
     private val authService = AuthService(userRepository, mockk(), refreshTokenRepository, 1000)
     private val jwtUtil = JwtUtil("a".repeat(64), 60_000, 60_000)
-    private val service = AccountService(userRepository, authService, jwtUtil)
+    private val validator = Validation.buildDefaultValidatorFactory().validator
+    private val service = AccountService(userRepository, authService, jwtUtil, validator)
 
     private val password = "oldPassword1"
     private lateinit var user: User
@@ -38,6 +42,9 @@ class AccountServiceTest {
         every { userRepository.findIdByEmail(any()) } returns null
         every { userRepository.findIdByEmail("test@test.com") } returns user.id
         every { userRepository.save(any()) } answers { firstArg() }
+        every { userRepository.saveAndFlush(any()) } answers { firstArg() }
+        every { userRepository.existsByEmail(any()) } returns false
+        every { userRepository.existsByEmail("taken@test.com") } returns true
     }
 
     private fun assertSessionsRevoked() {
@@ -180,5 +187,79 @@ class AccountServiceTest {
         assertThatThrownBy { authService.login(user.email, password) }
             .isInstanceOf(AccountPendingDeletionException::class.java)
             .hasMessage("This account is scheduled for deletion on January 21, 2027.")
+    }
+
+    @Test
+    fun `changeEmail stores the normalized address and revokes sessions`() {
+        val change = service.changeEmail(user.id, password, "  New@Test.com ")
+
+        assertThat(change.oldEmail).isEqualTo("test@test.com")
+        assertThat(user.email).isEqualTo("new@test.com")
+        assertSessionsRevoked()
+    }
+
+    @Test
+    fun `changeEmail says only that the password is wrong, even for a taken address`() {
+        listOf("taken@test.com", "not an address", user.email).forEach {
+            assertThatThrownBy { service.changeEmail(user.id, "wrongPassword", it) }
+                .isInstanceOf(ValidationException::class.java).hasMessage("Current password is incorrect")
+        }
+        verify(exactly = 0) { userRepository.existsByEmail(any()) }
+    }
+
+    @Test
+    fun `changeEmail rejects a bad, unchanged or taken address`() {
+        listOf("", "   ", "not an address", "a".repeat(60) + "@" + "b".repeat(60).plus(".").repeat(4) + "com").forEach {
+            assertThatThrownBy { service.changeEmail(user.id, password, it) }
+                .isInstanceOf(ValidationException::class.java).hasMessage("Invalid email format")
+        }
+        assertThatThrownBy { service.changeEmail(user.id, password, "TEST@test.com") }
+            .isInstanceOf(ValidationException::class.java).hasMessageContaining("different")
+        assertThatThrownBy { service.changeEmail(user.id, password, "taken@test.com") }
+            .isInstanceOf(ConflictException::class.java).hasMessage("An account with this email already exists")
+        assertThat(user.email).isEqualTo("test@test.com")
+        assertThat(user.tokenVersion).isEqualTo(2)
+    }
+
+    @Test
+    fun `changeEmail reports an address claimed meanwhile as taken`() {
+        every { userRepository.saveAndFlush(any()) } throws DataIntegrityViolationException("duplicate key")
+
+        assertThatThrownBy { service.changeEmail(user.id, password, "new@test.com") }
+            .isInstanceOf(ConflictException::class.java).hasMessage("An account with this email already exists")
+        verify(exactly = 0) { refreshTokenRepository.deleteByUserId(any()) }
+    }
+
+    @Test
+    fun `updateDisplayName trims the name and clears a blank one, keeping sessions`() {
+        service.updateDisplayName(user.id, "  Sam  ")
+        assertThat(user.displayName).isEqualTo("Sam")
+        // 50 characters as the database counts them, though 100 UTF-16 units.
+        service.updateDisplayName(user.id, "\uD83D\uDE00".repeat(50))
+        assertThat(user.displayName).hasSize(100)
+        listOf("   ", null).forEach {
+            user.displayName = "Sam"
+            service.updateDisplayName(user.id, it)
+            assertThat(user.displayName).isNull()
+        }
+        assertThat(user.tokenVersion).isEqualTo(2)
+    }
+
+    @Test
+    fun `updateDisplayName rejects long names and hidden characters`() {
+        listOf("a".repeat(51), "a\u0000b", "a\nb", "a\u202Eb", "a\u200Bb", "a\uD800b").forEach {
+            assertThatThrownBy { service.updateDisplayName(user.id, it) }.isInstanceOf(ValidationException::class.java)
+        }
+        assertThat(user.displayName).isNull()
+    }
+
+    @Test
+    fun `updateQuestionMode accepts only the three modes`() {
+        service.updateQuestionMode(user.id, "NGN")
+        assertThat(user.questionMode).isEqualTo(QuestionMode.NGN)
+        listOf(null, "", "ngn", "OTHER").forEach {
+            assertThatThrownBy { service.updateQuestionMode(user.id, it) }.isInstanceOf(ValidationException::class.java)
+        }
+        assertThat(user.questionMode).isEqualTo(QuestionMode.NGN)
     }
 }

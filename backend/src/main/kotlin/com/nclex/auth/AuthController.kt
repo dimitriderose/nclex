@@ -194,7 +194,9 @@ class AuthController(
                 "authenticated" to true,
                 "userId" to userId.toString(),
                 "email" to email,
-                "role" to role
+                "role" to role,
+                "displayName" to httpRequest.getAttribute("displayName") as? String,
+                "questionMode" to httpRequest.getAttribute("questionMode") as? String
             )
         )
     }

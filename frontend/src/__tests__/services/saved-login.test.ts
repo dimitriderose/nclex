@@ -22,6 +22,23 @@ describe('saved login', () => {
     expect(Date.parse(JSON.parse(localStorage.getItem(KEY)!).confirmedAt)).toBeCloseTo(Date.now(), -4)
   })
 
+  it('keeps the display name and question mode', () => {
+    const named: AuthUser = { ...user, displayName: 'Sam', questionMode: 'NGN' }
+    saveLogin(named)
+    expect(loadSavedLogin()).toEqual(named)
+
+    saveLogin({ ...named, displayName: null })
+    expect(loadSavedLogin()).toHaveProperty('displayName', null)
+  })
+
+  it('loads an entry from before those, or with odd ones, without them', () => {
+    store(daysAgo(0))
+    expect(loadSavedLogin()).toStrictEqual(user)
+
+    store(daysAgo(0), { displayName: 7, questionMode: 'OTHER' })
+    expect(loadSavedLogin()).toStrictEqual(user)
+  })
+
   it('is not content', () => {
     expect(isStudyDataKey(KEY)).toBe(true)
   })

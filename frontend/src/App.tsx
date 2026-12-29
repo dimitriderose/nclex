@@ -13,6 +13,7 @@ import {
 import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } from './services/session'
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
+import { emailPrefix } from './services/form-helpers'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
@@ -83,9 +84,21 @@ function App() {
     return () => window.removeEventListener('online', resendPendingLogout)
   }, [])
 
+  // A change made in Settings. Ignored if that student has signed out meanwhile.
+  const updateUser = useCallback((userId: string, changes: Partial<AuthUser>) => {
+    setUser((current) => {
+      if (current?.userId !== userId) return current
+      const next = { ...current, ...changes }
+      saveLogin(next)
+      return next
+    })
+  }, [])
+
   // The server has confirmed the login the app was opened with.
   const confirmLogin = useCallback((confirmed: AuthUser) => {
     saveLogin(confirmed)
+    // The saved copy may be out of date, e.g. after a change on another device.
+    setUser(confirmed)
     setUnconfirmed(false)
     // The browser may have been online all along, with no event to start a sync.
     syncQueue.flush().catch(() => {})
@@ -160,8 +173,8 @@ function App() {
     if (!user || !unconfirmed) return
     let stopped = false
     const recheck = async () => {
-      if (!(await isSignedInAs(user.userId)) || stopped) return
-      confirmLogin(user)
+      const confirmed = await isSignedInAs(user.userId)
+      if (confirmed && !stopped) confirmLogin(confirmed)
     }
     const timer = setInterval(() => { if (navigator.onLine) recheck() }, RECHECK_MS)
     window.addEventListener('online', recheck)
@@ -222,6 +235,7 @@ function App() {
                 user ? (
                   <AuthenticatedApp
                     user={user}
+                    onUserChanged={(changes) => updateUser(user.userId, changes)}
                     onLogout={() => {
                       // A failed logout is sent again when back online, or at the next start.
                       api.logout().catch(() => {})
@@ -253,12 +267,14 @@ function App() {
 
 function AuthenticatedApp({
   user,
+  onUserChanged,
   onLogout,
   onAccountDeleted,
   setupProgress,
   setupDone,
 }: {
   user: AuthUser
+  onUserChanged: (changes: Partial<AuthUser>) => void
   onLogout: () => void
   onAccountDeleted: (deletion: AccountDeletion) => void
   setupProgress: SetupProgress | null
@@ -270,6 +286,14 @@ function AuthenticatedApp({
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
+
+  // Decided once, as the app opens or the student signs in, so the Practice link still works.
+  const [startOnCases, setStartOnCases] = useState(
+    () => user.questionMode === 'NGN' && location.pathname === '/' && !plannedPractice(location.search)
+  )
+  useEffect(() => {
+    if (location.pathname !== '/') setStartOnCases(false)
+  }, [location.pathname])
 
   // The key changes on Back, and on a link to the current page too.
   useEffect(() => { setMenuOpen(false) }, [location.key])
@@ -340,7 +364,7 @@ function AuthenticatedApp({
             ))}
           </div>
           <div className="nav-right">
-            <span className="nav-email" title={user.email}>{user.email}</span>
+            <span className="nav-email" title={user.email}>{user.displayName || user.email}</span>
             <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
               Settings
             </Link>
@@ -367,7 +391,7 @@ function AuthenticatedApp({
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<PracticeRoute />} />
+          <Route path="/" element={startOnCases ? <Navigate to="/ngn" replace /> : <PracticeRoute user={user} />} />
           <Route path="/plan" element={<StudyPlanPage />} />
           <Route path="/ngn" element={<NGNCasePage />} />
           <Route path="/review" element={<ReviewPage />} />
@@ -377,7 +401,7 @@ function AuthenticatedApp({
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/guides" element={<GuidesPage />} />
           <Route path="/guides/:guideId" element={<GuidePage />} />
-          <Route path="/settings" element={<SettingsPage email={user.email} onAccountDeleted={onAccountDeleted} />} />
+          <Route path="/settings" element={<SettingsPage user={user} onUserChanged={onUserChanged} onAccountDeleted={onAccountDeleted} />} />
           {isAdmin && <Route path="/admin" element={<AdminDashboard />} />}
         </Routes>
       </main>
@@ -386,12 +410,26 @@ function AuthenticatedApp({
 }
 
 // The study plan opens practice as /?topic=...&count=...
-function PracticeRoute() {
-  const [params] = useSearchParams()
+function plannedPractice(search: string | URLSearchParams) {
+  const params = new URLSearchParams(search)
   const topic = params.get('topic')
   const count = Number(params.get('count'))
-  const planned = topic && count > 0 ? { topic, count } : undefined
-  return <PracticePage key={params.toString()} planned={planned} />
+  return topic && count > 0 ? { topic, count } : undefined
+}
+
+function PracticeRoute({ user }: { user: AuthUser }) {
+  const [params] = useSearchParams()
+  const planned = plannedPractice(params)
+  // Planned practice is always multiple choice, whatever the student's default.
+  const initialType = !planned && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
+  return (
+    <PracticePage
+      key={params.toString()}
+      planned={planned}
+      initialType={initialType}
+      greetingName={user.displayName || emailPrefix(user.email)}
+    />
+  )
 }
 
 function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => void; sessionEnded: boolean }) {

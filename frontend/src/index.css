@@ -234,6 +234,12 @@ body {
   font-size: 14px;
 }
 
+.practice-greeting {
+  margin-bottom: 16px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
 .practice-controls {
   display: flex;
   gap: 12px;

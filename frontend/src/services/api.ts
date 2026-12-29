@@ -18,6 +18,8 @@ import type {
   CancelDeletionRequest,
   Progress,
   CaseResultSubmission,
+  QuestionMode,
+  EmailChange,
 } from '../types'
 import {
   apiFetch,
@@ -164,6 +166,30 @@ export const api = {
     const res = await authedFetchOnce('/account/password', {
       method: 'PUT',
       body: JSON.stringify({ currentPassword, newPassword }),
+    })
+    return res.json()
+  },
+
+  async changeEmail(currentPassword: string, newEmail: string): Promise<EmailChange> {
+    const res = await authedFetchOnce('/account/email', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newEmail }),
+    })
+    return res.json()
+  },
+
+  async updateProfile(displayName: string): Promise<{ displayName: string | null }> {
+    const res = await authedFetch('/account/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ displayName }),
+    })
+    return res.json()
+  },
+
+  async updateQuestionMode(questionMode: QuestionMode): Promise<{ questionMode: QuestionMode }> {
+    const res = await authedFetch('/account/question-mode', {
+      method: 'PUT',
+      body: JSON.stringify({ questionMode }),
     })
     return res.json()
   },

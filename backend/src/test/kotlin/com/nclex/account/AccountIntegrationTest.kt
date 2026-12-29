@@ -366,6 +366,121 @@ class AccountIntegrationTest {
             .andExpect { status { isGone() } }
     }
 
+    // ── profile, question mode and email ─────────────────────────────
+
+    private fun put(url: String, body: Map<String, Any>, cookies: Array<Cookie>): ResultActionsDsl =
+        mvc.put(url) {
+            send(body)
+            cookie(*cookies)
+        }
+
+    private fun changeEmail(cookies: Array<Cookie>, newEmail: String, password: String = "password123") =
+        put("/api/account/email", mapOf("currentPassword" to password, "newEmail" to newEmail), cookies)
+
+    private fun newAddress() = "${UUID.randomUUID()}@example.com"
+
+    @Test
+    fun `the display name and question mode are saved and reported by me`() {
+        val (email, cookies) = register()
+        val token = cookies.first { it.name == "nclex_token" }.value
+        me(token).andExpect {
+            jsonPath("$.displayName") { value(null) }
+            jsonPath("$.questionMode") { value("MC") }
+        }
+
+        put("/api/account/profile", mapOf("displayName" to "  Sam "), cookies)
+            .andExpect { status { isOk() }; jsonPath("$.displayName") { value("Sam") } }
+        put("/api/account/question-mode", mapOf("questionMode" to "NGN"), cookies)
+            .andExpect { status { isOk() }; jsonPath("$.questionMode") { value("NGN") } }
+        listOf(mapOf("questionMode" to "OTHER"), emptyMap()).forEach {
+            put("/api/account/question-mode", it, cookies).andExpect { status { isBadRequest() } }
+        }
+        put("/api/account/profile", mapOf("displayName" to "a".repeat(51)), cookies)
+            .andExpect { status { isBadRequest() } }
+
+        // Neither change signs anything out.
+        me(token).andExpect {
+            jsonPath("$.email") { value(email) }
+            jsonPath("$.displayName") { value("Sam") }
+            jsonPath("$.questionMode") { value("NGN") }
+        }
+        put("/api/account/profile", mapOf("displayName" to " "), cookies)
+            .andExpect { jsonPath("$.displayName") { value(null) } }
+        assertThat(column(email, "display_name")).isNull()
+    }
+
+    @Test
+    fun `changing the email keeps only this device signed in, under the new address`() {
+        val (email, cookies) = register()
+        post("/api/auth/forgot-password", mapOf("email" to email)).andExpect { status { isOk() } }
+        val resetToken = outbox.nextToken("reset-password")
+        val newEmail = newAddress()
+
+        val result = changeEmail(cookies, newEmail.uppercase()).andExpect {
+            status { isOk() }
+            jsonPath("$.email") { value(newEmail) }
+            jsonPath("$.emailAvailable") { value(true) }
+        }.andReturn()
+
+        val (to, text) = checkNotNull(outbox.sent.poll(10, TimeUnit.SECONDS))
+        assertThat(to).isEqualTo(email)
+        assertThat(text).doesNotContain(newEmail)
+        me(cookies.first { it.name == "nclex_token" }.value).andExpect { jsonPath("$.authenticated") { value(false) } }
+        post("/api/auth/refresh", emptyMap(), *cookies).andExpect { status { isUnauthorized() } }
+        post("/api/auth/refresh", emptyMap(), *result.response.cookies).andExpect { status { isOk() } }
+        post("/api/auth/reset-password", mapOf("token" to resetToken, "newPassword" to "newPassword1"))
+            .andExpect { status { isBadRequest() } }
+        login(email, "password123").andExpect { status { isUnauthorized() } }
+        login(newEmail, "password123").andExpect { status { isOk() } }
+        val metadata = jdbc.queryForObject(
+            "SELECT coalesce(metadata::text, '') FROM audit_log WHERE event_type = 'AUTH_EMAIL_CHANGED' AND user_id = ?",
+            String::class.java, userId(newEmail)
+        )
+        assertThat(metadata).doesNotContain("@")
+    }
+
+    @Test
+    fun `a taken address is refused, but only after the right password`() {
+        val (taken, _) = register()
+        val (email, cookies) = register()
+
+        changeEmail(cookies, taken, "wrongPassword").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.message") { value("Current password is incorrect") }
+        }
+        changeEmail(cookies, taken.uppercase()).andExpect {
+            status { isConflict() }
+            jsonPath("$.message") { value("An account with this email already exists") }
+        }
+        assertThat(column(email, "token_version")).isEqualTo(0)
+    }
+
+    @Test
+    fun `an address claimed while the change is in flight is a conflict`() {
+        val (email, cookies) = register()
+        val wanted = newAddress()
+        lateinit var change: CompletableFuture<Int>
+
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            // Uncommitted, so the change sees no such address and then waits on the unique index.
+            users.saveAndFlush(User(email = wanted, passwordHash = "hash"))
+            change = CompletableFuture.supplyAsync { changeEmail(cookies, wanted).andReturn().response.status }
+            Thread.sleep(2000)
+            assertThat(change).isNotDone()
+        }
+
+        assertThat(change.get(10, TimeUnit.SECONDS)).isEqualTo(409)
+        assertThat(column(email, "token_version")).isEqualTo(0)
+    }
+
+    @Test
+    fun `email changes share the password-check limit`() {
+        val (_, cookies) = register()
+
+        repeat(5) { changeEmail(cookies, newAddress(), "wrongPassword").andExpect { status { isBadRequest() } } }
+        changeEmail(cookies, newAddress()).andExpect { status { isTooManyRequests() } }
+    }
+
     // ── admin deactivation ───────────────────────────────────────────
 
     private fun userId(email: String) = column(email, "id") as UUID

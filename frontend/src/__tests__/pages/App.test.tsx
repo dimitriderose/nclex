@@ -5,8 +5,14 @@ import App from '../../App'
 
 // Mock all page components to avoid deep rendering
 vi.mock('../../pages/PracticePage', () => ({
-  PracticePage: ({ planned }: { planned?: { topic: string; count: number } }) => (
-    <div>PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}</div>
+  PracticePage: ({ planned, initialType, greetingName }: {
+    planned?: { topic: string; count: number }
+    initialType?: string
+    greetingName?: string
+  }) => (
+    <div data-testid="practice" data-type={initialType} data-name={greetingName}>
+      PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}
+    </div>
   ),
 }))
 vi.mock('../../pages/StudyPlanPage', () => ({ StudyPlanPage: () => <div>StudyPlanPage</div> }))
@@ -19,7 +25,11 @@ vi.mock('../../pages/ExamPage', () => ({ ExamPage: () => <div>ExamPage</div> }))
 vi.mock('../../pages/LibraryPage', () => ({ LibraryPage: () => <div>LibraryPage</div> }))
 vi.mock('../../pages/GuidesPage', () => ({ GuidesPage: () => <div>GuidesPage</div> }))
 vi.mock('../../pages/GuidePage', () => ({ GuidePage: () => <div>GuidePage</div> }))
-vi.mock('../../pages/SettingsPage', () => ({ SettingsPage: () => <div>SettingsPage</div> }))
+vi.mock('../../pages/SettingsPage', () => ({
+  SettingsPage: ({ onUserChanged }: { onUserChanged: (changes: object) => void }) => (
+    <button onClick={() => onUserChanged({ displayName: 'Sam', questionMode: 'NGN' })}>SettingsPage</button>
+  ),
+}))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => <div>OfflineBanner</div>,
   SyncStatusIndicator: () => <div>SyncIndicator</div>,
@@ -382,5 +392,85 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByText('NCLEX Trainer v5')).toBeInTheDocument()
     })
+  })
+})
+
+describe('account settings in the app', () => {
+  const me = { authenticated: true, userId: '123', email: 'pat@test.com', role: 'USER' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  const open = async (path: string, changes: object = {}) => {
+    mockGetMe.mockResolvedValue({ ...me, ...changes })
+    render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Logout' })
+  }
+  const practice = () => screen.getByTestId('practice')
+  const clickPractice = () => fireEvent.click(screen.getByRole('link', { name: 'Practice' }))
+
+  it.each([
+    [undefined, 'mc'],
+    ['MC', 'mc'],
+    ['MIXED', 'mixed'],
+  ])('opens practice for the mode %s on %s, greeting by the email prefix', async (questionMode, type) => {
+    await open('/', { questionMode })
+    expect(practice()).toHaveAttribute('data-type', type)
+    expect(practice()).toHaveAttribute('data-name', 'pat')
+    expect(screen.getByTitle('pat@test.com')).toHaveTextContent('pat@test.com')
+  })
+
+  it('shows the display name, with the email as its title', async () => {
+    await open('/', { displayName: 'Pat Q' })
+    expect(screen.getByTitle('pat@test.com')).toHaveTextContent('Pat Q')
+    expect(practice()).toHaveAttribute('data-name', 'Pat Q')
+  })
+
+  it('starts an NGN student on the case studies only once', async () => {
+    await open('/', { questionMode: 'NGN' })
+    expect(await screen.findByText('NGNCasePage')).toBeInTheDocument()
+
+    clickPractice()
+    expect(practice()).toHaveAttribute('data-type', 'mc')
+    expect(screen.queryByText('NGNCasePage')).not.toBeInTheDocument()
+  })
+
+  it('does so after signing in too', async () => {
+    mockGetMe.mockResolvedValueOnce({ authenticated: false }).mockResolvedValue({ ...me, questionMode: 'NGN' })
+    mockLogin.mockResolvedValue({})
+    render(<MemoryRouter><App /></MemoryRouter>)
+    fireEvent.change(await screen.findByPlaceholderText('Email'), { target: { value: me.email } })
+    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+
+    expect(await screen.findByText('NGNCasePage')).toBeInTheDocument()
+  })
+
+  it.each(['NGN', 'MIXED'])('opens a study plan link on multiple choice in %s mode', async (questionMode) => {
+    await open('/?topic=Management+of+Care&count=5', { questionMode })
+    expect(practice()).toHaveTextContent('planned 5 Management of Care')
+    expect(practice()).toHaveAttribute('data-type', 'mc')
+  })
+
+  it('leaves an NGN student on another page, and Practice then opens practice', async () => {
+    await open('/settings', { questionMode: 'NGN' })
+    expect(screen.getByText('SettingsPage')).toBeInTheDocument()
+
+    clickPractice()
+    expect(practice()).toBeInTheDocument()
+  })
+
+  it('applies a change from Settings at once, and to the saved login', async () => {
+    await open('/settings')
+
+    fireEvent.click(screen.getByText('SettingsPage'))
+
+    expect(screen.getByTitle('pat@test.com')).toHaveTextContent('Sam')
+    expect(JSON.parse(localStorage.getItem('nclex:saved_login')!)).toMatchObject({ displayName: 'Sam', questionMode: 'NGN' })
+    // No redirect: the app was already open.
+    clickPractice()
+    expect(practice()).toBeInTheDocument()
   })
 })
