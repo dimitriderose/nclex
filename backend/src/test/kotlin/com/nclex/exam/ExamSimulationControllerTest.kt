@@ -109,8 +109,7 @@ class ExamSimulationControllerTest {
             val sessionId = UUID.randomUUID()
             val finishResult = mapOf<String, Any>(
                 "status" to "COMPLETED",
-                "examContinues" to false,
-                "passPrediction" to true
+                "examContinues" to false
             )
             val request = AnswerRequest("q1", "A", 30)
 
@@ -201,7 +200,7 @@ class ExamSimulationControllerTest {
         @Test
         fun `returns exam results`() {
             val sessionId = UUID.randomUUID()
-            val results = mapOf<String, Any>("status" to "COMPLETED", "passPrediction" to true, "examContinues" to false)
+            val results = mapOf<String, Any>("status" to "COMPLETED", "examContinues" to false)
 
             every { examSimulationService.finishExam(userId, sessionId) } returns results
 
@@ -235,7 +234,6 @@ class ExamSimulationControllerTest {
             )
             val results = mapOf<String, Any>(
                 "status" to "COMPLETED",
-                "passPrediction" to true,
                 "examContinues" to false,
                 "questionReview" to questionReview
             )

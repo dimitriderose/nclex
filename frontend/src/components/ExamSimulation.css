@@ -322,52 +322,20 @@
 .result-banner {
   padding: 32px;
   text-align: center;
-  color: white;
-}
-
-.result-banner.pass {
-  background: linear-gradient(135deg, #059669, #10b981);
-}
-
-.result-banner.fail {
-  background: linear-gradient(135deg, #dc2626, #ef4444);
-}
-
-.result-banner.none {
   background: #f1f5f9;
   color: #334155;
 }
 
-.result-banner.none p {
-  max-width: 500px;
-  margin: 0 auto;
-  line-height: 1.6;
-}
-
 .result-banner h2 {
   font-size: 2rem;
-  margin-bottom: 8px;
 }
 
-.result-banner .confidence {
-  opacity: 0.9;
-  font-size: 1.1rem;
-}
-
-.results-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1px;
-  background: #e5e7eb;
-  margin-bottom: 24px;
-}
-
-.result-stat {
+.result-time {
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 20px;
-  background: white;
+  border-bottom: 1px solid #e5e7eb;
 }
 
 .stat-value {
@@ -392,62 +360,24 @@
   color: #1a1a2e;
 }
 
-.topic-row {
+.exam-topic-row {
   display: flex;
-  align-items: center;
+  justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   margin-bottom: 10px;
-}
-
-.topic-name {
-  width: 220px;
   font-size: 0.85rem;
   color: #333;
+}
+
+/* A long name wraps; the score stays on one line. */
+.exam-topic-name {
+  min-width: 0;
+}
+
+.exam-topic-score {
   flex-shrink: 0;
-}
-
-.topic-bar-container {
-  flex: 1;
-  height: 8px;
-  background: #e5e7eb;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.topic-bar {
-  height: 100%;
-  background: #2563eb;
-  border-radius: 4px;
-  transition: width 0.5s ease;
-}
-
-.topic-pct {
-  width: 40px;
-  text-align: right;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #333;
-}
-
-.topic-count {
-  width: 45px;
-  text-align: right;
-  font-size: 0.8rem;
-  color: #888;
-}
-
-/* Difficulty Section */
-.difficulty-section {
-  padding: 0 24px 24px;
-}
-
-.difficulty-section h3 {
-  margin-bottom: 8px;
-  color: #1a1a2e;
-}
-
-.difficulty-section p {
-  color: #555;
+  white-space: nowrap;
 }
 
 /* History */
@@ -491,26 +421,12 @@
   gap: 12px;
 }
 
+/* Global: admin and NGN badges take their size from this. */
 .badge {
   padding: 4px 12px;
   border-radius: 12px;
   font-size: 0.8rem;
   font-weight: 700;
-}
-
-.badge.pass {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.badge.fail {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.badge.none {
-  background: #e5e7eb;
-  color: #374151;
 }
 
 .history-status {
@@ -681,12 +597,6 @@
   }
   .exam-actions {
     flex-wrap: wrap;
-  }
-  .results-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .topic-name {
-    width: 140px;
   }
   .history-item {
     flex-direction: column;
