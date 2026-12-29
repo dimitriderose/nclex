@@ -1782,7 +1782,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'hepatitis B vaccine',
     category: 'Immunizations and Biologics',
     subcategory: '',
-    nclex_focus: '3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement',
+    nclex_focus: '3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement; US policy on the newborn dose is in dispute (a December 2025 vote to end the universal dose was put on hold by a court in March 2026), so check current guidance',
   },
   td_tdap: {
     name: 'Td/Tdap',

@@ -625,7 +625,7 @@
 | MMR vaccine | Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart |
 | influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
 | varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
-| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement |
+| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement; US policy on the newborn dose is in dispute (a December 2025 vote to end the universal dose was put on hold by a court in March 2026), so check current guidance |
 | Td/Tdap | Tdap in every pregnancy (27-36 weeks); tetanus booster every 10 years; wound management decisions |
 | infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection and malignancy risk; infusion reactions |
 | adalimumab | TNF-alpha inhibitor; same class concerns as infliximab; injection site reactions; TB screening required |
@@ -725,7 +725,7 @@
 | MMR vaccine | Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart |
 | influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
 | varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
-| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement |
+| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement; US policy on the newborn dose is in dispute (a December 2025 vote to end the universal dose was put on hold by a court in March 2026), so check current guidance |
 | nirsevimab (Beyfortus) | RSV prophylactic monoclonal antibody for infants; single IM injection before or during first RSV season; not a vaccine — passive immunization; replaces palivizumab for most infants |
 | Td/Tdap | Tdap in 3rd trimester every pregnancy; wound management protocol; Td booster every 10 years |
 | infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection risk; infusion reactions |

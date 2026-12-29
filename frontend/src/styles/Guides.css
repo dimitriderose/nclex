@@ -16,6 +16,12 @@
   font-size: 15px;
 }
 
+.guide-review-note {
+  margin-bottom: 16px;
+  color: #475569;
+  font-size: 14px;
+}
+
 .guide-back {
   display: inline-block;
   padding: 10px 0;

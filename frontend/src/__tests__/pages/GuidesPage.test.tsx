@@ -104,6 +104,11 @@ describe('GuidePage', () => {
     expect(screen.getByRole('row', { name: /-pril/ })).toHaveTextContent('lisinopril, enalapril, captopril')
   })
 
+  it.each(['/guides', '/guides/labs', '/guides/infection_control'])('says on %s that no nurse has reviewed it', (path) => {
+    renderAt(path)
+    expect(screen.getByText(/A nurse has not\s+reviewed them/)).toBeInTheDocument()
+  })
+
   it('shows the note on a suffix that has one', () => {
     renderAt('/guides/drug_suffixes')
     expect(screen.getByRole('row', { name: /-thromycin/ })).toHaveTextContent('-mycin alone does not mean macrolide')
