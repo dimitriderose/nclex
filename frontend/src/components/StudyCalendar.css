@@ -1,0 +1,160 @@
+.study-calendar {
+  max-width: 480px;
+}
+
+.calendar-nav {
+  display: flex;
+  justify-content: space-between;
+}
+
+.calendar-nav button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.calendar-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.study-calendar table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+
+/* Sits between the two month buttons. */
+.study-calendar caption {
+  margin: -30px 0 8px;
+  color: #1e293b;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.study-calendar th {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.study-calendar td {
+  position: relative;
+  padding: 0;
+  vertical-align: top;
+}
+
+.day-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  line-height: 1.2;
+}
+
+.study-calendar td[aria-current='date'] .day-tile {
+  box-shadow: 0 0 0 2px #fff inset;
+  outline: 2px solid #0f172a;
+}
+
+.day-number {
+  font-size: 11px;
+}
+
+.day-count {
+  min-height: 17px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.day-tile.future {
+  background: #f8fafc;
+  color: #94a3b8;
+}
+
+.study-calendar .step-1 {
+  background: #dbeafe;
+  color: #1e293b;
+}
+
+.study-calendar .step-2 {
+  background: #93c5fd;
+  color: #0f172a;
+}
+
+.study-calendar .step-3 {
+  background: #2563eb;
+  color: #fff;
+}
+
+.study-calendar .step-4 {
+  background: #1e3a8a;
+  color: #fff;
+}
+
+.streak-mark,
+.streak-space {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+}
+
+.streak-mark {
+  background: #0f172a;
+}
+
+.calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #475569;
+  font-size: 12px;
+}
+
+.calendar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.legend-today {
+  border: 2px solid #0f172a;
+}
+
+.calendar-legend .streak-mark {
+  width: 14px;
+  margin: 0;
+}
+
+.study-calendar p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.study-calendar .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

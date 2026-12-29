@@ -22,11 +22,16 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
      * scales far better than NOT IN/LEFT JOIN for this anti-join shape.
      * Only rows that passed the answer check are served.
      * [excludeIds] is an array because an empty one works with ALL, unlike an empty IN list.
+     * A null [ncjmmStep] or [subtopicKey] matches any row; the key is matched as
+     * com.nclex.question.subtopicKey builds it. The casts give Postgres a type for a null.
      */
     @Query(
         value = """
             SELECT gq.* FROM generated_questions gq
-            WHERE gq.topic = :topic AND gq.question_type = :questionType AND gq.difficulty = :difficulty
+            WHERE gq.topic IN (:topics) AND gq.question_type = :questionType AND gq.difficulty = :difficulty
+              AND (CAST(:ncjmmStep AS text) IS NULL OR gq.ncjmm_step = CAST(:ncjmmStep AS text))
+              AND (CAST(:subtopicKey AS text) IS NULL
+                  OR btrim(regexp_replace(lower(gq.subtopic), '[^a-z0-9]+', ' ', 'g')) = CAST(:subtopicKey AS text))
               AND gq.answer_check = 'passed'
               AND gq.pulled_at IS NULL
               AND NOT EXISTS (
@@ -40,12 +45,14 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         nativeQuery = true
     )
     fun findUnattemptedForUser(
-        @Param("topic") topic: String,
+        @Param("topics") topics: Collection<String>,
         @Param("questionType") questionType: String,
         @Param("difficulty") difficulty: String,
         @Param("userId") userId: UUID,
         @Param("limit") limit: Int,
-        @Param("excludeIds") excludeIds: Array<UUID>
+        @Param("excludeIds") excludeIds: Array<UUID>,
+        @Param("ncjmmStep") ncjmmStep: String?,
+        @Param("subtopicKey") subtopicKey: String?
     ): List<GeneratedQuestion>
 
     /**
@@ -126,6 +133,18 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         """
     )
     fun findSubtopics(topics: Collection<String>, pageable: Pageable): List<String>
+
+    /** As [findSubtopics], but only names that have a question which can be served. */
+    @Query(
+        """
+        SELECT q.subtopic FROM GeneratedQuestion q
+        WHERE q.topic IN :topics AND q.subtopic IS NOT NULL
+          AND q.answerCheck = 'passed' AND q.pulledAt IS NULL
+        GROUP BY q.subtopic
+        ORDER BY COUNT(q) DESC, q.subtopic
+        """
+    )
+    fun findServableSubtopics(topics: Collection<String>, pageable: Pageable): List<String>
 
     /**
      * Atomic single-statement bump — avoids the read-then-write race that would lose

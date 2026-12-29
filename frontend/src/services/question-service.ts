@@ -27,6 +27,7 @@ export interface GenerateOptions {
   questionType?: QuestionType;
   difficulty?: 'easy' | 'medium' | 'hard';
   ncjmmStep?: NCJMMStep;
+  subtopic?: string;
   context?: Record<string, unknown>;
   /** Bank questions not to return. The server refuses more than 500, or any that isn't a UUID. */
   excludeIds?: string[];
@@ -37,6 +38,8 @@ export interface BatchGenerateOptions {
   count?: number;
   questionTypes?: QuestionType[];
   difficulty?: 'easy' | 'medium' | 'hard';
+  ncjmmStep?: NCJMMStep;
+  subtopic?: string;
   excludeIds?: string[];
 }
 
@@ -49,6 +52,7 @@ export const questionService = {
         questionType: options.questionType || 'mc',
         difficulty: options.difficulty || 'medium',
         ncjmmStep: options.ncjmmStep,
+        subtopic: options.subtopic,
         context: options.context,
         excludeIds: options.excludeIds,
       }),
@@ -64,9 +68,16 @@ export const questionService = {
         count: options.count || 5,
         questionTypes: options.questionTypes || ['mc'],
         difficulty: options.difficulty || 'medium',
+        ncjmmStep: options.ncjmmStep,
+        subtopic: options.subtopic,
         excludeIds: options.excludeIds,
       }),
     });
+    return res.json();
+  },
+
+  async getSubtopics(topic: string): Promise<string[]> {
+    const res = await authedFetch(`/questions/subtopics?${new URLSearchParams({ topic })}`);
     return res.json();
   },
 

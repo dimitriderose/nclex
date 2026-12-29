@@ -86,14 +86,120 @@ describe('NGNCasePage', () => {
 
     await playCase()
     expect(screen.queryByText('CaseStudy: A Case')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox')).toHaveValue('Diabetic Ketoacidosis')
+    expect(screen.getByRole('combobox')).toHaveValue('Myocardial Infarction')
     expect(screen.getByRole('combobox')).toHaveFocus()
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
 
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Pediatric Assessment' } })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Heat Stroke' } })
     await playCase()
     expect(screen.getByRole('combobox')).toHaveValue('Heart Failure')
     scrollTo.mockRestore()
+  })
+
+  describe('typing a topic', () => {
+    const input = () => screen.getByLabelText('Type your own topic')
+    const startMine = () => screen.getByRole('button', { name: 'Start My Topic' })
+    const type = (value: string) => fireEvent.change(input(), { target: { value } })
+    const sent = () => mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body))
+    const reply = () => ({ ok: true, json: () => Promise.resolve({ title: 'My Case' }) })
+
+    it('groups the listed topics', () => {
+      render(<NGNCasePage />)
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('Heart Failure')
+      expect(screen.getByRole('group', { name: 'Mental Health' })).toContainElement(
+        screen.getByRole('option', { name: 'Suicidal Ideation' })
+      )
+    })
+
+    it('cannot start a blank topic', () => {
+      render(<NGNCasePage />)
+      expect(startMine()).toBeDisabled()
+      type('   ')
+      expect(startMine()).toBeDisabled()
+      fireEvent.submit(input().closest('form')!)
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(input()).toHaveAttribute('maxlength', '100')
+    })
+
+    it('starts the typed topic on submit, and leaves the select where it was', async () => {
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      mockFetch.mockResolvedValue(reply())
+      render(<NGNCasePage />)
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Sepsis' } })
+      type('  Burns ')
+      fireEvent.submit(input().closest('form')!)
+
+      fireEvent.click(await screen.findByText('Another'))
+      expect(sent()).toEqual([{ topic: 'Burns' }])
+      expect(screen.getByRole('combobox')).toHaveValue('Sepsis')
+      expect(input()).toHaveValue('')
+      vi.restoreAllMocks()
+    })
+
+    it('keeps typed text when a listed topic is started', async () => {
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      mockFetch.mockResolvedValue(reply())
+      render(<NGNCasePage />)
+      type('Burns')
+      fireEvent.click(screen.getByRole('button', { name: 'Start Case Study' }))
+
+      fireEvent.click(await screen.findByText('Another'))
+      expect(input()).toHaveValue('Burns')
+      vi.restoreAllMocks()
+    })
+
+    it('disables both starts and says it is working while loading', async () => {
+      let finish!: (res: unknown) => void
+      mockFetch.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+      render(<NGNCasePage />)
+      type('Burns')
+      fireEvent.click(startMine())
+
+      expect(screen.getByRole('status')).toHaveTextContent('can take a minute or two')
+      expect(startMine()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Start Case Study' })).toBeDisabled()
+
+      await act(async () => { finish(reply()) })
+      expect(screen.getByText('CaseStudy: My Case')).toBeInTheDocument()
+    })
+
+    it.each([400, 429, 502])('shows the server message for a %i and keeps the text', async (status) => {
+      mockFetch.mockResolvedValue({ ok: false, status, json: () => Promise.resolve({ message: 'Try another.' }) })
+      render(<NGNCasePage />)
+      type('Cooking')
+      fireEvent.click(startMine())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Try another.')
+      expect(input()).toHaveValue('Cooking')
+    })
+
+    it.each([
+      ['another status', { ok: false, status: 500, json: () => Promise.resolve({ message: 'Internal' }) }],
+      ['an unreadable body', { ok: false, status: 502, json: () => Promise.reject(new SyntaxError()) }],
+    ])('shows the generic text for %s', async (_name, response) => {
+      mockFetch.mockResolvedValue(response)
+      render(<NGNCasePage />)
+      type('Burns')
+      fireEvent.click(startMine())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not generate case study')
+    })
+  })
+
+  it('sends the case category with a result', async () => {
+    vi.mocked(api.saveCaseResult).mockReset().mockResolvedValue()
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ id: 'c', topic: 'Burns', category: 'Physiological Adaptation', title: 'T' }),
+    })
+    render(<NGNCasePage />)
+    fireEvent.click(screen.getByText('Start Case Study'))
+    fireEvent.click(await screen.findByText('Answer'))
+
+    expect(api.saveCaseResult).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'Physiological Adaptation' })
+    )
+    localStorage.clear()
   })
 
   describe('saving answers', () => {

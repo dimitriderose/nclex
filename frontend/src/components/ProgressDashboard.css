@@ -20,7 +20,7 @@
 .readiness-card {
   text-align: center;
   padding: 32px;
-  border: 3px solid;
+  border: 3px solid #cbd5e1;
   border-radius: 16px;
   margin-bottom: 24px;
   background: #fff;
@@ -30,6 +30,7 @@
   font-size: 56px;
   font-weight: 800;
   line-height: 1;
+  color: #1e293b;
 }
 
 .readiness-band {
@@ -137,12 +138,6 @@
   text-align: right;
 }
 
-@media (max-width: 640px) {
-  .topic-name {
-    width: 140px;
-  }
-}
-
 /* NCJMM */
 .ncjmm-grid {
   display: grid;
@@ -176,37 +171,27 @@
   margin-top: 4px;
 }
 
-/* Session chart */
-.session-chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 120px;
-  padding: 0 8px;
-  overflow-x: auto;
+/* Rows and cards that open practice */
+.practice-link {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 10px;
 }
 
-.session-bar-wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 20px;
+.ncjmm-card.practice-link {
+  display: block;
 }
 
-.session-bar {
-  width: 16px;
-  background: #3b82f6;
-  border-radius: 4px 4px 0 0;
-  min-height: 4px;
+.practice-link:hover,
+.practice-link:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
-.session-date {
-  font-size: 10px;
-  color: #94a3b8;
-  margin-top: 4px;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  height: 30px;
+.focus-callout {
+  margin-bottom: 12px;
+  color: #475569;
+  font-size: 14px;
 }
 
 /* Flagged questions */
@@ -233,4 +218,25 @@
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* Phones. Each topic's name gets its own line, with its bar, percent and count under it. */
+@media (max-width: 640px) {
+  .progress-dashboard {
+    padding: 24px 0;
+  }
+
+  .ncjmm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .topic-row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .topic-name {
+    width: 100%;
+    text-align: left;
+  }
 }
