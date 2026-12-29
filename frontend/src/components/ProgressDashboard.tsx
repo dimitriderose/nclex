@@ -1,19 +1,15 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content';
-import type { FlaggedQuestion, Progress, ReadinessBand, StudentFlagCategory } from '../types';
+import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
+import { ReadinessTrend } from './ReadinessTrend';
+import { PracticeByWeek } from './PracticeByWeek';
+import { StudyCalendar } from './StudyCalendar';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { formatScore } from '../services/format-score';
 import { logger } from '../services/logger';
 import './ProgressDashboard.css';
-
-const BANDS: Record<ReadinessBand, { label: string; color: string }> = {
-  Low: { label: 'Low (<60)', color: '#ef4444' },
-  Borderline: { label: 'Borderline (60-74)', color: '#f59e0b' },
-  High: { label: 'High (75-89)', color: '#22c55e' },
-  'Very High': { label: 'Very High (90+)', color: '#059669' },
-};
 
 const percent = ({ correct, total }: { correct: number; total: number }) =>
   total > 0 ? Math.round((correct / total) * 100) : 0;
@@ -88,19 +84,28 @@ export function ProgressDashboard() {
   }, []);
 
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
-  if (failed) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
-  if (!progress?.questionsAnswered) {
+  if (failed || !progress) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
+  const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity, today } = progress;
+  // The backend deploys separately, so an older one can briefly answer without these fields.
+  const dated = today && progress.readinessTrend;
+  const trend = dated && <ReadinessTrend trend={progress.readinessTrend} today={today} examDate={progress.examDate} />;
+  const weekly = dated && activity.every((a) => a.correct !== undefined) && <PracticeByWeek activity={activity} today={today} />;
+  const calendar = dated && <StudyCalendar activity={activity} today={today} streak={streak} />;
+
+  if (!questionsAnswered) {
     return (
       <div className="progress-dashboard">
         <div className="dashboard-empty">No study data yet. Start answering questions!</div>
+        {trend}
+        {weekly}
+        {calendar}
         <FlaggedSummary />
       </div>
     );
   }
 
-  const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity } = progress;
-  const band = readiness && BANDS[readiness.band];
   const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
+  const next = topics.find((t) => t.total >= 10);
   // Too few answers in a step say little about it.
   const focusStep = ncjmmSteps
     .filter((s) => s.total >= 10 && percent(s) < 80 && NCJMM_STEPS.some((info) => info.key === s.step))
@@ -111,18 +116,19 @@ export function ProgressDashboard() {
       <h2>Progress Dashboard</h2>
 
       {/* Readiness Score */}
-      {readiness && band && (
-        <div className="readiness-card" style={{ borderColor: band.color }}>
-          <div className="readiness-score" style={{ color: band.color }}>
-            {/* Rounding down keeps the number inside its band's range */}
-            {Math.floor(readiness.score)}%
-          </div>
-          <div className="readiness-band">{band.label}</div>
-          <p className="readiness-rec">{readiness.recommendation}</p>
+      {readiness && (
+        <div className="readiness-card">
+          <h3 className="readiness-band">Readiness score</h3>
+          <div className="readiness-score">{Math.floor(readiness.score)}%</div>
+          <p className="readiness-rec">This does not tell you if you will pass the NCLEX.</p>
+          <p className="readiness-rec">
+            Work on next:{' '}
+            {next ? `${next.topic} (${formatScore(next.correct)} of ${next.total} right)` : 'Not enough questions yet'}
+          </p>
         </div>
       )}
       {unlock && (
-        <div className="readiness-card" style={{ borderColor: '#cbd5e1' }}>
+        <div className="readiness-card">
           <div className="readiness-band">
             Answer {unlock.questionsNeeded} questions across {unlock.topicsNeeded} topics to unlock your Readiness Score.
           </div>
@@ -132,6 +138,9 @@ export function ProgressDashboard() {
           </p>
         </div>
       )}
+
+      {trend}
+      {weekly}
 
       {/* Quick stats */}
       <div className="stats-row">
@@ -223,22 +232,7 @@ export function ProgressDashboard() {
 
       <FlaggedSummary />
 
-      {/* Study Session History */}
-      <div className="section">
-        <h3>Study Activity (Last 30 Days)</h3>
-        <div className="session-chart">
-          {activity.map((s) => (
-            <div key={s.date} className="session-bar-wrapper">
-              <div
-                className="session-bar"
-                style={{ height: `${Math.min(s.count * 4, 100)}px` }}
-                title={`${s.date}: ${s.count} questions`}
-              />
-              <div className="session-date">{s.date.slice(5)}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {calendar}
     </div>
   );
 }
