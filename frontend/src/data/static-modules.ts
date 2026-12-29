@@ -167,7 +167,7 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
 
   vaccines: {
     _meta: { name: 'Immunization Schedule Essentials', version: 1 },
-    live_vaccines: { vaccines: ['MMR', 'Varicella', 'Rotavirus', 'Intranasal flu (FluMist)', 'BCG', 'Yellow fever'], rules: ['Contraindicated in pregnancy', 'Contraindicated in immunocompromised', 'Give injectable and nasal live vaccines on the same day or at least 28 days apart; oral rotavirus vaccine can be given at any time'] },
+    live_vaccines: { vaccines: ['MMR', 'Varicella', 'Rotavirus', 'Intranasal flu (FluMist)', 'BCG', 'Yellow fever'], rules: ['Contraindicated in pregnancy', 'Contraindicated in immunocompromised (for MMR and varicella, when it is severe)', 'Give injectable and nasal live vaccines on the same day or at least 28 days apart; oral rotavirus vaccine can be given at any time'] },
     inactivated_vaccines: { vaccines: ['DTaP/Tdap', 'IPV', 'Hep A', 'Hep B', 'Influenza (injection)', 'Pneumococcal', 'HPV', 'Meningococcal'], rules: ['Can be given at any interval', 'Safe in immunocompromised'] },
     nclex_rules: ['Egg allergy is not a reason to withhold flu vaccine; no extra precautions are needed', 'Check for a severe allergy (anaphylaxis) to gelatin or neomycin (MMR, Varicella)', 'Withhold live vaccines if on immunosuppressants', 'Pregnancy: give Tdap (27-36 weeks), flu; avoid live vaccines'],
   },
