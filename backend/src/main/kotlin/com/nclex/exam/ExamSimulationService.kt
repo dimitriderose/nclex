@@ -55,7 +55,6 @@ class ExamSimulationService(
     companion object {
         const val MIN_QUESTIONS = 85
         const val MAX_QUESTIONS = 150
-        private const val OLD_MIN_QUESTIONS = 75
         const val TIME_LIMIT_MINUTES = 300 // 5 hours
         const val PASSING_STANDARD = 0.0 // logit = 0.0 is the pass line
         const val CONFIDENCE_THRESHOLD = 0.95
@@ -64,6 +63,9 @@ class ExamSimulationService(
         const val DIFFICULTY_STEP_DOWN = 0.05
         const val MIN_DIFFICULTY = 0.1
         const val MAX_DIFFICULTY = 0.95
+
+        // Pages opened before the update read a missing key as a fail. Remove once they're gone.
+        private val OLD_PAGE_FIELDS = mapOf<String, Any?>("passPrediction" to null, "confidenceLevel" to null)
 
         // NCLEX-RN client needs category distribution
         val TOPIC_DISTRIBUTION = mapOf(
@@ -261,6 +263,7 @@ class ExamSimulationService(
         session.updatedAt = Instant.now()
 
         // Too few answers to predict from.
+        // The prediction and confidence are saved and audited, but not sent to students.
         val enoughAnswers = session.totalQuestions >= MIN_QUESTIONS
         val passPrediction = if (enoughAnswers) catDecision ?: calculatePassPrediction(session) else null
         session.passPrediction = passPrediction
@@ -359,12 +362,10 @@ class ExamSimulationService(
                 "status" to session.status.name,
                 "totalQuestions" to session.totalQuestions,
                 "correctCount" to session.correctCount,
-                "passPrediction" to shownPrediction(session).first,
-                "confidenceLevel" to shownPrediction(session).second,
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
-            )
+            ) + OLD_PAGE_FIELDS
         }
     }
 
@@ -508,19 +509,25 @@ class ExamSimulationService(
         return null // continue testing
     }
 
+    /** Kept off 0 and 1, where the logit is infinite; one half before any answer. */
+    private fun proportionCorrect(session: ExamSession): Double {
+        if (session.totalQuestions == 0) return 0.5
+        val proportion = session.correctCount.toDouble() / session.totalQuestions
+        return max(0.01, min(0.99, proportion))
+    }
+
     private fun estimateAbility(session: ExamSession): Double {
         // Simple ability estimate based on proportion correct at given difficulties
-        if (session.totalQuestions == 0) return 0.0
-        val proportionCorrect = session.correctCount.toDouble() / session.totalQuestions
+        val p = proportionCorrect(session)
         // Convert to logit scale
-        val p = max(0.01, min(0.99, proportionCorrect))
         return Math.log(p / (1 - p))
     }
 
     private fun calculateStandardError(session: ExamSession): Double {
-        // SE decreases as more questions are answered
+        // Standard error of a logit: 1 / sqrt(n * p * (1 - p))
         val n = max(1, session.totalQuestions)
-        return 1.0 / Math.sqrt(n.toDouble())
+        val p = proportionCorrect(session)
+        return 1.0 / Math.sqrt(n * p * (1 - p))
     }
 
     private fun calculatePassPrediction(session: ExamSession): Boolean {
@@ -617,11 +624,6 @@ class ExamSimulationService(
 
     // ── Results Builder ──────────────────────────────────────────
 
-    // Some stored exams have a prediction made from fewer answers than any exam has required.
-    private fun shownPrediction(session: ExamSession): Pair<Boolean?, Double?> =
-        if (session.totalQuestions >= OLD_MIN_QUESTIONS) session.passPrediction to session.confidenceLevel
-        else null to null
-
     @Suppress("UNCHECKED_CAST")
     private fun buildExamResults(session: ExamSession): Map<String, Any?> {
         val accuracy = if (session.totalQuestions > 0)
@@ -633,23 +635,13 @@ class ExamSimulationService(
         }
         val avgTimePerQuestion = if (questionTimes.isNotEmpty()) questionTimes.average() else 0.0
 
-        // Difficulty trend
-        val difficulties = session.questionHistory.mapNotNull {
-            (it["difficulty"] as? Number)?.toDouble()
-        }
-        val avgDifficulty = if (difficulties.isNotEmpty()) difficulties.average() else INITIAL_DIFFICULTY
-        val finalDifficulty = difficulties.lastOrNull() ?: INITIAL_DIFFICULTY
-
         return mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
-            "passPrediction" to shownPrediction(session).first,
-            "confidenceLevel" to shownPrediction(session).second,
-            "minQuestions" to MIN_QUESTIONS,
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
-            "topicBreakdown" to session.topicBreakdown,
+            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -657,17 +649,19 @@ class ExamSimulationService(
                 "totalTimeMinutes" to session.elapsedSeconds / 60.0,
                 "remainingMinutes" to max(0, session.timeLimitMinutes * 60L - session.elapsedSeconds) / 60.0
             ),
-            "difficultyAnalysis" to mapOf(
-                "initial" to INITIAL_DIFFICULTY,
-                "average" to avgDifficulty,
-                "final" to finalDifficulty,
-                "trend" to if (finalDifficulty > avgDifficulty) "increasing" else "decreasing"
-            ),
             "startedAt" to session.startedAt.toString(),
             "completedAt" to (session.completedAt?.toString() ?: ""),
             "examContinues" to false,
             "questionReview" to buildQuestionReview(session)
-        )
+        ) + OLD_PAGE_FIELDS
+    }
+
+    /** Unknown topics go last. */
+    private fun inTestPlanOrder(breakdown: Map<String, Any>): Map<String, Any> {
+        val order = TOPIC_DISTRIBUTION.keys.withIndex().associate { it.value to it.index }
+        return breakdown.entries
+            .sortedBy { order[it.key] ?: order.size }
+            .associate { it.key to it.value }
     }
 
     /**
