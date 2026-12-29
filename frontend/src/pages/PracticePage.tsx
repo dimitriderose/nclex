@@ -101,6 +101,8 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
   // Guards against a stale async batch (from a selection the user has since changed away
   // from) landing in the queue after the fact.
   const queueKeyRef = useRef('')
+  // The question request the student is waiting for. One for an earlier selection no longer holds it.
+  const requestRef = useRef<symbol | null>(null)
   // Ids shown this session, oldest first.
   const shownRef = useRef(new Set<string>())
 
@@ -195,6 +197,8 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
       return
     }
 
+    const request = Symbol()
+    requestRef.current = request
     setLoading(true)
     setQuestion(null)
 
@@ -207,9 +211,11 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
         subtopic: selection.subtopic,
         excludeIds: excludeIds(),
       })
+      if (requestRef.current !== request) return
       show(q)
-      if (isNarrow(selection) && queueKeyRef.current === queueKey) replenishIfLow(selection)
+      if (isNarrow(selection)) replenishIfLow(selection)
     } catch {
+      if (requestRef.current !== request) return
       // Try offline bank
       const offlineQ = offlineBank.getRandomQuestion(selection.topic, [...shownRef.current], {
         ncjmmStep: selection.ncjmmStep,
@@ -223,7 +229,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
           : 'Could not generate a question. Check your connection or try a different topic.')
       }
     } finally {
-      setLoading(false)
+      if (requestRef.current === request) setLoading(false)
     }
     // selection is rebuilt on every render; queueKey changes exactly when it does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -235,9 +241,11 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
     queueKeyRef.current = queueKey
     queueRef.current = []
     fillingRef.current = null
+    setLoading(false)
+    setError('')
     if (!isNarrow(selection)) startFill(selection, QUEUE_TARGET)
     // A question that arrives after the student left must not start a fill.
-    return () => { queueKeyRef.current = '' }
+    return () => { requestRef.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey])
 

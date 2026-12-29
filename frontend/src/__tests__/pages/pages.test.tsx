@@ -1075,7 +1075,7 @@ describe('PracticePage focused practice', () => {
     expect(screen.queryByText('Queued for all steps')).not.toBeInTheDocument()
   })
 
-  it('does not fill for a choice that was changed while its question was loading', async () => {
+  it('drops the question, and the error, of a choice that was changed while loading', async () => {
     const { batch, single } = await mocks()
     let answer!: (question: GeneratedQuestion) => void
     single.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
@@ -1083,9 +1083,19 @@ describe('PracticePage focused practice', () => {
     await click('New Question')
 
     await choose('Clinical judgment step', 'analyze_cues')
-    await act(async () => answer(makeQuestion()))
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
+    await act(async () => answer(makeQuestion({ stem: 'For the old step' })))
 
+    expect(screen.queryByText('For the old step')).not.toBeInTheDocument()
     expect(batch).not.toHaveBeenCalled()
+
+    let fail!: (reason: Error) => void
+    single.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await click('New Question')
+    await choose('Clinical judgment step', 'take_action')
+    await act(async () => fail(new Error('down')))
+
+    expect(screen.queryByText(/Could not find a question/)).not.toBeInTheDocument()
   })
 
   it('keeps the newer fill locked when an older one finishes', async () => {

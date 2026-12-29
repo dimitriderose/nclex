@@ -76,8 +76,11 @@ class QuestionBankService(
 
         private val CATEGORIES = ReadinessScoreService.NCLEX_WEIGHTS.keys.map(::practiceTopicName)
 
-        /** Only this exact name is widened: the client counts plan progress by exact topic. */
-        private fun topicsFor(topic: String) = if (topic == ANY_TOPIC) CATEGORIES else listOf(topic)
+        private fun categoriesFor(topic: String) = if (topic == ANY_TOPIC) CATEGORIES else listOf(topic)
+
+        /** The names to look under in the bank. A practice category includes what exams saved for it. */
+        private fun bankTopicsFor(topic: String) =
+            categoriesFor(topic).flatMap { if (it in CATEGORIES) topicNames(it) else listOf(it) }
 
         /** How many existing sub-topic names the generator is offered for reuse. */
         private const val MAX_KNOWN_SUBTOPICS = 40
@@ -123,7 +126,7 @@ class QuestionBankService(
         }
 
         val results = mutableListOf<GeneratedQuestionResponse>()
-        results.addAll(bankRows.map { it.toResponse(known) })
+        results.addAll(bankRows.map { it.toResponse(topic, known) })
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
@@ -170,14 +173,20 @@ class QuestionBankService(
         excludeIds: List<UUID>,
         focus: QuestionFocus
     ): List<GeneratedQuestion> = generatedQuestionRepository.findUnattemptedForUser(
-        topicsFor(topic), questionType, difficulty, userId, limit, excludeIds.toTypedArray(),
+        bankTopicsFor(topic), questionType, difficulty, userId, limit, excludeIds.toTypedArray(),
         focus.ncjmmStep, focus.subtopic?.let(::subtopicKey)
     )
 
-    /** A row matched on [focus] may spell the sub-topic differently; it is shown as asked for. */
-    private fun GeneratedQuestion.toResponse(focus: QuestionFocus): GeneratedQuestionResponse {
+    /**
+     * A row may be stored under the category's other name or spell the sub-topic differently. It is
+     * shown as asked for: the client counts plan progress by exact topic.
+     */
+    private fun GeneratedQuestion.toResponse(asked: String, focus: QuestionFocus): GeneratedQuestionResponse {
         val response = toResponse()
-        return if (focus.subtopic == null) response else response.copy(subtopic = focus.subtopic)
+        return response.copy(
+            topic = if (asked == ANY_TOPIC) practiceTopicName(topic) else asked,
+            subtopic = focus.subtopic ?: response.subtopic
+        )
     }
 
     /**
@@ -213,7 +222,7 @@ class QuestionBankService(
         val row = findInBank(topic, questionType, difficulty, userId, 1, listOf(lastShownId), known)
             .firstOrNull() ?: return null
         persistence.bumpUsage(listOf(row.id))
-        return row.toResponse(known)
+        return row.toResponse(topic, known)
     }
 
     /**
@@ -242,7 +251,7 @@ class QuestionBankService(
 
         for (i in 0 until shortfall) {
             if (outOfTime()) break
-            val category = topicsFor(topic).random()
+            val category = categoriesFor(topic).random()
             try {
                 val knownNames = namesByTopic.getOrPut(category) { bankSubtopics(category) }
 

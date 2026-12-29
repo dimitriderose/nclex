@@ -248,6 +248,7 @@ class QuestionBankServiceTest {
     inner class Focused {
 
         private val pharmacology = "Pharmacological Therapies"
+        private val examPharmacology = "Pharmacological and Parenteral Therapies"
         private val savedTopics = mutableListOf<String>()
         private val savedSubtopics = mutableListOf<String?>()
 
@@ -286,14 +287,15 @@ class QuestionBankServiceTest {
         fun `the bank is searched by step and sub-topic key, and rows show the name asked for`() {
             every {
                 generatedQuestionRepository.findUnattemptedForUser(
-                    listOf(pharmacology), "mc", "medium", userId, 1, any(), "recognize_cues", "beta blockers"
+                    listOf(pharmacology, examPharmacology), "mc", "medium", userId, 1, any(), "recognize_cues", "beta blockers"
                 )
-            } returns listOf(bankRow(topic = pharmacology).copy(subtopic = "beta blockers"))
+            } returns listOf(bankRow(topic = examPharmacology).copy(subtopic = "beta blockers"))
             every { persistence.bumpUsage(any()) } returns Unit
 
             val served = focused(QuestionFocus("recognize_cues", "BETA blockers")).single()
 
             assertThat(served.subtopic).isEqualTo("Beta-Blockers")
+            assertThat(served.topic).isEqualTo(pharmacology)
             verifyGenerations(0)
         }
 
@@ -391,8 +393,20 @@ class QuestionBankServiceTest {
             assertThat(savedTopics).hasSize(5).allMatch { it in categories }
             assertThat(result.map { it.topic }).isEqualTo(savedTopics)
             verify {
-                generatedQuestionRepository.findUnattemptedForUser(categories, "mc", "medium", userId, 4, any(), null, null)
+                generatedQuestionRepository.findUnattemptedForUser(
+                    match { it.toSet() == (categories + examPharmacology).toSet() }, "mc", "medium", userId, 4, any(), null, null
+                )
             }
+        }
+
+        @Test
+        fun `any topic shows a row saved by an exam under its practice category`() {
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(bankRow(topic = examPharmacology))
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            assertThat(focused(QuestionFocus(), QuestionBankService.ANY_TOPIC).single().topic).isEqualTo(pharmacology)
         }
 
         @Test
