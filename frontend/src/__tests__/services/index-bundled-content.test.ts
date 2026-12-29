@@ -4,6 +4,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockBulkPut = vi.fn().mockResolvedValue(undefined)
 
+// Node 20's own Response gives a buffer that crypto.subtle rejects under jsdom, so the test's is kept
+const jsonResponse = (buffer: ArrayBuffer) =>
+  Object.assign(new Response(), { arrayBuffer: () => Promise.resolve(buffer) })
+
 describe('indexBundledContent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -57,10 +61,7 @@ describe('indexBundledContent', () => {
     }
 
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(buffer),
-    } as Response)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -79,24 +80,29 @@ describe('indexBundledContent', () => {
   })
 
   it('throws on fetch failure', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: false,
-      status: 404,
-    } as Response)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 500 }))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
     await expect(indexBundledContent(onProgress)).rejects.toThrow('Failed to fetch')
   })
 
+  it.each([
+    ['a 404', new Response(null, { status: 404 })],
+    ['an HTML page', new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })],
+  ])('says the file is not there for %s', async (_, response) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
+
+    const indexBundledContent = await loadModule()
+
+    await expect(indexBundledContent(vi.fn())).rejects.toThrow('bundled-content.json is not there')
+  })
+
   it('handles empty openrn and openstax sections', async () => {
     const bundled = { openrn: {}, openstax: { ngn: {} } }
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(buffer),
-    } as Response)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -123,10 +129,7 @@ describe('indexBundledContent', () => {
     }
 
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(buffer),
-    } as Response)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()
@@ -148,10 +151,7 @@ describe('indexBundledContent', () => {
     const bundled = { openrn: {}, openstax: { ngn: {} } }
     const buffer = new TextEncoder().encode(JSON.stringify(bundled)).buffer
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(buffer),
-    } as Response)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(buffer))
 
     const indexBundledContent = await loadModule()
     const onProgress = vi.fn()

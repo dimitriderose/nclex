@@ -21,7 +21,6 @@ vi.mock('../../services/localstorage-manager', () => ({
 vi.mock('../../services/content-api', () => ({
   contentApi: {
     getCachedContent: vi.fn(),
-    setCachedContent: vi.fn(),
     searchContent: vi.fn(),
   },
 }))
@@ -143,23 +142,8 @@ describe('contentDB', () => {
       expect(indexedDBStore.put).toHaveBeenCalledWith('openrn', { chapter: 1 })
     })
 
-    it('sets to API for fda content', async () => {
-      vi.mocked(contentApi.setCachedContent).mockResolvedValue(undefined as any)
-      await contentDB.set('fda', { label: 'aspirin' }, 'fda_source')
-      expect(contentApi.setCachedContent).toHaveBeenCalledWith({
-        contentKey: 'fda',
-        source: 'fda_source',
-        data: { label: 'aspirin' },
-        ttlDays: 30,
-      })
-    })
-
-    it('uses "manual" as default source for API sets', async () => {
-      vi.mocked(contentApi.setCachedContent).mockResolvedValue(undefined as any)
-      await contentDB.set('fda', { label: 'test' })
-      expect(contentApi.setCachedContent).toHaveBeenCalledWith(
-        expect.objectContaining({ source: 'manual' })
-      )
+    it('refuses to write server content', async () => {
+      await expect(contentDB.set('fda:aspirin', { a: 1 })).rejects.toThrow('read-only')
     })
   })
 

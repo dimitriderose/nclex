@@ -1,10 +1,13 @@
 package com.nclex.admin
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.content.ContentCatalogue
 import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
+import com.nclex.exception.ValidationException
 import com.nclex.model.*
 import com.nclex.repository.*
+import com.nclex.scheduled.ContentCacheRefreshService
 import com.nclex.stats.ReadinessScoreService
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
@@ -24,6 +27,7 @@ class AdminService(
     private val questionReportRepository: QuestionReportRepository,
     private val flaggedQuestionRepository: FlaggedQuestionRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val contentCacheRefreshService: ContentCacheRefreshService,
     private val questionAttemptRepository: QuestionAttemptRepository,
     private val ngnResultRepository: NgnResultRepository,
     private val reportedQuestionService: ReportedQuestionService
@@ -234,13 +238,12 @@ class AdminService(
 
     fun getContentCacheStatus(): List<ContentCacheStatusDto> {
         val now = Instant.now()
-        val sources = contentCacheRepository.findDistinctSources()
-        return sources.map { source ->
+        return ContentCatalogue.SOURCES.map { source ->
             val stats = contentCacheRepository.getSourceStats(source, now)
             ContentCacheStatusDto(
                 source = source,
                 entryCount = stats["total"] as Long,
-                expiredCount = stats["expired"] as Long,
+                expiredCount = stats["expired"] as Long? ?: 0, // a sum over no rows is null
                 lastIndexedAt = stats["lastUpdated"] as Instant?,
                 oldestEntry = stats["oldest"] as Instant?,
                 newestEntry = stats["newest"] as Instant?
@@ -248,9 +251,21 @@ class AdminService(
         }
     }
 
-    fun triggerCacheRefresh(source: String?) {
-        // This will be implemented by ContentCacheRefreshService in Feature 2
+    /** Starts a refresh in the background. Returns "refresh_triggered" or "already_running". */
+    fun triggerCacheRefresh(source: String?): String {
+        if (source != null && source !in ContentCatalogue.SOURCES) {
+            throw ValidationException("Unknown content source: $source")
+        }
+        if (!contentCacheRefreshService.reserve()) return "already_running"
+
         logger.info("Cache refresh triggered for source: {}", source ?: "all")
+        try {
+            contentCacheRefreshService.refreshReserved(source)
+        } catch (e: RuntimeException) {
+            contentCacheRefreshService.release() // it never started
+            throw e
+        }
+        return "refresh_triggered"
     }
 
     // ── KPIs ─────────────────────────────────────────────────────────

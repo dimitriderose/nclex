@@ -62,12 +62,9 @@ export interface AnswerResponse {
   elapsedSeconds: number
   examContinues: boolean
   // Exam results fields (when examContinues is false)
-  passPrediction?: boolean | null
-  confidenceLevel?: number | null
   accuracy?: number
   topicBreakdown?: Record<string, { correct: number; total: number; accuracy: number }>
   timeAnalysis?: { avgTimePerQuestion: number; totalTimeMinutes: number; remainingMinutes: number }
-  difficultyAnalysis?: { initial: number; average: number; final: number; trend: string }
   questionReview?: QuestionReviewEntry[]
 }
 
@@ -92,9 +89,6 @@ export interface QuestionReviewEntry {
 export interface ExamResults {
   sessionId: string
   status: string
-  /** Null, like confidenceLevel, when the exam ended with too few answers to predict. */
-  passPrediction: boolean | null
-  confidenceLevel: number | null
   totalQuestions: number
   correctCount: number
   accuracy: number
@@ -102,7 +96,6 @@ export interface ExamResults {
   elapsedSeconds: number
   timeLimitMinutes: number
   timeAnalysis: { avgTimePerQuestion: number; totalTimeMinutes: number; remainingMinutes: number }
-  difficultyAnalysis: { initial: number; average: number; final: number; trend: string }
   startedAt: string
   completedAt: string
   examContinues: boolean
@@ -142,8 +135,6 @@ export interface ExamHistoryItem {
   status: ExamStatus
   totalQuestions: number
   correctCount: number
-  passPrediction: boolean | null
-  confidenceLevel: number | null
   startedAt: string
   completedAt: string
   elapsedSeconds: number
