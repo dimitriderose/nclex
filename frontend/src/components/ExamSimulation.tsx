@@ -120,6 +120,9 @@ export function ExamSimulation() {
   }, [])
 
   const goToStart = useCallback((message: string | null = null) => {
+    // A response still on its way must not pull the student away again.
+    attemptRef.current += 1
+    setLoading(false)
     setError(null)
     setNotice(message)
     setSelectedAnswer(null)
@@ -747,15 +750,7 @@ export function ExamSimulation() {
             </div>
           )}
           {error && <p className="exam-error" role="alert">{error}</p>}
-          <button
-            className="btn-secondary"
-            onClick={() => {
-              // A result still loading must not pull the student away again.
-              attemptRef.current += 1
-              setLoading(false)
-              goToStart()
-            }}
-          >
+          <button className="btn-secondary" onClick={() => goToStart()}>
             Back
           </button>
         </div>

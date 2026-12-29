@@ -830,6 +830,22 @@ describe('ExamSimulation', () => {
       expect(screen.getByRole('button', { name: /begin exam/i })).toBeInTheDocument()
       expect(screen.queryByText(onDate)).not.toBeInTheDocument()
     })
+
+    it('stays on the start screen if the student takes another exam while history loads', async () => {
+      mockGetExamState.mockResolvedValue(results)
+      await openHistory(item('done', 'COMPLETED', STARTED))
+      await click(viewButtons()[0])
+      let answer: (value: unknown) => void = () => {}
+      mockGetExamHistory.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      await click(screen.getByRole('button', { name: 'View History' }))
+
+      await click(screen.getByRole('button', { name: 'Take Another Exam' }))
+      expect(screen.getByRole('button', { name: /begin exam/i })).toBeEnabled()
+      await act(async () => answer([item('done', 'COMPLETED', STARTED)]))
+
+      expect(screen.getByRole('button', { name: /begin exam/i })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Exam History' })).not.toBeInTheDocument()
+    })
   })
 
   it('shows Take Another Exam button on results', async () => {
