@@ -1056,6 +1056,25 @@ describe('ExamSimulation', () => {
       expect(screen.queryByRole('button', { name: 'Report question' })).not.toBeInTheDocument()
     })
 
+    it('shows no answer, rationale or buttons for a withdrawn question', async () => {
+      await finishExamWithReview([{ ...incorrectEntry, notice: 'WITHDRAWN', correctAnswer: {}, rationale: '' }])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+
+      expect(await screen.findByText('This question was withdrawn after a report. Ignore its marking.')).toBeInTheDocument()
+      expect(screen.queryByText('Correct answer:')).not.toBeInTheDocument()
+      expect(screen.queryByText('Rationale:')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /flashcard|report question/i })).not.toBeInTheDocument()
+    })
+
+    it.each([true, false])('shows the current answer of a corrected question marked %s', async (correct) => {
+      await finishExamWithReview([{ ...incorrectEntry, correct, notice: 'CORRECTED' }])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+
+      expect(await screen.findByText(/corrected after you answered/)).toBeInTheDocument()
+      expect(screen.getByText('Correct answer:')).toBeInTheDocument()
+      expect(screen.getByText('Rationale:').parentElement).toHaveTextContent(incorrectEntry.rationale)
+    })
+
     it('navigates back to results via "Back to Results"', async () => {
       await finishExamWithReview([correctEntry, incorrectEntry])
       fireEvent.click(screen.getByRole('button', { name: /review answers/i }))

@@ -221,9 +221,9 @@ class QuestionBankService(
      * Returning the generated response's id in that case would hand the frontend an id with
      * no matching generated_questions row, breaking the FK when an attempt is later submitted.
      * So: on a collision return the existing row itself, since its options and answer key may
-     * differ from the generated ones. A row that hasn't passed the answer check is not served:
-     * this throws, so the item is skipped. So does an existing row that is in [taken] or that
-     * the user has already attempted.
+     * differ from the generated ones. A row that hasn't passed the answer check, or has been
+     * pulled, is not served: this throws, so the item is skipped. So does an existing row that is
+     * in [taken] or that the user has already attempted.
      */
     private fun persistGenerated(
         response: GeneratedQuestionResponse,
@@ -261,30 +261,11 @@ class QuestionBankService(
         check(existing.answerCheck == GeneratedQuestion.ANSWER_CHECK_PASSED) {
             "Bank question ${existing.id} has the same content but has not passed its answer check"
         }
+        check(existing.pulledAt == null) { "Bank question ${existing.id} has the same content but was pulled" }
         check(existing.id !in taken && questionAttemptRepository.findByUserIdAndQuestionId(userId, existing.id).isEmpty()) {
             "Bank question ${existing.id} has the same content and was already served"
         }
         return existing.toResponse()
-    }
-
-    /**
-     * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
-     * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
-     * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
-     * without any further translation.
-     */
-    private fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
-        val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }
-        val base = mutableMapOf<String, Any>("correctOptionIds" to correctOptionIds)
-        response.calculation?.let { calc ->
-            base["calculation"] = mapOf(
-                "formula" to calc.formula,
-                "correctAnswer" to calc.correctAnswer,
-                "unit" to calc.unit,
-                "tolerance" to (calc.tolerance ?: 0.0)
-            )
-        }
-        return base
     }
 
     /**
@@ -355,6 +336,26 @@ class QuestionBankService(
         val collapsedWhitespace = foldedQuotes.replace(Regex("\\s+"), " ").trim()
         return collapsedWhitespace.trimEnd('.', '!', '?', ',', ';', ':', ' ')
     }
+}
+
+/**
+ * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
+ * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
+ * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
+ * without any further translation.
+ */
+internal fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
+    val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }
+    val base = mutableMapOf<String, Any>("correctOptionIds" to correctOptionIds)
+    response.calculation?.let { calc ->
+        base["calculation"] = mapOf(
+            "formula" to calc.formula,
+            "correctAnswer" to calc.correctAnswer,
+            "unit" to calc.unit,
+            "tolerance" to (calc.tolerance ?: 0.0)
+        )
+    }
+    return base
 }
 
 internal fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {

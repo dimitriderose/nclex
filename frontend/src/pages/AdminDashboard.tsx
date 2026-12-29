@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { adminApi } from '../services/admin-api'
 import { logger } from '../services/logger'
-import { ReportedQuestion } from '../components/ReportedQuestion'
+import { AdminReports } from '../components/AdminReports'
 import type {
-  AdminUserDto, AuditLogEntry, QuestionReportDto,
+  AdminUserDto, AuditLogEntry,
   ContentCacheStatusDto, KpiDto
 } from '../types/admin'
 import '../styles/AdminDashboard.css'
@@ -54,7 +54,7 @@ export function AdminDashboard() {
       <div className="admin-panel">
         {activeTab === 'users' && <UsersPanel />}
         {activeTab === 'audit' && <AuditLogPanel />}
-        {activeTab === 'reports' && <ReportsPanel onUpdated={loadUnreviewed} />}
+        {activeTab === 'reports' && <AdminReports onUpdated={loadUnreviewed} />}
         {activeTab === 'content' && <ContentCachePanel />}
         {activeTab === 'kpis' && <KpiPanel />}
       </div>
@@ -87,12 +87,6 @@ function UsersPanel() {
 
   useEffect(() => { loadUsers() }, [loadUsers])
 
-  const handleRoleChange = async (userId: string, newRole: string) => {
-    if (!confirm(`Change user role to ${newRole}?`)) return
-    await adminApi.updateUserRole(userId, newRole)
-    loadUsers()
-  }
-
   // Reloads after a failure too, in case the row was out of date.
   const runAccessChange = async (change: () => Promise<unknown>) => {
     setActionError('')
@@ -102,6 +96,11 @@ function UsersPanel() {
       setActionError(err instanceof Error ? err.message : 'Action failed')
     }
     loadUsers()
+  }
+
+  const handleRoleChange = async (userId: string, newRole: string) => {
+    if (!confirm(`Change user role to ${newRole}?`)) return
+    await runAccessChange(() => adminApi.updateUserRole(userId, newRole))
   }
 
   const handleDeactivate = async (userId: string, email: string) => {
@@ -116,8 +115,7 @@ function UsersPanel() {
 
   const handleHardDelete = async (userId: string, email: string) => {
     if (!confirm(`PERMANENTLY delete ${email} and all their data? This cannot be undone.`)) return
-    await adminApi.hardDeleteUser(userId)
-    loadUsers()
+    await runAccessChange(() => adminApi.hardDeleteUser(userId))
   }
 
   return (
@@ -148,14 +146,15 @@ function UsersPanel() {
         <tbody>
           {users.map((user) => (
             <tr key={user.id} className={user.deletionRequestedAt ? 'row-deleted' : ''}>
-              <td>
+              <td data-label="Email" className="wrap-cell">
                 {user.email}
                 {user.deletionRequestedAt && (
                   <> <small>({user.deactivated ? 'Deactivated' : 'Deletion requested'})</small></>
                 )}
               </td>
-              <td>
+              <td data-label="Role">
                 <select
+                  aria-label={`Role for ${user.email}`}
                   value={user.role}
                   onChange={(e) => handleRoleChange(user.id, e.target.value)}
                 >
@@ -163,11 +162,11 @@ function UsersPanel() {
                   <option value="ADMIN">ADMIN</option>
                 </select>
               </td>
-              <td>{user.questionsAnswered}</td>
-              <td>{user.readinessScore?.toFixed(1) ?? 'Not yet'}</td>
-              <td>{user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleDateString() : 'Never'}</td>
-              <td>{new Date(user.createdAt).toLocaleDateString()}</td>
-              <td className="admin-actions">
+              <td data-label="Questions">{user.questionsAnswered}</td>
+              <td data-label="Readiness">{user.readinessScore?.toFixed(1) ?? 'Not yet'}</td>
+              <td data-label="Last Active">{user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleDateString() : 'Never'}</td>
+              <td data-label="Created">{new Date(user.createdAt).toLocaleDateString()}</td>
+              <td data-label="Actions" className="admin-actions">
                 {user.deactivated ? (
                   <button className="btn-success" onClick={() => handleReactivate(user.id, user.email)}>Reactivate</button>
                 ) : (
@@ -226,15 +225,21 @@ function AuditLogPanel() {
       <div className="admin-toolbar">
         <select value={eventType} onChange={(e) => { setEventType(e.target.value); setPage(0) }}>
           <option value="">All Events</option>
-          <option value="LOGIN">Login</option>
-          <option value="REGISTER">Register</option>
-          <option value="LOGOUT">Logout</option>
+          <option value="USER_LOGIN">Login</option>
+          <option value="USER_REGISTERED">Register</option>
+          <option value="USER_LOGOUT">Logout</option>
           <option value="CLAUDE_CHAT">Claude Chat</option>
+          <option value="CLAUDE_CALL">Claude Call</option>
           <option value="ERROR">Error</option>
           <option value="ADMIN_ROLE_CHANGE">Role Change</option>
           <option value="ADMIN_SOFT_DELETE">Deactivate</option>
           <option value="ADMIN_REACTIVATE">Reactivate</option>
           <option value="ADMIN_HARD_DELETE">Hard Delete</option>
+          <option value="ADMIN_REPORT_REVIEW">Report Review</option>
+          <option value="ADMIN_QUESTION_PULLED">Question Pulled</option>
+          <option value="ADMIN_QUESTION_RESTORED">Question Restored</option>
+          <option value="ADMIN_QUESTION_CORRECTED">Question Corrected</option>
+          <option value="ADMIN_CACHE_REFRESH">Cache Refresh</option>
           <option value="VALIDATION_ERROR">Validation Error</option>
           <option value="AUTH_FAILURE">Auth Failure</option>
           <option value="EXTERNAL_SERVICE_ERROR">External Service Error</option>
@@ -259,94 +264,12 @@ function AuditLogPanel() {
         <tbody>
           {logs.map((log) => (
             <tr key={log.id}>
-              <td>{new Date(log.createdAt).toLocaleString()}</td>
-              <td><span className={`badge badge-${log.eventType.toLowerCase()}`}>{log.eventType}</span></td>
-              <td className="uuid-cell">{log.userId?.substring(0, 8) || '-'}</td>
-              <td className="uuid-cell">{log.actorId?.substring(0, 8) || '-'}</td>
-              <td>{log.ipAddress || '-'}</td>
-              <td className="meta-cell">{JSON.stringify(log.metadata).substring(0, 80)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="admin-pagination">
-        <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
-        <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
-      </div>
-    </div>
-  )
-}
-
-// ── Reports Panel ────────────────────────────────────────────
-
-function ReportsPanel({ onUpdated }: { onUpdated: () => void }) {
-  const [reports, setReports] = useState<QuestionReportDto[]>([])
-  const [status, setStatus] = useState('PENDING')
-  const [page, setPage] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-
-  const loadReports = useCallback(async () => {
-    try {
-      const data = await adminApi.getReports(status, page)
-      setReports(data.reports)
-      setTotalPages(data.totalPages)
-    } catch (err) {
-      logger.error('Failed to load reports', { error: String(err) })
-    }
-  }, [status, page])
-
-  useEffect(() => { loadReports() }, [loadReports])
-
-  const handleUpdate = async (reportId: string, newStatus: string) => {
-    const notes = newStatus === 'DISMISSED' ? prompt('Dismissal reason (optional):') : null
-    await adminApi.updateReport(reportId, newStatus, notes || undefined)
-    loadReports()
-    onUpdated()
-  }
-
-  return (
-    <div>
-      <div className="admin-toolbar">
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0) }}>
-          <option value="PENDING">Pending</option>
-          <option value="REVIEWED">Reviewed</option>
-          <option value="DISMISSED">Dismissed</option>
-          <option value="FIXED">Fixed</option>
-        </select>
-      </div>
-      <table className="admin-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Topic</th>
-            <th>Reason</th>
-            <th>User Notes</th>
-            <th>Question</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {reports.map((r) => (
-            <tr key={r.id} className={r.matchingReports >= 3 ? 'row-reports-high' : r.matchingReports === 2 ? 'row-reports-repeat' : ''}>
-              <td>{new Date(r.createdAt).toLocaleDateString()}</td>
-              <td>{r.questionTopic}</td>
-              <td>
-                {r.reportReason}
-                {r.matchingReports >= 2 && <> <span className="report-count">{r.matchingReports} reports</span></>}
-              </td>
-              <td>{r.userNotes || '-'}</td>
-              <td><ReportedQuestion data={r.questionData} /></td>
-              <td><span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span></td>
-              <td className="admin-actions">
-                {r.status === 'PENDING' && (
-                  <>
-                    <button className="btn-primary" onClick={() => handleUpdate(r.id, 'REVIEWED')}>Reviewed</button>
-                    <button className="btn-warn" onClick={() => handleUpdate(r.id, 'DISMISSED')}>Dismiss</button>
-                    <button className="btn-success" onClick={() => handleUpdate(r.id, 'FIXED')}>Fixed</button>
-                  </>
-                )}
-              </td>
+              <td data-label="Time">{new Date(log.createdAt).toLocaleString()}</td>
+              <td data-label="Event"><span className={`badge badge-${log.eventType.toLowerCase()}`}>{log.eventType}</span></td>
+              <td data-label="User ID" className="uuid-cell">{log.userId?.substring(0, 8) || '-'}</td>
+              <td data-label="Actor ID" className="uuid-cell">{log.actorId?.substring(0, 8) || '-'}</td>
+              <td data-label="IP">{log.ipAddress || '-'}</td>
+              <td data-label="Details" className="meta-cell">{JSON.stringify(log.metadata).substring(0, 80)}</td>
             </tr>
           ))}
         </tbody>
@@ -412,13 +335,13 @@ function ContentCachePanel() {
         <tbody>
           {cacheStatus.map((cs) => (
             <tr key={cs.source}>
-              <td>{cs.source}</td>
-              <td>{cs.entryCount}</td>
-              <td className={cs.expiredCount > 0 ? 'text-warn' : ''}>{cs.expiredCount}</td>
-              <td>{cs.lastIndexedAt ? new Date(cs.lastIndexedAt).toLocaleString() : 'Never'}</td>
-              <td>{cs.oldestEntry ? new Date(cs.oldestEntry).toLocaleDateString() : '-'}</td>
-              <td>{cs.newestEntry ? new Date(cs.newestEntry).toLocaleDateString() : '-'}</td>
-              <td>
+              <td data-label="Source" className="wrap-cell">{cs.source}</td>
+              <td data-label="Entries">{cs.entryCount}</td>
+              <td data-label="Expired" className={cs.expiredCount > 0 ? 'text-warn' : ''}>{cs.expiredCount}</td>
+              <td data-label="Last Indexed">{cs.lastIndexedAt ? new Date(cs.lastIndexedAt).toLocaleString() : 'Never'}</td>
+              <td data-label="Oldest">{cs.oldestEntry ? new Date(cs.oldestEntry).toLocaleDateString() : '-'}</td>
+              <td data-label="Newest">{cs.newestEntry ? new Date(cs.newestEntry).toLocaleDateString() : '-'}</td>
+              <td data-label="Actions">
                 <button className="btn-sm" onClick={() => handleRefresh(cs.source)} disabled={refreshing}>
                   Refresh
                 </button>

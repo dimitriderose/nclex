@@ -234,6 +234,39 @@ describe('admin-api', () => {
     })
   })
 
+  // ---- acting on a reported question ----
+  describe('reported question actions', () => {
+    beforeEach(() => mockFetch.mockResolvedValue(mockOkResponse({ id: 'r1' })))
+
+    it('pulls with optional notes', async () => {
+      await adminApi.pullReported('r1', 'Wrong key')
+      expect(mockFetch).toHaveBeenCalledWith('/api/admin/reports/r1/pull', expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ reviewNotes: 'Wrong key' }),
+      }))
+    })
+
+    it('restores without a body', async () => {
+      await adminApi.restoreReported('r1')
+      const [url, options] = mockFetch.mock.calls[0]
+      expect(url).toBe('/api/admin/reports/r1/restore')
+      expect(options.method).toBe('POST')
+      expect(options.body).toBeUndefined()
+    })
+
+    it('sends the correction', async () => {
+      const correction = {
+        stem: 'S', options: [{ id: 'A', text: 'a', isCorrect: true }], rationale: 'R', calculation: null,
+        correctedAt: null,
+      }
+      await adminApi.correctReported('r1', correction)
+      expect(mockFetch).toHaveBeenCalledWith('/api/admin/reports/r1/question', expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify(correction),
+      }))
+    })
+  })
+
   // ---- getContentCacheStatus ----
   describe('getContentCacheStatus', () => {
     it('fetches cache status', async () => {

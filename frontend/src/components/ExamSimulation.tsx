@@ -813,6 +813,9 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
   const findOption = (id: string) => entry.options?.find((o) => o.id === id)
   const selectedOption = findOption(entry.selectedAnswer)
   const correctOption = correctOptionIds.length > 0 ? findOption(correctOptionIds[0]) : undefined
+  const withdrawn = entry.notice === 'WITHDRAWN'
+  const corrected = entry.notice === 'CORRECTED'
+  const explain = !withdrawn && (corrected || !entry.correct)
 
   return (
     <div className={`review-answer-row ${entry.correct ? 'correct' : 'incorrect'}`}>
@@ -826,6 +829,8 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
       </div>
 
       {entry.stem && <p className="review-stem">{entry.stem}</p>}
+      {withdrawn && <p>This question was withdrawn after a report. Ignore its marking.</p>}
+      {corrected && <p>This question was corrected after you answered, so your mark may not match the answer below.</p>}
 
       <div className="review-answer-comparison">
         <div className="review-answer-line">
@@ -834,7 +839,7 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
             {selectedOption ? `${selectedOption.id}. ${selectedOption.text}` : entry.selectedAnswer || '—'}
           </span>
         </div>
-        {!entry.correct && (
+        {explain && (
           <div className="review-answer-line">
             <span className="review-answer-label">Correct answer:</span>
             <span className="review-answer-value correct">
@@ -844,14 +849,14 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
         )}
       </div>
 
-      {!entry.correct && entry.rationale && (
+      {explain && entry.rationale && (
         <div className="review-rationale">
           <strong>Rationale:</strong> {entry.rationale}
           <AddFlashcardButton topic={entry.topic} rationale={entry.rationale} stem={entry.stem} />
         </div>
       )}
 
-      {entry.stem?.trim() && (
+      {!withdrawn && entry.stem?.trim() && (
         <ReportQuestion
           topic={entry.topic || 'Unknown'}
           questionData={{

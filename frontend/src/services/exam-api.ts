@@ -85,6 +85,8 @@ export interface QuestionReviewEntry {
   rationale: string
   topic: string
   ncjmmStep: string
+  // Set when the question was pulled or corrected after a report.
+  notice?: 'WITHDRAWN' | 'CORRECTED' | ''
 }
 
 export interface ExamResults {

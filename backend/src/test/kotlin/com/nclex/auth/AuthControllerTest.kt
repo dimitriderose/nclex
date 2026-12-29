@@ -155,7 +155,7 @@ class AuthControllerTest {
             every { jwtUtil.addRefreshCookie(httpResponse, any()) } just Runs
             every { authService.createRefreshToken(user) } returns
                 RefreshToken(userId = user.id, token = "new", expiresAt = Instant.now().plusSeconds(60))
-            every { authService.deleteRefreshToken("old") } just Runs
+            every { authService.deleteRefreshToken("old") } returns user.id
         }
 
         @Test
@@ -203,7 +203,10 @@ class AuthControllerTest {
         fun `clears both cookies and deletes refresh token from DB`() {
             val refreshCookie = Cookie("nclex_refresh", "refresh-token-value")
             every { httpRequest.cookies } returns arrayOf(refreshCookie)
-            every { authService.deleteRefreshToken("refresh-token-value") } just Runs
+            val owner = UUID.randomUUID()
+            every { authService.deleteRefreshToken("refresh-token-value") } returns owner
+            every { httpRequest.getAttribute("userId") } returns null
+            every { httpRequest.remoteAddr } returns "127.0.0.1"
             every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
             every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
 
@@ -214,11 +217,14 @@ class AuthControllerTest {
             verify { authService.deleteRefreshToken("refresh-token-value") }
             verify { jwtUtil.clearTokenCookie(httpResponse) }
             verify { jwtUtil.clearRefreshCookie(httpResponse) }
+            // The access token had expired, so the refresh token says who signed out.
+            verify { auditLogger.log("USER_LOGOUT", owner, null, "127.0.0.1", emptyMap()) }
         }
 
         @Test
         fun `logout without refresh cookie still clears cookies`() {
             every { httpRequest.cookies } returns null
+            every { httpRequest.getAttribute("userId") } returns null
             every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
             every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
 
@@ -228,6 +234,21 @@ class AuthControllerTest {
             verify(exactly = 0) { authService.deleteRefreshToken(any()) }
             verify { jwtUtil.clearTokenCookie(httpResponse) }
             verify { jwtUtil.clearRefreshCookie(httpResponse) }
+            verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `logs the signed-in user`() {
+            val userId = UUID.randomUUID()
+            every { httpRequest.cookies } returns null
+            every { httpRequest.getAttribute("userId") } returns userId
+            every { httpRequest.remoteAddr } returns "127.0.0.1"
+            every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
+            every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
+
+            controller.logout(httpRequest, httpResponse)
+
+            verify { auditLogger.log("USER_LOGOUT", userId, null, "127.0.0.1", emptyMap()) }
         }
     }
 

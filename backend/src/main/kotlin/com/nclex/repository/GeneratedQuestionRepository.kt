@@ -1,8 +1,10 @@
 package com.nclex.repository
 
 import com.nclex.model.GeneratedQuestion
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -26,6 +28,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
             SELECT gq.* FROM generated_questions gq
             WHERE gq.topic = :topic AND gq.question_type = :questionType AND gq.difficulty = :difficulty
               AND gq.answer_check = 'passed'
+              AND gq.pulled_at IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
@@ -53,6 +56,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         value = """
             SELECT gq.* FROM generated_questions gq
             WHERE gq.topic IN (:topics) AND gq.question_type = 'mc' AND gq.answer_check = 'passed'
+              AND gq.pulled_at IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
@@ -148,7 +152,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
     @Query(
         value = """
             SELECT * FROM generated_questions
-            WHERE answer_check = 'unchecked' AND answer_check_attempts < :maxAttempts
+            WHERE answer_check = 'unchecked' AND answer_check_attempts < :maxAttempts AND pulled_at IS NULL
             ORDER BY answer_check_attempts, created_at
             LIMIT :limit
         """,
@@ -192,4 +196,37 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         nativeQuery = true
     )
     fun countAnswerCheckAttempt(@Param("id") id: UUID): Int
+
+    /** Makes admin actions on one question take turns. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT q FROM GeneratedQuestion q WHERE q.id = :id")
+    fun findByIdForUpdate(@Param("id") id: UUID): GeneratedQuestion?
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE GeneratedQuestion q SET q.pulledAt = :pulledAt WHERE q.id = :id")
+    fun setPulledAt(@Param("id") id: UUID, @Param("pulledAt") pulledAt: Instant?): Int
+
+    /**
+     * Saves a corrected question and puts it back in use, leaving usage counts alone. content_hash
+     * stays that of the original stem, so a regenerated copy of it can't come in as a new row.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE generated_questions
+            SET stem = :stem, options = CAST(:options AS jsonb), correct_answer = CAST(:correctAnswer AS jsonb),
+                rationale = :rationale, pulled_at = NULL, corrected_at = :now,
+                answer_check = 'passed', answer_check_reason = NULL, answer_checked_at = :now
+            WHERE id = :id
+        """,
+        nativeQuery = true
+    )
+    fun applyCorrection(
+        @Param("id") id: UUID,
+        @Param("stem") stem: String,
+        @Param("options") options: String,
+        @Param("correctAnswer") correctAnswer: String,
+        @Param("rationale") rationale: String,
+        @Param("now") now: Instant
+    ): Int
 }

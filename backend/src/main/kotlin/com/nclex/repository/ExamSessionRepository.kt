@@ -38,6 +38,17 @@ interface ExamSessionRepository : JpaRepository<ExamSession, UUID> {
     )
     fun recordCurrentQuestion(id: UUID, questionId: UUID, totalQuestions: Int, now: Instant): Int
 
+    /** Drops [questionId] as the awaited question, if it still is. */
+    @Modifying(clearAutomatically = true)
+    @Transactional
+    @Query(
+        """
+        UPDATE ExamSession s SET s.currentQuestionId = NULL, s.updatedAt = :now
+        WHERE s.id = :id AND s.currentQuestionId = :questionId
+        """
+    )
+    fun clearCurrentQuestion(id: UUID, questionId: UUID, now: Instant): Int
+
     fun findByUserIdOrderByCreatedAtDesc(userId: UUID): List<ExamSession>
     fun countByUserId(userId: UUID): Long
 }

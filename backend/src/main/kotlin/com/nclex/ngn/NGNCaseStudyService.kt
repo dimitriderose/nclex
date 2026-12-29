@@ -6,6 +6,7 @@ import com.nclex.claude.claudeRequestBody
 import com.nclex.exception.ExternalServiceException
 import com.nclex.config.RateLimitService
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.repository.PulledCaseStudyRepository
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -21,6 +22,7 @@ class NGNCaseStudyService(
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
     caseLibrary: NGNCaseLibrary,
+    private val pulledCaseStudyRepository: PulledCaseStudyRepository,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.models.ngn}") private val model: String
@@ -100,9 +102,18 @@ class NGNCaseStudyService(
     }
 
     fun getAvailableTemplates(): List<CaseTemplateInfo> {
-        return builtInCases.map {
+        return servableCases().map {
             CaseTemplateInfo(it.id, it.title, it.topic, it.questionTypes)
         }
+    }
+
+    /** The built-in case holding this question, pulled or not. */
+    fun findBuiltInCase(caseTitle: String, questionId: String): CaseTemplate? =
+        builtInCases.find { case -> case.title == caseTitle && case.questions.any { it.id == questionId } }
+
+    private fun servableCases(): List<CaseTemplate> {
+        val pulled = pulledCaseStudyRepository.findCaseIds().toSet()
+        return builtInCases.filterNot { it.id in pulled }
     }
 
     private fun generateFromLLM(
@@ -160,8 +171,9 @@ class NGNCaseStudyService(
     }
 
     private fun generateFromTemplate(topic: String): CaseStudyResponse? {
-        val template = builtInCases.find { it.topic.equals(topic, ignoreCase = true) }
-            ?: builtInCases.find { it.topic.contains(topic, ignoreCase = true) }
+        val cases = servableCases()
+        val template = cases.find { it.topic.equals(topic, ignoreCase = true) }
+            ?: cases.find { it.topic.contains(topic, ignoreCase = true) }
             ?: return null
 
         return CaseStudyResponse(

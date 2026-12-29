@@ -278,6 +278,9 @@ class GeneratedQuestionRepositoryTest {
         question(topic = "A", questionType = "sata", difficulty = "easy")
         question(topic = "A", difficulty = "easy", answerCheck = "unchecked")
         question(topic = "A", difficulty = "easy", answerCheck = "failed")
+        generatedQuestionRepository.saveAndFlush(
+            question(topic = "A", difficulty = "easy").copy(pulledAt = Instant.now())
+        )
 
         fun next() = generatedQuestionRepository
             .findFallbackForUser(listOf("A", "A2", "B"), listOf("A", "A2"), "easy", userA)?.id
