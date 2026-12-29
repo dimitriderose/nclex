@@ -423,6 +423,12 @@
   font-size: 13px;
 }
 
+.admin-passkeys {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 /* The tables don't fit below this: each row becomes a card. */
 @media (max-width: 1199px) {
   .admin-panel {

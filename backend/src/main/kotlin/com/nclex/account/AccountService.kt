@@ -27,11 +27,6 @@ private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or ha
 private const val WRONG_PASSWORD = "Current password is incorrect"
 private const val MAX_DISPLAY_NAME_LENGTH = 50
 
-/** Invisible characters, such as bidi overrides, could disguise a name; lone surrogates can't be stored. */
-private val FORBIDDEN_NAME_CATEGORIES = setOf(Character.CONTROL, Character.FORMAT, Character.SURROGATE).map { it.toInt() }
-/** Joins emoji such as family or flag sequences. */
-private const val ZERO_WIDTH_JOINER = 0x200D
-
 /** Registration's rule for an address, plus the size of the column. */
 private class NewEmail(
     @field:NotBlank
@@ -181,10 +176,10 @@ class AccountService(
         if (name.codePointCount(0, name.length) > MAX_DISPLAY_NAME_LENGTH) {
             throw ValidationException("Display name must be $MAX_DISPLAY_NAME_LENGTH characters or fewer")
         }
-        if (name.codePoints().anyMatch { it != ZERO_WIDTH_JOINER && Character.getType(it) in FORBIDDEN_NAME_CATEGORIES }) {
+        if (hasHiddenCharacters(name)) {
             throw ValidationException("Display name can't contain hidden or control characters")
         }
-        return name.takeIf { n -> n.codePoints().anyMatch { it != ZERO_WIDTH_JOINER } }
+        return name.takeUnless(::showsNothing)
     }
 
     private fun saveProfile(user: User): User {

@@ -1,7 +1,6 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { api } from './services/api'
-import type { ApiError } from './services/api'
+import { api, ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
 import {
   clearPlannedProgress,
@@ -14,10 +13,18 @@ import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } 
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
 import { emailPrefix } from './services/form-helpers'
+import {
+  hasUsedPasskey,
+  isPasskeyCancelled,
+  isPasskeySupported,
+  shouldOfferPasskey,
+  signInWithPasskey,
+} from './services/passkeys'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
 import { PracticePage } from './pages/PracticePage'
 import { StudyPlanPage } from './pages/StudyPlanPage'
 import { NGNCasePage } from './pages/NGNCasePage'
@@ -38,6 +45,8 @@ import { AccountDeletedPage } from './pages/AccountDeletedPage'
 // How long startup waits for the server before opening with the saved login.
 const STARTUP_WAIT_MS = 5_000
 const RECHECK_MS = 30_000
+const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign in.'
+const PASSKEY_FAILED = 'Could not sign in with that passkey.'
 
 function isUnreachable(err: unknown): boolean {
   const { name, status = 0 } = (err ?? {}) as { name?: string; status?: number }
@@ -439,6 +448,9 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
   const [isRegister, setIsRegister] = useState(false)
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
+  // Signed in, but not yet passed to App: the passkey offer comes first.
+  const [offerTo, setOfferTo] = useState<AuthUser | null>(null)
 
   const clearPendingDeletion = () => {
     if (pendingDeletion) {
@@ -455,7 +467,28 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
     }
     const me = await api.getMe()
     if (me.authenticated) {
-      onLogin(me as unknown as AuthUser)
+      const signedIn = me as unknown as AuthUser
+      if (shouldOfferPasskey()) setOfferTo(signedIn)
+      else onLogin(signedIn)
+    }
+  }
+
+  const handlePasskey = async () => {
+    setError('')
+    setPendingDeletion(false)
+    if (!navigator.onLine) {
+      setError(PASSKEY_OFFLINE)
+      return
+    }
+    setPasskeyBusy(true)
+    try {
+      await signInWithPasskey()
+      const me = await api.getMe()
+      if (me.authenticated) onLogin(me as unknown as AuthUser)
+    } catch (err: unknown) {
+      if (!isPasskeyCancelled(err)) setError(passkeyProblem(err))
+    } finally {
+      setPasskeyBusy(false)
     }
   }
 
@@ -502,9 +535,20 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
     }
   }
 
+  if (offerTo) return <AddPasskeyPrompt password={password} onDone={() => onLogin(offerTo)} />
+
+  // First where this browser has used one, otherwise below the form.
+  const passkeyFirst = hasUsedPasskey()
+  const passkeyButton = isPasskeySupported() && (
+    <button type="button" className={passkeyFirst ? undefined : 'passkey-secondary'} onClick={handlePasskey} disabled={passkeyBusy}>
+      Sign in with passkey
+    </button>
+  )
+
   return (
     <div className="login-page">
       <h1>NCLEX Trainer v5</h1>
+      {passkeyFirst && passkeyButton}
       <form onSubmit={handleSubmit}>
         <h2>{isRegister ? 'Register' : 'Login'}</h2>
         {sessionEnded && <p role="status">Your session has ended. Please sign in again.</p>}
@@ -529,7 +573,7 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
           required
           minLength={8}
         />
-        <button type="submit">{isRegister ? 'Register' : 'Login'}</button>
+        <button type="submit" disabled={passkeyBusy}>{isRegister ? 'Register' : 'Login'}</button>
         {!isRegister && <Link to="/forgot-password">Forgot password?</Link>}
         <p>
           <button type="button" onClick={() => { setIsRegister(!isRegister); clearPendingDeletion() }}>
@@ -537,8 +581,21 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
           </button>
         </p>
       </form>
+      {!passkeyFirst && passkeyButton}
     </div>
   )
+}
+
+function passkeyProblem(err: unknown): string {
+  if (!navigator.onLine) return PASSKEY_OFFLINE
+  // A browser error or a lost connection; the server's answers are ApiErrors.
+  if (!(err instanceof ApiError)) return `${PASSKEY_FAILED} Please try again or use your password.`
+  if (err.status === 401) return PASSKEY_FAILED
+  // The "Cancel deletion" button needs a typed email and password, so it is not offered here.
+  if (err.code === 'AccountPendingDeletionException') {
+    return `${err.message} To cancel the deletion, sign in with your email and password.`
+  }
+  return err.message
 }
 
 export default App

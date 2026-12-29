@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { endSession } from '../../services/session'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
@@ -533,5 +533,23 @@ describe('requests that are sent only once', () => {
 
     await expect(call()).rejects.toThrow(TypeError)
     expect(attempts).toBe(1)
+  })
+})
+
+describe('admin passkey requests', () => {
+  it('list and revoke by user', async () => {
+    const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { adminApi } = await import('../../services/admin-api')
+
+    await adminApi.listPasskeys('u1')
+    await adminApi.revokePasskeys('u1')
+
+    expect(fetchMock.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      '/api/admin/users/u1/passkeys',
+      '/api/admin/users/u1/passkeys',
+    ])
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ method: 'DELETE' }))
+    vi.unstubAllGlobals()
   })
 })

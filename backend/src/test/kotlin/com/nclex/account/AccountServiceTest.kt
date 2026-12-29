@@ -246,6 +246,16 @@ class AccountServiceTest {
     }
 
     @Test
+    fun `updateDisplayName keeps joined emoji and clears a name of only joiners`() {
+        val family = "\uD83D\uDC69\u200D\uD83D\uDC67"
+        service.updateDisplayName(user.id, family)
+        assertThat(user.displayName).isEqualTo(family)
+
+        service.updateDisplayName(user.id, "\u200D\u200D")
+        assertThat(user.displayName).isNull()
+    }
+
+    @Test
     fun `updateDisplayName rejects long names and hidden characters`() {
         listOf("a".repeat(51), "a\u0000b", "a\nb", "a\u202Eb", "a\u200Bb", "a\uD800b").forEach {
             assertThatThrownBy { service.updateDisplayName(user.id, it) }.isInstanceOf(ValidationException::class.java)

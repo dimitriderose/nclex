@@ -30,7 +30,7 @@ class AdminControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = AdminController(adminService, auditLogger, reportedQuestionService)
+        controller = AdminController(adminService, auditLogger, reportedQuestionService, mockk())
         every { principal.name } returns adminId.toString()
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
     }

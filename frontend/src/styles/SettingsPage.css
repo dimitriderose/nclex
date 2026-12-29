@@ -142,3 +142,54 @@
   justify-content: flex-end;
   gap: 12px;
 }
+
+.settings-intro {
+  margin-bottom: 12px;
+}
+
+.passkey-list {
+  margin-bottom: 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.passkey-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.passkey-details {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.passkey-details span {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.passkey-actions,
+.passkey-rename {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.passkey-rename input {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+}

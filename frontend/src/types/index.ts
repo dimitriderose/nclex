@@ -246,3 +246,36 @@ export interface ApiError {
   message: string
   requestId: string
 }
+
+export interface Passkey {
+  id: string
+  label: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** WebAuthn options as the server sends them: binary values are base64url text. */
+export interface PasskeyCreationOptions
+  extends Omit<PublicKeyCredentialCreationOptions, 'challenge' | 'user' | 'excludeCredentials'> {
+  challenge: string
+  user: { id: string; name: string; displayName: string }
+  excludeCredentials?: { type: 'public-key'; id: string }[]
+}
+
+export interface PasskeyRequestOptions extends Omit<PublicKeyCredentialRequestOptions, 'challenge' | 'allowCredentials'> {
+  challenge: string
+  allowCredentials?: { type: 'public-key'; id: string }[]
+}
+
+export interface PasskeyCeremony<Options> {
+  ceremonyId: string
+  publicKey: Options
+}
+
+export interface PasskeyCredentialJson {
+  id: string
+  rawId: string
+  type: string
+  response: Record<string, string | null>
+  clientExtensionResults: Record<string, never>
+}

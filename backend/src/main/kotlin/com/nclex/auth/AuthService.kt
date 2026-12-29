@@ -68,11 +68,16 @@ class AuthService(
         }
 
         // Checked only after the password, so guessers learn nothing about the account.
+        requireMaySignIn(user)
+
+        return user
+    }
+
+    /** The checks every way of signing in makes, once the credential has proved who is asking. */
+    fun requireMaySignIn(user: User) {
         // Pending deletion comes first, so that a deactivated student can still cancel it.
         user.deletionScheduledAt?.let { throw AccountPendingDeletionException.scheduledFor(it) }
         if (user.deactivated) throw AccountDeactivatedException()
-
-        return user
     }
 
     fun normalizeEmail(email: String): String = email.trim().lowercase()

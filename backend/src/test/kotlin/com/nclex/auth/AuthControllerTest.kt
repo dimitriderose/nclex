@@ -40,7 +40,7 @@ class AuthControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails)
+        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails, mockk())
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { httpRequest.getHeader("X-Real-IP") } returns null
     }

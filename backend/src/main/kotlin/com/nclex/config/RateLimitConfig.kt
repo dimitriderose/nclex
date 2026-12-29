@@ -25,6 +25,10 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.password-check.refill-minutes}") private val passwordCheckRefillMinutes: Long,
     @Value("\${nclex.rate-limit.flashcard.capacity}") private val flashcardCapacity: Long,
     @Value("\${nclex.rate-limit.flashcard.refill-minutes}") private val flashcardRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.passkey-login.capacity}") private val passkeyLoginCapacity: Long,
+    @Value("\${nclex.rate-limit.passkey-login.refill-minutes}") private val passkeyLoginRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.passkey-options.capacity}") private val passkeyOptionsCapacity: Long,
+    @Value("\${nclex.rate-limit.passkey-options.refill-minutes}") private val passkeyOptionsRefillMinutes: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -36,6 +40,8 @@ class RateLimitService(
     internal val forgotPasswordEmailBuckets = bucketCache(forgotPasswordRefillMinutes)
     internal val passwordCheckBuckets = bucketCache(passwordCheckRefillMinutes)
     internal val flashcardBuckets = bucketCache(flashcardRefillMinutes)
+    internal val passkeyLoginBuckets = bucketCache(passkeyLoginRefillMinutes)
+    internal val passkeyOptionsBuckets = bucketCache(passkeyOptionsRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
@@ -58,6 +64,12 @@ class RateLimitService(
     // Separate from the Claude bucket, which background question fetching can use up.
     fun tryConsumeFlashcard(userId: String): Boolean =
         tryConsume(flashcardBuckets, userId, flashcardCapacity, flashcardRefillMinutes)
+
+    fun tryConsumePasskeyLogin(ip: String): Boolean =
+        tryConsume(passkeyLoginBuckets, ip, passkeyLoginCapacity, passkeyLoginRefillMinutes)
+
+    fun tryConsumePasskeyOptions(ip: String): Boolean =
+        tryConsume(passkeyOptionsBuckets, ip, passkeyOptionsCapacity, passkeyOptionsRefillMinutes)
 
     // A bucket idle for a whole refill window is full again, so dropping it changes nothing.
     // The size cap bounds memory when callers send endless new keys.

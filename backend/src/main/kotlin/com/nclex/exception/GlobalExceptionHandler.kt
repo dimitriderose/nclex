@@ -6,9 +6,11 @@ import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import java.util.UUID
 
 data class ErrorResponse(
@@ -75,6 +77,19 @@ class GlobalExceptionHandler(
             ErrorResponse(
                 error = "ValidationException",
                 message = message,
+                requestId = requestId
+            )
+        )
+    }
+
+    /** A request that cannot be read is the sender's mistake. The details may quote what was sent. */
+    @ExceptionHandler(HttpMessageNotReadableException::class, MethodArgumentTypeMismatchException::class)
+    fun handleUnreadable(): ResponseEntity<ErrorResponse> {
+        val requestId = MDC.get("requestId") ?: UUID.randomUUID().toString()
+        return ResponseEntity.badRequest().body(
+            ErrorResponse(
+                error = "ValidationException",
+                message = "Invalid request",
                 requestId = requestId
             )
         )

@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.nclex.account.AccountService
 import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
@@ -8,6 +9,8 @@ import com.nclex.email.AccountEmails
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.model.User
+import com.nclex.passkey.CeremonyOptions
+import com.nclex.passkey.PasskeyService
 import com.nclex.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -29,6 +32,12 @@ data class LoginRequest(
     @field:Email(message = "Invalid email format")
     val email: String,
     val password: String
+)
+
+// Nullable, so a missing value fails like any other bad passkey.
+data class PasskeyLoginRequest(
+    val ceremonyId: String? = null,
+    val credential: JsonNode? = null
 )
 
 data class ForgotPasswordRequest(
@@ -60,7 +69,8 @@ class AuthController(
     private val auditLogger: AuditLogger,
     private val userRepository: UserRepository,
     private val accountService: AccountService,
-    private val accountEmails: AccountEmails
+    private val accountEmails: AccountEmails,
+    private val passkeyService: PasskeyService
 ) {
 
     @PostMapping("/register")
@@ -97,6 +107,33 @@ class AuthController(
         startSession(user, httpRequest, response)
 
         auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
+
+        return ResponseEntity.ok(AuthResponse("Login successful", user.email))
+    }
+
+    @PostMapping("/passkey/options")
+    fun passkeyOptions(httpRequest: HttpServletRequest): ResponseEntity<CeremonyOptions> {
+        if (!rateLimitService.tryConsumePasskeyOptions(resolveClientIp(httpRequest))) {
+            throw RateLimitException("Too many sign-in attempts. Try again later.")
+        }
+        return ResponseEntity.ok(passkeyService.startSignIn())
+    }
+
+    @PostMapping("/passkey/login")
+    fun passkeyLogin(
+        @RequestBody request: PasskeyLoginRequest,
+        httpRequest: HttpServletRequest,
+        response: HttpServletResponse
+    ): ResponseEntity<AuthResponse> {
+        val clientIp = resolveClientIp(httpRequest)
+        if (!rateLimitService.tryConsumePasskeyLogin(clientIp)) {
+            throw RateLimitException("Login rate limit exceeded. Try again later.")
+        }
+
+        val user = passkeyService.signIn(request.ceremonyId, request.credential)
+        startSession(user, httpRequest, response)
+
+        auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("method" to "passkey"), ipAddress = clientIp)
 
         return ResponseEntity.ok(AuthResponse("Login successful", user.email))
     }

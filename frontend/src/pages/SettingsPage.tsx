@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
+import { isPasskeySupported } from '../services/passkeys'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
+import { PasskeySettings } from '../components/PasskeySettings'
 import { PreferencesForm } from './StudyPlanPage'
 import type { AccountDeletion, AuthUser, QuestionMode, StudyPlan } from '../types'
 import '../styles/SettingsPage.css'
@@ -39,6 +41,8 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
         <ChangeEmailForm email={email} onChanged={(next) => onUserChanged({ email: next })} />
         <ChangePasswordForm email={email} />
       </section>
+
+      {isPasskeySupported() && <PasskeySettings email={email} />}
 
       <section aria-labelledby="settings-study">
         <h3 id="settings-study">Study preferences</h3>

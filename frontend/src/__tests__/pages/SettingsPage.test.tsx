@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { AuthUser, StudyPlan } from '../../types'
+import { fakePasskeySupport } from '../../test/mocks/passkeys'
 
 const mockGetPlan = vi.fn()
 const mockChangePassword = vi.fn()
@@ -19,6 +20,7 @@ vi.mock('../../services/api', () => ({
     changeEmail: (...args: unknown[]) => mockChangeEmail(...args),
     updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
     updateQuestionMode: (...args: unknown[]) => mockUpdateMode(...args),
+    listPasskeys: () => Promise.resolve([]),
   },
 }))
 
@@ -284,5 +286,18 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Please try again')).toBeInTheDocument()
     expect(cancel).toBeEnabled()
     expect(onDeleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('SettingsPage passkeys', () => {
+  it('has the section only where passkeys are supported', async () => {
+    mockGetPlan.mockResolvedValue(plan)
+    renderSettings()
+    expect(screen.queryByRole('heading', { name: 'Passkeys' })).not.toBeInTheDocument()
+
+    const browser = fakePasskeySupport()
+    renderSettings()
+    expect(await screen.findByText('You have no passkeys yet.')).toBeInTheDocument()
+    browser.remove()
   })
 })
