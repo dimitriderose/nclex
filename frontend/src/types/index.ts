@@ -49,18 +49,16 @@ export interface HistoryEntry {
 }
 
 // Progress
-export type ReadinessBand = 'Low' | 'Borderline' | 'High' | 'Very High'
-
 // `correct` can be fractional: a case question is worth its score out of its maximum.
 export interface Progress {
-  readiness: { score: number; band: ReadinessBand; recommendation: string } | null
+  readiness: { score: number } | null
   // Set while the readiness score is locked.
   readinessUnlock: { questionsAnswered: number; questionsNeeded: number; topicsCovered: number; topicsNeeded: number } | null
   questionsAnswered: number
   streak: number
   topics: { topic: string; correct: number; total: number }[]
   ncjmmSteps: { step: NCJMMStep; correct: number; total: number }[]
-  activity: { date: string; count: number }[]
+  activity: { date: string; count: number; correct: number }[]
   // Days are yyyy-mm-dd in the student's timezone.
   today: string
   examDate: string | null

@@ -20,7 +20,7 @@
 .readiness-card {
   text-align: center;
   padding: 32px;
-  border: 3px solid;
+  border: 3px solid #cbd5e1;
   border-radius: 16px;
   margin-bottom: 24px;
   background: #fff;
@@ -30,6 +30,7 @@
   font-size: 56px;
   font-weight: 800;
   line-height: 1;
+  color: #1e293b;
 }
 
 .readiness-band {

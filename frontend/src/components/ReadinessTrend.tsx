@@ -2,7 +2,6 @@ import { Component, lazy, Suspense, useState, type ReactNode } from 'react'
 import type { Progress } from '../types'
 import { addDays, daysBetween, formatDay, SHORT_DATE } from '../services/dates'
 import { logger } from '../services/logger'
-import { bandFor } from './readiness-bands'
 import './ReadinessTrend.css'
 
 // Keeps recharts out of the main bundle.
@@ -91,7 +90,6 @@ export function ReadinessTrend({ trend, today, examDate }: Props) {
                     <tr>
                       <th scope="col">Date</th>
                       <th scope="col">Score</th>
-                      <th scope="col">Band</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -99,7 +97,6 @@ export function ReadinessTrend({ trend, today, examDate }: Props) {
                       <tr key={p.date}>
                         <td>{formatDay(p.date, SHORT_DATE)}</td>
                         <td>{Math.floor(p.score)}%</td>
-                        <td>{bandFor(p.score)}</td>
                       </tr>
                     ))}
                   </tbody>

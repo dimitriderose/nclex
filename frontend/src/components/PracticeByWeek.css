@@ -1,0 +1,40 @@
+.practice-weeks ul {
+  list-style: none;
+  color: #475569;
+  font-size: 13px;
+}
+
+.practice-weeks li {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr) 9em;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.week-track {
+  height: 14px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.week-fill {
+  display: block;
+  height: 100%;
+  background: #2563eb;
+}
+
+.practice-weeks p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.practice-weeks .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

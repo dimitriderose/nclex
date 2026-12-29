@@ -1,8 +1,7 @@
 import {
-  CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { addDays, dayTime, daysBetween, formatDay, SHORT_DATE } from '../services/dates'
-import { BANDS, bandFor } from './readiness-bands'
 
 const TEXT = '#334155'
 
@@ -13,23 +12,13 @@ interface Props {
   examDate: string | null
 }
 
-// Zone names sit right of the plot, where the line can't run through them.
-function ZoneName({ viewBox, name }: { viewBox?: { x: number; y: number; width: number; height: number }; name: string }) {
-  if (!viewBox) return null
-  return (
-    <text x={viewBox.x + viewBox.width + 6} y={viewBox.y + viewBox.height / 2} dy="0.35em" fontSize={11} fill={TEXT}>
-      {name}
-    </text>
-  )
-}
-
 export function TrendTooltip({ active, payload }: { active?: boolean; payload?: { payload: { time: number; score: number } }[] }) {
   if (!active || !payload?.length) return null
   const { time, score } = payload[0].payload
   return (
     <div className="trend-tooltip">
       <div>{formatDay(time, SHORT_DATE)}</div>
-      <strong>{Math.floor(score)}%</strong> {bandFor(score)}
+      <strong>{Math.floor(score)}%</strong>
     </div>
   )
 }
@@ -44,17 +33,7 @@ export default function ReadinessTrendChart({ points, start, end, examDate }: Pr
 
   return (
     <ResponsiveContainer width="100%" height={260}>
-      <LineChart data={data} margin={{ top: 20, right: 68, bottom: 0, left: 0 }}>
-        {Object.entries(BANDS).map(([name, band]) => (
-          <ReferenceArea
-            key={name}
-            y1={band.min}
-            y2={band.max}
-            fill={band.tint}
-            fillOpacity={1}
-            label={<ZoneName name={name} />}
-          />
-        ))}
+      <LineChart data={data} margin={{ top: 20, right: 20, bottom: 0, left: 0 }}>
         <CartesianGrid stroke="#64748b" strokeOpacity={0.2} strokeWidth={1} />
         <XAxis
           dataKey="time"

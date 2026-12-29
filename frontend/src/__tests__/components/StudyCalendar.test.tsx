@@ -10,7 +10,7 @@ const ACTIVITY = [
   { date: '2026-12-01', count: 25 },
   { date: '2026-12-02', count: 50 },
   { date: '2026-12-03', count: 12 },
-]
+].map((a) => ({ ...a, correct: 0 }))
 
 type Props = Parameters<typeof StudyCalendar>[0]
 
@@ -77,7 +77,7 @@ describe('StudyCalendar', () => {
   })
 
   it('crosses a year boundary', () => {
-    renderCalendar({ today: '2027-01-02', activity: [{ date: '2026-12-31', count: 2 }], streak: 0 })
+    renderCalendar({ today: '2027-01-02', activity: [{ date: '2026-12-31', count: 2, correct: 1 }], streak: 0 })
     expect(month()).toBe('January 2027')
     fireEvent.click(previous())
     expect(month()).toBe('December 2026')

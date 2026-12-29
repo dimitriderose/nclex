@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { NCJMM_STEPS } from '../types/content';
 import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
-import { BANDS } from './readiness-bands';
 import { ReadinessTrend } from './ReadinessTrend';
+import { PracticeByWeek } from './PracticeByWeek';
 import { StudyCalendar } from './StudyCalendar';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
@@ -89,6 +89,7 @@ export function ProgressDashboard() {
   // The backend deploys separately, so an older one can briefly answer without these fields.
   const dated = today && progress.readinessTrend;
   const trend = dated && <ReadinessTrend trend={progress.readinessTrend} today={today} examDate={progress.examDate} />;
+  const weekly = dated && activity.every((a) => a.correct !== undefined) && <PracticeByWeek activity={activity} today={today} />;
   const calendar = dated && <StudyCalendar activity={activity} today={today} streak={streak} />;
 
   if (!questionsAnswered) {
@@ -96,32 +97,34 @@ export function ProgressDashboard() {
       <div className="progress-dashboard">
         <div className="dashboard-empty">No study data yet. Start answering questions!</div>
         {trend}
+        {weekly}
         {calendar}
         <FlaggedSummary />
       </div>
     );
   }
 
-  const band = readiness && BANDS[readiness.band];
   const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
+  const next = topics.find((t) => t.total >= 10);
 
   return (
     <div className="progress-dashboard">
       <h2>Progress Dashboard</h2>
 
       {/* Readiness Score */}
-      {readiness && band && (
-        <div className="readiness-card" style={{ borderColor: band.color }}>
-          <div className="readiness-score" style={{ color: band.color }}>
-            {/* Rounding down keeps the number inside its band's range */}
-            {Math.floor(readiness.score)}%
-          </div>
-          <div className="readiness-band">{band.label}</div>
-          <p className="readiness-rec">{readiness.recommendation}</p>
+      {readiness && (
+        <div className="readiness-card">
+          <h3 className="readiness-band">Readiness score</h3>
+          <div className="readiness-score">{Math.floor(readiness.score)}%</div>
+          <p className="readiness-rec">This does not tell you if you will pass the NCLEX.</p>
+          <p className="readiness-rec">
+            Work on next:{' '}
+            {next ? `${next.topic} (${formatScore(next.correct)} of ${next.total} right)` : 'Not enough questions yet'}
+          </p>
         </div>
       )}
       {unlock && (
-        <div className="readiness-card" style={{ borderColor: '#cbd5e1' }}>
+        <div className="readiness-card">
           <div className="readiness-band">
             Answer {unlock.questionsNeeded} questions across {unlock.topicsNeeded} topics to unlock your Readiness Score.
           </div>
@@ -133,6 +136,7 @@ export function ProgressDashboard() {
       )}
 
       {trend}
+      {weekly}
 
       {/* Quick stats */}
       <div className="stats-row">

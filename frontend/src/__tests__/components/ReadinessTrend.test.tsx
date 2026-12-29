@@ -39,14 +39,15 @@ describe('ReadinessTrend', () => {
     expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
     expect(chart()).toHaveAccessibleName('Line chart of your readiness score, Nov 30, 2026 to Dec 29, 2026')
     expect(rows()).toEqual([
-      ['Nov 30, 2026', '59%', 'Low'],
-      ['Dec 23, 2026', '74%', 'Borderline'],
-      ['Dec 29, 2026', '90%', 'Very High'],
+      ['Nov 30, 2026', '59%'],
+      ['Dec 23, 2026', '74%'],
+      ['Dec 29, 2026', '90%'],
     ])
     expect(screen.getByText('Show as table')).toBeInTheDocument()
-    for (const zone of ['Low', 'Borderline', 'High', 'Very High']) {
-      expect([...chart().querySelectorAll('text')].map((t) => t.textContent)).toContain(zone)
-    }
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Score'])
+    expect(chart()).not.toHaveTextContent(/low|borderline|high/i)
+    expect(document.querySelector('.recharts-reference-area')).toBeNull()
+    expect(marker()).toBeNull()
   })
 
   it.each([
@@ -128,10 +129,10 @@ describe('ReadinessTrend', () => {
     expect(screen.queryByText(/your exam/i)).not.toBeInTheDocument()
   })
 
-  it('shows date, score and band in the tooltip', () => {
+  it('shows date and score in the tooltip', () => {
     const { rerender, container } = render(<TrendTooltip />)
     expect(container).toBeEmptyDOMElement()
     rerender(<TrendTooltip active payload={[{ payload: { time: dayTime('2026-12-23'), score: 74.9 } }]} />)
-    expect(container).toHaveTextContent('Dec 23, 202674% Borderline')
+    expect(container).toHaveTextContent(/^Dec 23, 202674%$/)
   })
 })

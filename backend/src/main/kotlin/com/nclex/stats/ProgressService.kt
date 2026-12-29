@@ -12,13 +12,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-data class ProgressReadiness(val score: Double, val band: String, val recommendation: String)
+data class ProgressReadiness(val score: Double)
 
 data class TopicProgress(val topic: String, val correct: Double, val total: Int)
 
 data class StepProgress(val step: String, val correct: Double, val total: Int)
 
-data class DayActivity(val date: LocalDate, val count: Int)
+data class DayActivity(val date: LocalDate, val count: Int, val correct: Double)
 
 data class ReadinessPoint(val date: LocalDate, val score: Double)
 
@@ -52,13 +52,12 @@ class ProgressService(
         val readiness = if (answers.isEmpty()) null else readinessUpdater.refresh(stats, answers)
 
         val today = now.atZone(zone).toLocalDate()
-        val perDay = answers.groupingBy { it.answeredAt.atZone(zone).toLocalDate() }.eachCount()
+        val perDay = answers.groupBy { it.answeredAt.atZone(zone).toLocalDate() }
         val byStep = answers.groupBy { it.ncjmmStep }
         val unlocked = readiness?.takeIf { it.unlock == null }
 
         return Progress(
-            readiness = unlocked
-                ?.let { ProgressReadiness(it.score, it.band, it.recommendation) },
+            readiness = unlocked?.let { ProgressReadiness(it.score) },
             readinessUnlock = if (readiness == null) {
                 ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
             } else {
@@ -75,7 +74,7 @@ class ProgressService(
             activity = perDay
                 .filterKeys { it <= today }
                 .toSortedMap()
-                .map { (date, count) -> DayActivity(date, count) },
+                .map { (date, onDay) -> DayActivity(date, onDay.size, onDay.sumOf { it.credit }) },
             today = today,
             examDate = stats.examDate,
             readinessTrend = trend(userId, zone, today, unlocked?.score)

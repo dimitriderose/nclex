@@ -129,6 +129,7 @@ class ProgressServiceTest {
             TopicProgress("Reduction of Risk Potential", 0.0, 1)
         )
         assertThat(progress.ncjmmSteps).contains(StepProgress("take_action", 0.5, 1))
+        assertThat(progress.activity).containsExactly(DayActivity(LocalDate.parse("2026-12-22"), 4, 2.5))
         assertThat(progress.readiness).isNull()
         assertThat(progress.readinessUnlock).isEqualTo(
             ReadinessScoreService.ReadinessUnlock(questionsAnswered = 4, topicsCovered = 4)
@@ -144,8 +145,6 @@ class ProgressServiceTest {
 
         assertThat(progress.readinessUnlock).isNull()
         assertThat(progress.readiness!!.score).isPositive()
-        assertThat(progress.readiness!!.band).isNotBlank()
-        assertThat(progress.readiness!!.recommendation).isNotBlank()
     }
 
     @ParameterizedTest
@@ -172,11 +171,11 @@ class ProgressServiceTest {
         val newYork = service.getProgress(userId, ZoneId.of("America/New_York"), now)
 
         assertThat(utc.streak).isEqualTo(1)
-        assertThat(utc.activity).containsExactly(DayActivity(LocalDate.parse("2026-12-22"), 2))
+        assertThat(utc.activity).containsExactly(DayActivity(LocalDate.parse("2026-12-22"), 2, 2.0))
         assertThat(newYork.streak).isEqualTo(2)
         assertThat(newYork.activity).containsExactly(
-            DayActivity(LocalDate.parse("2026-12-21"), 1),
-            DayActivity(LocalDate.parse("2026-12-22"), 1)
+            DayActivity(LocalDate.parse("2026-12-21"), 1, 1.0),
+            DayActivity(LocalDate.parse("2026-12-22"), 1, 1.0)
         )
     }
 
