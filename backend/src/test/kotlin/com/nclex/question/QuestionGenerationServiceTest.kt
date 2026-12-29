@@ -805,11 +805,11 @@ class QuestionGenerationServiceTest {
             val repository: com.nclex.repository.GeneratedQuestionRepository = mockk()
             val persistence: QuestionBankPersistence = mockk()
             every { repository.findSubtopics(any(), any()) } returns emptyList()
-            every { repository.findUnattemptedForUser(any(), any(), any(), any(), any()) } returns emptyList()
+            every { repository.findUnattemptedForUser(any(), any(), any(), any(), any(), any()) } returns emptyList()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } answers { firstArg() }
-            val bank = QuestionBankService(repository, service, persistence)
+            val bank = QuestionBankService(repository, service, persistence, mockk())
 
             val result = bank.getQuestions("topic", "mc", "hard", java.util.UUID.randomUUID(), 1)
 

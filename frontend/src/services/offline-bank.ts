@@ -91,15 +91,20 @@ export const offlineBank = {
   },
 
   /**
-   * Get a random question from the offline bank, optionally filtered by topic
+   * Get a random question from the offline bank, optionally filtered by topic.
+   * shownIds (oldest first) are repeated only when nothing else is left.
    */
-  getRandomQuestion(topic?: string): GeneratedQuestion | null {
+  getRandomQuestion(topic?: string, shownIds: string[] = []): GeneratedQuestion | null {
     let bank = this.getBank();
     if (topic) {
       bank = bank.filter((q) => q.topic.toLowerCase().includes(topic.toLowerCase()));
     }
     if (bank.length === 0) return null;
-    return bank[Math.floor(Math.random() * bank.length)];
+    const shown = new Set(shownIds);
+    let pool = bank.filter((q) => !shown.has(q.id));
+    if (pool.length === 0) pool = bank.filter((q) => q.id !== shownIds[shownIds.length - 1]);
+    if (pool.length === 0) pool = bank;
+    return pool[Math.floor(Math.random() * pool.length)];
   },
 
   /**

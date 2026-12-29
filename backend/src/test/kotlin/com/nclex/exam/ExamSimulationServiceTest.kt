@@ -5,8 +5,12 @@ import com.nclex.exception.ConflictException
 import com.nclex.model.AuditLog
 import com.nclex.model.ExamSession
 import com.nclex.model.ExamStatus
+import com.nclex.model.FlagCategory
 import com.nclex.model.GeneratedQuestion
 import com.nclex.question.QuestionBankService
+import com.nclex.question.WrongAnswerFlagger
+import com.nclex.question.toResponse
+import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
@@ -30,7 +34,12 @@ class ExamSimulationServiceTest {
     private val generatedQuestionRepository: GeneratedQuestionRepository = mockk()
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
 
+    private val flaggedQuestionRepository: FlaggedQuestionRepository = mockk()
+
     private lateinit var service: ExamSimulationService
+
+    /** A bank question whose right answer is "a". */
+    private val knownId = UUID.randomUUID()
 
     private val userId = UUID.randomUUID()
 
@@ -83,22 +92,21 @@ class ExamSimulationServiceTest {
             questionBankService,
             generatedQuestionRepository,
             questionAttemptRepository,
-            readinessUpdater
+            readinessUpdater,
+            WrongAnswerFlagger(flaggedQuestionRepository)
         )
         every { auditLogger.logUserAction(any(), any(), any(), any()) } returns AuditLog(eventType = "TEST")
-        // Phase 5: submitAnswer resolves request.questionId against generated_questions for
-        // real answer-checking. Existing tests use non-UUID ids ("q1", "q100", ...), which
-        // lookupServedQuestion short-circuits to null without touching this mock — but stub
-        // it anyway so any UUID-shaped id used in newer/updated assertions resolves safely
-        // to "no bank row" (=> graded incorrect, deterministic) rather than MockK-throwing.
         every { generatedQuestionRepository.findById(any()) } returns Optional.empty()
+        every { generatedQuestionRepository.findById(knownId) } returns Optional.of(bankQuestion(id = knownId))
+        every { flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(any(), any(), any()) } returns false
+        every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
+        every { generatedQuestionRepository.findAllById(any<List<UUID>>()) } returns emptyList()
         every { questionAttemptRepository.save(any()) } answers { firstArg() }
         every { examSessionRepository.recordCurrentQuestion(any(), any(), any(), any()) } returns 1
-        // getNextQuestion is bank-first; default to "bank empty" so it falls through to the
-        // placeholder path deterministically in tests that don't stub bank content explicitly.
         every {
-            questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-        } returns emptyList()
+            questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+        } returns listOf(bankQuestion().toResponse())
+        every { questionBankService.findFallbackQuestion(any(), any(), any(), any()) } returns null
     }
 
     // ================================================================
@@ -126,20 +134,61 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `existing IN_PROGRESS session gets abandoned before creating new`() {
-            val existingSession = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS)
-            every {
-                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns listOf(existingSession)
+        fun `starting leaves an exam in progress alone`() {
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val session = service.startExam(userId)
+            service.startExam(userId)
 
-            // First save: abandon existing, second save: new session
-            verify(exactly = 2) { examSessionRepository.save(any()) }
+            verify(exactly = 1) { examSessionRepository.save(any()) }
+            verify(exactly = 0) { examSessionRepository.findAllByUserIdAndStatusForUpdate(any(), any()) }
+        }
+
+        @Test
+        fun `existing IN_PROGRESS session gets abandoned once the new one is ready`() {
+            val existingSession = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS)
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            val session = ExamSession(userId = userId)
+            every {
+                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+            } returns listOf(existingSession, session)
+
+            service.endOtherExams(userId, session.id)
+
+            verify(exactly = 1) { examSessionRepository.save(any()) }
             assertThat(existingSession.status).isEqualTo(ExamStatus.ABANDONED)
             assertThat(existingSession.completedAt).isNotNull()
             assertThat(session.status).isEqualTo(ExamStatus.IN_PROGRESS)
+        }
+
+        @Test
+        fun `an exam that another start already ended ends nothing`() {
+            val newer = ExamSession(userId = userId)
+            every {
+                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+            } returns listOf(newer)
+
+            service.endOtherExams(userId, UUID.randomUUID())
+
+            assertThat(newer.status).isEqualTo(ExamStatus.IN_PROGRESS)
+            verify(exactly = 0) { examSessionRepository.save(any()) }
+        }
+
+        @Test
+        fun `only an unused exam is discarded`() {
+            every { examSessionRepository.delete(any()) } just Runs
+            fun discard(session: ExamSession): Boolean {
+                every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+                return service.discardExam(userId, session.id)
+            }
+
+            val unused = ExamSession(userId = userId)
+            assertThat(discard(unused)).isTrue()
+            assertThat(discard(ExamSession(userId = userId, currentQuestionId = knownId))).isFalse()
+            assertThat(discard(ExamSession(userId = userId, totalQuestions = 1))).isFalse()
+            assertThat(discard(ExamSession(userId = userId, status = ExamStatus.COMPLETED))).isFalse()
+
+            verify(exactly = 1) { examSessionRepository.delete(any()) }
+            verify { examSessionRepository.delete(unused) }
         }
 
         @Test
@@ -192,7 +241,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
 
             assertThatThrownBy {
-                service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
             }.isInstanceOf(ConflictException::class.java)
                 .hasMessageContaining("not in progress")
         }
@@ -206,7 +255,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             assertThat(result["status"]).isEqualTo("TIMED_OUT")
             assertThat(result["examContinues"]).isEqualTo(false)
@@ -263,9 +312,9 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
-            // Under 75 questions, CAT should return null -> exam continues
+            // Under 85 questions, CAT should return null -> exam continues
             assertThat(result["examContinues"]).isEqualTo(true)
         }
 
@@ -275,10 +324,10 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.submitAnswer(userId, session.id, AnswerRequest("q1", "A", 30))
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             assertThat(session.questionHistory).hasSize(1)
-            assertThat(session.questionHistory[0]["questionId"]).isEqualTo("q1")
+            assertThat(session.questionHistory[0]["questionId"]).isEqualTo(knownId.toString())
             assertThat(session.questionHistory[0]["selectedAnswer"]).isEqualTo("A")
         }
     }
@@ -335,7 +384,7 @@ class ExamSimulationServiceTest {
                 ncjmmStep = "analyze_cues"
             )
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(session)
@@ -359,7 +408,7 @@ class ExamSimulationServiceTest {
         fun `passes session topic, difficulty bucket, userId and count=1 to questionBankService`() {
             val session = inProgressSession(currentDifficulty = 0.5)
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(bankResponse())
 
             service.getNextQuestion(session)
@@ -371,7 +420,7 @@ class ExamSimulationServiceTest {
                     difficulty = "medium",
                     userId = session.userId,
                     count = 1,
-                    deadline = any()
+                    deadline = any(), excludeIds = any()
                 )
             }
         }
@@ -419,7 +468,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced stem when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -431,7 +480,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced options when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -445,7 +494,7 @@ class ExamSimulationServiceTest {
         fun `getNextQuestion returns the bank-sourced ncjmmStep when the bank has a result`() {
             val served = bankResponse()
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(served)
 
             val question = service.getNextQuestion(inProgressSession())
@@ -471,9 +520,6 @@ class ExamSimulationServiceTest {
         )
 
         private fun assertBankDifficultyFor(difficulty: Double, expectedBucket: String) {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(difficulty))
 
@@ -484,13 +530,10 @@ class ExamSimulationServiceTest {
                     difficulty = expectedBucket,
                     userId = any(),
                     count = any(),
-                    deadline = any()
+                    deadline = any(), excludeIds = any()
                 )
             }
             clearMocks(questionBankService, answers = false, recordedCalls = true)
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
         }
 
         @Test
@@ -533,136 +576,87 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `the hard-difficulty bucket is requested at the top of the difficulty range`() {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.MAX_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
                     topic = any(), questionType = any(), difficulty = "hard", userId = any(), count = any(),
-                    deadline = any()
+                    deadline = any(), excludeIds = any()
                 )
             }
         }
 
         @Test
         fun `the medium-difficulty bucket is requested in the middle of the difficulty range`() {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.INITIAL_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
                     topic = any(), questionType = any(), difficulty = "medium", userId = any(), count = any(),
-                    deadline = any()
+                    deadline = any(), excludeIds = any()
                 )
             }
         }
 
         @Test
         fun `the easy-difficulty bucket is requested at the bottom of the difficulty range`() {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
 
             service.getNextQuestion(sessionWithDifficulty(ExamSimulationService.MIN_DIFFICULTY))
 
             verify {
                 questionBankService.getQuestions(
                     topic = any(), questionType = any(), difficulty = "easy", userId = any(), count = any(),
-                    deadline = any()
+                    deadline = any(), excludeIds = any()
                 )
             }
         }
     }
 
     // ================================================================
-    // getNextQuestion — bank-empty fallback (graceful degradation)
+    // getNextQuestion — the bank has nothing for the topic and difficulty
     // ================================================================
 
     @Nested
-    inner class GetNextQuestionBankEmptyFallback {
+    inner class GetNextQuestionFallback {
 
-        @Test
-        fun `bank returns no questions, placeholder stem and Option A-D shape still returned`() {
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 4,
-                correctCount = 2,
-                currentDifficulty = 0.5,
-                startedAt = Instant.now()
-            )
+        private val session = ExamSession(userId = userId, status = ExamStatus.IN_PROGRESS)
+
+        @BeforeEach
+        fun emptyBank() {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns emptyList()
-
-            val question = service.getNextQuestion(session)
-
-            assertThat(question["stem"] as String).startsWith("Question ${session.totalQuestions + 1}:")
-            @Suppress("UNCHECKED_CAST")
-            val options = question["options"] as List<Map<String, Any>>
-            assertThat(options.map { it["text"] }).containsExactly("Option A", "Option B", "Option C", "Option D")
-            assertThat(question["type"]).isEqualTo("MULTIPLE_CHOICE")
-            // Placeholder questionId is a freshly-minted UUID string, not a resolvable bank row.
-            assertThat(question["questionId"] as String).isNotBlank()
-        }
-    }
-
-    // ================================================================
-    // getNextQuestion — empty bank result fallback (QA additions)
-    // ================================================================
-
-    @Nested
-    inner class GetNextQuestionEmptyBankFallback {
-
-        private fun inProgressSession(): ExamSession = ExamSession(
-            userId = userId,
-            status = ExamStatus.IN_PROGRESS,
-            totalQuestions = 4,
-            correctCount = 2,
-            currentDifficulty = 0.5,
-            startedAt = Instant.now()
-        )
-
-        @Test
-        fun `an empty bank result falls back to the placeholder stem shape`() {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
-            val session = inProgressSession()
-
-            val question = service.getNextQuestion(session)
-
-            assertThat(question["stem"]).isEqualTo(
-                "Question ${session.totalQuestions + 1}: [${question["topic"]} at ${question["difficultyLabel"]} difficulty]"
-            )
         }
 
         @Test
-        fun `an empty bank result logs a warning`() {
-            every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
-            } returns emptyList()
+        fun `another unattempted exam question is served and recorded`() {
+            val other = bankQuestion()
+            every { questionBankService.findFallbackQuestion(any(), any(), any(), userId) } returns other.toResponse()
 
-            val logbackLogger = org.slf4j.LoggerFactory.getLogger(ExamSimulationService::class.java)
-                as ch.qos.logback.classic.Logger
-            val appender = ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>()
-            appender.start()
-            logbackLogger.addAppender(appender)
+            val question = service.getNextQuestion(session)
 
-            try {
-                service.getNextQuestion(inProgressSession())
-
-                assertThat(appender.list)
-                    .anyMatch { it.level == ch.qos.logback.classic.Level.WARN }
-            } finally {
-                logbackLogger.detachAppender(appender)
+            assertThat(question["questionId"]).isEqualTo(other.id.toString())
+            assertThat(question["stem"]).isEqualTo(other.stem)
+            verify { examSessionRepository.recordCurrentQuestion(session.id, other.id, 0, any()) }
+            verify {
+                questionBankService.findFallbackQuestion(
+                    ExamSimulationService.TOPIC_DISTRIBUTION.keys,
+                    match { it in ExamSimulationService.TOPIC_DISTRIBUTION },
+                    "medium",
+                    userId
+                )
             }
+        }
+
+        @Test
+        fun `with no question at all it fails and records nothing`() {
+            assertThatThrownBy { service.getNextQuestion(session) }
+                .isInstanceOf(com.nclex.exception.ExternalServiceException::class.java)
+                .hasMessage("The next question couldn't be loaded. Please try again.")
+
+            verify(exactly = 0) { examSessionRepository.recordCurrentQuestion(any(), any(), any(), any()) }
         }
     }
 
@@ -747,30 +741,21 @@ class ExamSimulationServiceTest {
         )
 
         @Test
-        fun `non-UUID questionId resolves to no served question and grades incorrect deterministically`() {
+        fun `an id that is not in the bank is refused and changes nothing`() {
             val session = sessionFor()
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("not-a-uuid", "a", 30))
+            for (id in listOf("not-a-uuid", UUID.randomUUID().toString())) {
+                assertThatThrownBy { service.submitAnswer(userId, session.id, AnswerRequest(id, "a", 30)) }
+                    .isInstanceOf(ConflictException::class.java)
+            }
 
-            assertThat(result["correct"]).isEqualTo(false)
-            // Deterministic across repeated calls — no probabilistic grading.
-            verify(exactly = 0) { generatedQuestionRepository.findById(any()) }
-        }
-
-        @Test
-        fun `well-formed UUID with no matching bank row resolves to no served question and grades incorrect`() {
-            val session = sessionFor()
-            val questionId = UUID.randomUUID()
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-            every { generatedQuestionRepository.findById(questionId) } returns Optional.empty()
-
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
-
-            assertThat(result["correct"]).isEqualTo(false)
-            verify(exactly = 1) { generatedQuestionRepository.findById(questionId) }
+            assertThat(session.totalQuestions).isEqualTo(10)
+            assertThat(session.questionHistory).isEmpty()
+            assertThat(session.currentDifficulty).isEqualTo(0.5)
+            verify(exactly = 0) { examSessionRepository.save(any()) }
+            verify(exactly = 0) { questionAttemptRepository.save(any()) }
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
         }
     }
 
@@ -816,15 +801,23 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `unresolvable question - question_attempts is NOT written (no FK-valid row possible)`() {
-            val session = sessionFor()
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-            // "q1" is non-UUID -> lookupServedQuestion short-circuits to null
+        fun `a wrong answer goes to review and a right one does not`() {
+            fun answerWith(option: String) {
+                val session = sessionFor()
+                every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+                every { examSessionRepository.save(any()) } answers { firstArg() }
+                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), option, 30))
+            }
 
-            service.submitAnswer(userId, session.id, AnswerRequest("q1", "a", 30))
+            answerWith("a")
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
 
-            verify(exactly = 0) { questionAttemptRepository.save(any()) }
+            answerWith("b")
+            verify(exactly = 1) {
+                flaggedQuestionRepository.save(
+                    match { it.userId == userId && it.questionId == knownId && it.category == FlagCategory.WRONG }
+                )
+            }
         }
     }
 
@@ -1209,8 +1202,8 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `exam finishes when question count reaches the maximum`() {
-            // Build a question history of 144 items so that after adding one more it becomes 145
-            val history = (1..144).map { i ->
+            // Build a question history of 144 items so that after adding one more it becomes 150
+            val history = (1..149).map { i ->
                 mapOf<String, Any>(
                     "questionId" to "q$i",
                     "selectedAnswer" to "A",
@@ -1223,7 +1216,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 144, // will become 145 after this answer
+                totalQuestions = 149, // will become 150 after this answer
                 correctCount = 80,
                 currentDifficulty = 0.6,
                 startedAt = Instant.now(),
@@ -1232,7 +1225,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q145", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
         }
@@ -1250,9 +1243,9 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q51", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
-            // Under 75 questions -> exam continues regardless of confidence
+            // Under 85 questions -> exam continues regardless of confidence
             assertThat(result["examContinues"]).isEqualTo(true)
         }
 
@@ -1281,7 +1274,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             // With 96%+ correct at 100 questions, lower CI bound should be > 0 -> pass
             // The exam should finish
@@ -1314,7 +1307,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
             if (result["examContinues"] == false) {
@@ -1335,7 +1328,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 80,
+                totalQuestions = 90,
                 correctCount = 50,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now().minusSeconds(3600)
@@ -1358,7 +1351,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 80,
+                totalQuestions = 90,
                 correctCount = 50,
                 startedAt = Instant.now().minusSeconds(3600)
             )
@@ -1375,7 +1368,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 145,
+                totalQuestions = 150,
                 correctCount = 60,
                 startedAt = Instant.now().minusSeconds(3600)
             )
@@ -1392,7 +1385,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 80,
+                totalQuestions = 90,
                 correctCount = 50,
                 startedAt = Instant.now().minusSeconds(3600)
             )
@@ -1454,8 +1447,21 @@ class ExamSimulationServiceTest {
 
             val state = service.getExamState(userId, session.id)
 
-            assertThat(state).containsKey("nextQuestion")
+            assertThat(state["nextQuestion"]).isNotNull()
             assertThat(state["status"]).isEqualTo("IN_PROGRESS")
+        }
+
+        @Test
+        fun `IN_PROGRESS state has a null question when none can be loaded`() {
+            val session = ExamSession(userId = userId)
+            every { examSessionRepository.findById(session.id) } returns Optional.of(session)
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } returns emptyList()
+
+            val state = service.getExamState(userId, session.id)
+
+            assertThat(state).containsEntry("nextQuestion", null).containsEntry("expired", false)
         }
 
         @Test
@@ -1563,8 +1569,7 @@ class ExamSimulationServiceTest {
 
             val history = service.getExamHistory(userId)
 
-            assertThat(history[0]["passPrediction"]).isEqualTo(false) // null defaults to false
-            assertThat(history[0]["confidenceLevel"]).isEqualTo(0.0) // null defaults to 0.0
+            assertThat(history[0]).containsEntry("passPrediction", null).containsEntry("confidenceLevel", null)
             assertThat(history[0]["completedAt"]).isEqualTo("") // null defaults to ""
         }
 
@@ -1591,6 +1596,9 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.IN_PROGRESS,
                 currentDifficulty = difficulty
             )
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } answers { listOf(bankQuestion(difficulty = arg(2)).toResponse()) }
             val question = service.getNextQuestion(session)
             return question["difficultyLabel"] as String
         }
@@ -1617,6 +1625,21 @@ class ExamSimulationServiceTest {
         fun `difficulty within the easy range maps to "Easy"`() {
             assertThat(getDifficultyLabelViaNextQuestion(0.2)).isEqualTo("Easy")
             assertThat(getDifficultyLabelViaNextQuestion(0.39)).isEqualTo("Easy")
+        }
+
+        @Test
+        fun `a question from another bank difficulty is labelled as what it is`() {
+            for ((level, served, shown) in listOf(
+                Triple(0.9, "easy", 0.2), Triple(0.1, "medium", 0.5), Triple(0.5, "hard", 0.7), Triple(0.9, "hard", 0.9)
+            )) {
+                every {
+                    questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+                } returns listOf(bankQuestion(difficulty = served).toResponse())
+
+                val question = service.getNextQuestion(ExamSession(userId = userId, currentDifficulty = level))
+
+                assertThat(question["difficulty"]).isEqualTo(shown)
+            }
         }
 
         @Test
@@ -1666,22 +1689,115 @@ class ExamSimulationServiceTest {
     inner class EstimateAbility {
 
         @Test
-        fun `0 questions returns ability that calculates pass prediction`() {
+        fun `an exam ended with no answers has no prediction`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 0,
-                correctCount = 0,
                 startedAt = Instant.now().minusSeconds(60)
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.finishExam(userId, session.id)
+            service.finishExam(userId, session.id)
 
-            // With 0 questions, ability = 0.0 (at pass line),
-            // calculatePassPrediction checks > PASSING_STANDARD (0.0), so false
-            assertThat(session.passPrediction).isFalse()
+            assertThat(session.passPrediction).isNull()
+            assertThat(session.confidenceLevel).isNull()
+        }
+    }
+
+    // ================================================================
+    // when there is a prediction, and what it is
+    // ================================================================
+
+    @Nested
+    inner class Prediction {
+
+        private fun open(answered: Int, correct: Int, startedAt: Instant = Instant.now()): ExamSession {
+            val session = ExamSession(
+                userId = userId,
+                status = ExamStatus.IN_PROGRESS,
+                totalQuestions = answered,
+                correctCount = correct,
+                currentDifficulty = 0.3,
+                startedAt = startedAt
+            )
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            return session
+        }
+
+        private fun ended(answered: Int, stored: Boolean? = true) = ExamSession(
+            userId = userId,
+            status = ExamStatus.COMPLETED,
+            totalQuestions = answered,
+            correctCount = answered,
+            passPrediction = stored,
+            confidenceLevel = 0.99
+        )
+
+        @Test
+        fun `the exam runs from 85 to 150 questions`() {
+            assertThat(ExamSimulationService.MIN_QUESTIONS).isEqualTo(85)
+            assertThat(ExamSimulationService.MAX_QUESTIONS).isEqualTo(150)
+        }
+
+        @Test
+        fun `below the minimum, a finish or a time-out predicts nothing`() {
+            for (startedAt in listOf(Instant.now(), Instant.now().minusSeconds(6 * 3600))) {
+                val session = open(84, 84, startedAt)
+
+                val results = service.finishExam(userId, session.id)
+
+                assertThat(session.passPrediction).isNull()
+                assertThat(session.confidenceLevel).isNull()
+                assertThat(results).containsEntry("passPrediction", null)
+                    .containsEntry("confidenceLevel", null)
+                    .containsEntry("minQuestions", 85)
+            }
+            verify(exactly = 2) {
+                auditLogger.logUserAction("EXAM_COMPLETED", userId, any(), match { "passPrediction" !in it })
+            }
+        }
+
+        @Test
+        fun `from the minimum, an ability at the standard passes`() {
+            for ((correct, passes) in listOf(43 to true, 42 to false)) {
+                for (startedAt in listOf(Instant.now(), Instant.now().minusSeconds(6 * 3600))) {
+                    val session = open(86, correct, startedAt)
+
+                    service.finishExam(userId, session.id)
+
+                    assertThat(session.passPrediction).isEqualTo(passes)
+                }
+            }
+        }
+
+        @Test
+        fun `the maximum is decided on ability, not on the current difficulty`() {
+            // 75 of 150 is exactly at the standard.
+            val session = open(149, 74)
+            session.questionHistory = List(149) { mapOf("questionId" to UUID.randomUUID().toString()) }
+
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "a", 30))
+
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(session.currentDifficulty).isLessThan(0.5)
+            assertThat(result["passPrediction"]).isEqualTo(true)
+        }
+
+        @Test
+        fun `a stored prediction from fewer than 75 answers is withheld`() {
+            val sessions = listOf(ended(74), ended(75), ended(1))
+            every { examSessionRepository.findByUserIdOrderByCreatedAtDesc(userId) } returns sessions
+            every { examSessionRepository.findById(sessions[0].id) } returns Optional.of(sessions[0])
+
+            val history = service.getExamHistory(userId)
+
+            assertThat(history.map { it["passPrediction"] }).containsExactly(null, true, null)
+            assertThat(history.map { it["confidenceLevel"] }).containsExactly(null, 0.99, null)
+            assertThat(service.getExamState(userId, sessions[0].id))
+                .containsEntry("passPrediction", null)
+                .containsEntry("confidenceLevel", null)
         }
     }
 
@@ -1694,7 +1810,7 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `pass prediction returns fail when ability is below the passing threshold at the maximum question count`() {
-            val history = (1..144).map { i ->
+            val history = (1..149).map { i ->
                 mapOf<String, Any>(
                     "questionId" to "q$i",
                     "selectedAnswer" to "A",
@@ -1707,7 +1823,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 144,
+                totalQuestions = 149,
                 correctCount = 20,
                 currentDifficulty = 0.3, // below 0.5
                 startedAt = Instant.now(),
@@ -1716,7 +1832,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q145", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
             // At max questions with difficulty < 0.5, should fail
@@ -1738,7 +1854,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 80,
+                totalQuestions = 90,
                 correctCount = 5, // very low accuracy -> negative ability
                 startedAt = Instant.now().minusSeconds(3600)
             )
@@ -1987,7 +2103,7 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `buildExamResults with non-null passPrediction and confidenceLevel`() {
-            // Ensures the non-null branches of passPrediction ?: false and confidenceLevel ?: 0.0
+            // Ensures the non-null branches of passPrediction a stored result passes through
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.COMPLETED,
@@ -2194,15 +2310,17 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `a placeholder answer leaves the breakdown unchanged`() {
+        fun `a refused answer leaves the breakdown unchanged`() {
             val breakdown = mapOf<String, Any>(
                 "Management of Care" to mapOf("correct" to 3, "total" to 5, "accuracy" to 60.0)
             )
             val session = openSession(breakdown)
 
-            service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), "A", 30))
+            assertThatThrownBy {
+                service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), "A", 30))
+            }.isInstanceOf(ConflictException::class.java)
 
-            assertThat(session.totalQuestions).isEqualTo(1)
+            assertThat(session.totalQuestions).isEqualTo(0)
             assertThat(session.topicBreakdown).isEqualTo(breakdown)
         }
 
@@ -2227,7 +2345,7 @@ class ExamSimulationServiceTest {
 
             // Weight 0.09 * 1.3 against 0.91 * 0.3 for the rest: 30%, not the base 9%.
             val requested = mutableListOf<String>()
-            verify { questionBankService.getQuestions(capture(requested), any(), any(), any(), any(), any()) }
+            verify { questionBankService.getQuestions(capture(requested), any(), any(), any(), any(), any(), any()) }
             assertThat(requested).hasSize(1000)
             assertThat(requested.count { it == weak }).isBetween(299, 301)
         }
@@ -2266,7 +2384,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("q100", "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
 
             // With 2% correct at 100 questions, upper CI bound should be well below 0
             // This covers the `if (upperBound < PASSING_STANDARD) return false` branch
@@ -2354,8 +2472,8 @@ class ExamSimulationServiceTest {
             val history = service.getExamHistory(userId)
 
             assertThat(history[0]["completedAt"]).isEqualTo("")
-            assertThat(history[0]["passPrediction"]).isEqualTo(false)
-            assertThat(history[0]["confidenceLevel"]).isEqualTo(0.0)
+            assertThat(history[0]["passPrediction"]).isNull()
+            assertThat(history[0]["confidenceLevel"]).isNull()
         }
     }
 
@@ -2394,7 +2512,7 @@ class ExamSimulationServiceTest {
 
         private fun bankServes(id: UUID) {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } returns listOf(served(id))
         }
 
@@ -2415,7 +2533,7 @@ class ExamSimulationServiceTest {
             assertThat(question["topic"]).isEqualTo("Physiological Adaptation")
             assertThat(question["questionNumber"]).isEqualTo(4)
             assertThat(question["type"]).isEqualTo("MC")
-            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) }
             verify(exactly = 0) { examSessionRepository.recordCurrentQuestion(any(), any(), any(), any()) }
         }
 
@@ -2442,8 +2560,13 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `a placeholder is not recorded`() {
-            service.getNextQuestion(session())
+        fun `nothing is recorded when there is no question`() {
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } returns emptyList()
+
+            assertThatThrownBy { service.getNextQuestion(session()) }
+                .isInstanceOf(com.nclex.exception.ExternalServiceException::class.java)
 
             verify(exactly = 0) { examSessionRepository.recordCurrentQuestion(any(), any(), any(), any()) }
         }
@@ -2572,34 +2695,36 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `starting abandons every exam in progress and clears its question`() {
+            val current = session(answered = 0)
             val old = listOf(session(currentQuestionId = UUID.randomUUID()), session())
             every {
                 examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns old
+            } returns old + current
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.startExam(userId)
+            service.endOtherExams(userId, current.id)
 
             assertThat(old).allMatch { it.status == ExamStatus.ABANDONED && it.currentQuestionId == null }
         }
 
         @Test
         fun `starting keeps the result of an expired exam that has answers`() {
+            val current = session(answered = 0)
             val answered = session(startedAt = expiredStart(), currentQuestionId = UUID.randomUUID())
             val unanswered = session(answered = 0, startedAt = expiredStart())
             val live = session()
             every {
                 examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
-            } returns listOf(answered, unanswered, live)
+            } returns listOf(answered, unanswered, live) + current
             every { examSessionRepository.findByIdForUpdate(answered.id) } returns answered
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.startExam(userId)
+            service.endOtherExams(userId, current.id)
 
             assertThat(answered.status).isEqualTo(ExamStatus.TIMED_OUT)
             assertThat(answered.elapsedSeconds).isEqualTo(limit)
             assertThat(answered.completedAt).isEqualTo(answered.startedAt.plusSeconds(limit))
-            assertThat(answered.passPrediction).isNotNull()
+            assertThat(answered.passPrediction).isNull()
             assertThat(unanswered.status).isEqualTo(ExamStatus.ABANDONED)
             assertThat(live.status).isEqualTo(ExamStatus.ABANDONED)
             verify(exactly = 1) { readinessUpdater.recordExam(userId) }
@@ -2608,7 +2733,7 @@ class ExamSimulationServiceTest {
         /** A bank that takes just over a second, standing in for a slow generation. */
         private fun bankServesSlowly(id: UUID) {
             every {
-                questionBankService.getQuestions(any(), any(), any(), any(), any(), any())
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
             } answers {
                 Thread.sleep(1_100)
                 listOf(served(id))
@@ -2668,7 +2793,7 @@ class ExamSimulationServiceTest {
             assertThat(exam["timeLimitMinutes"]).isEqualTo(300)
             assertThat(exam["startedAt"]).isEqualTo(session.startedAt.toString())
             assertThat(exam["expired"]).isEqualTo(false)
-            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) }
         }
 
         @Test
@@ -2691,7 +2816,7 @@ class ExamSimulationServiceTest {
 
             assertThat(state["expired"]).isEqualTo(true)
             assertThat(state).doesNotContainKey("nextQuestion")
-            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) }
         }
 
         @Test

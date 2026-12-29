@@ -6,14 +6,17 @@ import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
 import com.nclex.question.GeneratedQuestionResponse
 import com.nclex.question.QuestionBankService
+import com.nclex.question.WrongAnswerFlagger
 import com.nclex.question.toResponse
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.ReadinessUpdater
+import com.nclex.stats.topicNames
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ConflictException
+import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.ForbiddenException
 import com.nclex.exception.NotFoundException
 import org.slf4j.LoggerFactory
@@ -30,7 +33,7 @@ import kotlin.random.Random
  * CAT (Computerized Adaptive Testing) exam simulation.
  *
  * Mirrors the NCLEX-RN algorithm:
- * - 75 to 145 questions
+ * - 85 to 150 questions
  * - Difficulty adjusts based on performance
  * - Pass/fail decision based on 95% confidence interval
  * - 5-hour time limit
@@ -44,13 +47,15 @@ class ExamSimulationService(
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionAttemptRepository: QuestionAttemptRepository,
-    private val readinessUpdater: ReadinessUpdater
+    private val readinessUpdater: ReadinessUpdater,
+    private val wrongAnswerFlagger: WrongAnswerFlagger
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        const val MIN_QUESTIONS = 75
-        const val MAX_QUESTIONS = 145
+        const val MIN_QUESTIONS = 85
+        const val MAX_QUESTIONS = 150
+        private const val OLD_MIN_QUESTIONS = 75
         const val TIME_LIMIT_MINUTES = 300 // 5 hours
         const val PASSING_STANDARD = 0.0 // logit = 0.0 is the pass line
         const val CONFIDENCE_THRESHOLD = 0.95
@@ -77,20 +82,6 @@ class ExamSimulationService(
 
     @Transactional
     fun startExam(userId: UUID): ExamSession {
-        // End any in-progress exam
-        examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS).forEach {
-            // One that ran out of time has a result the student should keep.
-            if (isPastTimeLimit(it) && it.totalQuestions > 0) {
-                finishExam(userId, it.id, ExamStatus.TIMED_OUT)
-            } else {
-                it.status = ExamStatus.ABANDONED
-                it.currentQuestionId = null
-                it.completedAt = Instant.now()
-                it.updatedAt = Instant.now()
-                examSessionRepository.save(it)
-            }
-        }
-
         val session = ExamSession(
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
@@ -108,34 +99,39 @@ class ExamSimulationService(
         return saved
     }
 
+    /**
+     * Ends every exam in progress except [sessionId]. Called once that one has a question, so a
+     * failed start costs nothing.
+     */
+    @Transactional
+    fun endOtherExams(userId: UUID, sessionId: UUID) {
+        val open = examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+        // Another start ended this one first; ending the rest would leave no exam at all.
+        if (open.none { it.id == sessionId }) return
+
+        open.filter { it.id != sessionId }.forEach {
+            // One that ran out of time has a result the student should keep.
+            if (isPastTimeLimit(it) && it.totalQuestions > 0) {
+                finishExam(userId, it.id, ExamStatus.TIMED_OUT)
+            } else {
+                it.status = ExamStatus.ABANDONED
+                it.currentQuestionId = null
+                it.completedAt = Instant.now()
+                it.updatedAt = Instant.now()
+                examSessionRepository.save(it)
+            }
+        }
+    }
+
     // ── Submit Answer ────────────────────────────────────────────
 
     /**
-     * Grades the submitted answer and persists everything (session state, question_attempts,
-     * questionHistory) in one short transaction — but does NOT fetch the next question here.
-     *
-     * Why the split (Architect "Transaction boundaries" finding, applied one level up from
-     * QuestionBankService): the response also needs `nextQuestion`, and getNextQuestion() is
-     * bank-first but can fall through to a multi-second blocking Claude call on a cold
-     * topic/difficulty combo. If that fetch happened inside this @Transactional (as the old
-     * "everything in submitAnswer" shape would do once wired to the bank), the LLM round trip
-     * would run *inside* the grading transaction, holding a DB connection for its duration
-     * under concurrent exam load — exactly the anti-pattern the plan calls out for
-     * QuestionBankService's generateQuestion(), just one call frame removed.
-     *
-     * Shape: (a)/(b) grading reads (lookupServedQuestion, evaluateAnswer — pure DB reads /
-     * in-memory comparison, no LLM) + (c) this short @Transactional persists the outcome.
-     * The controller calls this, then separately calls getNextQuestion() (non-transactional)
-     * to assemble the full response — see ExamSimulationController.submitAnswer.
-     *
-     * Returns either:
-     *   - finishExam's full results map (examContinues = false) if the exam ended as a side
-     *     effect of this submission (timeout or CAT termination), or
-     *   - a partial "continue" map (examContinues = true, no `nextQuestion` key yet) that
-     *     the controller completes by merging in getNextQuestion()'s result.
+     * Grades and saves the answer. The next question is left to the caller, to be fetched after
+     * this transaction commits: the bank may call Claude, which must not hold a DB connection.
+     * Returns the full results if the answer ended the exam (examContinues = false).
      */
     @Transactional
-    fun submitAnswer(userId: UUID, sessionId: UUID, request: AnswerRequest): Map<String, Any> {
+    fun submitAnswer(userId: UUID, sessionId: UUID, request: AnswerRequest): Map<String, Any?> {
         // Locked so that two submissions of one question cannot both be graded.
         val session = lockSessionForUser(userId, sessionId)
         if (session.status != ExamStatus.IN_PROGRESS) throw ConflictException("Exam is not in progress")
@@ -155,34 +151,26 @@ class ExamSimulationService(
         }
         if (isStale) throw ConflictException("That question is no longer the current one")
 
-        // Real answer-checking: look up the served question's persisted correct_answer
-        // JSONB from the bank by request.questionId.
         val servedQuestion = lookupServedQuestion(request.questionId)
+            ?: throw ConflictException("That question is no longer available")
         val isCorrect = evaluateAnswer(request, servedQuestion)
 
-        // Record the attempt in question_attempts with source = "exam" so Practice-mode
-        // and Exam-mode history stay queryable from one table (plan's "Coordination with
-        // issue #22" / DBA normalization). Only possible when the question resolves to a
-        // real bank row — bank-shortfall failures can't produce an FK-valid attempt.
-        if (servedQuestion != null) {
-            questionAttemptRepository.save(
-                QuestionAttempt(
-                    userId = userId,
-                    questionId = servedQuestion.id,
-                    correct = isCorrect,
-                    source = "exam"
-                )
+        questionAttemptRepository.save(
+            QuestionAttempt(
+                userId = userId,
+                questionId = servedQuestion.id,
+                correct = isCorrect,
+                source = "exam"
             )
-        }
+        )
+        if (!isCorrect) wrongAnswerFlagger.flag(userId, servedQuestion)
 
-        // Update question history — store questionId as the join key (DBA's normalization
-        // instinct: resolve full content from generated_questions when building results,
-        // rather than denormalizing stem/options/rationale into questionHistory JSONB twice).
+        // Only the id is stored; results look the content up in the bank.
         val historyEntry = mapOf(
             "questionId" to request.questionId,
             "selectedAnswer" to request.selectedAnswer,
             "correct" to isCorrect,
-            "difficulty" to session.currentDifficulty,
+            "difficulty" to shownDifficulty(session, servedQuestion.difficulty),
             "timeSpentSeconds" to request.timeSpentSeconds,
             "timestamp" to Instant.now().toString()
         )
@@ -198,11 +186,8 @@ class ExamSimulationService(
             session.currentDifficulty = max(MIN_DIFFICULTY, session.currentDifficulty - DIFFICULTY_STEP_DOWN)
         }
 
-        // A placeholder has no topic to credit.
-        if (servedQuestion != null) {
-            val topic = canonicalTopic(servedQuestion.topic)
-            session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, isCorrect)
-        }
+        val topic = canonicalTopic(servedQuestion.topic)
+        session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, isCorrect)
         session.updatedAt = Instant.now()
 
         // Check CAT termination rules
@@ -213,9 +198,6 @@ class ExamSimulationService(
 
         examSessionRepository.save(session)
 
-        // Deliberately omits `nextQuestion` — see method doc. The controller fetches it
-        // separately (outside this transaction) via getNextQuestionForSession and merges
-        // it in, so a cold-bank Claude call never holds this transaction's DB connection.
         return mapOf(
             "correct" to isCorrect,
             "questionsAnswered" to session.totalQuestions,
@@ -225,24 +207,30 @@ class ExamSimulationService(
         )
     }
 
-    /**
-     * Non-transactional companion to [submitAnswer] — re-fetches the (just-updated) session
-     * and returns its next question, bank-first. Called by the controller *after*
-     * submitAnswer's transaction has already committed, specifically so a cold-bank Claude
-     * call (inside getNextQuestion -> QuestionBankService.getQuestions) never runs while a
-     * grading transaction holds a DB connection. See submitAnswer's doc for the full
-     * "Transaction boundaries" reasoning.
-     */
+    /** Not transactional, for the same reason as [getNextQuestion]. */
     fun getNextQuestionForSession(userId: UUID, sessionId: UUID): Map<String, Any> {
         val session = getSessionForUser(userId, sessionId)
         return getNextQuestion(session)
+    }
+
+    /**
+     * Removes an exam that never got its first question. False if it was kept, for instance
+     * because another request has given it one.
+     */
+    @Transactional
+    fun discardExam(userId: UUID, sessionId: UUID): Boolean {
+        val session = lockSessionForUser(userId, sessionId)
+        val unused = session.status == ExamStatus.IN_PROGRESS &&
+            session.totalQuestions == 0 && session.currentQuestionId == null
+        if (unused) examSessionRepository.delete(session)
+        return unused
     }
 
     // ── Finish Exam ──────────────────────────────────────────────
 
     /** The student's own finish. */
     @Transactional
-    fun finishExam(userId: UUID, sessionId: UUID): Map<String, Any> {
+    fun finishExam(userId: UUID, sessionId: UUID): Map<String, Any?> {
         val session = lockSessionForUser(userId, sessionId)
         val status = if (isPastTimeLimit(session)) ExamStatus.TIMED_OUT else ExamStatus.COMPLETED
         return finishExam(userId, sessionId, status)
@@ -255,7 +243,7 @@ class ExamSimulationService(
         sessionId: UUID,
         status: ExamStatus,
         catDecision: Boolean? = null
-    ): Map<String, Any> {
+    ): Map<String, Any?> {
         val session = lockSessionForUser(userId, sessionId)
         if (session.status != ExamStatus.IN_PROGRESS) return buildExamResults(session)
 
@@ -272,10 +260,11 @@ class ExamSimulationService(
         }
         session.updatedAt = Instant.now()
 
-        // Calculate pass prediction
-        val passPrediction = catDecision ?: calculatePassPrediction(session)
+        // Too few answers to predict from.
+        val enoughAnswers = session.totalQuestions >= MIN_QUESTIONS
+        val passPrediction = if (enoughAnswers) catDecision ?: calculatePassPrediction(session) else null
         session.passPrediction = passPrediction
-        session.confidenceLevel = calculateConfidence(session)
+        session.confidenceLevel = if (enoughAnswers) calculateConfidence(session) else null
 
         examSessionRepository.save(session)
         readinessUpdater.recordExam(userId)
@@ -285,14 +274,14 @@ class ExamSimulationService(
         auditLogger.logUserAction(
             eventType = "EXAM_COMPLETED",
             userId = userId,
-            metadata = mapOf(
-                "sessionId" to sessionId.toString(),
-                "status" to status.name,
-                "totalQuestions" to session.totalQuestions,
-                "correctCount" to session.correctCount,
-                "passPrediction" to (passPrediction ?: false),
-                "elapsedSeconds" to session.elapsedSeconds
-            )
+            metadata = buildMap {
+                put("sessionId", sessionId.toString())
+                put("status", status.name)
+                put("totalQuestions", session.totalQuestions)
+                put("correctCount", session.correctCount)
+                passPrediction?.let { put("passPrediction", it) }
+                put("elapsedSeconds", session.elapsedSeconds)
+            }
         )
 
         return results
@@ -300,11 +289,11 @@ class ExamSimulationService(
 
     // ── Get Exam State ───────────────────────────────────────────
 
-    fun getExamState(userId: UUID, sessionId: UUID): Map<String, Any> {
+    fun getExamState(userId: UUID, sessionId: UUID): Map<String, Any?> {
         val session = getSessionForUser(userId, sessionId)
         val elapsed = elapsedSeconds(session)
 
-        val result = mutableMapOf<String, Any>(
+        val result = mutableMapOf<String, Any?>(
             "sessionId" to session.id,
             "status" to session.status.name,
             "totalQuestions" to session.totalQuestions,
@@ -318,7 +307,13 @@ class ExamSimulationService(
         if (session.status == ExamStatus.IN_PROGRESS) {
             var expired = isPastTimeLimit(session, elapsed)
             if (!expired) {
-                val question = getNextQuestion(session)
+                val question = try {
+                    getNextQuestion(session)
+                } catch (e: ExternalServiceException) {
+                    // The exam can still be opened, and ended.
+                    logger.warn("No next question for exam {}: {}", sessionId, e.message)
+                    null
+                }
                 // Generating the question can take long enough for the clock to matter.
                 val readyElapsed = elapsedSeconds(session)
                 result["elapsedSeconds"] = readyElapsed
@@ -357,15 +352,15 @@ class ExamSimulationService(
         )
     }
 
-    fun getExamHistory(userId: UUID): List<Map<String, Any>> {
+    fun getExamHistory(userId: UUID): List<Map<String, Any?>> {
         return examSessionRepository.findByUserIdOrderByCreatedAtDesc(userId).map { session ->
             mapOf(
                 "sessionId" to session.id,
                 "status" to session.status.name,
                 "totalQuestions" to session.totalQuestions,
                 "correctCount" to session.correctCount,
-                "passPrediction" to (session.passPrediction ?: false),
-                "confidenceLevel" to (session.confidenceLevel ?: 0.0),
+                "passPrediction" to shownPrediction(session).first,
+                "confidenceLevel" to shownPrediction(session).second,
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
@@ -383,56 +378,24 @@ class ExamSimulationService(
         recordedQuestion(session)?.let { return it }
 
         val topic = selectTopicForQuestion(session)
-        val difficulty = session.currentDifficulty
-        val difficultyLabel = getDifficultyLabel(difficulty)
-        val questionNumber = session.totalQuestions + 1
-        val bankDifficulty = toBankDifficulty(difficulty)
-
-        // Phase 5 / closes #22: pull a real bank-sourced question instead of the
-        // "Question N: [topic at difficulty]" placeholder with generic Option A/B/C/D.
-        // questionBankService.getQuestions is bank-first (mostly avoids a Claude call once
-        // the pool has matured) and persists any freshly-generated shortfall, so the
-        // returned id always resolves to a real generated_questions row for evaluateAnswer.
+        val difficulty = toBankDifficulty(session.currentDifficulty)
         val served = questionBankService.getQuestions(
             topic = topic,
             questionType = "mc",
-            difficulty = bankDifficulty,
+            difficulty = difficulty,
             userId = session.userId,
             count = 1
         ).firstOrNull()
+            ?: questionBankService.findFallbackQuestion(TOPIC_DISTRIBUTION.keys, topic, difficulty, session.userId)
+            ?: throw ExternalServiceException("The next question couldn't be loaded. Please try again.")
 
-        if (served != null) {
-            val questionId = UUID.fromString(served.id)
-            val recorded = examSessionRepository.recordCurrentQuestion(
-                session.id, questionId, session.totalQuestions, Instant.now()
-            )
-            if (recorded == 0) return questionRecordedElsewhere(session)
-            session.currentQuestionId = questionId
-            return questionView(served, session)
-        }
-
-        // Degrade gracefully if the bank can't serve even one question (e.g. generation
-        // failure on a cold topic+difficulty combo with an empty pool) — keeps the exam
-        // moving rather than 500ing mid-session. evaluateAnswer/buildQuestionReview both
-        // handle a placeholder/unresolvable questionId gracefully (mark wrong, no review content).
-        logger.warn("Question bank returned no question for topic='{}' difficulty='{}' — falling back to placeholder", topic, bankDifficulty)
-        return mapOf(
-            "questionId" to UUID.randomUUID().toString(),
-            "questionNumber" to questionNumber,
-            "topic" to topic,
-            "difficulty" to difficulty,
-            "difficultyLabel" to difficultyLabel,
-            "stem" to "Question $questionNumber: [$topic at $difficultyLabel difficulty]",
-            "options" to listOf(
-                mapOf("id" to "A", "text" to "Option A"),
-                mapOf("id" to "B", "text" to "Option B"),
-                mapOf("id" to "C", "text" to "Option C"),
-                mapOf("id" to "D", "text" to "Option D")
-            ),
-            "type" to "MULTIPLE_CHOICE",
-            "maxQuestions" to MAX_QUESTIONS,
-            "minQuestions" to MIN_QUESTIONS
+        val questionId = UUID.fromString(served.id)
+        val recorded = examSessionRepository.recordCurrentQuestion(
+            session.id, questionId, session.totalQuestions, Instant.now()
         )
+        if (recorded == 0) return questionRecordedElsewhere(session)
+        session.currentQuestionId = questionId
+        return questionView(served, session)
     }
 
     private fun recordedQuestion(session: ExamSession): Map<String, Any>? {
@@ -450,19 +413,32 @@ class ExamSimulationService(
             ?: throw ConflictException("The exam has moved on")
     }
 
-    private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> = mapOf(
-        "questionId" to question.id,
-        "questionNumber" to session.totalQuestions + 1,
-        "topic" to question.topic,
-        "difficulty" to session.currentDifficulty,
-        "difficultyLabel" to getDifficultyLabel(session.currentDifficulty),
-        "stem" to question.stem,
-        "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
-        "type" to question.type.uppercase(),
-        "ncjmmStep" to question.ncjmmStep,
-        "maxQuestions" to MAX_QUESTIONS,
-        "minQuestions" to MIN_QUESTIONS
-    )
+    private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> {
+        val difficulty = shownDifficulty(session, question.difficulty)
+        return mapOf(
+            "questionId" to question.id,
+            "questionNumber" to session.totalQuestions + 1,
+            "topic" to canonicalTopic(question.topic),
+            "difficulty" to difficulty,
+            "difficultyLabel" to getDifficultyLabel(difficulty),
+            "stem" to question.stem,
+            "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
+            "type" to question.type.uppercase(),
+            "ncjmmStep" to question.ncjmmStep,
+            "maxQuestions" to MAX_QUESTIONS,
+            "minQuestions" to MIN_QUESTIONS
+        )
+    }
+
+    /** The exam's level, unless the question served is from another bank difficulty. */
+    private fun shownDifficulty(session: ExamSession, bankDifficulty: String): Double {
+        if (bankDifficulty == toBankDifficulty(session.currentDifficulty)) return session.currentDifficulty
+        return when (bankDifficulty) {
+            "hard" -> 0.7
+            "easy" -> 0.2
+            else -> 0.5
+        }
+    }
 
     /**
      * Maps the CAT algorithm's continuous 0.1-0.95 difficulty scale onto the bank's
@@ -481,17 +457,17 @@ class ExamSimulationService(
 
     /**
      * Evaluate CAT termination rules:
-     * 1. Maximum questions reached (145) → decide based on last difficulty
+     * 1. Maximum questions reached (150) → decide on the final ability estimate
      * 2. Confidence interval rule: if 95% CI is entirely above or below pass line
-     * 3. Minimum questions (75) must be reached before confidence rule applies
+     * 3. Minimum questions (85) must be reached before confidence rule applies
      */
     private fun evaluateCATRules(session: ExamSession): Boolean? {
         val totalAnswered = session.totalQuestions
 
         // Rule 1: Max questions reached
         if (totalAnswered >= MAX_QUESTIONS) {
-            val result = session.currentDifficulty >= 0.5
-            logger.debug("CAT: max questions reached ({}), difficulty={}, pass={}", totalAnswered, session.currentDifficulty, result)
+            val result = calculatePassPrediction(session)
+            logger.debug("CAT: max questions reached ({}), pass={}", totalAnswered, result)
             return result
         }
 
@@ -542,7 +518,7 @@ class ExamSimulationService(
     }
 
     private fun calculatePassPrediction(session: ExamSession): Boolean {
-        return estimateAbility(session) > PASSING_STANDARD
+        return estimateAbility(session) >= PASSING_STANDARD
     }
 
     private fun calculateConfidence(session: ExamSession): Double {
@@ -592,10 +568,12 @@ class ExamSimulationService(
         return topics.last()
     }
 
-    // A content-hash collision can serve a row whose topic differs in case, spacing or punctuation.
+    // The bank also has the practice name for a category, and a content-hash collision can serve a
+    // row whose topic differs in case, spacing or punctuation.
     private fun canonicalTopic(topic: String): String {
         fun plain(name: String) = name.filter(Char::isLetterOrDigit).lowercase()
-        return TOPIC_DISTRIBUTION.keys.firstOrNull { plain(it) == plain(topic) } ?: topic
+        return TOPIC_DISTRIBUTION.keys.firstOrNull { key -> topicNames(key).any { plain(it) == plain(topic) } }
+            ?: topic
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -617,37 +595,14 @@ class ExamSimulationService(
 
     // ── Answer Evaluation ────────────────────────────────────────
 
-    /**
-     * Resolves request.questionId to its persisted generated_questions row, if any.
-     * Returns null for placeholder/unresolvable ids (bank-shortfall failure path, or a
-     * stale id from a pre-Phase-5 session) — callers must handle that gracefully rather
-     * than throwing, so one bad id can't 500 an in-progress timed exam.
-     */
+    /** Null for an id that is not in the bank. */
     private fun lookupServedQuestion(questionId: String): GeneratedQuestion? {
         val id = runCatching { UUID.fromString(questionId) }.getOrNull() ?: return null
         return generatedQuestionRepository.findById(id).orElse(null)
     }
 
-    /**
-     * Real answer-checking (replaces the former Random.nextDouble()-against-a-"simulated
-     * student model" placeholder): compares request.selectedAnswer to the served question's
-     * persisted correct_answer JSONB, shaped as {"correctOptionIds": [...]} by
-     * QuestionBankService.buildCorrectAnswer — the same shape the frontend's
-     * scoreMC/scoreSATA interpret. Exam questions are served as single-select "mc"
-     * (selectedAnswer is one option id), so "correct" means that id is among the
-     * correct option ids.
-     *
-     * If the question can't be resolved (bank-shortfall/placeholder path), the answer
-     * cannot be verified — count it as incorrect rather than guessing randomly, since a
-     * wrong default that's at least *deterministic* and auditable beats reintroducing
-     * the residual-randomization smell the plan called out.
-     */
-    @Suppress("UNCHECKED_CAST")
-    private fun evaluateAnswer(request: AnswerRequest, servedQuestion: GeneratedQuestion?): Boolean {
-        if (servedQuestion == null) {
-            logger.warn("evaluateAnswer: could not resolve questionId='{}' to a bank row — marking incorrect", request.questionId)
-            return false
-        }
+    /** Exam questions are single-select: right if the chosen option is one of the correct ones. */
+    private fun evaluateAnswer(request: AnswerRequest, servedQuestion: GeneratedQuestion): Boolean {
         val correctOptionIds = (servedQuestion.correctAnswer["correctOptionIds"] as? List<*>)
             ?.mapNotNull { it as? String }
             ?: emptyList()
@@ -656,8 +611,13 @@ class ExamSimulationService(
 
     // ── Results Builder ──────────────────────────────────────────
 
+    // Some stored exams have a prediction made from fewer answers than any exam has required.
+    private fun shownPrediction(session: ExamSession): Pair<Boolean?, Double?> =
+        if (session.totalQuestions >= OLD_MIN_QUESTIONS) session.passPrediction to session.confidenceLevel
+        else null to null
+
     @Suppress("UNCHECKED_CAST")
-    private fun buildExamResults(session: ExamSession): Map<String, Any> {
+    private fun buildExamResults(session: ExamSession): Map<String, Any?> {
         val accuracy = if (session.totalQuestions > 0)
             session.correctCount.toDouble() / session.totalQuestions * 100 else 0.0
 
@@ -677,8 +637,9 @@ class ExamSimulationService(
         return mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
-            "passPrediction" to (session.passPrediction ?: false),
-            "confidenceLevel" to (session.confidenceLevel ?: 0.0),
+            "passPrediction" to shownPrediction(session).first,
+            "confidenceLevel" to shownPrediction(session).second,
+            "minQuestions" to MIN_QUESTIONS,
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
@@ -704,16 +665,7 @@ class ExamSimulationService(
     }
 
     /**
-     * One entry per answered question for the post-exam "Review Answers" screen — closes
-     * out #22's acceptance criteria (✓/✗, stem, selected vs. correct answer, rationale for
-     * misses, topic/NCJMM badges). Per the DBA's normalization instinct: questionHistory
-     * stores only `questionId` as a join key, so full content (stem/options/rationale/
-     * correctAnswer/ncjmmStep) is resolved here from generated_questions in one batch fetch
-     * — avoiding the same content living (and drifting) in two places.
-     *
-     * Entries whose questionId doesn't resolve to a bank row (bank-shortfall/placeholder
-     * path) degrade gracefully — empty stem/options/rationale/correctAnswer — exactly as
-     * QuestionReviewEntry's frontend consumer (QuestionReviewRow) is documented to expect.
+     * One entry per answered question. An id that is no longer in the bank gets empty content.
      */
     @Suppress("UNCHECKED_CAST")
     private fun buildQuestionReview(session: ExamSession): List<Map<String, Any>> {

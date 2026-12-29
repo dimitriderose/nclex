@@ -66,6 +66,18 @@ describe('question-service', () => {
       }))
     })
 
+    it('sends the ids to exclude, to the batch call too', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse([]))
+      const excludeIds = ['00000000-0000-4000-8000-000000000001']
+
+      await questionService.generate({ topic: 'pharm', excludeIds })
+      await questionService.generateBatch({ topics: ['pharm'], excludeIds })
+
+      for (const [, options] of mockFetch.mock.calls) {
+        expect(JSON.parse(options.body).excludeIds).toEqual(excludeIds)
+      }
+    })
+
     it('throws on server error with message', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(500, { message: 'Generation failed' }))
       await expect(questionService.generate({ topic: 'pharm' })).rejects.toThrow('Generation failed')

@@ -26,6 +26,8 @@ interface NGNCaseStudyProps {
   caseStudy: CaseStudyType;
   /** Called as each question is submitted, so a case left halfway keeps what was answered. */
   onAnswer: (result: CaseQuestionResult) => void;
+  /** Adds a button to the results for moving on to another case. */
+  onStartAnother?: () => void;
 }
 
 export interface CaseQuestionResult {
@@ -37,7 +39,7 @@ export interface CaseQuestionResult {
   ncjmmStep: string;
 }
 
-export function NGNCaseStudyComponent({ caseStudy, onAnswer }: NGNCaseStudyProps) {
+export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: NGNCaseStudyProps) {
   const [activeTab, setActiveTab] = useState(caseStudy.tabs[0]?.id || '');
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [results, setResults] = useState<CaseQuestionResult[]>([]);
@@ -101,6 +103,11 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer }: NGNCaseStudyProps
           ))}
         </div>
         {safetyWarning}
+        {onStartAnother && (
+          <button type="button" className="submit-btn start-another" onClick={onStartAnother}>
+            Start Another Case
+          </button>
+        )}
       </div>
     );
   }

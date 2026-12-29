@@ -138,6 +138,11 @@
   margin-top: 20px;
 }
 
+.exam-end-confirm,
+.exam-unloaded {
+  text-align: center;
+}
+
 /* Exam Header */
 .exam-header {
   display: flex;
@@ -328,6 +333,17 @@
   background: linear-gradient(135deg, #dc2626, #ef4444);
 }
 
+.result-banner.none {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.result-banner.none p {
+  max-width: 500px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+
 .result-banner h2 {
   font-size: 2rem;
   margin-bottom: 8px;
@@ -490,6 +506,11 @@
 .badge.fail {
   background: #fee2e2;
   color: #991b1b;
+}
+
+.badge.none {
+  background: #e5e7eb;
+  color: #374151;
 }
 
 .history-status {
