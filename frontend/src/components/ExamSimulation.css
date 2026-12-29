@@ -93,8 +93,13 @@
   transition: all 0.2s;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: #eff6ff;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .btn-danger {
@@ -447,9 +452,21 @@
 
 .history-details {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
   font-size: 0.85rem;
   color: #555;
+}
+
+/* The details move to another line rather than break apart. */
+.history-details span {
+  white-space: nowrap;
+}
+
+.history-details span:first-child {
+  font-weight: 600;
+  color: #1a1a2e;
 }
 
 /* Review Answers Screen */
@@ -608,6 +625,9 @@
   }
   .exam-actions {
     flex-wrap: wrap;
+  }
+  .exam-history-card {
+    padding: 24px 16px;
   }
   .history-item {
     flex-direction: column;

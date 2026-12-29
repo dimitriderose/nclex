@@ -204,9 +204,9 @@ class ProgressServiceTest {
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
         assertThat(progress.readinessTrend).containsExactly(
-            ReadinessPoint(LocalDate.parse("2026-10-01"), 40.0),
-            ReadinessPoint(LocalDate.parse("2026-12-20"), 55.0),
-            ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0),
+            ReadinessPoint(LocalDate.parse("2026-09-30"), 40.0),
+            ReadinessPoint(LocalDate.parse("2026-12-19"), 55.0),
+            ReadinessPoint(LocalDate.parse("2026-12-20"), 58.0),
             ReadinessPoint(LocalDate.parse("2026-12-22"), progress.readiness!!.score)
         )
         verify(exactly = 1) { readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId) }
@@ -215,7 +215,7 @@ class ProgressServiceTest {
     @Test
     fun `the live score replaces snapshots dated today or later`() {
         givenUnlockingResults()
-        givenSnapshots(snapshot("2026-12-21", 58.0), snapshot("2026-12-22", 59.0), snapshot("2026-12-23", 60.0))
+        givenSnapshots(snapshot("2026-12-22", 58.0), snapshot("2026-12-23", 59.0), snapshot("2026-12-24", 60.0))
 
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
@@ -226,22 +226,29 @@ class ProgressServiceTest {
     }
 
     @Test
-    fun `a snapshot is shown on the student's day it was taken`() {
-        givenSnapshots(snapshot("2026-12-22", 58.0, createdAt = "2026-12-22T04:00:00Z"))
+    fun `a 4 AM snapshot is shown on the day before, wherever the student is`() {
+        givenSnapshots(
+            snapshot("2026-12-22", 58.0, createdAt = "2026-12-22T04:00:00Z"),
+            snapshot("2026-07-15", 40.0, createdAt = "2026-07-15T04:00:00Z")
+        )
         val nextDay = Instant.parse("2026-12-23T15:00:00Z")
 
-        val utc = service.getProgress(userId, ZoneOffset.UTC, nextDay)
-        val newYork = service.getProgress(userId, ZoneId.of("America/New_York"), nextDay)
+        // New York is five hours behind UTC in December and four in July.
+        for (zone in listOf("UTC", "America/New_York", "America/Los_Angeles", "Asia/Kolkata")) {
+            val trend = service.getProgress(userId, ZoneId.of(zone), nextDay).readinessTrend
 
-        assertThat(utc.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-22"), 58.0))
-        assertThat(newYork.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0))
+            assertThat(trend).describedAs(zone).containsExactly(
+                ReadinessPoint(LocalDate.parse("2026-07-14"), 40.0),
+                ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0)
+            )
+        }
     }
 
     @Test
-    fun `the newest of two snapshots taken on the same day wins`() {
+    fun `the newest of two snapshots dated the same day wins`() {
         givenSnapshots(
-            snapshot("2026-12-21", 61.0, createdAt = "2026-12-20T23:00:00Z"),
-            snapshot("2026-12-20", 55.0, createdAt = "2026-12-20T04:00:00Z")
+            snapshot("2026-12-21", 61.0, createdAt = "2026-12-21T04:00:00Z"),
+            snapshot("2026-12-20", 55.0, createdAt = "2026-12-20T13:00:00Z")
         )
 
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
@@ -255,7 +262,7 @@ class ProgressServiceTest {
 
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
-        assertThat(progress.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0))
+        assertThat(progress.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-20"), 58.0))
     }
 
     @Test
@@ -277,7 +284,7 @@ class ProgressServiceTest {
 
         assertThat(utc.today).isEqualTo(LocalDate.parse("2026-12-22"))
         assertThat(utc.examDate).isEqualTo(LocalDate.parse("2027-01-31"))
-        assertThat(utc.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-21")
+        assertThat(utc.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-20", "2026-12-21")
         assertThat(newYork.today).isEqualTo(LocalDate.parse("2026-12-21"))
         assertThat(newYork.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-20")
     }

@@ -7,10 +7,17 @@ import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+
+/**
+ * A snapshot is taken at 4 AM server time and closes the previous day's study. By then it is already
+ * the next day in much of the world, so it is dated this long before it was taken.
+ */
+private val SNAPSHOT_DATE_OFFSET: Duration = Duration.ofHours(12)
 
 data class ProgressReadiness(val score: Double)
 
@@ -82,15 +89,15 @@ class ProgressService(
     }
 
     /**
-     * A snapshot is dated by when it was taken on the student's calendar, not by the server's
-     * [ReadinessSnapshot.snapshotDate]. One point per day, the newest winning, and the live score
-     * stands in for today.
+     * A snapshot is dated on the student's calendar, [SNAPSHOT_DATE_OFFSET] before it was taken, not
+     * by the server's [ReadinessSnapshot.snapshotDate]. One point per day, the newest winning, and
+     * the live score stands in for today.
      */
     private fun trend(userId: UUID, zone: ZoneId, today: LocalDate, liveScore: Double?): List<ReadinessPoint> {
         val past = readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId)
             .unlocked()
             .sortedBy { it.createdAt }
-            .associate { it.createdAt.atZone(zone).toLocalDate() to it.readinessScore }
+            .associate { it.createdAt.minus(SNAPSHOT_DATE_OFFSET).atZone(zone).toLocalDate() to it.readinessScore }
             .filterKeys { it < today }
             .toSortedMap()
             .map { (date, score) -> ReadinessPoint(date, score) }

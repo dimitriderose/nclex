@@ -359,7 +359,7 @@ export function ExamSimulation() {
   if (phase === 'start') {
     const exam = current.status === 'loaded' ? current.exam : null
     const historyButton = (
-      <button className="btn-secondary" onClick={handleViewHistory}>
+      <button className="btn-secondary" onClick={handleViewHistory} disabled={loading}>
         View History
       </button>
     )
@@ -667,7 +667,7 @@ export function ExamSimulation() {
                 Review Answers
               </button>
             )}
-            <button className="btn-secondary" onClick={handleViewHistory}>
+            <button className="btn-secondary" onClick={handleViewHistory} disabled={loading}>
               View History
             </button>
           </div>

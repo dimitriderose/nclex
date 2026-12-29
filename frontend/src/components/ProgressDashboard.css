@@ -138,12 +138,6 @@
   text-align: right;
 }
 
-@media (max-width: 640px) {
-  .topic-name {
-    width: 140px;
-  }
-}
-
 /* NCJMM */
 .ncjmm-grid {
   display: grid;
@@ -203,22 +197,22 @@
   text-decoration: none;
 }
 
-/* Phones. Scoped because ExamSimulation.css also styles .topic-row and friends. */
+/* Phones. Each topic's name gets its own line, with its bar, percent and count under it. */
 @media (max-width: 640px) {
   .progress-dashboard {
     padding: 24px 0;
   }
 
-  .progress-dashboard .ncjmm-grid {
+  .ncjmm-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .progress-dashboard .topic-row {
+  .topic-row {
     flex-wrap: wrap;
     gap: 4px 8px;
   }
 
-  .progress-dashboard .topic-name {
+  .topic-name {
     width: 100%;
     text-align: left;
   }

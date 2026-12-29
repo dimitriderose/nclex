@@ -694,16 +694,67 @@ describe('ExamSimulation', () => {
     })
   })
 
+  describe('View History while something is loading', () => {
+    const historyButton = () => screen.getByRole('button', { name: 'View History' })
+    const pending = () => new Promise(() => {})
+    const inProgress = {
+      sessionId: 'exam-1', questionsAnswered: 3, timeLimitMinutes: 300, elapsedSeconds: 60, expired: false,
+    }
+
+    it.each([
+      ['Begin Exam', null, mockStartExam, ['Begin Exam']],
+      ['Resume Exam', inProgress, mockGetExamState, ['Resume Exam']],
+      ['See Results', { ...inProgress, expired: true }, mockFinishExam, ['See Results']],
+      ['Start a New Exam on an expired one', { ...inProgress, expired: true }, mockStartExam, ['Start a New Exam']],
+    ])('is disabled after %s', async (_, exam, request, clicks) => {
+      mockGetCurrentExam.mockResolvedValue(exam)
+      request.mockReturnValue(pending())
+      await renderChecked()
+      expect(historyButton()).toBeEnabled()
+
+      for (const name of clicks) fireEvent.click(screen.getByRole('button', { name }))
+
+      expect(historyButton()).toBeDisabled()
+      fireEvent.click(historyButton())
+      expect(mockGetExamHistory).not.toHaveBeenCalled()
+    })
+
+    it('can be used again once the request fails', async () => {
+      mockStartExam.mockRejectedValue(new Error('No luck'))
+      await renderChecked()
+      await clickBegin()
+
+      expect(screen.getByRole('alert')).toHaveTextContent('No luck')
+      expect(historyButton()).toBeEnabled()
+    })
+
+    it('asks for the history only once from the results screen', async () => {
+      mockGetCurrentExam.mockResolvedValue({ ...inProgress, expired: true })
+      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', correctCount: 8, totalQuestions: 12 })
+      mockGetExamHistory.mockReturnValue(pending())
+      await renderChecked()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'See Results' }))
+      })
+
+      fireEvent.click(historyButton())
+
+      expect(historyButton()).toBeDisabled()
+      fireEvent.click(historyButton())
+      expect(mockGetExamHistory).toHaveBeenCalledTimes(1)
+    })
+  })
+
   // ── Results Screen ───────────────────────────────────────────
 
   describe('reopening a past exam', () => {
     const item = (sessionId: string, status: string, startedAt: string) => ({
       sessionId, status, startedAt, completedAt: startedAt, totalQuestions: 90, correctCount: 60,
-      passPrediction: true, confidenceLevel: 0.9, elapsedSeconds: 3600,
+      elapsedSeconds: 3600,
     })
     const STARTED = '2026-11-05T15:00:00Z'
     const results = {
-      sessionId: 'done', status: 'COMPLETED', passPrediction: true, confidenceLevel: 0.9, totalQuestions: 90,
+      sessionId: 'done', status: 'COMPLETED', totalQuestions: 90,
       correctCount: 60, accuracy: 66.7, topicBreakdown: {}, elapsedSeconds: 3600, timeLimitMinutes: 300,
       timeAnalysis: { avgTimePerQuestion: 40, totalTimeMinutes: 60, remainingMinutes: 240 },
       difficultyAnalysis: { initial: 0.5, average: 0.5, final: 0.6, trend: 'increasing' },
@@ -747,7 +798,8 @@ describe('ExamSimulation', () => {
       await click(viewButtons()[0])
 
       expect(mockGetExamState).toHaveBeenCalledWith('done')
-      expect(screen.getByRole('heading', { name: 'PASS' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '60 of 90 right' })).toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(/PASS|FAIL|prediction|confidence/i)
       expect(screen.getByText(onDate)).toBeInTheDocument()
       await click(screen.getByRole('button', { name: 'Review Answers' }))
       expect(screen.getByText('Past stem')).toBeInTheDocument()
