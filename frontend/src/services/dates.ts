@@ -12,3 +12,11 @@ export const formatDay = (day: string | number, options: Intl.DateTimeFormatOpti
   new Date(typeof day === 'string' ? dayTime(day) : day).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
 
 export const SHORT_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
+
+export function examCaption(today: string, examDate: string) {
+  const away = daysBetween(today, examDate)
+  const date = formatDay(examDate, SHORT_DATE)
+  if (away === 0) return 'Your exam is today'
+  if (away < 0) return `Your exam was on ${date}`
+  return `Your exam is on ${date} (in ${away} ${away === 1 ? 'day' : 'days'})`
+}
