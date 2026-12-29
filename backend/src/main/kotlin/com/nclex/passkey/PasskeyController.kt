@@ -5,13 +5,14 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.extractUserId
 import com.nclex.config.resolveClientIp
+import com.nclex.email.AccountEmails
 import com.nclex.exception.RateLimitException
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import java.util.UUID
 
-data class PasskeyOptionsRequest(val currentPassword: String)
+data class PasskeyOptionsRequest(val currentPassword: String, val label: String? = null)
 
 // Nullable, so a missing value is refused by the service rather than failing to bind.
 data class RegisterPasskeyRequest(
@@ -28,7 +29,8 @@ data class RenamePasskeyRequest(val label: String? = null)
 class PasskeyController(
     private val passkeyService: PasskeyService,
     private val rateLimitService: RateLimitService,
-    private val auditLogger: AuditLogger
+    private val auditLogger: AuditLogger,
+    private val accountEmails: AccountEmails
 ) {
 
     @GetMapping
@@ -44,7 +46,7 @@ class PasskeyController(
         if (!rateLimitService.tryConsumePasswordCheck(userId.toString())) {
             throw RateLimitException("Too many password attempts. Try again later.")
         }
-        return ResponseEntity.ok(passkeyService.startRegistration(userId, request.currentPassword))
+        return ResponseEntity.ok(passkeyService.startRegistration(userId, request.currentPassword, request.label))
     }
 
     @PostMapping
@@ -53,8 +55,9 @@ class PasskeyController(
         httpRequest: HttpServletRequest
     ): ResponseEntity<PasskeyDto> {
         val userId = extractUserId(httpRequest)
-        val passkey = passkeyService.finishRegistration(userId, request.ceremonyId, request.credential, request.label)
+        val (passkey, email) = passkeyService.finishRegistration(userId, request.ceremonyId, request.credential, request.label)
         auditLogger.log("AUTH_PASSKEY_ADDED", userId, ipAddress = resolveClientIp(httpRequest))
+        accountEmails.sendPasskeyAdded(userId, email)
         return ResponseEntity.ok(passkey)
     }
 

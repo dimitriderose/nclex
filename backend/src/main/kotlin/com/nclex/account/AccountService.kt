@@ -11,6 +11,7 @@ import com.nclex.model.DELETION_GRACE_DAYS
 import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
+import com.nclex.repository.WebAuthnCredentialRepository
 import jakarta.validation.Validator
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
@@ -47,7 +48,8 @@ class AccountService(
     private val userRepository: UserRepository,
     private val authService: AuthService,
     private val jwtUtil: JwtUtil,
-    private val validator: Validator
+    private val validator: Validator,
+    private val passkeys: WebAuthnCredentialRepository
 ) {
 
     @Transactional
@@ -108,6 +110,8 @@ class AccountService(
         }
         authService.validatePasswordLength(newPassword)
         user.passwordHash = authService.encodePassword(newPassword)
+        // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
+        passkeys.deleteByUserId(user.id)
         return revokeSessions(user)
     }
 

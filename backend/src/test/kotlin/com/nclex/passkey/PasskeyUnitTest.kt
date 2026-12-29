@@ -23,6 +23,16 @@ class PasskeyUnitTest {
     }
 
     @Test
+    fun `a blank or unreadable address still gives a relying party, for localhost`() {
+        listOf("", "   ", "https://", "not a url", "https://under_score.example.com").forEach {
+            val relyingParty = RelyingPartyConfig().relyingParty(it, mockk())
+
+            assertThat(relyingParty.identity.id).isEqualTo("localhost")
+            assertThat(relyingParty.origins).containsExactly("http://localhost:3000")
+        }
+    }
+
+    @Test
     fun `a ceremony is handed out once and expires after five minutes`() {
         var nanos = 0L
         val store = CeremonyStore(Ticker { nanos })

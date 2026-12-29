@@ -7,6 +7,7 @@ import {
   clearUserStudyData,
   getStudyDataUser,
   onOtherStudentSignIn,
+  SAVED_LOGIN_KEY,
   setStudyDataUser,
 } from './services/user-study-data'
 import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } from './services/session'
@@ -65,10 +66,19 @@ function App() {
   // Opened with the saved login, which the server has yet to confirm.
   const [unconfirmed, setUnconfirmed] = useState(false)
 
+  // The password just signed in with, while a passkey is offered. Held in memory only.
+  const [passkeyOffer, setPasskeyOffer] = useState<string | null>(null)
+
+  // Changes to the profile made since sign-in, here or in another tab. An answer from the
+  // server may have been sent before them.
+  const profileChanges = useRef<Partial<AuthUser>>({})
+
   // The study data's student is set before the next render: the effects of signed-in
   // components run before App's own.
   const changeUser = useCallback((next: AuthUser | null, freshSignIn = false) => {
     setStudyDataUser(next?.userId ?? null, freshSignIn)
+    profileChanges.current = {}
+    setPasskeyOffer(null)
     setUser(next)
     setUnconfirmed(false)
   }, [])
@@ -97,6 +107,7 @@ function App() {
   const updateUser = useCallback((userId: string, changes: Partial<AuthUser>) => {
     setUser((current) => {
       if (current?.userId !== userId) return current
+      profileChanges.current = { ...profileChanges.current, ...changes }
       const next = { ...current, ...changes }
       saveLogin(next)
       return next
@@ -105,13 +116,41 @@ function App() {
 
   // The server has confirmed the login the app was opened with.
   const confirmLogin = useCallback((confirmed: AuthUser) => {
-    saveLogin(confirmed)
-    // The saved copy may be out of date, e.g. after a change on another device.
-    setUser(confirmed)
+    // The saved copy may be out of date, e.g. after a change on another device. An updater,
+    // so that it runs after any change still waiting to be applied.
+    setUser(() => {
+      const next = { ...confirmed, ...profileChanges.current }
+      saveLogin(next)
+      return next
+    })
     setUnconfirmed(false)
     // The browser may have been online all along, with no event to start a sync.
     syncQueue.flush().catch(() => {})
   }, [])
+
+  // Another tab of this student saved a change. Signing in and out is not decided here, and
+  // nothing is saved back: the tabs would keep answering each other.
+  useEffect(() => {
+    if (!user) return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== SAVED_LOGIN_KEY) return
+      const saved = loadSavedLogin()
+      if (saved?.userId !== user.userId) return
+      const { email, displayName, questionMode } = saved
+      const changes: Partial<AuthUser> = {
+        email,
+        ...(displayName !== undefined && { displayName }),
+        ...(questionMode && { questionMode }),
+      }
+      setUser((current) => {
+        if (current?.userId !== saved.userId) return current
+        profileChanges.current = { ...profileChanges.current, ...changes }
+        return { ...current, ...changes }
+      })
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [user])
 
   useEffect(() => {
     // Set once the app has opened, so that only a definite late answer still counts.
@@ -222,6 +261,9 @@ function App() {
         {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
         {deletion ? (
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
+        ) : user && passkeyOffer !== null ? (
+          // In place of the routes, so that Back cannot bring up the login form.
+          <AddPasskeyPrompt password={passkeyOffer} onDone={() => setPasskeyOffer(null)} />
         ) : (
           <Routes>
             <Route
@@ -230,7 +272,13 @@ function App() {
                 user ? <Navigate to="/" /> : (
                   <LoginPage
                     sessionEnded={sessionEnded}
-                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn, true); saveLogin(signedIn) }}
+                    onLogin={(signedIn, offerPassword) => {
+                      setSessionEnded(false)
+                      changeUser(signedIn, true)
+                      // After changeUser, which clears any earlier offer.
+                      setPasskeyOffer(offerPassword ?? null)
+                      saveLogin(signedIn)
+                    }}
                   />
                 )
               }
@@ -441,7 +489,11 @@ function PracticeRoute({ user }: { user: AuthUser }) {
   )
 }
 
-function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => void; sessionEnded: boolean }) {
+function LoginPage({ onLogin, sessionEnded }: {
+  /** With `offerPassword`, a passkey is offered next. */
+  onLogin: (user: AuthUser, offerPassword?: string) => void
+  sessionEnded: boolean
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -449,8 +501,6 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [passkeyBusy, setPasskeyBusy] = useState(false)
-  // Signed in, but not yet passed to App: the passkey offer comes first.
-  const [offerTo, setOfferTo] = useState<AuthUser | null>(null)
 
   const clearPendingDeletion = () => {
     if (pendingDeletion) {
@@ -467,9 +517,7 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
     }
     const me = await api.getMe()
     if (me.authenticated) {
-      const signedIn = me as unknown as AuthUser
-      if (shouldOfferPasskey()) setOfferTo(signedIn)
-      else onLogin(signedIn)
+      onLogin(me as unknown as AuthUser, shouldOfferPasskey() ? password : undefined)
     }
   }
 
@@ -534,8 +582,6 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
       setCancelling(false)
     }
   }
-
-  if (offerTo) return <AddPasskeyPrompt password={password} onDone={() => onLogin(offerTo)} />
 
   // First where this browser has used one, otherwise below the form.
   const passkeyFirst = hasUsedPasskey()

@@ -155,7 +155,7 @@ describe('adding and signing in', () => {
     await expect(addPasskey('password123', 'Mac')).resolves.toMatchObject({ id: 'p1' })
 
     expect(calls()).toEqual(['POST /api/account/passkeys/options', 'POST /api/account/passkeys'])
-    expect(sent(0)).toEqual({ currentPassword: 'password123' })
+    expect(sent(0)).toEqual({ currentPassword: 'password123', label: 'Mac' })
     expect(sent(1)).toMatchObject({ ceremonyId: 'c1', label: 'Mac', credential: { id: '-_8' } })
     expect(hasUsedPasskey()).toBe(true)
   })
@@ -196,7 +196,7 @@ describe('adding and signing in', () => {
   it.each<[string, () => Promise<unknown>]>([
     ['login options', () => api.passkeyLoginOptions()],
     ['login', () => api.passkeyLogin('c', {} as never)],
-    ['registration options', () => api.passkeyRegistrationOptions('p')],
+    ['registration options', () => api.passkeyRegistrationOptions('p', 'x')],
     ['registration', () => api.registerPasskey('c', {} as never, 'x')],
     ['rename', () => api.renamePasskey('p1', 'x')],
     ['removal', () => api.removePasskey('p1')],

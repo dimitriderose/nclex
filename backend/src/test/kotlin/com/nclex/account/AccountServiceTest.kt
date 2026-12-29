@@ -11,6 +11,7 @@ import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.RefreshTokenRepository
 import com.nclex.repository.UserRepository
+import com.nclex.repository.WebAuthnCredentialRepository
 import io.mockk.*
 import jakarta.validation.Validation
 import org.springframework.dao.DataIntegrityViolationException
@@ -29,7 +30,8 @@ class AccountServiceTest {
     private val authService = AuthService(userRepository, mockk(), refreshTokenRepository, 1000)
     private val jwtUtil = JwtUtil("a".repeat(64), 60_000, 60_000)
     private val validator = Validation.buildDefaultValidatorFactory().validator
-    private val service = AccountService(userRepository, authService, jwtUtil, validator)
+    private val passkeys: WebAuthnCredentialRepository = mockk()
+    private val service = AccountService(userRepository, authService, jwtUtil, validator, passkeys)
 
     private val password = "oldPassword1"
     private lateinit var user: User
@@ -45,6 +47,7 @@ class AccountServiceTest {
         every { userRepository.saveAndFlush(any()) } answers { firstArg() }
         every { userRepository.existsByEmail(any()) } returns false
         every { userRepository.existsByEmail("taken@test.com") } returns true
+        every { passkeys.deleteByUserId(any()) } returns 0
     }
 
     private fun assertSessionsRevoked() {
@@ -77,6 +80,15 @@ class AccountServiceTest {
         assertThatThrownBy { service.changePassword(UUID.randomUUID(), password, "newPassword1") }
             .isInstanceOf(UnauthorizedException::class.java)
         assertThat(user.tokenVersion).isEqualTo(2)
+    }
+
+    @Test
+    fun `a reset removes the passkeys, a password change keeps them`() {
+        service.changePassword(user.id, password, "newPassword1")
+        verify(exactly = 0) { passkeys.deleteByUserId(any()) }
+
+        service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
+        verify(exactly = 1) { passkeys.deleteByUserId(user.id) }
     }
 
     @Test

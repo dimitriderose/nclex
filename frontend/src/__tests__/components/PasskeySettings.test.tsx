@@ -68,7 +68,7 @@ describe('PasskeySettings', () => {
     click('Add passkey on this device')
 
     expect(await screen.findByText('Passkey added.')).toBeInTheDocument()
-    expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123')
+    expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123', 'Study laptop')
     expect(api.registerPasskey).toHaveBeenCalledWith('c1', expect.objectContaining({ id: '-_8' }), 'Study laptop')
     expect(screen.getByRole('listitem')).toHaveTextContent('Study laptop')
     expect(screen.getByLabelText(PASSWORD)).toHaveValue('')

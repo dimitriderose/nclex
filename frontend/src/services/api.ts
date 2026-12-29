@@ -234,10 +234,13 @@ export const api = {
     return res.json()
   },
 
-  async passkeyRegistrationOptions(currentPassword: string): Promise<PasskeyCeremony<PasskeyCreationOptions>> {
+  async passkeyRegistrationOptions(
+    currentPassword: string,
+    label: string
+  ): Promise<PasskeyCeremony<PasskeyCreationOptions>> {
     const res = await authedFetchOnce('/account/passkeys/options', {
       method: 'POST',
-      body: JSON.stringify({ currentPassword }),
+      body: JSON.stringify({ currentPassword, label }),
     })
     return res.json()
   },

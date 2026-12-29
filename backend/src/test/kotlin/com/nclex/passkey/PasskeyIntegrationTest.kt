@@ -2,6 +2,7 @@ package com.nclex.passkey
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.auth.JwtUtil
 import com.nclex.scheduled.AccountDeletionJob
 import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
@@ -52,6 +53,7 @@ class PasskeyIntegrationTest {
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var job: AccountDeletionJob
+    @Autowired private lateinit var jwtUtil: JwtUtil
 
     private inner class Student(val email: String, var cookies: Array<Cookie>)
 
@@ -98,8 +100,9 @@ class PasskeyIntegrationTest {
         "SELECT count(*) FROM webauthn_credentials WHERE user_id = ?", Int::class.java, userId(email)
     )!!
 
-    private fun registrationOptions(student: Student, password: String = PASSWORD) = call(
-        HttpMethod.POST, "/api/account/passkeys/options", mapOf("currentPassword" to password), student.cookies
+    private fun registrationOptions(student: Student, password: String = PASSWORD, label: String = "My phone") = call(
+        HttpMethod.POST, "/api/account/passkeys/options",
+        mapOf("currentPassword" to password, "label" to label), student.cookies
     )
 
     private fun finish(student: Student, ceremonyId: String, credential: Any, label: String = "My phone") = call(
@@ -199,6 +202,27 @@ class PasskeyIntegrationTest {
 
         repeat(2) { registrationOptions(student, "wrongPassword") }
         registrationOptions(student).andExpect { status { isTooManyRequests() } }
+    }
+
+    @Test
+    fun `a password reset removes the passkeys`() {
+        val student = register()
+        val key = addPasskey(student)
+        val version = jdbc.queryForObject("SELECT token_version FROM users WHERE email = ?", Int::class.java, student.email)!!
+
+        val token = jwtUtil.createPasswordResetToken(userId(student.email), version)
+        call(HttpMethod.POST, "/api/auth/reset-password", mapOf("token" to token, "newPassword" to "newPassword123")).ok()
+
+        assertThat(passkeyCount(student.email)).isZero()
+        signIn(key).refused()
+    }
+
+    @Test
+    fun `a name that would be refused is refused before the device makes a passkey`() {
+        val student = register()
+
+        registrationOptions(student, label = "  ").invalid("Passkey name must be 1 to 60 characters")
+        registrationOptions(student, label = "a\u202Eb").invalid("Passkey name can't contain hidden or control characters")
     }
 
     @Test

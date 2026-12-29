@@ -121,7 +121,7 @@ export function addPasskeyProblem(err: unknown): string {
 }
 
 export async function addPasskey(password: string, label: string): Promise<Passkey> {
-  const { ceremonyId, publicKey } = await api.passkeyRegistrationOptions(password)
+  const { ceremonyId, publicKey } = await api.passkeyRegistrationOptions(password, label)
   let credential: PasskeyCredentialJson
   try {
     credential = await createCredential(publicKey)

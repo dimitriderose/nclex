@@ -102,6 +102,15 @@ function DisplayNameForm({ email, displayName, onSaved }: {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
+  // The name can change from outside: a late answer from the server, or another tab.
+  const [shownFor, setShownFor] = useState(displayName)
+  if (displayName !== shownFor) {
+    setShownFor(displayName)
+    // What the student has typed and not saved stays.
+    if (name === shownFor) setName(displayName)
+    if (name !== displayName) setSaved(false)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
@@ -206,20 +215,33 @@ function ChangeEmailForm({ email, onChanged }: { email: string; onChanged: (emai
 
 // Saved as soon as it is picked, apart from the study plan's preferences.
 function QuestionModeSelect({ mode, onSaved }: { mode: QuestionMode; onSaved: (mode: QuestionMode) => void }) {
-  const [selected, setSelected] = useState(mode)
+  // What was picked here, shown over `mode` until that changes.
+  const [picked, setPicked] = useState<QuestionMode | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState('')
 
+  // The mode can change from outside: a late answer from the server, or another tab.
+  const [shownFor, setShownFor] = useState(mode)
+  if (mode !== shownFor) {
+    setShownFor(mode)
+    if (status !== 'saving') {
+      // Its own save arriving keeps "Saved".
+      if (mode !== picked) setStatus('idle')
+      setPicked(null)
+    }
+  }
+
   const handleChange = async (next: QuestionMode) => {
-    setSelected(next)
+    setPicked(next)
     setStatus('saving')
     setError('')
     try {
       const result = await api.updateQuestionMode(next)
+      setPicked(result.questionMode)
       onSaved(result.questionMode)
       setStatus('saved')
     } catch (err) {
-      setSelected(mode)
+      setPicked(null)
       setStatus('idle')
       setError(errorMessage(err, 'Could not save your question mode.'))
     }
@@ -230,7 +252,7 @@ function QuestionModeSelect({ mode, onSaved }: { mode: QuestionMode; onSaved: (m
       <label>
         Default question mode
         <select
-          value={selected}
+          value={picked ?? mode}
           disabled={status === 'saving'}
           onChange={(e) => handleChange(e.target.value as QuestionMode)}
         >
@@ -310,7 +332,13 @@ function ChangePasswordForm({ email }: { email: string }) {
         />
       </label>
       {error && <p className="settings-error" role="alert">{error}</p>}
-      {saved && <p className="settings-saved" role="status">Password changed. Other devices have been signed out.</p>}
+      {saved && (
+        <p className="settings-saved" role="status">
+          Password changed. Other devices have been signed out.
+          {/* The passkey list comes after this form on the page. */}
+          {isPasskeySupported() && " Your passkeys still work. Remove any you don't recognise below."}
+        </p>
+      )}
       <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Change password'}</button>
     </form>
   )

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import App from '../../App'
+import { endSession } from '../../services/session'
 import { browserError, creationOptions, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
@@ -210,5 +211,41 @@ describe('offer after a password login', () => {
     await inApp()
     finish({ type: 'public-key', rawId: new ArrayBuffer(1), response: { clientDataJSON: new ArrayBuffer(1), attestationObject: new ArrayBuffer(1) } })
     await waitFor(() => expect(requests).toContain('/api/account/passkeys'))
+  })
+  it('counts the student as signed in before they answer', async () => {
+    await openLogin()
+    logInWithPassword()
+
+    expect(await screen.findByText(PROMPT)).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('nclex:saved_login')!)).toMatchObject({ userId: 'u1' })
+  })
+
+  it('does not show the login form on Back', async () => {
+    function Back() {
+      const navigate = useNavigate()
+      return <button onClick={() => navigate(-1)}>Back</button>
+    }
+    render(<MemoryRouter initialEntries={['/forgot-password', '/login']} initialIndex={1}><App /><Back /></MemoryRouter>)
+    await screen.findByPlaceholderText('Email')
+    logInWithPassword()
+    await screen.findByText(PROMPT)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(screen.getByText(PROMPT)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('goes when the session ends, and does not return with a passkey sign-in', async () => {
+    await openLogin()
+    logInWithPassword()
+    await screen.findByText(PROMPT)
+
+    act(() => endSession())
+    expect(screen.queryByText(PROMPT)).not.toBeInTheDocument()
+
+    fireEvent.click(passkeyButton())
+    await inApp()
+    expect(screen.queryByText(PROMPT)).not.toBeInTheDocument()
   })
 })

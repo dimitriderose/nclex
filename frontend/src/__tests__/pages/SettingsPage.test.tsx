@@ -44,11 +44,14 @@ const plan: StudyPlan = {
 }
 
 function renderSettings(changes: Partial<AuthUser> = {}) {
-  render(
+  const page = (next: Partial<AuthUser>) => (
     <StrictMode>
-      <MemoryRouter><SettingsPage user={{ ...user, ...changes }} onUserChanged={onUserChanged} onAccountDeleted={onDeleted} /></MemoryRouter>
-    </StrictMode>,
+      <MemoryRouter><SettingsPage user={{ ...user, ...next }} onUserChanged={onUserChanged} onAccountDeleted={onDeleted} /></MemoryRouter>
+    </StrictMode>
   )
+  const { rerender } = render(page(changes))
+  /** As when the user changes from outside the page. */
+  return (next: Partial<AuthUser>) => rerender(page(next))
 }
 
 function fillPasswords(current: string, next: string, confirmation: string) {
@@ -167,6 +170,48 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Could not reach the server.')).toBeInTheDocument()
     expect(select).toHaveValue('MIXED')
     expect(onUserChanged).not.toHaveBeenCalled()
+  })
+
+  it('follows a display name that changes later, keeping "Saved" and unsaved typing', async () => {
+    mockUpdateProfile.mockResolvedValue({ displayName: 'Sam' })
+    const change = renderSettings({ displayName: 'Old' })
+    const input = screen.getByLabelText('Display name')
+
+    change({ displayName: 'Server' })
+    expect(input).toHaveValue('Server')
+
+    fireEvent.change(input, { target: { value: 'Sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+    expect(await screen.findByText('Display name saved.')).toBeInTheDocument()
+    change({ displayName: 'Sam' })
+    expect(screen.getByText('Display name saved.')).toBeInTheDocument()
+
+    change({ displayName: 'Other tab' })
+    expect(input).toHaveValue('Other tab')
+    expect(screen.queryByText('Display name saved.')).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'Half typed' } })
+    change({ displayName: 'Again' })
+    expect(input).toHaveValue('Half typed')
+  })
+
+  it('follows a question mode that changes later, keeping "Saved" after its own save', async () => {
+    mockUpdateMode.mockResolvedValue({ questionMode: 'NGN' })
+    const change = renderSettings()
+    const select = screen.getByLabelText('Default question mode')
+
+    change({ questionMode: 'MIXED' })
+    expect(select).toHaveValue('MIXED')
+
+    fireEvent.change(select, { target: { value: 'NGN' } })
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    change({ questionMode: 'NGN' })
+    expect(select).toHaveValue('NGN')
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    change({ questionMode: 'MC' })
+    expect(select).toHaveValue('MC')
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
   it('keeps the other sections when the study plan cannot be loaded', async () => {
@@ -290,6 +335,20 @@ describe('SettingsPage', () => {
 })
 
 describe('SettingsPage passkeys', () => {
+  it('says after a password change that passkeys still work', async () => {
+    mockGetPlan.mockResolvedValue(plan)
+    mockChangePassword.mockResolvedValue({ message: 'ok' })
+    const browser = fakePasskeySupport()
+    renderSettings()
+
+    fillPasswords('old-password', 'new-password', 'new-password')
+
+    expect(await screen.findByText(/Password changed/)).toHaveTextContent(
+      "Password changed. Other devices have been signed out. Your passkeys still work. Remove any you don't recognise below.",
+    )
+    browser.remove()
+  })
+
   it('has the section only where passkeys are supported', async () => {
     mockGetPlan.mockResolvedValue(plan)
     renderSettings()

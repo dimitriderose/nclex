@@ -3,12 +3,14 @@ package com.nclex.passkey
 import com.yubico.webauthn.RelyingParty
 import com.yubico.webauthn.data.AttestationConveyancePreference
 import com.yubico.webauthn.data.RelyingPartyIdentity
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.net.URI
 
 private const val RELYING_PARTY_NAME = "NCLEX Trainer"
+private const val FALLBACK_BASE_URL = "http://localhost:3000"
 private val DEFAULT_PORTS = mapOf("http" to 80, "https" to 443)
 
 /** A passkey belongs to [id], and is only accepted from a page on [origin]. */
@@ -29,13 +31,14 @@ data class RelyingPartyAddress(val id: String, val origin: String) {
 
 @Configuration
 class RelyingPartyConfig {
+    private val logger = LoggerFactory.getLogger(javaClass)
 
     @Bean
     fun relyingParty(
         @Value("\${nclex.app.base-url}") baseUrl: String,
         credentials: StoredCredentialRepository
     ): RelyingParty {
-        val address = RelyingPartyAddress.from(baseUrl)
+        val address = address(baseUrl)
         return RelyingParty.builder()
             .identity(RelyingPartyIdentity.builder().id(address.id).name(RELYING_PARTY_NAME).build())
             .credentialRepository(credentials)
@@ -47,4 +50,16 @@ class RelyingPartyConfig {
             .validateSignatureCounter(true)
             .build()
     }
+    // A bad setting costs passkeys only, so it must not stop the backend.
+    private fun address(baseUrl: String): RelyingPartyAddress =
+        try {
+            RelyingPartyAddress.from(baseUrl)
+        } catch (e: Exception) {
+            logger.error(
+                "APP_BASE_URL is blank or not a web address, so passkeys will not work. " +
+                    "Set it to the public address of the frontend.",
+                e
+            )
+            RelyingPartyAddress.from(FALLBACK_BASE_URL)
+        }
 }

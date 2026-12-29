@@ -57,6 +57,9 @@ data class PasskeyDto(val id: UUID, val label: String, val createdAt: Instant, v
     }
 }
 
+/** [email] is where the notice of the new passkey goes. */
+data class AddedPasskey(val passkey: PasskeyDto, val email: String)
+
 /**
  * Passkeys: adding, listing and removing them, and signing in with one. Changes lock the user
  * row first, as AccountService does. Nothing about credentials or challenges is logged.
@@ -75,7 +78,9 @@ class PasskeyService(
         credentials.findByUserIdOrderByCreatedAt(userId).map(PasskeyDto::from)
 
     /** Needs the password: a passkey added from a stolen session would outlive it. */
-    fun startRegistration(userId: UUID, currentPassword: String): CeremonyOptions {
+    fun startRegistration(userId: UUID, currentPassword: String, label: String?): CeremonyOptions {
+        // Refused now: after the ceremony the device would be left holding a passkey that doesn't work.
+        cleanLabel(label)
         val user = users.findByIdOrNull(userId) ?: throw UnauthorizedException()
         if (!authService.passwordMatches(currentPassword, user)) {
             throw ValidationException(WRONG_PASSWORD)
@@ -105,7 +110,7 @@ class PasskeyService(
     }
 
     @Transactional
-    fun finishRegistration(userId: UUID, ceremonyId: String?, credential: JsonNode?, label: String?): PasskeyDto {
+    fun finishRegistration(userId: UUID, ceremonyId: String?, credential: JsonNode?, label: String?): AddedPasskey {
         val name = cleanLabel(label)
         val pending = ceremonies.takeRegistration(ceremonyId)?.takeIf { it.userId == userId }
             ?: throw ValidationException("That took too long. Please try again.")
@@ -123,7 +128,7 @@ class PasskeyService(
                 deviceName = name
             )
         )
-        return PasskeyDto.from(saved)
+        return AddedPasskey(PasskeyDto.from(saved), user.email)
     }
 
     @Transactional

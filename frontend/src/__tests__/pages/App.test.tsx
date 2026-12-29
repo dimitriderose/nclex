@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import App from '../../App'
+import { saveLogin } from '../../services/saved-login'
 
 // Mock all page components to avoid deep rendering
 vi.mock('../../pages/PracticePage', () => ({
@@ -472,5 +473,49 @@ describe('account settings in the app', () => {
     // No redirect: the app was already open.
     clickPractice()
     expect(practice()).toBeInTheDocument()
+  })
+  it('keeps a Settings change when an answer sent before it arrives late', async () => {
+    vi.useFakeTimers()
+    try {
+      saveLogin({ ...me, authenticated: true })
+      let answer: (value: unknown) => void = () => {}
+      mockGetMe.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>)
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      fireEvent.click(screen.getByText('SettingsPage'))
+
+      await act(async () => answer({ ...me, displayName: null, questionMode: 'MC', role: 'ADMIN' }))
+
+      // The answer was applied, apart from what has changed since.
+      expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
+      expect(screen.getByTitle('pat@test.com')).toHaveTextContent('Sam')
+      expect(JSON.parse(localStorage.getItem('nclex:saved_login')!)).toMatchObject({
+        displayName: 'Sam', questionMode: 'NGN', role: 'ADMIN',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes over what another tab saved, without saving it back or signing out', async () => {
+    await open('/')
+    const otherTabSaves = (login: object | null) => {
+      if (login) localStorage.setItem('nclex:saved_login', JSON.stringify({ ...me, confirmedAt: new Date().toISOString(), ...login }))
+      else localStorage.removeItem('nclex:saved_login')
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:saved_login' })) })
+    }
+    const save = vi.spyOn(Storage.prototype, 'setItem')
+
+    otherTabSaves({ email: 'new@test.com', displayName: 'Robin', questionMode: 'MIXED' })
+    expect(screen.getByTitle('new@test.com')).toHaveTextContent('Robin')
+    expect(practice()).toHaveAttribute('data-type', 'mixed')
+    // The one write is the other tab's.
+    expect(save).toHaveBeenCalledTimes(1)
+    save.mockRestore()
+
+    otherTabSaves({ userId: 'someone-else', displayName: 'Intruder' })
+    otherTabSaves(null)
+    expect(screen.getByTitle('new@test.com')).toHaveTextContent('Robin')
+    expect(screen.getByRole('button', { name: 'Logout' })).toBeInTheDocument()
   })
 })
