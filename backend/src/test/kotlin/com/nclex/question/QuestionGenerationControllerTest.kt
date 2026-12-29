@@ -698,6 +698,83 @@ class QuestionGenerationControllerTest {
         }
     }
 
+    // ── Focused practice ───────────────────────────────────────────
+
+    @Nested
+    inner class FocusedPractice {
+
+        private val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+
+        private fun rejected(step: String? = null, subtopic: String? = null, topic: String = "t") = listOf(
+            validator.validate(GenerateRequest(topic = topic, ncjmmStep = step, subtopic = subtopic)),
+            validator.validate(BatchGenerateRequest(topics = listOf(topic), ncjmmStep = step, subtopic = subtopic))
+        ).map { found -> found.map { it.propertyPath.toString() } }
+
+        @Test
+        fun `every step, no step and a sub-topic are accepted, as is any topic without a sub-topic`() {
+            for (step in QuestionGenerationService.NCJMM_STEPS + null) {
+                assertThat(rejected(step = step, subtopic = "Insulin")).containsOnly(emptyList())
+            }
+            assertThat(rejected(topic = QuestionBankService.ANY_TOPIC)).containsOnly(emptyList())
+        }
+
+        @Test
+        fun `an unknown step, a long sub-topic, or a sub-topic with any topic is rejected`() {
+            assertThat(rejected(step = "guess")).containsOnly(listOf("ncjmmStepKnown"))
+            assertThat(rejected(subtopic = "x".repeat(101))).containsOnly(listOf("subtopic"))
+            assertThat(rejected(subtopic = "Insulin", topic = QuestionBankService.ANY_TOPIC))
+                .containsOnly(listOf("subtopicWithinATopic"))
+        }
+
+        @Test
+        fun `generate passes the focus to the bank, also for a repeat`() {
+            mockAuth()
+            val last = UUID.randomUUID()
+            val focus = QuestionFocus("take_action", "Insulin")
+            every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any(), focus) } returns
+                emptyList()
+            every { questionBankService.findRepeatQuestion("t", "mc", "medium", userId, last, focus) } returns
+                createQuestionResponse()
+
+            controller.generateQuestion(
+                GenerateRequest(topic = "t", ncjmmStep = "take_action", subtopic = "Insulin", excludeIds = listOf(last)),
+                httpRequest
+            )
+
+            verify { questionBankService.getQuestions("t", "mc", "medium", userId, 1, any(), listOf(last), focus) }
+        }
+
+        @Test
+        fun `a batch checks the sub-topic under every topic before any question is fetched`() {
+            mockAuth()
+            every { questionBankService.knownSubtopic("a", "Insulin") } returns "Insulin"
+            every { questionBankService.knownSubtopic("b", "Insulin") } throws
+                com.nclex.exception.ValidationException("no")
+
+            assertThatThrownBy {
+                controller.generateBatch(
+                    BatchGenerateRequest(topics = listOf("a", "b"), subtopic = "Insulin"), httpRequest
+                )
+            }.isInstanceOf(com.nclex.exception.ValidationException::class.java)
+
+            verify(exactly = 0) {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any(), any())
+            }
+        }
+
+        @Test
+        fun `subtopics lists the choices for a logged-in user`() {
+            mockAuth()
+            every { questionBankService.subtopicChoices("t") } returns listOf("Insulin")
+
+            assertThat(controller.subtopics("t", httpRequest).body).containsExactly("Insulin")
+
+            every { httpRequest.getAttribute("userId") } returns null
+            assertThatThrownBy { controller.subtopics("t", httpRequest) }
+                .isInstanceOf(com.nclex.exception.UnauthorizedException::class.java)
+        }
+    }
+
     // ── DTOs ───────────────────────────────────────────────────────
 
     @Nested
