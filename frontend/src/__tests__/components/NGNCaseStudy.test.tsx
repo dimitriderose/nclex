@@ -59,6 +59,18 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
   })
 
+  it('offers another case on the results screen only', () => {
+    const onStartAnother = vi.fn()
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} onStartAnother={onStartAnother} />)
+    expect(screen.queryByRole('button', { name: 'Start Another Case' })).not.toBeInTheDocument()
+
+    pickAnswer()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start Another Case' }))
+
+    expect(onStartAnother).toHaveBeenCalledOnce()
+  })
+
   it('renders title, scenario, and tabs', () => {
     const cs = makeCaseStudy()
     render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)

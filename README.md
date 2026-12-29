@@ -8,7 +8,7 @@ NCLEX Trainer generates practice questions tailored to the 2026 NCLEX-RN test pl
 
 - **Adaptive question generation** — Claude AI creates clinically accurate questions across all 8 NCLEX client needs categories
 - **Next Generation NCLEX (NGN) case studies** — Practice the clinical judgment scenarios that make up a growing portion of the exam
-- **CAT exam simulation** — 75–145 question timed exam that mirrors the real computerized adaptive testing algorithm
+- **CAT exam simulation** — 85–150 question timed exam that mirrors the real computerized adaptive testing algorithm
 - **Readiness score** — Weighted by the official NCLEX-RN test plan percentages so you know where you stand
 - **Spaced repetition** — Missed questions come back at optimal intervals
 - **Drug reference** — Integrated FDA labels, MedlinePlus, and RxNorm data for pharmacology review

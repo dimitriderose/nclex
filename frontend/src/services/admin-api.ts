@@ -1,4 +1,5 @@
 import { apiFetch } from './session'
+import type { QuestionCorrection } from '../types/admin'
 
 const BASE_URL = '/api'
 
@@ -97,6 +98,27 @@ export const adminApi = {
     const res = await adminFetch(`/admin/reports/${reportId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status, reviewNotes }),
+    })
+    return res.json()
+  },
+
+  async pullReported(reportId: string, reviewNotes?: string) {
+    const res = await adminFetch(`/admin/reports/${reportId}/pull`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewNotes }),
+    })
+    return res.json()
+  },
+
+  async restoreReported(reportId: string) {
+    const res = await adminFetch(`/admin/reports/${reportId}/restore`, { method: 'POST' })
+    return res.json()
+  },
+
+  async correctReported(reportId: string, correction: QuestionCorrection) {
+    const res = await adminFetch(`/admin/reports/${reportId}/question`, {
+      method: 'PUT',
+      body: JSON.stringify(correction),
     })
     return res.json()
   },

@@ -69,9 +69,17 @@ data class GeneratedQuestion(
     var answerCheckAttempts: Int = 0,
 
     @Column(name = "answer_checked_at")
-    var answerCheckedAt: Instant? = null
+    var answerCheckedAt: Instant? = null,
+
+    /** Set when an admin takes a reported question out of use. */
+    @Column(name = "pulled_at")
+    val pulledAt: Instant? = null,
+
+    @Column(name = "corrected_at")
+    val correctedAt: Instant? = null
 ) {
     companion object {
         const val ANSWER_CHECK_PASSED = "passed"
+        const val ANSWER_CHECK_FAILED = "failed"
     }
 }

@@ -19,7 +19,11 @@ interface AttemptedQuestion {
 }
 
 interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
+    fun countByAttemptedAtGreaterThanEqual(since: Instant): Long
+
     fun findByUserIdAndQuestionId(userId: UUID, questionId: UUID): List<QuestionAttempt>
+
+    fun findFirstByUserIdAndQuestionIdAndAttemptedAt(userId: UUID, questionId: UUID, attemptedAt: Instant): QuestionAttempt?
 
     @Query(
         """

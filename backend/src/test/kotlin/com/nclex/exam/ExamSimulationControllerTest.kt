@@ -1,9 +1,11 @@
 package com.nclex.exam
 
+import com.nclex.exception.ExternalServiceException
 import com.nclex.model.ExamSession
 import com.nclex.model.ExamStatus
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -39,6 +41,7 @@ class ExamSimulationControllerTest {
             every { examSimulationService.startExam(userId) } returns session
             every { examSimulationService.getNextQuestion(session) } returns nextQuestion
             every { examSimulationService.elapsedSeconds(session) } returns 90L
+            every { examSimulationService.endOtherExams(userId, session.id) } just Runs
 
             val result = controller.startExam(userId)
 
@@ -54,6 +57,7 @@ class ExamSimulationControllerTest {
             assertThat(body["elapsedSeconds"]).isEqualTo(90L)
             verifyOrder {
                 examSimulationService.getNextQuestion(session)
+                examSimulationService.endOtherExams(userId, session.id)
                 examSimulationService.elapsedSeconds(session)
             }
         }
@@ -120,6 +124,72 @@ class ExamSimulationControllerTest {
             assertThat(body["examContinues"]).isEqualTo(false)
             assertThat(body).doesNotContainKey("nextQuestion")
             verify(exactly = 0) { examSimulationService.getNextQuestionForSession(any(), any()) }
+        }
+    }
+
+    // ── no question to serve ───────────────────────────────────────
+
+    @Nested
+    inner class QuestionUnavailable {
+
+        private val failure = ExternalServiceException("unavailable")
+
+        @Test
+        fun `a saved answer still succeeds, with a null next question`() {
+            val sessionId = UUID.randomUUID()
+            val request = AnswerRequest("q1", "A", 30)
+            every { examSimulationService.submitAnswer(userId, sessionId, request) } returns
+                mapOf("correct" to true, "examContinues" to true)
+            every { examSimulationService.getNextQuestionForSession(userId, sessionId) } throws failure
+            every { examSimulationService.elapsedSeconds(userId, sessionId) } returns 5L
+
+            val result = controller.submitAnswer(userId, sessionId, request)
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            @Suppress("UNCHECKED_CAST")
+            val body = result.body as Map<String, Any?>
+            assertThat(body).containsEntry("correct", true)
+                .containsEntry("examContinues", true)
+                .containsEntry("nextQuestion", null)
+        }
+
+        @Test
+        fun `other failures are not swallowed`() {
+            val sessionId = UUID.randomUUID()
+            val request = AnswerRequest("q1", "A", 30)
+            every { examSimulationService.submitAnswer(userId, sessionId, request) } returns
+                mapOf("examContinues" to true)
+            every { examSimulationService.getNextQuestionForSession(userId, sessionId) } throws
+                IllegalStateException("broken")
+
+            assertThatThrownBy { controller.submitAnswer(userId, sessionId, request) }
+                .isInstanceOf(IllegalStateException::class.java)
+        }
+
+        @Test
+        fun `a start with no first question discards the exam and fails`() {
+            val session = ExamSession(userId = userId)
+            every { examSimulationService.startExam(userId) } returns session
+            every { examSimulationService.getNextQuestion(session) } throws failure
+            every { examSimulationService.discardExam(userId, session.id) } returns true
+
+            assertThatThrownBy { controller.startExam(userId) }.isSameAs(failure)
+
+            verify { examSimulationService.discardExam(userId, session.id) }
+            verify(exactly = 0) { examSimulationService.endOtherExams(any(), any()) }
+        }
+
+        @Test
+        fun `a failed start still ends the old exams when another request got a question`() {
+            val session = ExamSession(userId = userId)
+            every { examSimulationService.startExam(userId) } returns session
+            every { examSimulationService.getNextQuestion(session) } throws failure
+            every { examSimulationService.discardExam(userId, session.id) } returns false
+            every { examSimulationService.endOtherExams(userId, session.id) } just Runs
+
+            assertThatThrownBy { controller.startExam(userId) }.isSameAs(failure)
+
+            verify { examSimulationService.endOtherExams(userId, session.id) }
         }
     }
 

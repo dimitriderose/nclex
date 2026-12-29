@@ -29,7 +29,7 @@ class GenerationRequestValidationTest {
 
     private val mockMvc: MockMvc = MockMvcBuilders
         .standaloneSetup(
-            QuestionGenerationController(questionBankService, mockk(), mockk(), mockk()),
+            QuestionGenerationController(questionBankService, mockk(), mockk(), mockk(), mockk()),
             NGNCaseStudyController(ngnService)
         )
         .setControllerAdvice(GlobalExceptionHandler(mockk<AuditLogger>(relaxed = true), MockHttpServletRequest()))
@@ -50,14 +50,14 @@ class GenerationRequestValidationTest {
             jsonPath("$.message") { value(containsString(expectedMessage)) }
         }
 
-        verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { ngnService.generateCaseStudy(any(), any(), any(), any()) }
     }
 
     @ParameterizedTest
     @MethodSource("acceptedBatch")
     fun `batch requests the frontend sends are accepted`(json: String) {
-        every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) } returns emptyList()
+        every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) } returns emptyList()
 
         send(BATCH, json).andExpect { status { isOk() } }
     }
@@ -65,7 +65,9 @@ class GenerationRequestValidationTest {
     @ParameterizedTest
     @MethodSource("acceptedSingle")
     fun `single requests the frontend sends pass validation`(json: String) {
-        every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any()) } returns emptyList()
+        every { questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any()) } returns emptyList()
+
+        every { questionBankService.findRepeatQuestion(any(), any(), any(), any(), any()) } returns null
 
         // An empty bank result is a 502, which is only reached once validation has passed.
         send(SINGLE, json).andExpect { status { isBadGateway() } }
@@ -102,6 +104,8 @@ class GenerationRequestValidationTest {
             arrayOf(BATCH, """{"topics":["Cardiac"],"questionTypes":[]}""", "At least one questionType"),
             arrayOf(BATCH, """{"topics":["Cardiac"],"questionTypes":["mc","essay"]}""", "questionType must be one of"),
             arrayOf(BATCH, """{"topics":["Cardiac"],"questionTypes":[null]}""", "questionType must be one of"),
+            arrayOf(SINGLE, """{"topic":"Cardiac","excludeIds":${ids(501)}}""", "excludeIds must have at most 500"),
+            arrayOf(BATCH, """{"topics":["Cardiac"],"excludeIds":${ids(501)}}""", "excludeIds must have at most 500"),
             arrayOf(NGN, """{"topic":" "}""", "topic:"),
             arrayOf(NGN, """{"topic":"$longTopic"}""", "topic must be at most 255"),
             arrayOf(NGN, """{"topic":"Sepsis","difficulty":"extreme"}""", "difficulty must be"),
@@ -111,16 +115,20 @@ class GenerationRequestValidationTest {
             arrayOf(NGN, """{"topic":"Sepsis","questionTypes":[${List(21) { "\"trend\"" }.joinToString()}]}""", "1 to 20 entries")
         )
 
+        private fun ids(count: Int) = List(count) { "\"${UUID.randomUUID()}\"" }.joinToString(",", "[", "]")
+
+        private val excludeVariants get() = listOf("null", "[]", "[null]", ids(1), ids(500))
+
         // PracticePage and offline-bank, via question-service.ts.
         @JvmStatic
         fun acceptedSingle() = QuestionGenerationService.QUESTION_TYPES.map {
             """{"topic":"Pharmacological Therapies","questionType":"$it","difficulty":"medium"}"""
-        } + """{"topic":"$maxTopic"}"""
+        } + """{"topic":"$maxTopic"}""" + excludeVariants.map { """{"topic":"Cardiac","excludeIds":$it}""" }
 
         @JvmStatic
         fun acceptedBatch() = QuestionGenerationService.QUESTION_TYPES.map {
             """{"topics":["Management of Care"],"count":5,"questionTypes":["$it"],"difficulty":"medium"}"""
-        } + """{"topics":["$maxTopic"]}"""
+        } + """{"topics":["$maxTopic"]}""" + excludeVariants.map { """{"topics":["Cardiac"],"excludeIds":$it}""" }
 
         // NGNCasePage sends only the topic.
         @JvmStatic

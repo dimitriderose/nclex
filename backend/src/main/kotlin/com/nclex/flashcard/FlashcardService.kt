@@ -15,6 +15,17 @@ import java.util.UUID
 
 data class FlashcardResult(val card: FlaggedQuestion, val created: Boolean)
 
+// (?U) also collapses non-ASCII spaces, such as the non-breaking space.
+private val WHITESPACE = Regex("(?U)\\s+")
+
+/** What a flashcard's rationale_hash holds. */
+internal fun hashRationale(rationale: String): String {
+    val normalized = rationale.trim().replace(WHITESPACE, " ")
+    return MessageDigest.getInstance("SHA-256")
+        .digest(normalized.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+}
+
 // Deliberately not @Transactional: no DB transaction (or pooled connection) is held open
 // while waiting on Claude. Each repository call runs in its own transaction.
 @Service
@@ -70,20 +81,10 @@ class FlashcardService(
         return trimmed
     }
 
-    private fun hashRationale(rationale: String): String {
-        val normalized = rationale.replace(WHITESPACE, " ")
-        return MessageDigest.getInstance("SHA-256")
-            .digest(normalized.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-    }
-
     private companion object {
         const val MAX_TOPIC = 255
         const val MAX_RATIONALE = 10_000
         const val MAX_STEM = 5_000
         const val MAX_SOURCE = 255
-
-        // (?U) also collapses non-ASCII spaces, such as the non-breaking space.
-        val WHITESPACE = Regex("(?U)\\s+")
     }
 }

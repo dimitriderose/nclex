@@ -106,7 +106,11 @@ class AuthController(
         httpRequest: HttpServletRequest,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> {
-        httpRequest.refreshToken()?.let { authService.deleteRefreshToken(it) }
+        val tokenOwner = httpRequest.refreshToken()?.let { authService.deleteRefreshToken(it) }
+        // The access token may have expired, leaving only the refresh token to say who this was.
+        (httpRequest.getAttribute("userId") as? UUID ?: tokenOwner)?.let {
+            auditLogger.log("USER_LOGOUT", it, ipAddress = resolveClientIp(httpRequest))
+        }
 
         jwtUtil.clearTokenCookie(response)
         jwtUtil.clearRefreshCookie(response)

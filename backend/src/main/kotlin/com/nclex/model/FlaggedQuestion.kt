@@ -2,6 +2,7 @@ package com.nclex.model
 
 import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.persistence.*
+import org.hibernate.annotations.DynamicUpdate
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.Instant
@@ -9,6 +10,8 @@ import java.util.UUID
 
 @Entity
 @Table(name = "flagged_questions")
+// Writing only changed columns keeps an old copy of `question` from undoing a correction.
+@DynamicUpdate
 data class FlaggedQuestion(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -66,5 +69,10 @@ data class FlaggedQuestion(
 )
 
 enum class FlagCategory {
-    REVIEW, WRONG, BOOKMARK, HARD, FLASHCARD
+    REVIEW, WRONG, BOOKMARK, HARD, FLASHCARD, GUESSED, CONFUSED;
+
+    companion object {
+        /** Flags a student puts on a question card; at most one per question (V19 index). */
+        val STUDENT_FLAGS = setOf(GUESSED, CONFUSED, REVIEW)
+    }
 }

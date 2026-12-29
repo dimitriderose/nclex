@@ -3,6 +3,7 @@ package com.nclex.question
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
+import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.stats.topicNames
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
@@ -38,7 +39,8 @@ import java.util.UUID
 class QuestionBankService(
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionGenerationService: QuestionGenerationService,
-    private val persistence: QuestionBankPersistence
+    private val persistence: QuestionBankPersistence,
+    private val questionAttemptRepository: QuestionAttemptRepository
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -70,7 +72,7 @@ class QuestionBankService(
      * May return fewer than [count] if generation of the shortfall fails for some items
      * (mirrors generateBatch's per-item error swallowing) — callers must handle a short list.
      * Claude calls are cut off at [deadline], and no generation starts too close to it;
-     * bank rows are served regardless.
+     * bank rows are served regardless. No question in [excludeIds] is returned.
      */
     fun getQuestions(
         topic: String,
@@ -78,7 +80,8 @@ class QuestionBankService(
         difficulty: String,
         userId: UUID,
         count: Int,
-        deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET)
+        deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET),
+        excludeIds: List<UUID> = emptyList()
     ): List<GeneratedQuestionResponse> {
         val effectiveCount = count.coerceAtLeast(1)
         // ceil (not truncating toInt) so small/single-question requests aren't crushed to zero —
@@ -88,7 +91,9 @@ class QuestionBankService(
         val maxFromBank = kotlin.math.ceil(effectiveCount * MAX_BANK_FRACTION).toInt().coerceAtMost(effectiveCount)
 
         val bankRows = if (maxFromBank > 0) {
-            generatedQuestionRepository.findUnattemptedForUser(topic, questionType, difficulty, userId, maxFromBank)
+            generatedQuestionRepository.findUnattemptedForUser(
+                topic, questionType, difficulty, userId, maxFromBank, excludeIds.toTypedArray()
+            )
         } else {
             emptyList()
         }
@@ -102,10 +107,46 @@ class QuestionBankService(
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline))
+            val taken = excludeIds.toSet() + bankRows.map { it.id }
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken))
         }
 
         return results
+    }
+
+    /**
+     * A checked multiple-choice question from [topics] that the user hasn't attempted:
+     * [preferredTopic] first, then the difficulty closest to [difficulty]. Never calls Claude.
+     */
+    fun findFallbackQuestion(
+        topics: Collection<String>,
+        preferredTopic: String,
+        difficulty: String,
+        userId: UUID
+    ): GeneratedQuestionResponse? {
+        val row = generatedQuestionRepository.findFallbackForUser(
+            topics.flatMap(::topicNames), topicNames(preferredTopic), difficulty, userId
+        ) ?: return null
+        persistence.bumpUsage(listOf(row.id))
+        return row.toResponse()
+    }
+
+    /**
+     * A bank question the user hasn't attempted, which may be one already shown to them, but
+     * not [lastShownId]. Never calls Claude.
+     */
+    fun findRepeatQuestion(
+        topic: String,
+        questionType: String,
+        difficulty: String,
+        userId: UUID,
+        lastShownId: UUID
+    ): GeneratedQuestionResponse? {
+        val row = generatedQuestionRepository.findUnattemptedForUser(
+            topic, questionType, difficulty, userId, 1, arrayOf(lastShownId)
+        ).firstOrNull() ?: return null
+        persistence.bumpUsage(listOf(row.id))
+        return row.toResponse()
     }
 
     /**
@@ -120,7 +161,8 @@ class QuestionBankService(
         difficulty: String,
         userId: UUID,
         shortfall: Int,
-        deadline: Instant
+        deadline: Instant,
+        taken: Set<UUID>
     ): List<GeneratedQuestionResponse> {
         fun outOfTime() = Duration.between(clock.instant(), deadline) < MIN_TIME_TO_GENERATE
         val generated = mutableListOf<GeneratedQuestionResponse>()
@@ -149,7 +191,8 @@ class QuestionBankService(
                     if (outOfTime()) throw e
                     generate()
                 }
-                generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response))))
+                val used = taken + generated.map { UUID.fromString(it.id) }
+                generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response)), userId, used))
                 generated.last().subtopic?.let { knownSubtopics.add(it) }
             } catch (e: Exception) {
                 logger.warn("Failed to generate/persist bank question $i for topic='$topic': ${e.message}")
@@ -180,10 +223,15 @@ class QuestionBankService(
      * Returning the generated response's id in that case would hand the frontend an id with
      * no matching generated_questions row, breaking the FK when an attempt is later submitted.
      * So: on a collision return the existing row itself, since its options and answer key may
-     * differ from the generated ones. A row that hasn't passed the answer check is not served:
-     * this throws, so the item is skipped.
+     * differ from the generated ones. A row that hasn't passed the answer check, or has been
+     * pulled, is not served: this throws, so the item is skipped. So does an existing row that is
+     * in [taken] or that the user has already attempted.
      */
-    private fun persistGenerated(response: GeneratedQuestionResponse): GeneratedQuestionResponse {
+    private fun persistGenerated(
+        response: GeneratedQuestionResponse,
+        userId: UUID,
+        taken: Set<UUID>
+    ): GeneratedQuestionResponse {
         val contentHash = computeContentHash(response.topic, response.type, response.stem)
         val optionsJson = mapper.writeValueAsString(response.options.map {
             mapOf("id" to it.id, "text" to it.text, "isCorrect" to it.isCorrect)
@@ -216,27 +264,11 @@ class QuestionBankService(
         check(existing.answerCheck == GeneratedQuestion.ANSWER_CHECK_PASSED) {
             "Bank question ${existing.id} has the same content but has not passed its answer check"
         }
-        return existing.toResponse()
-    }
-
-    /**
-     * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
-     * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
-     * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
-     * without any further translation.
-     */
-    private fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
-        val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }
-        val base = mutableMapOf<String, Any>("correctOptionIds" to correctOptionIds)
-        response.calculation?.let { calc ->
-            base["calculation"] = mapOf(
-                "formula" to calc.formula,
-                "correctAnswer" to calc.correctAnswer,
-                "unit" to calc.unit,
-                "tolerance" to (calc.tolerance ?: 0.0)
-            )
+        check(existing.pulledAt == null) { "Bank question ${existing.id} has the same content but was pulled" }
+        check(existing.id !in taken && questionAttemptRepository.findByUserIdAndQuestionId(userId, existing.id).isEmpty()) {
+            "Bank question ${existing.id} has the same content and was already served"
         }
-        return base
+        return existing.toResponse()
     }
 
     /**
@@ -307,6 +339,26 @@ class QuestionBankService(
         val collapsedWhitespace = foldedQuotes.replace(Regex("\\s+"), " ").trim()
         return collapsedWhitespace.trimEnd('.', '!', '?', ',', ';', ':', ' ')
     }
+}
+
+/**
+ * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
+ * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
+ * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
+ * without any further translation.
+ */
+internal fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
+    val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }
+    val base = mutableMapOf<String, Any>("correctOptionIds" to correctOptionIds)
+    response.calculation?.let { calc ->
+        base["calculation"] = mapOf(
+            "formula" to calc.formula,
+            "correctAnswer" to calc.correctAnswer,
+            "unit" to calc.unit,
+            "tolerance" to (calc.tolerance ?: 0.0)
+        )
+    }
+    return base
 }
 
 internal fun GeneratedQuestion.toResponse(): GeneratedQuestionResponse {

@@ -1,14 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { syncQueue } from '../../services/sync-queue'
 import { api } from '../../services/api'
-import { setStudyDataUser } from '../../services/user-study-data'
+import { questionService } from '../../services/question-service'
+import { getStudyDataUser, setStudyDataUser } from '../../services/user-study-data'
 import { onSessionEnded } from '../../services/session'
+
+vi.mock('../../services/question-service', () => ({
+  questionService: { recordAttempt: vi.fn() },
+}))
 
 // Mock the api module
 vi.mock('../../services/api', () => ({
   api: {
     getMe: vi.fn(),
     updateStats: vi.fn().mockResolvedValue({}),
+    setQuestionFlag: vi.fn().mockResolvedValue({}),
+    clearQuestionFlag: vi.fn().mockResolvedValue(undefined),
     createFlag: vi.fn().mockResolvedValue({}),
     updateFlag: vi.fn().mockResolvedValue({}),
     deleteFlag: vi.fn().mockResolvedValue(undefined),
@@ -159,6 +166,15 @@ describe('syncQueue', () => {
       syncQueue.enqueue('history_append', { topic: 'next' })
       await syncQueue.flush()
       expect(api.appendHistory).toHaveBeenCalledTimes(2)
+    })
+
+    it('can be waited for', async () => {
+      syncQueue.enqueue('history_append', { topic: 'test' })
+      const flushed = syncQueue.flush()
+
+      await syncQueue.settled(getStudyDataUser())
+      expect(api.appendHistory).toHaveBeenCalledTimes(1)
+      await flushed
     })
 
     it('keeps items enqueued while it was sending', async () => {
@@ -416,5 +432,112 @@ describe('syncQueue', () => {
 
       expect(syncQueue.getQueue('u1')).toMatchObject([{ retries: 0 }])
     })
+  })
+
+  describe('attempt_record', () => {
+    const attempt = { questionId: 'q1', correct: false, attemptedAt: '2026-12-27T10:00:00.000Z' }
+    const refuse = (status: number) =>
+      vi.mocked(questionService.recordAttempt).mockRejectedValue(Object.assign(new Error('no'), { status }))
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      syncQueue.enqueue('attempt_record', attempt)
+    })
+
+    it('sends the attempt with the time it was answered', async () => {
+      vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined)
+
+      expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('keeps it, without counting a retry, when a sign-in page answers', async () => {
+      vi.mocked(questionService.recordAttempt).mockRejectedValue(new SyntaxError('Unexpected token <'))
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it.each([400, 404])('drops it at once on a %i', async (status) => {
+      refuse(status)
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('retries another failure as other items are', async () => {
+      refuse(500)
+
+      await syncQueue.flush()
+      expect(syncQueue.getQueue()[0].retries).toBe(1)
+      await syncQueue.flush()
+      await syncQueue.flush()
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('keeps it through a transient failure', async () => {
+      refuse(503)
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()[0].retries).toBe(0)
+    })
+
+    it('still retries other types refused with a 404', async () => {
+      syncQueue.clearQueue()
+      vi.mocked(api.deleteFlag).mockRejectedValueOnce(Object.assign(new Error('no'), { status: 404 }))
+      syncQueue.enqueue('flag_delete', { id: 'f1' })
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()[0].retries).toBe(1)
+    })
+  })
+})
+
+describe('queued question flags', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.clearAllMocks()
+    signedInAs('u1')
+  })
+
+  const item = (category: string | null) =>
+    ({ id: '1', type: 'question_flag' as const, payload: { questionId: 'q1', category }, createdAt: '', retries: 0 })
+
+  it('sends a flag with PUT and its removal with DELETE', async () => {
+    await syncQueue.processItem(item('GUESSED'))
+    expect(api.setQuestionFlag).toHaveBeenCalledWith('q1', 'GUESSED')
+
+    await syncQueue.processItem(item(null))
+    expect(api.clearQuestionFlag).toHaveBeenCalledWith('q1')
+  })
+
+  it('finds and removes only that question', () => {
+    syncQueue.enqueue('question_flag', { questionId: 'q1', category: 'REVIEW' })
+    syncQueue.enqueue('question_flag', { questionId: 'q2', category: null })
+
+    expect(syncQueue.queuedQuestionFlag('q1')?.payload.category).toBe('REVIEW')
+    syncQueue.removeQuestionFlag('q1')
+    syncQueue.removeQuestionFlag('q3')
+
+    expect(syncQueue.getQueue().map((i) => i.payload.questionId)).toEqual(['q2'])
+  })
+
+  it('does not send a choice that was replaced during the flush', async () => {
+    syncQueue.enqueue('stats_update', {})
+    syncQueue.enqueue('question_flag', { questionId: 'q1', category: 'REVIEW' })
+    vi.mocked(api.updateStats).mockImplementationOnce(async () => {
+      syncQueue.removeQuestionFlag('q1')
+      return {} as never
+    })
+
+    await syncQueue.flush()
+
+    expect(api.setQuestionFlag).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toEqual([])
   })
 })

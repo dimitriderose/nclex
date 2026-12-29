@@ -11,7 +11,8 @@ vi.mock('../../services/api', () => ({
   },
 }))
 
-vi.mock('../../services/spaced-repetition', () => ({
+vi.mock('../../services/spaced-repetition', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/spaced-repetition')>()),
   spacedRepetitionService: {
     getDueItems: vi.fn(),
     reviewQuestion: vi.fn(),
@@ -23,11 +24,14 @@ vi.mock('../../services/spaced-repetition', () => ({
 }))
 
 vi.mock('../../components/QuestionCard', () => ({
-  QuestionCard: ({ question, onAnswer }: { question: { stem: string }; onAnswer: (r: unknown) => void }) => (
-    <div data-testid="question-card">
+  QuestionCard: ({ question, onAnswer, allowFlag }: { question: { stem: string }; onAnswer: (r: unknown) => void; allowFlag?: boolean }) => (
+    <div data-testid="question-card" data-allow-flag={String(allowFlag)}>
       <p>{question.stem}</p>
       <button onClick={() => onAnswer({ questionId: 'q1', correct: true, score: 1, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
         Mock Answer
+      </button>
+      <button onClick={() => onAnswer({ questionId: 'q1', correct: false, score: 0, selectedIds: ['B'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
+        Mock Wrong Answer
       </button>
     </div>
   ),
@@ -36,7 +40,9 @@ vi.mock('../../components/QuestionCard', () => ({
 import { api } from '../../services/api'
 import { spacedRepetitionService } from '../../services/spaced-repetition'
 import { ReviewQueue } from '../../components/ReviewQueue'
+import { syncQueue } from '../../services/sync-queue'
 import type { SM2Data } from '../../types/content'
+import type { FlagCategory } from '../../types'
 
 function makeSM2(overrides: Partial<SM2Data> = {}): SM2Data {
   return {
@@ -69,6 +75,7 @@ function makeReviewItem(id: string) {
     },
     sm2: makeSM2(),
     dueToday: true,
+    flags: [{ id, category: 'WRONG' as FlagCategory, sm2: makeSM2() }],
   }
 }
 
@@ -341,7 +348,7 @@ describe('ReviewQueue', () => {
     fireEvent.click(screen.getByText('Mock Answer'))
     fireEvent.click(screen.getByText(/Good/))
 
-    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 4, expect.objectContaining({ easeFactor: 2.5 }))
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 4, expect.objectContaining({ easeFactor: 2.5 }), undefined)
   })
 })
 
@@ -432,7 +439,7 @@ describe('ReviewQueue flashcards', () => {
   it('uses the plural for more than one card or flagged question', async () => {
     await renderWith(
       [flag('q1', 'REVIEW'), flag('q2', 'REVIEW'), flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
-      [],
+      [{ ...makeReviewItem('q1'), dueToday: false }, { ...makeReviewItem('q2'), dueToday: false }],
     )
     expect(screen.getByText(/You have 2 flagged questions\./)).toBeInTheDocument()
     fireEvent.click(tab(/Flashcards/))
@@ -471,5 +478,113 @@ describe('ReviewQueue flashcards', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the card")
     expect(screen.getByText('Front c1')).toBeInTheDocument()
+  })
+})
+
+describe('ReviewQueue flagged questions', () => {
+  type Item = ReturnType<typeof makeReviewItem>
+
+  function item(flags: [string, FlagCategory, number?][]): Item {
+    return {
+      ...makeReviewItem(flags[0][0]),
+      flags: flags.map(([id, category, repetitions = 0]) => ({ id, category, sm2: makeSM2({ repetitions }) })),
+    }
+  }
+
+  async function renderWith(...items: Item[]) {
+    vi.mocked(api.getFlags).mockResolvedValue([])
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(items)
+    render(<ReviewQueue />)
+    await screen.findByRole('tablist')
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ nextReviewDate: '2026-04-06T12:00:00Z' }))
+  })
+
+  it('shows why the question is here, and offers no flag buttons on the card', async () => {
+    await renderWith(item([['w1', 'WRONG'], ['s1', 'CONFUSED']]))
+
+    expect(screen.getByText('You flagged this: Confused')).toBeInTheDocument()
+    expect(screen.getByText('You missed this question')).toBeInTheDocument()
+    expect(screen.getByTestId('question-card')).toHaveAttribute('data-allow-flag', 'false')
+  })
+
+  it('gives no reason for a mastered flag, and does not grade it', async () => {
+    await renderWith(item([['w1', 'WRONG'], ['s1', 'GUESSED', 3]]))
+    expect(screen.queryByText(/You flagged this/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+    fireEvent.click(screen.getByText(/Good/))
+
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(spacedRepetitionService.reviewQuestion).mock.calls[0][0]).toBe('w1')
+  })
+
+  it.each([
+    ['Mock Answer', true],
+    ['Mock Wrong Answer', false],
+  ])('grades every due flag on the question (%s)', async (button, correct) => {
+    await renderWith(item([['w1', 'WRONG'], ['s1', 'REVIEW']]))
+
+    fireEvent.click(screen.getByText(button))
+    fireEvent.click(screen.getByText(/Good/))
+
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('w1', 4, expect.anything(), undefined)
+    expect(spacedRepetitionService.reviewQuestion)
+      .toHaveBeenCalledWith('s1', 4, expect.anything(), { category: 'REVIEW', correct })
+    expect(screen.getByText(/^Next:/)).toBeInTheDocument()
+  })
+
+  it('leaves a flag that is not due yet on its own schedule', async () => {
+    const both = item([['w1', 'WRONG'], ['s1', 'REVIEW']])
+    both.flags[1].sm2 = makeSM2({ nextReviewDate: new Date(Date.now() + 5 * 86_400_000).toISOString() })
+    await renderWith(both)
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+    fireEvent.click(screen.getByText(/Good/))
+
+    expect(vi.mocked(spacedRepetitionService.reviewQuestion).mock.calls.map(([id]) => id)).toEqual(['w1'])
+  })
+
+  it('says Mastered in the summary when nothing is left to review', async () => {
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ repetitions: 3 }))
+    await renderWith(item([['s1', 'GUESSED', 2]]))
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+    fireEvent.click(screen.getByText(/Good/))
+
+    expect(screen.getByText('Mastered')).toBeInTheDocument()
+    expect(screen.queryByText(/^Next:/)).not.toBeInTheDocument()
+  })
+
+  it('removes every flag on the question, and any unsent one, after confirming', async () => {
+    syncQueue.enqueue('question_flag', { questionId: 'w1', category: 'GUESSED' })
+    // One was already gone.
+    vi.mocked(api.deleteFlag).mockReset().mockResolvedValue(undefined)
+      .mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }))
+    await renderWith(item([['w1', 'WRONG'], ['s1', 'REVIEW']]))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from review' }))
+    expect(screen.getByText('Remove from review?')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Yes'))
+
+    expect(await screen.findByText('No reviews due today!')).toBeInTheDocument()
+    expect(vi.mocked(api.deleteFlag).mock.calls).toEqual([['w1'], ['s1']])
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('stays on the question when it cannot be removed', async () => {
+    vi.mocked(api.deleteFlag).mockRejectedValue(new Error('boom'))
+    await renderWith(item([['s1', 'REVIEW']]))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from review' }))
+    fireEvent.click(screen.getByText('Yes'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the question")
+    expect(screen.getByTestId('question-card')).toBeInTheDocument()
   })
 })

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { ProgressDashboard } from '../../components/ProgressDashboard'
 import type { Progress } from '../../types'
 
@@ -17,9 +18,11 @@ vi.mock('../../services/logger', () => ({
 
 // Mock api
 const mockGetProgress = vi.fn()
+const mockGetFlags = vi.fn()
 vi.mock('../../services/api', () => ({
   api: {
     getProgress: () => mockGetProgress(),
+    getFlags: () => mockGetFlags(),
   },
 }))
 
@@ -43,9 +46,11 @@ function makeProgress(overrides: Partial<Progress> = {}): Progress {
   }
 }
 
+const renderDashboard = () => render(<ProgressDashboard />, { wrapper: MemoryRouter })
+
 async function renderProgress(progress: Progress) {
   mockGetProgress.mockResolvedValue(progress)
-  render(<ProgressDashboard />)
+  renderDashboard()
   await screen.findByText('Progress Dashboard')
 }
 
@@ -54,17 +59,19 @@ const texts = (selector: string) => [...document.querySelectorAll(selector)].map
 describe('ProgressDashboard', () => {
   beforeEach(() => {
     mockGetProgress.mockReset()
+    mockGetFlags.mockReset().mockResolvedValue([])
+    localStorage.clear()
   })
 
   it('shows loading state initially', () => {
     mockGetProgress.mockReturnValue(new Promise(() => {})) // never resolves
-    render(<ProgressDashboard />)
+    renderDashboard()
     expect(screen.getByText(/loading progress/i)).toBeInTheDocument()
   })
 
   it('shows the empty state when nothing has been answered', async () => {
     mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
-    render(<ProgressDashboard />)
+    renderDashboard()
     expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
   })
 
@@ -86,7 +93,7 @@ describe('ProgressDashboard', () => {
 
   it('says when progress could not be loaded', async () => {
     mockGetProgress.mockRejectedValue(new Error('Network error'))
-    render(<ProgressDashboard />)
+    renderDashboard()
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your progress. Please try again.')
     expect(screen.queryByText(/no study data yet/i)).not.toBeInTheDocument()
   })
@@ -128,5 +135,51 @@ describe('ProgressDashboard', () => {
     await renderProgress(makeProgress())
     expect(screen.getByTitle('2026-12-22: 7 questions')).toBeInTheDocument()
     expect(screen.getByText('12-22')).toBeInTheDocument()
+  })
+})
+
+describe('ProgressDashboard flagged questions', () => {
+  const flag = (id: string, category: string, nextReviewDate = '2020-01-01T00:00:00Z', repetitionCount = 0) => ({
+    id, userId: 'u1', topic: 'T', question: {}, category, notes: null, questionId: id,
+    nextReviewDate, repetitionCount, createdAt: '', updatedAt: '',
+  })
+  const later = '2099-01-01T00:00:00Z'
+
+  beforeEach(() => {
+    localStorage.clear()
+    mockGetProgress.mockReset().mockResolvedValue(makeProgress())
+    mockGetFlags.mockReset()
+  })
+
+  it('counts active flags and what is due, with a link to review', async () => {
+    mockGetFlags.mockResolvedValue([
+      flag('a', 'CONFUSED'), flag('b', 'CONFUSED', later), flag('c', 'GUESSED'),
+      flag('d', 'REVIEW', later), flag('e', 'REVIEW', undefined, 3),
+      flag('f', 'FLASHCARD'), flag('g', 'FLASHCARD', later),
+    ])
+    renderDashboard()
+
+    expect(await screen.findByText('Confused: 2 (1 due for review)')).toBeInTheDocument()
+    expect(screen.getByText('Guessed: 1 (1 due for review)')).toBeInTheDocument()
+    expect(screen.getByText('Review later: 1 (0 due for review)')).toBeInTheDocument()
+    expect(screen.getByText('Flashcards due: 1')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Start review session' })).toHaveAttribute('href', '/review')
+  })
+
+  it('has an empty state, also before any question is answered', async () => {
+    mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
+    mockGetFlags.mockResolvedValue([])
+    renderDashboard()
+
+    expect(await screen.findByText(/No flagged questions yet\./)).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rest of the page when flags cannot be loaded', async () => {
+    mockGetFlags.mockRejectedValue(new Error('boom'))
+    renderDashboard()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your flagged questions.')
+    expect(screen.getByText('Progress Dashboard')).toBeInTheDocument()
   })
 })

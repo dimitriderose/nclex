@@ -1,8 +1,10 @@
 package com.nclex.repository
 
 import com.nclex.model.GeneratedQuestion
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -19,16 +21,19 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
      * least-used first (with random tiebreak) so the pool rotates fairly. Correlated NOT EXISTS
      * scales far better than NOT IN/LEFT JOIN for this anti-join shape.
      * Only rows that passed the answer check are served.
+     * [excludeIds] is an array because an empty one works with ALL, unlike an empty IN list.
      */
     @Query(
         value = """
             SELECT gq.* FROM generated_questions gq
             WHERE gq.topic = :topic AND gq.question_type = :questionType AND gq.difficulty = :difficulty
               AND gq.answer_check = 'passed'
+              AND gq.pulled_at IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM question_attempts qa
                   WHERE qa.user_id = :userId AND qa.question_id = gq.id
               )
+              AND gq.id <> ALL(:excludeIds)
             ORDER BY gq.usage_count ASC, random()
             LIMIT :limit
         """,
@@ -39,8 +44,37 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("questionType") questionType: String,
         @Param("difficulty") difficulty: String,
         @Param("userId") userId: UUID,
-        @Param("limit") limit: Int
+        @Param("limit") limit: Int,
+        @Param("excludeIds") excludeIds: Array<UUID>
     ): List<GeneratedQuestion>
+
+    /**
+     * A checked "mc" row from [topics] the user hasn't attempted: [preferredTopics] first, then the
+     * difficulty closest to [difficulty], then least used.
+     */
+    @Query(
+        value = """
+            SELECT gq.* FROM generated_questions gq
+            WHERE gq.topic IN (:topics) AND gq.question_type = 'mc' AND gq.answer_check = 'passed'
+              AND gq.pulled_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM question_attempts qa
+                  WHERE qa.user_id = :userId AND qa.question_id = gq.id
+              )
+            ORDER BY (gq.topic IN (:preferredTopics)) DESC,
+              abs(CASE gq.difficulty WHEN 'easy' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END
+                - CASE :difficulty WHEN 'easy' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END),
+              gq.usage_count ASC, random()
+            LIMIT 1
+        """,
+        nativeQuery = true
+    )
+    fun findFallbackForUser(
+        @Param("topics") topics: Collection<String>,
+        @Param("preferredTopics") preferredTopics: Collection<String>,
+        @Param("difficulty") difficulty: String,
+        @Param("userId") userId: UUID
+    ): GeneratedQuestion?
 
     /**
      * Native upsert-by-content-hash. Returns the new row's id, or null if a row with this
@@ -118,7 +152,7 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
     @Query(
         value = """
             SELECT * FROM generated_questions
-            WHERE answer_check = 'unchecked' AND answer_check_attempts < :maxAttempts
+            WHERE answer_check = 'unchecked' AND answer_check_attempts < :maxAttempts AND pulled_at IS NULL
             ORDER BY answer_check_attempts, created_at
             LIMIT :limit
         """,
@@ -162,4 +196,37 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         nativeQuery = true
     )
     fun countAnswerCheckAttempt(@Param("id") id: UUID): Int
+
+    /** Makes admin actions on one question take turns. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT q FROM GeneratedQuestion q WHERE q.id = :id")
+    fun findByIdForUpdate(@Param("id") id: UUID): GeneratedQuestion?
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE GeneratedQuestion q SET q.pulledAt = :pulledAt WHERE q.id = :id")
+    fun setPulledAt(@Param("id") id: UUID, @Param("pulledAt") pulledAt: Instant?): Int
+
+    /**
+     * Saves a corrected question and puts it back in use, leaving usage counts alone. content_hash
+     * stays that of the original stem, so a regenerated copy of it can't come in as a new row.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(
+        value = """
+            UPDATE generated_questions
+            SET stem = :stem, options = CAST(:options AS jsonb), correct_answer = CAST(:correctAnswer AS jsonb),
+                rationale = :rationale, pulled_at = NULL, corrected_at = :now,
+                answer_check = 'passed', answer_check_reason = NULL, answer_checked_at = :now
+            WHERE id = :id
+        """,
+        nativeQuery = true
+    )
+    fun applyCorrection(
+        @Param("id") id: UUID,
+        @Param("stem") stem: String,
+        @Param("options") options: String,
+        @Param("correctAnswer") correctAnswer: String,
+        @Param("rationale") rationale: String,
+        @Param("now") now: Instant
+    ): Int
 }

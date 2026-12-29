@@ -27,11 +27,18 @@ vi.mock('../../services/admin-api', () => ({
     reactivateUser: vi.fn(),
     hardDeleteUser: vi.fn(),
     updateReport: vi.fn(),
+    pullReported: vi.fn(),
+    restoreReported: vi.fn(),
+    correctReported: vi.fn(),
   },
 }))
 
 import { adminApi } from '../../services/admin-api'
 import { AdminDashboard } from '../../pages/AdminDashboard'
+
+const NO_TARGET = {
+  kind: 'NONE' as const, inUse: false, pulled: false, question: null, changedSinceReport: false,
+}
 
 describe('AdminDashboard', () => {
   beforeEach(() => {
@@ -171,6 +178,7 @@ describe('AdminDashboard', () => {
           reviewedAt: null,
           createdAt: '2024-06-15T00:00:00Z',
           updatedAt: '2024-06-15T00:00:00Z',
+          target: NO_TARGET,
         },
       ],
       totalPages: 1,
@@ -186,7 +194,7 @@ describe('AdminDashboard', () => {
     // "Reviewed" appears as both a dropdown option and an action button
     expect(screen.getByRole('button', { name: 'Reviewed' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fixed' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Fixed' })).not.toBeInTheDocument()
   })
 
   it('renders KPI cards with actual values', async () => {
@@ -393,6 +401,7 @@ describe('AdminDashboard', () => {
         reportReason: 'Wrong', userNotes: null, status: 'PENDING',
         reviewNotes: null, reviewedAt: null,
         createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
+        target: NO_TARGET,
       }],
       totalPages: 1,
     })
@@ -400,14 +409,9 @@ describe('AdminDashboard', () => {
 
     render(<AdminDashboard />)
     fireEvent.click(screen.getByText('Reports'))
-
+    fireEvent.click(await screen.findByRole('button', { name: 'Reviewed' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Fixed' })).toBeInTheDocument()
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Fixed' }))
-    await waitFor(() => {
-      expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'FIXED', undefined)
+      expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'REVIEWED', undefined)
     })
   })
 
@@ -525,6 +529,7 @@ describe('AdminDashboard', () => {
         reportReason: 'Wrong', userNotes: null, status: 'PENDING',
         reviewNotes: null, reviewedAt: null,
         createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
+        target: NO_TARGET,
       }],
       totalPages: 1,
     })
@@ -601,9 +606,9 @@ describe('AdminDashboard', () => {
     })
 
     const eventSelect = screen.getByDisplayValue('All Events')
-    fireEvent.change(eventSelect, { target: { value: 'LOGIN' } })
+    fireEvent.change(eventSelect, { target: { value: 'USER_LOGIN' } })
     await waitFor(() => {
-      expect(adminApi.getAuditLog).toHaveBeenCalledWith({ eventType: 'LOGIN', page: 0 })
+      expect(adminApi.getAuditLog).toHaveBeenCalledWith({ eventType: 'USER_LOGIN', page: 0 })
     })
   })
 
@@ -650,7 +655,7 @@ describe('AdminDashboard', () => {
     reportReason: 'Wrong rationale', userNotes: null, status: 'PENDING' as const,
     reviewNotes: null, reviewedAt: null,
     createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
-    matchingReports,
+    matchingReports, target: NO_TARGET,
   })
 
   it('shows the unreviewed badge and refreshes it after a status update', async () => {
@@ -769,6 +774,285 @@ describe('AdminDashboard', () => {
       expect(await screen.findByText('Action failed')).toBeInTheDocument()
       deactivate()
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    })
+
+    it('shows why a role change or permanent delete failed', async () => {
+      vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
+      vi.mocked(adminApi.updateUserRole).mockRejectedValueOnce(new Error('You cannot change your own role'))
+      vi.mocked(adminApi.hardDeleteUser).mockRejectedValueOnce(new Error('You cannot delete your own account'))
+      await show(user('me'))
+
+      fireEvent.change(screen.getByDisplayValue('USER'), { target: { value: 'ADMIN' } })
+      expect(await screen.findByRole('alert')).toHaveTextContent('You cannot change your own role')
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      expect(await screen.findByText('You cannot delete your own account')).toBeInTheDocument()
+      await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(3))
+    })
+  })
+
+  describe('reported questions', () => {
+    const question = (over: Record<string, unknown> = {}) => ({
+      type: 'mc', stem: 'Current stem', rationale: 'Current rationale', ncjmmStep: null, calculation: null,
+      correctedAt: '2024-02-01T10:00:00.123456Z',
+      options: [{ id: 'A', text: 'First', isCorrect: true }, { id: 'B', text: 'Second', isCorrect: false }],
+      ...over,
+    })
+    const target = (over: Record<string, unknown> = {}) => ({
+      kind: 'BANK' as const, inUse: true, pulled: false, question: question(), changedSinceReport: false, ...over,
+    })
+    const item = (id: string, over: Record<string, unknown> = {}) => ({
+      id, userId: 'u1', questionTopic: `Topic ${id}`, questionData: { stem: `Reported stem ${id}` },
+      reportReason: 'Wrong', userNotes: null, status: 'PENDING' as const,
+      reviewNotes: null, reviewedAt: null,
+      createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
+      matchingReports: 1, target: target(), ...over,
+    })
+    const serve = (...reports: ReturnType<typeof item>[]) =>
+      vi.mocked(adminApi.getReports).mockResolvedValue({ reports, totalPages: 1, totalElements: reports.length })
+    const open = async () => {
+      render(<AdminDashboard />)
+      fireEvent.click(screen.getByText('Reports'))
+      await screen.findByText('Topic r1')
+    }
+    const row = (id: string) => within(screen.getByText(`Topic ${id}`).closest('tr') as HTMLElement)
+    const button = (name: string) => screen.getByRole('button', { name })
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('offers actions and a state label by target, whatever the status', async () => {
+      serve(
+        item('r1'),
+        item('r2', { status: 'FIXED', target: target({ pulled: true, inUse: false }) }),
+        item('r3', { status: 'REVIEWED', target: target({ inUse: false }) }),
+        item('r4', { status: 'DISMISSED', target: target({ kind: 'CASE', question: null }) }),
+        item('r5', { target: target({ kind: 'CASE', question: null, pulled: true, inUse: false }) }),
+        item('r6', { target: NO_TARGET }),
+      )
+      await open()
+
+      const names = (id: string) => row(id).getAllByRole('button').map((b) => b.textContent)
+      expect(names('r1')).toEqual(['Reviewed', 'Dismiss', 'Correct', 'Pull from use'])
+      expect(names('r2')).toEqual(['Correct', 'Put back in use'])
+      expect(names('r3')).toEqual(['Dismiss', 'Correct', 'Pull from use'])
+      expect(names('r4')).toEqual(['Pull from use'])
+      expect(names('r5')).toEqual(['Reviewed', 'Dismiss', 'Fixed', 'Put back in use'])
+      expect(names('r6')).toEqual(['Reviewed', 'Dismiss'])
+      expect(row('r1').getByText('In use')).toBeInTheDocument()
+      expect(row('r2').getByText('Pulled')).toBeInTheDocument()
+      expect(row('r3').getByText('Not in use')).toBeInTheDocument()
+      expect(row('r6').getByText('Not shown to other students')).toBeInTheDocument()
+      expect(row('r6').queryByText(/in use|Pulled/i)).not.toBeInTheDocument()
+    })
+
+    it('shows the reported and the current version when they differ', async () => {
+      serve(item('r1', { target: target({ changedSinceReport: true }) }))
+      await open()
+
+      expect(screen.getByText('Version the student reported').closest('details')).toHaveTextContent('Reported stem r1')
+      expect(screen.getByText('Current version').closest('details')).toHaveTextContent('Current stem')
+    })
+
+    it('pulls only after confirming, once, then reloads the list and badge', async () => {
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
+      let finish = () => {}
+      vi.mocked(adminApi.pullReported).mockReturnValue(new Promise((resolve) => { finish = () => resolve({}) }))
+      serve(item('r1'))
+      await open()
+
+      fireEvent.click(button('Pull from use'))
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Students will stop getting it.*put it back.*offline practice can last up to a day/))
+      expect(adminApi.pullReported).not.toHaveBeenCalled()
+
+      confirm.mockReturnValue(true)
+      const calls = vi.mocked(adminApi.getReports).mock.calls.length
+      fireEvent.click(button('Pull from use'))
+      expect(button('Pull from use')).toBeDisabled()
+      fireEvent.click(button('Pull from use'))
+      expect(adminApi.pullReported).toHaveBeenCalledTimes(1)
+      expect(adminApi.pullReported).toHaveBeenCalledWith('r1')
+
+      finish()
+      await waitFor(() => expect(button('Pull from use')).toBeEnabled())
+      // The list and the unreviewed count.
+      expect(adminApi.getReports).toHaveBeenCalledTimes(calls + 2)
+    })
+
+    it('names the case study when pulling one', async () => {
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
+      serve(item('r1', { target: target({ kind: 'CASE', question: null }) }))
+      await open()
+
+      fireEvent.click(button('Pull from use'))
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('case study'))
+    })
+
+    it('shows why an action failed and still reloads', async () => {
+      vi.mocked(adminApi.restoreReported)
+        .mockRejectedValueOnce(new Error('This question is not pulled'))
+        .mockRejectedValueOnce('x')
+      serve(item('r1', { target: target({ pulled: true, inUse: false }) }))
+      await open()
+      const calls = vi.mocked(adminApi.getReports).mock.calls.length
+
+      fireEvent.click(button('Put back in use'))
+      expect(await screen.findByRole('alert')).toHaveTextContent('This question is not pulled')
+      await waitFor(() => expect(button('Put back in use')).toBeEnabled())
+      expect(adminApi.getReports).toHaveBeenCalledTimes(calls + 2)
+
+      fireEvent.click(button('Put back in use'))
+      expect(await screen.findByText('Action failed')).toBeInTheDocument()
+      expect(adminApi.restoreReported).toHaveBeenCalledWith('r1')
+    })
+
+    it('steps back when an action empties the last page', async () => {
+      let pulled = false
+      vi.mocked(adminApi.getReports).mockImplementation(async (_status, page) => {
+        if (page === 1) return { reports: pulled ? [] : [item('r2')], totalPages: pulled ? 1 : 2 }
+        return { reports: [item('r1')], totalPages: pulled ? 1 : 2 }
+      })
+      vi.mocked(adminApi.updateReport).mockImplementation(async () => { pulled = true })
+      vi.spyOn(globalThis, 'prompt').mockReturnValue('')
+      await open()
+
+      fireEvent.click(button('Next'))
+      await screen.findByText('Topic r2')
+      fireEvent.click(button('Dismiss'))
+
+      expect(await screen.findByText('Topic r1')).toBeInTheDocument()
+      expect(adminApi.getReports).toHaveBeenLastCalledWith('PENDING', 0)
+    })
+
+    it('saves a corrected question from a prefilled form, keeping it open on failure', async () => {
+      vi.mocked(adminApi.correctReported)
+        .mockRejectedValueOnce(new Error('Blank stem'))
+        .mockResolvedValue({})
+      serve(item('r1'))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      const dialog = within(screen.getByRole('dialog'))
+      expect(dialog.getByLabelText('Question')).toHaveValue('Current stem')
+      expect(dialog.getByLabelText('Rationale')).toHaveValue('Current rationale')
+      expect(dialog.getByLabelText('Option A is correct')).toBeChecked()
+      expect(dialog.queryByLabelText('Formula')).not.toBeInTheDocument()
+      expect(dialog.getByText(/^Students will get this version\..*offline practice can last up to a day\.$/)).toBeInTheDocument()
+
+      fireEvent.change(dialog.getByLabelText('Question'), { target: { value: 'Better stem' } })
+      fireEvent.change(dialog.getByLabelText('Text of option B'), { target: { value: 'Better second' } })
+      fireEvent.change(dialog.getByLabelText('Rationale'), { target: { value: 'Better rationale' } })
+      fireEvent.click(dialog.getByLabelText('Option B is correct'))
+      fireEvent.change(dialog.getByLabelText('Review notes (optional)'), { target: { value: ' key was wrong ' } })
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Save and use' }))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Blank stem')
+      expect(dialog.getByLabelText('Question')).toHaveValue('Better stem')
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Save and use' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(adminApi.correctReported).toHaveBeenLastCalledWith('r1', {
+        stem: 'Better stem',
+        options: [
+          { id: 'A', text: 'First', isCorrect: false },
+          { id: 'B', text: 'Better second', isCorrect: true },
+        ],
+        rationale: 'Better rationale',
+        calculation: null,
+        correctedAt: '2024-02-01T10:00:00.123456Z',
+        reviewNotes: 'key was wrong',
+      })
+    })
+
+    it('keeps sending the version it was opened with after a 409', async () => {
+      vi.mocked(adminApi.correctReported).mockImplementation(async () => {
+        // The reload after the failure brings the newer version.
+        serve(item('r1', { target: target({ question: question({ correctedAt: '2024-03-01T00:00:00Z' }) }) }))
+        throw new Error('This question was corrected while you had it open. Close this and open it again.')
+      })
+      serve(item('r1'))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        fireEvent.click(button('Save and use'))
+        await waitFor(() => expect(button('Save and use')).toBeEnabled())
+        expect(screen.getByRole('alert')).toHaveTextContent('Close this and open it again.')
+      }
+      expect(vi.mocked(adminApi.correctReported).mock.calls.map(([, c]) => c.correctedAt))
+        .toEqual(['2024-02-01T10:00:00.123456Z', '2024-02-01T10:00:00.123456Z'])
+    })
+
+    it.each(['PENDING', 'REVIEWED'] as const)('closes a %s report on a pulled question as fixed', async (status) => {
+      vi.mocked(adminApi.updateReport).mockResolvedValue({})
+      serve(item('r1', { status, target: target({ pulled: true, inUse: false }) }))
+      await open()
+
+      fireEvent.click(button('Fixed'))
+      await waitFor(() => expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'FIXED', undefined))
+    })
+
+    it('does not dismiss when the reason prompt is cancelled', async () => {
+      vi.spyOn(globalThis, 'prompt').mockReturnValue(null)
+      serve(item('r1'))
+      await open()
+
+      fireEvent.click(button('Dismiss'))
+      expect(adminApi.updateReport).not.toHaveBeenCalled()
+      expect(button('Dismiss')).toBeEnabled()
+    })
+
+    it.each(['0', '-1'])('will not save a dosage tolerance of %s', async (value) => {
+      const calculation = { formula: 'D/H', correctAnswer: 2, unit: 'mL', tolerance: null }
+      serve(item('r1', { target: target({ question: question({ type: 'dosage', options: [], calculation }) }) }))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      const input = screen.getByLabelText<HTMLInputElement>('Tolerance (blank uses 0.1)')
+      expect(input).toHaveValue(null)
+      fireEvent.change(input, { target: { value } })
+      fireEvent.click(button('Save and use'))
+      expect(input).toBeInvalid()
+      expect(adminApi.correctReported).not.toHaveBeenCalled()
+    })
+
+    it('uses checkboxes for select-all questions, and Cancel saves nothing', async () => {
+      serve(item('r1', { target: target({ question: question({ type: 'sata' }) }) }))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Option B is correct' }))
+      expect(screen.getByRole('checkbox', { name: 'Option A is correct' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Option B is correct' })).toBeChecked()
+
+      fireEvent.click(button('Cancel'))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(adminApi.correctReported).not.toHaveBeenCalled()
+    })
+
+    it('leaves a single-answer question with two marks unmarked', async () => {
+      const options = [{ id: 'A', text: 'a', isCorrect: true }, { id: 'B', text: 'b', isCorrect: true }]
+      serve(item('r1', { target: target({ question: question({ options }) }) }))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked()
+    })
+
+    it.each([[0.5, 0.5], [null, null]])('edits a dosage calculation with tolerance %s', async (tolerance, sent) => {
+      vi.mocked(adminApi.correctReported).mockResolvedValue({})
+      const calculation = { formula: 'D/H', correctAnswer: 2, unit: 'mL', tolerance }
+      serve(item('r1', { target: target({ question: question({ type: 'dosage', options: [], calculation }) }) }))
+      await open()
+      fireEvent.click(button('Correct'))
+
+      fireEvent.change(screen.getByLabelText('Formula'), { target: { value: 'D/H*Q' } })
+      fireEvent.change(screen.getByLabelText('Correct answer'), { target: { value: '2.5' } })
+      fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'tablets' } })
+      fireEvent.click(button('Save and use'))
+
+      await waitFor(() => expect(adminApi.correctReported).toHaveBeenCalledWith('r1', expect.objectContaining({
+        options: [],
+        calculation: { formula: 'D/H*Q', correctAnswer: 2.5, unit: 'tablets', tolerance: sent },
+      })))
     })
   })
 })

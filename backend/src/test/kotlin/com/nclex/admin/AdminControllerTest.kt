@@ -23,13 +23,14 @@ class AdminControllerTest {
     private val adminService: AdminService = mockk()
     private val auditLogger: AuditLogger = mockk()
     private val principal: Principal = mockk()
+    private val reportedQuestionService: ReportedQuestionService = mockk()
 
     private lateinit var controller: AdminController
     private val adminId = UUID.randomUUID()
 
     @BeforeEach
     fun setUp() {
-        controller = AdminController(adminService, auditLogger)
+        controller = AdminController(adminService, auditLogger, reportedQuestionService)
         every { principal.name } returns adminId.toString()
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
     }
@@ -161,7 +162,20 @@ class AdminControllerTest {
             assertThat(response.statusCode.value()).isEqualTo(200)
             assertThat(response.body!!["status"]).isEqualTo("deleted")
             verify { adminService.hardDeleteUser(userId) }
-            verify { auditLogger.log(eventType = "ADMIN_HARD_DELETE", userId = userId, actorId = adminId) }
+            verify {
+                auditLogger.log(
+                    eventType = "ADMIN_HARD_DELETE",
+                    actorId = adminId,
+                    metadata = mapOf("targetUserId" to userId.toString())
+                )
+            }
+        }
+
+        @Test
+        fun `cannot delete your own account`() {
+            assertThatThrownBy { controller.hardDeleteUser(adminId, true, principal) }
+                .isInstanceOf(ValidationException::class.java)
+            verify(exactly = 0) { adminService.hardDeleteUser(any()) }
         }
 
         @Test
@@ -369,12 +383,12 @@ class AdminControllerTest {
                 .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration::class.java))
                 .run { context ->
                     val mapper = context.getBean(ObjectMapper::class.java)
-                    val json = mapper.readTree(mapper.writeValueAsString(AdminReportDto.from(report, 2)))
+                    val json = mapper.readTree(mapper.writeValueAsString(AdminReportDto.from(report, 2, ReportTargetDto(TargetKind.NONE, inUse = false, pulled = false))))
                     val entityJson = mapper.readTree(mapper.writeValueAsString(report))
 
                     assertThat(json.fieldNames().asSequence().toList())
                         .containsExactlyInAnyOrderElementsOf(
-                            entityJson.fieldNames().asSequence().toList() + "matchingReports"
+                            entityJson.fieldNames().asSequence().toList() + "matchingReports" + "target"
                         )
                     entityJson.fieldNames().forEach { assertThat(json[it]).isEqualTo(entityJson[it]) }
                     assertThat(json["matchingReports"].isNumber).isTrue()

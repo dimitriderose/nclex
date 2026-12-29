@@ -63,6 +63,14 @@
   font-size: 14px;
 }
 
+.review-reason {
+  max-width: 720px;
+  margin: 0 auto 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+}
+
 /* Grading panel */
 .grading-panel {
   margin-top: 20px;
@@ -118,7 +126,7 @@
   color: #94a3b8;
 }
 
-/* Flashcard removal */
+/* Removing a card or question */
 .remove-card {
   display: flex;
   flex-wrap: wrap;

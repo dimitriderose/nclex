@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  # To look up the markers of checks that already passed.
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,20 +26,39 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      # A push to a PR or to main can bring content that already passed. The steps
+      # are skipped rather than the job, so the job still reports success.
+      - id: earlier
+        run: .github/scripts/already-passed.sh backend backend
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-java@v6
+        if: steps.earlier.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
       # Fails if any test fails or coverage drops below 90%.
-      - run: ./gradlew test jacocoTestReport jacocoTestCoverageVerification
+      - if: steps.earlier.outputs.skip != 'true'
+        run: ./gradlew test jacocoTestReport jacocoTestCoverageVerification
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.earlier.outputs.skip != 'true' }}
         with:
           name: backend-reports
           path: backend/build/reports
           if-no-files-found: ignore
           retention-days: 7
+      # Reached only when every check above passed.
+      - if: steps.earlier.outputs.skip != 'true'
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.earlier.outputs.skip != 'true'
+        with:
+          name: ${{ steps.earlier.outputs.marker }}
+          path: ${{ runner.temp }}/passed.txt
+          retention-days: 30
+          overwrite: true
 
   frontend:
     name: Frontend lint, build, tests and coverage
@@ -48,21 +69,44 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+      # A push to a PR or to main can bring content that already passed. The steps
+      # are skipped rather than the job, so the job still reports success.
+      # A frontend test reads the NGN case files, so they count as its content too.
+      - id: earlier
+        run: .github/scripts/already-passed.sh frontend frontend backend/src/main/resources/ngn-cases
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-node@v7
+        if: steps.earlier.outputs.skip != 'true'
         with:
           node-version: '20'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run lint
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm run lint
       # Includes the TypeScript check, which also covers the test files.
-      - run: npm run build
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm run build
       # Fails if any test fails or coverage drops below 90%.
-      - run: npm run test:coverage
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm run test:coverage
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.earlier.outputs.skip != 'true' }}
         with:
           name: frontend-coverage
           path: frontend/coverage
           if-no-files-found: ignore
           retention-days: 7
+      # Reached only when every check above passed.
+      - if: steps.earlier.outputs.skip != 'true'
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.earlier.outputs.skip != 'true'
+        with:
+          name: ${{ steps.earlier.outputs.marker }}
+          path: ${{ runner.temp }}/passed.txt
+          retention-days: 30
+          overwrite: true

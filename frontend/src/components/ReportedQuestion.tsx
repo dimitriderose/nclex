@@ -8,7 +8,7 @@ const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? S
 
 const SHOWN = ['stem', 'prompt', 'scenario', 'rationale', 'ncjmmStep']
 
-export function ReportedQuestion({ data }: { data: unknown }) {
+export function ReportedQuestion({ data, label = 'View question' }: { data: unknown; label?: string }) {
   const q = isRecord(data) ? data : {}
   const answer = isRecord(q.correctAnswer) ? q.correctAnswer : {}
   const correctIds = Array.isArray(answer.correctOptionIds) ? answer.correctOptionIds.map(text) : []
@@ -24,7 +24,7 @@ export function ReportedQuestion({ data }: { data: unknown }) {
 
   return (
     <details className="reported-question">
-      <summary>View question</summary>
+      <summary>{label}</summary>
       <p><strong>Stem:</strong> {stem || 'Not provided'}</p>
       {scenario && <p><strong>Scenario:</strong> {scenario}</p>}
       {options.length > 0 && (

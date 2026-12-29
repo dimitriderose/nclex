@@ -28,17 +28,9 @@ class VoiceAssistantController(
     private val logger = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        val NCLEX_TOPICS = setOf(
-            "pharmacology", "medication", "drug", "nursing", "patient", "assessment",
-            "intervention", "diagnosis", "lab", "vital", "electrolyte", "fluid",
-            "cardiac", "respiratory", "gi", "renal", "neuro", "endo", "hematology",
-            "infection", "immunity", "maternal", "pediatric", "mental health", "psych",
-            "delegation", "priority", "safety", "nclex", "ncjmm", "clinical",
-            "anatomy", "physiology", "pathophysiology", "nutrition", "wound",
-            "pain", "cancer", "diabetes", "hypertension", "heart failure",
-            "copd", "asthma", "pneumonia", "uti", "ckd", "liver", "gi bleed",
-            "stroke", "seizure", "burns", "shock", "sepsis", "dvt", "pe"
-        )
+        private const val OFF_TOPIC_REPLY =
+            "I'm focused on helping you study for the NCLEX. Could you ask me a nursing or clinical question instead?"
+        private const val BLANK_QUESTION_REPLY = "Sorry, I didn't catch that. Could you ask your question again?"
     }
 
     @PostMapping("/ask")
@@ -49,18 +41,13 @@ class VoiceAssistantController(
         val userId = request.getAttribute("userId")?.toString()
             ?: throw IllegalStateException("Missing userId")
 
-        if (!rateLimitService.tryConsumeClaude(userId)) {
-            throw RateLimitException("Rate limit exceeded")
+        // Checked first so a failed speech capture doesn't use up the rate limit
+        if (body.question.isBlank()) {
+            return ResponseEntity.ok(VoiceResponse(answer = BLANK_QUESTION_REPLY, source = null, withheld = false))
         }
 
-        // NCLEX focus enforcement
-        val isNCLEXRelated = isNCLEXQuestion(body.question)
-        if (!isNCLEXRelated) {
-            return ResponseEntity.ok(VoiceResponse(
-                answer = "I'm focused on helping you study for the NCLEX. Could you ask me a nursing or clinical question instead?",
-                source = null,
-                withheld = false
-            ))
+        if (!rateLimitService.tryConsumeClaude(userId)) {
+            throw RateLimitException("Rate limit exceeded")
         }
 
         // Answer withholding during active questions
@@ -82,7 +69,7 @@ class VoiceAssistantController(
             You are an NCLEX study voice assistant. You help nursing students prepare for the NCLEX exam.
             
             Rules:
-            1. Only answer NCLEX-related nursing/clinical questions
+            1. Answer anything a nursing student might ask while preparing: drugs, conditions, labs, procedures, NCLEX strategy, and follow-ups to earlier messages. Questions come from speech recognition and may be misheard, so give the benefit of the doubt. Only if a question is clearly unrelated, reply with exactly this sentence and nothing else: "$OFF_TOPIC_REPLY"
             2. Cite your sources when referencing specific content
             3. Keep responses concise (2-3 sentences for voice) but accurate
             4. If a question is active, do NOT reveal answers
@@ -100,7 +87,8 @@ class VoiceAssistantController(
 
         return try {
             val answer = callClaude(systemPrompt, conversationMessages)
-            val source = if (context.contains("[Source:")) {
+            // An off-topic refusal used none of the content
+            val source = if (answer.trim() != OFF_TOPIC_REPLY && context.contains("[Source:")) {
                 context.substringAfter("[Source: ").substringBefore("]").takeIf { it.isNotBlank() }
             } else null
 
@@ -117,14 +105,6 @@ class VoiceAssistantController(
                 withheld = false
             ))
         }
-    }
-
-    private fun isNCLEXQuestion(question: String): Boolean {
-        val lower = question.lowercase()
-        return NCLEX_TOPICS.any { lower.contains(it) } ||
-            lower.contains("what is") || lower.contains("explain") ||
-            lower.contains("how does") || lower.contains("why") ||
-            lower.contains("when should") || lower.contains("nurse")
     }
 
     private fun containsAnswerRequest(question: String): Boolean {

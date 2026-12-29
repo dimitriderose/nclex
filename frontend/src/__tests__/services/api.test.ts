@@ -287,6 +287,32 @@ describe('api service', () => {
     })
   })
 
+  describe('question flags', () => {
+    it('reads, sets and removes the flag on a question', async () => {
+      const calls: string[] = []
+      let body: unknown
+      server.use(
+        http.get('/api/flags/questions/q1', () => HttpResponse.json({ category: 'GUESSED' })),
+        http.put('/api/flags/questions/q1', async ({ request }) => {
+          body = await request.json()
+          calls.push(`PUT ${new URL(request.url).searchParams.get('timeZone')}`)
+          return HttpResponse.json({ id: 'f1' })
+        }),
+        http.delete('/api/flags/questions/q1', () => {
+          calls.push('DELETE')
+          return HttpResponse.json({})
+        }),
+      )
+
+      expect(await api.getQuestionFlag('q1')).toEqual({ category: 'GUESSED' })
+      expect(await api.setQuestionFlag('q1', 'CONFUSED')).toEqual({ id: 'f1' })
+      await api.clearQuestionFlag('q1')
+
+      expect(body).toEqual({ category: 'CONFUSED' })
+      expect(calls).toEqual([`PUT ${Intl.DateTimeFormat().resolvedOptions().timeZone}`, 'DELETE'])
+    })
+  })
+
   describe('createFlag', () => {
     it('calls POST /api/flags', async () => {
       const result = await api.createFlag({ topic: 'test', question: {}, category: 'REVIEW' })

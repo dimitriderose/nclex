@@ -9,7 +9,8 @@ RUN npm ci
 
 # Copy source and build
 COPY . .
-RUN npm run build
+# Vite only: CI already type-checks, and tsconfig has noEmit, so tsc produces nothing to bundle.
+RUN npx vite build
 
 # ── Stage 2: Textbooks ────────────────────────────────────────────
 # Copies only the manifest and script, so app changes don't download the books again:

@@ -4,6 +4,7 @@
  */
 
 import type { GeneratedQuestion, QuestionType, NCJMMStep } from '../types/content';
+import { ApiError } from './api';
 import { apiFetch } from './session';
 
 const BASE_URL = '/api';
@@ -16,7 +17,7 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error(body.message || `Request failed: ${response.status}`);
+    throw new ApiError(body.message || `Request failed: ${response.status}`, response.status);
   }
   return response;
 }
@@ -27,6 +28,8 @@ export interface GenerateOptions {
   difficulty?: 'easy' | 'medium' | 'hard';
   ncjmmStep?: NCJMMStep;
   context?: Record<string, unknown>;
+  /** Bank questions not to return. The server refuses more than 500, or any that isn't a UUID. */
+  excludeIds?: string[];
 }
 
 export interface BatchGenerateOptions {
@@ -34,6 +37,7 @@ export interface BatchGenerateOptions {
   count?: number;
   questionTypes?: QuestionType[];
   difficulty?: 'easy' | 'medium' | 'hard';
+  excludeIds?: string[];
 }
 
 export const questionService = {
@@ -46,6 +50,7 @@ export const questionService = {
         difficulty: options.difficulty || 'medium',
         ncjmmStep: options.ncjmmStep,
         context: options.context,
+        excludeIds: options.excludeIds,
       }),
     });
     return res.json();
@@ -59,6 +64,7 @@ export const questionService = {
         count: options.count || 5,
         questionTypes: options.questionTypes || ['mc'],
         difficulty: options.difficulty || 'medium',
+        excludeIds: options.excludeIds,
       }),
     });
     return res.json();
@@ -67,15 +73,17 @@ export const questionService = {
   /**
    * Records a Practice-mode attempt on a bank question (POST /api/questions/{id}/attempt).
    * Drives both attempt-history and server-side auto-flagging of wrong answers — the
-   * client doesn't need to duplicate that logic. Best-effort: callers should swallow
-   * failures (e.g., questions served from the offline bank/fallback path won't have a
-   * durable bank id the server recognizes).
+   * client doesn't need to duplicate that logic. A repeat with the same `attemptedAt` is
+   * ignored by the server. Questions served from the offline bank/fallback path may lack a
+   * bank id the server recognizes, which it answers with 404 or 400.
    */
-  async recordAttempt(questionId: string, correct: boolean): Promise<void> {
-    await authedFetch(`/questions/${questionId}/attempt`, {
+  async recordAttempt(questionId: string, correct: boolean, attemptedAt: string): Promise<void> {
+    const res = await authedFetch(`/questions/${questionId}/attempt`, {
       method: 'POST',
-      body: JSON.stringify({ correct }),
+      body: JSON.stringify({ correct, attemptedAt }),
     });
+    // A Wi-Fi sign-in page answers 200 with HTML: reading it fails, so the answer is kept.
+    await res.json();
   },
 
   /**

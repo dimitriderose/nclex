@@ -67,6 +67,8 @@ The frontend runs at `http://localhost:3000` and the backend at `http://localhos
 4. Push and open a PR against `main`
 5. Describe what you changed and why
 
+CI skips the backend or frontend checks when the same files already passed in an earlier run. To run them again anyway, re-run the job from the Actions tab.
+
 ### Code of Conduct
 
 Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.

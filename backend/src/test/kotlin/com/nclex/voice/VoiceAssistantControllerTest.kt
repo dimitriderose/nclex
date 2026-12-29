@@ -110,121 +110,96 @@ class VoiceAssistantControllerTest {
         }
     }
 
-    // ── NCLEX Focus Enforcement ────────────────────────────────────
+    // ── Topic judgement ────────────────────────────────────────────
 
     @Nested
-    inner class NCLEXFocusEnforcement {
+    inner class TopicJudgement {
 
-        @Test
-        fun `non-NCLEX question returns redirect response`() {
+        private val requestBody = slot<Any>()
+
+        @BeforeEach
+        fun allowClaude() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+            mockClaudeCall("Claude answer")
+            every { requestBodySpec.bodyValue(capture(requestBody)) } returns requestHeadersSpec
+        }
 
-            // A question with no NCLEX keywords and no generic triggers
-            val body = VoiceRequest(question = "Hello there")
-            val result = controller.ask(body, httpRequest)
+        private fun sentMessages() = (requestBody.captured as Map<*, *>)["messages"] as List<*>
 
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!.answer).contains("focused on helping you study for the NCLEX")
-            assertThat(result.body!!.withheld).isFalse()
+        @Test
+        fun `drug question reaches Claude`() {
+            val result = controller.ask(VoiceRequest(question = "Tell me about beta blockers"), httpRequest)
+
+            assertThat(result.body!!.answer).isEqualTo("Claude answer")
+            assertThat(sentMessages()).containsExactly(mapOf("role" to "user", "content" to "Tell me about beta blockers"))
+        }
+
+        @Test
+        fun `follow-up reaches Claude`() {
+            val history = listOf<Map<String, Any>>(
+                mapOf("role" to "user", "content" to "Tell me about beta blockers"),
+                mapOf("role" to "assistant", "content" to "They slow the heart rate.")
+            )
+
+            val result = controller.ask(
+                VoiceRequest(question = "and in children?", conversationHistory = history), httpRequest
+            )
+
+            assertThat(result.body!!.answer).isEqualTo("Claude answer")
+            assertThat(sentMessages().last()).isEqualTo(mapOf("role" to "user", "content" to "and in children?"))
+        }
+
+        @Test
+        fun `request carries the off-topic rule and reply`() {
+            controller.ask(VoiceRequest(question = "Who won the game?"), httpRequest)
+
+            val system = (requestBody.captured as Map<*, *>)["system"] as String
+            assertThat(system)
+                .contains("clearly unrelated")
+                .contains("benefit of the doubt")
+                .contains(
+                    "I'm focused on helping you study for the NCLEX. " +
+                        "Could you ask me a nursing or clinical question instead?"
+                )
+        }
+    }
+
+    @Nested
+    inner class OffTopicSource {
+
+        @Test
+        fun `off-topic reply carries no source`() {
+            mockAuth()
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+            stored(row("fda_labels", "aspirin"))
+            mockClaudeCall(
+                " I'm focused on helping you study for the NCLEX. " +
+                    "Could you ask me a nursing or clinical question instead?\n"
+            )
+
+            val result = controller.ask(VoiceRequest(question = "Does aspirin sponsor a football team?"), httpRequest)
+
             assertThat(result.body!!.source).isNull()
         }
+    }
+
+    @Nested
+    inner class BlankQuestion {
 
         @Test
-        fun `NCLEX keyword question passes focus check`() {
+        fun `blank question asks to repeat without calling Claude or using the rate limit`() {
             mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("The nursing assessment involves...")
 
-            val body = VoiceRequest(question = "Tell me about nursing assessment")
-            val result = controller.ask(body, httpRequest)
+            listOf("", "   ").forEach { question ->
+                val result = controller.ask(VoiceRequest(question = question), httpRequest)
 
-            assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!.answer).isEqualTo("The nursing assessment involves...")
-        }
-
-        @Test
-        fun `question with 'what is' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("Answer about something")
-
-            val body = VoiceRequest(question = "what is something")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Answer about something")
-        }
-
-        @Test
-        fun `question with 'explain' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("Explanation here")
-
-            val body = VoiceRequest(question = "explain this concept")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Explanation here")
-        }
-
-        @Test
-        fun `question with 'how does' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("How it works")
-
-            val body = VoiceRequest(question = "how does this work")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("How it works")
-        }
-
-        @Test
-        fun `question with 'why' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("Because...")
-
-            val body = VoiceRequest(question = "why is that")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Because...")
-        }
-
-        @Test
-        fun `question with 'when should' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("When you should...")
-
-            val body = VoiceRequest(question = "when should I do this")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("When you should...")
-        }
-
-        @Test
-        fun `question with 'nurse' passes focus check`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("Nurse answer")
-
-            val body = VoiceRequest(question = "as a nurse, what do I do")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Nurse answer")
-        }
-
-        @Test
-        fun `question with pharmacology topic passes`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            mockClaudeCall("Pharmacology answer")
-
-            val body = VoiceRequest(question = "Tell me about pharmacology interactions")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Pharmacology answer")
+                assertThat(result.statusCode.value()).isEqualTo(200)
+                assertThat(result.body!!.answer).contains("ask your question again")
+                assertThat(result.body!!.withheld).isFalse()
+            }
+            verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+            verify(exactly = 0) { webClientBuilder.build() }
         }
     }
 
@@ -587,20 +562,6 @@ class VoiceAssistantControllerTest {
             assertThat(messages[0]["content"]).isEqualTo("Previous question")
             assertThat(messages[2]["role"]).isEqualTo("user")
             assertThat(messages[2]["content"]).isEqualTo("Follow-up about nursing")
-        }
-    }
-
-    // ── NCLEX_TOPICS companion ────────────────────────────────────
-
-    @Nested
-    inner class NCLEXTopics {
-
-        @Test
-        fun `companion NCLEX_TOPICS is not empty`() {
-            assertThat(VoiceAssistantController.NCLEX_TOPICS).isNotEmpty
-            assertThat(VoiceAssistantController.NCLEX_TOPICS).contains("pharmacology")
-            assertThat(VoiceAssistantController.NCLEX_TOPICS).contains("nursing")
-            assertThat(VoiceAssistantController.NCLEX_TOPICS).contains("nclex")
         }
     }
 
