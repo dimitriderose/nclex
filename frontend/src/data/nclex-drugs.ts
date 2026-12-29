@@ -1,7 +1,7 @@
 /**
  * NCLEX-RN High-Yield Drug List
  * Curated by Prof. Linda T., MSN, RN, CNE
- * 305 drugs across multiple categories
+ * 304 drugs across multiple categories
  * Auto-generated from docs/NCLEX_Drug_List_Prof_Linda.md
  */
 
@@ -13,7 +13,7 @@ export interface NCLEXDrug {
 }
 
 export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
-  _meta: { name: 'NCLEX High-Yield Drug List (Prof. Linda)', version: 2, count: 305 },
+  _meta: { name: 'NCLEX High-Yield Drug List (Prof. Linda)', version: 2, count: 304 },
   metoprolol: {
     name: 'metoprolol',
     category: 'Cardiovascular',
@@ -204,7 +204,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'rivaroxaban',
     category: 'Cardiovascular',
     subcategory: 'Anticoagulants and Antiplatelets',
-    nclex_focus: 'Direct Xa inhibitor; no reliable antidote for v5 scope',
+    nclex_focus: 'Direct Xa inhibitor; no specific reversal agent available in the US; prothrombin complex concentrate (PCC) may be considered for serious bleeding',
   },
   dabigatran: {
     name: 'dabigatran',
@@ -216,7 +216,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'apixaban',
     category: 'Cardiovascular',
     subcategory: 'Anticoagulants and Antiplatelets',
-    nclex_focus: 'Antidote: andexanet alfa',
+    nclex_focus: 'Direct Xa inhibitor; no specific reversal agent available in the US; prothrombin complex concentrate (PCC) may be considered for serious bleeding',
   },
   clopidogrel: {
     name: 'clopidogrel',
@@ -234,7 +234,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'alteplase (tPA)',
     category: 'Cardiovascular',
     subcategory: 'Anticoagulants and Antiplatelets',
-    nclex_focus: 'Thrombolytic; 3-hour stroke window; strict BP control',
+    nclex_focus: 'Thrombolytic; ischemic stroke window is 4.5 hours from onset or last known well (the FDA label says 3 hours); BP below 185/110 before and below 180/105 for 24 hours after',
   },
   hydralazine: {
     name: 'hydralazine',
@@ -294,7 +294,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'andexanet alfa',
     category: 'Anticoagulation Reversal and Hemostatics',
     subcategory: '',
-    nclex_focus: 'Rivaroxaban/apixaban reversal',
+    nclex_focus: 'Reversed rivaroxaban/apixaban; no longer sold in the US since December 2025; FDA found its risks, including blood clots, outweigh its benefits',
   },
   tranexamic_acid: {
     name: 'tranexamic acid',
@@ -498,7 +498,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'clozapine',
     category: 'Psychiatric and CNS',
     subcategory: 'Atypical Antipsychotics',
-    nclex_focus: 'Agranulocytosis; weekly CBC required; treatment-resistant only',
+    nclex_focus: 'Severe neutropenia (agranulocytosis); check ANC weekly for 6 months, every 2 weeks to 12 months, then monthly; FDA ended the REMS program in 2025; mainly for treatment-resistant schizophrenia',
   },
   risperidone: {
     name: 'risperidone',
@@ -1026,7 +1026,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'remdesivir',
     category: 'Anti-Infectives',
     subcategory: 'Antivirals',
-    nclex_focus: 'COVID-19/RSV; hepatotoxicity; bradycardia',
+    nclex_focus: 'COVID-19 only (not approved for RSV); hepatotoxicity; bradycardia',
   },
   tenofovir: {
     name: 'tenofovir',
@@ -1092,7 +1092,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'detemir',
     category: 'Endocrine',
     subcategory: 'Insulin',
-    nclex_focus: 'Long-acting; twice daily option',
+    nclex_focus: 'Long-acting; twice daily option; discontinued in the US at the end of 2024',
   },
   lispro: {
     name: 'lispro',
@@ -1116,7 +1116,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'metformin',
     category: 'Endocrine',
     subcategory: 'Oral Antidiabetics',
-    nclex_focus: 'Hold before contrast dye; lactic acidosis risk; B12 deficiency',
+    nclex_focus: 'Hold before contrast dye if eGFR is 30-60, for liver disease, alcoholism or heart failure, or for intra-arterial contrast; contraindicated if eGFR is below 30; lactic acidosis risk; B12 deficiency',
   },
   glipizide: {
     name: 'glipizide',
@@ -1266,7 +1266,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'ranitidine',
     category: 'GI and Antiemetics',
     subcategory: 'GI Tract',
-    nclex_focus: 'H2 blocker; quick onset',
+    nclex_focus: 'H2 blocker; quick onset; off the US market for five years over NDMA contamination; reformulated tablets approved November 2025; keep in the original bottle, away from moisture',
   },
   sucralfate: {
     name: 'sucralfate',
@@ -1596,7 +1596,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'dopamine',
     category: 'Vasopressors and ICU Drugs',
     subcategory: '',
-    nclex_focus: 'Dose-dependent: 1-3 mcg/kg/min renal perfusion; 5-10 cardiac inotrope; >10 vasopressor; tachyarrhythmia risk; Dose-dependent: renal (1-3 mcg/kg/min), cardiac (5-10 mcg/kg/min), vasopressor (>10 mcg/kg/min); tachycardia; extravasation causes tissue necrosis',
+    nclex_focus: 'Dose-dependent: below 5 mcg/kg/min dilates renal and mesenteric vessels, but low doses are not recommended to protect the kidneys; 5-10 raises heart rate and contractility; above 10 vasoconstricts; tachyarrhythmia risk; extravasation causes tissue necrosis',
   },
   norepinephrine: {
     name: 'norepinephrine',
@@ -1710,7 +1710,7 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'albumin 5% and 25%',
     category: 'IV Fluids and Solutions',
     subcategory: '',
-    nclex_focus: 'Colloid; hypovolemia; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into vasculature',
+    nclex_focus: 'Colloid; hypovolemia; burns; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into the vasculature',
   },
   total_parenteral_nutrition_tpn: {
     name: 'total parenteral nutrition TPN',
@@ -1764,25 +1764,25 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     name: 'MMR vaccine',
     category: 'Immunizations and Biologics',
     subcategory: '',
-    nclex_focus: 'Live attenuated; contraindicated in immunocompromised, pregnancy, severe egg allergy; wait 28 days before or after varicella; Live attenuated; contraindicated in immunocompromised and pregnancy; egg allergy screening; not within 28 days of varicella',
+    nclex_focus: 'Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart',
   },
   influenza_vaccine: {
     name: 'influenza vaccine',
     category: 'Immunizations and Biologics',
     subcategory: '',
-    nclex_focus: 'Live nasal spray (FluMist) — avoid in immunocompromised and pregnancy; inactivated injection — preferred in pregnancy; Live (FluMist — avoid in immunocompromised, asthma) vs inactivated (preferred in pregnancy and elderly)',
+    nclex_focus: 'Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either',
   },
   varicella_vaccine: {
     name: 'varicella vaccine',
     category: 'Immunizations and Biologics',
     subcategory: '',
-    nclex_focus: 'Live; contraindicated in pregnancy and immunocompromised; 2-dose series; 28-day separation from MMR; Live; contraindicated in pregnancy; not within 28 days of MMR; avoid in immunocompromised',
+    nclex_focus: 'Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart',
   },
   hepatitis_b_vaccine: {
     name: 'hepatitis B vaccine',
     category: 'Immunizations and Biologics',
     subcategory: '',
-    nclex_focus: '3-dose series; required for newborns within 12 hours of birth; healthcare worker requirement; 3-dose series; newborn first dose within 12 hours of birth; healthcare worker requirement',
+    nclex_focus: '3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement',
   },
   td_tdap: {
     name: 'Td/Tdap',
@@ -1831,12 +1831,6 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     category: 'Urologic and BPH',
     subcategory: '',
     nclex_focus: 'PDE5 inhibitor; erectile dysfunction AND pulmonary arterial hypertension; absolute contraindication with nitrates (profound hypotension); vision changes',
-  },
-  albumin_5_25: {
-    name: 'albumin 5% / 25%',
-    category: 'IV Fluids and Solutions',
-    subcategory: '',
-    nclex_focus: 'Colloid; hypovolemia without fluid overload; spontaneous bacterial peritonitis; burns; 25% draws fluid from interstitium',
   },
   nirsevimab_beyfortus: {
     name: 'nirsevimab (Beyfortus)',

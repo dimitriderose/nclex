@@ -69,12 +69,12 @@
 | warfarin | INR (2-3); antidote: vitamin K + FFP; many interactions |
 | heparin | PTT monitoring; antidote: protamine sulfate; HIT risk |
 | enoxaparin | LMWH; no routine PTT monitoring |
-| rivaroxaban | Direct Xa inhibitor; no reliable antidote for v5 scope |
+| rivaroxaban | Direct Xa inhibitor; no specific reversal agent available in the US; prothrombin complex concentrate (PCC) may be considered for serious bleeding |
 | dabigatran | Antidote: idarucizumab; renally cleared |
-| apixaban | Antidote: andexanet alfa |
+| apixaban | Direct Xa inhibitor; no specific reversal agent available in the US; prothrombin complex concentrate (PCC) may be considered for serious bleeding |
 | clopidogrel | Hold 5-7 days pre-surgery; CYP2C19 interaction with PPIs |
 | aspirin | Antiplatelet; Reye syndrome in children |
-| alteplase (tPA) | Thrombolytic; 3-hour stroke window; strict BP control |
+| alteplase (tPA) | Thrombolytic; ischemic stroke window is 4.5 hours from onset or last known well (the FDA label says 3 hours); BP below 185/110 before and below 180/105 for 24 hours after |
 
 ### Antihypertensives Other
 | Drug | Key NCLEX Focus |
@@ -99,7 +99,7 @@
 | vitamin K (phytonadione) | Warfarin reversal; IV fastest; SQ erratic |
 | protamine sulfate | Heparin reversal; fish allergy precaution |
 | idarucizumab | Dabigatran reversal |
-| andexanet alfa | Rivaroxaban/apixaban reversal |
+| andexanet alfa | Reversed rivaroxaban/apixaban; no longer sold in the US since December 2025; FDA found its risks, including blood clots, outweigh its benefits |
 | tranexamic acid | Antifibrinolytic; trauma/surgical hemorrhage |
 
 ---
@@ -177,7 +177,7 @@
 ### Atypical Antipsychotics
 | Drug | Key NCLEX Focus |
 |---|---|
-| clozapine | Agranulocytosis; weekly CBC required; treatment-resistant only |
+| clozapine | Severe neutropenia (agranulocytosis); check ANC weekly for 6 months, every 2 weeks to 12 months, then monthly; FDA ended the REMS program in 2025; mainly for treatment-resistant schizophrenia |
 | risperidone | EPS at higher doses; metabolic syndrome |
 | olanzapine | Metabolic syndrome; sedating |
 | quetiapine | Annual eye exam (cataracts); metabolic effects |
@@ -357,7 +357,7 @@
 | acyclovir | Herpes/VZV; adequate hydration prevents crystalluria |
 | valacyclovir | Oral prodrug of acyclovir; better bioavailability |
 | oseltamivir | Influenza; start within 48 hours |
-| remdesivir | COVID-19/RSV; hepatotoxicity; bradycardia |
+| remdesivir | COVID-19 only (not approved for RSV); hepatotoxicity; bradycardia |
 
 ### HIV Antiretrovirals (Mechanism Focus)
 | Drug | Key NCLEX Focus |
@@ -384,7 +384,7 @@
 | regular insulin | Only insulin given IV; clear; short-acting |
 | NPH insulin | Intermediate; cloudy; peak hypoglycemia risk |
 | glargine (Lantus) | Long-acting; no peak; never mix; same time daily |
-| detemir | Long-acting; twice daily option |
+| detemir | Long-acting; twice daily option; discontinued in the US at the end of 2024 |
 | lispro | Rapid-acting; give within 15 min of meal |
 | aspart | Rapid-acting; similar to lispro |
 | degludec | Ultra-long-acting; flexible dosing time |
@@ -392,7 +392,7 @@
 ### Oral Antidiabetics
 | Drug | Key NCLEX Focus |
 |---|---|
-| metformin | Hold before contrast dye; lactic acidosis risk; B12 deficiency |
+| metformin | Hold before contrast dye if eGFR is 30-60, for liver disease, alcoholism or heart failure, or for intra-arterial contrast; contraindicated if eGFR is below 30; lactic acidosis risk; B12 deficiency |
 | glipizide | Sulfonylurea; hypoglycemia risk; 30 min before meals |
 | glimepiride | Sulfonylurea; once daily |
 | sitagliptin | DPP-4 inhibitor; pancreatitis risk |
@@ -438,7 +438,7 @@
 |---|---|
 | omeprazole | PPI; 30-60 min before meals; long-term B12 and Mg2+ deficiency |
 | pantoprazole | IV form for active GI bleed |
-| ranitidine | H2 blocker; quick onset |
+| ranitidine | H2 blocker; quick onset; off the US market for five years over NDMA contamination; reformulated tablets approved November 2025; keep in the original bottle, away from moisture |
 | sucralfate | Empty stomach; separate from other medications |
 | misoprostol | NSAID ulcer prevention; OB: cervical ripening and postpartum hemorrhage |
 | lactulose | Hepatic encephalopathy; titrate to 2-3 soft stools per day |
@@ -552,7 +552,7 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| dopamine | Dose-dependent: 1-3 mcg/kg/min renal perfusion; 5-10 cardiac inotrope; >10 vasopressor; tachyarrhythmia risk |
+| dopamine | Dose-dependent: below 5 mcg/kg/min dilates renal and mesenteric vessels, but low doses are not recommended to protect the kidneys; 5-10 raises heart rate and contractility; above 10 vasoconstricts; tachyarrhythmia risk; extravasation causes tissue necrosis |
 | norepinephrine | First-line vasopressor for septic shock; profound vasoconstriction; monitor BP continuously; extravasation causes tissue necrosis |
 | dobutamine | Positive inotrope; cardiogenic shock; increases HR and contractility; does NOT reliably raise BP |
 | vasopressin | Second vasopressor in sepsis protocol; also treats diabetes insipidus; water retention; monitor sodium |
@@ -590,7 +590,7 @@
 | dextrose 5% in water D5W | Isotonic in bag but hypotonic once dextrose metabolized; free water delivery; not for resuscitation; cerebral edema risk |
 | 0.45% NaCl half normal saline | Hypotonic; maintenance fluid; cerebral edema risk if given too fast to head injury patients |
 | dextrose 5% in 0.9% NaCl D5NS | Hypertonic; maintenance with calories; not for resuscitation |
-| albumin 5% and 25% | Colloid; hypovolemia; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into vasculature |
+| albumin 5% and 25% | Colloid; hypovolemia; burns; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into the vasculature |
 | total parenteral nutrition TPN | Requires central line (hyperosmolar); glucose monitoring q4-6h; primary source of CLABSI; never abruptly discontinue |
 
 ---
@@ -622,10 +622,10 @@
 
 | Drug/Vaccine | Key NCLEX Focus |
 |---|---|
-| MMR vaccine | Live attenuated; contraindicated in immunocompromised, pregnancy, severe egg allergy; wait 28 days before or after varicella |
-| influenza vaccine | Live nasal spray (FluMist) — avoid in immunocompromised and pregnancy; inactivated injection — preferred in pregnancy |
-| varicella vaccine | Live; contraindicated in pregnancy and immunocompromised; 2-dose series; 28-day separation from MMR |
-| hepatitis B vaccine | 3-dose series; required for newborns within 12 hours of birth; healthcare worker requirement |
+| MMR vaccine | Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart |
+| influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
+| varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
+| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement |
 | Td/Tdap | Tdap in every pregnancy (27-36 weeks); tetanus booster every 10 years; wound management decisions |
 | infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection and malignancy risk; infusion reactions |
 | adalimumab | TNF-alpha inhibitor; same class concerns as infliximab; injection site reactions; TB screening required |
@@ -650,7 +650,7 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| dopamine | Dose-dependent: renal (1-3 mcg/kg/min), cardiac (5-10 mcg/kg/min), vasopressor (>10 mcg/kg/min); tachycardia; extravasation causes tissue necrosis |
+| dopamine | Dose-dependent: below 5 mcg/kg/min dilates renal and mesenteric vessels, but low doses are not recommended to protect the kidneys; 5-10 raises heart rate and contractility; above 10 vasoconstricts; tachyarrhythmia risk; extravasation causes tissue necrosis |
 | norepinephrine | First-line vasopressor for septic shock; potent vasoconstriction; monitor BP continuously; extravasation risk |
 | dobutamine | Positive inotrope; cardiogenic shock; tachycardia; does not reliably increase BP; distinct from dopamine |
 | vasopressin | Second vasopressor in sepsis; diabetes insipidus; water retention; no tachycardia |
@@ -688,7 +688,7 @@
 | dextrose 5% in water (D5W) | Hypotonic after dextrose metabolizes; free water replacement; not for resuscitation; cerebral edema risk |
 | 0.45% NaCl (half normal saline) | Hypotonic; maintenance fluid; cerebral edema risk if given too rapidly |
 | dextrose 5% in 0.9% NaCl (D5NS) | Hypertonic; used in specific replacement scenarios; not routine maintenance |
-| albumin 5% / 25% | Colloid; hypovolemia without fluid overload; spontaneous bacterial peritonitis; burns; 25% draws fluid from interstitium |
+| albumin 5% and 25% | Colloid; hypovolemia; burns; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into the vasculature |
 | total parenteral nutrition (TPN) | Central line required; hyperosmolar; hyperglycemia monitoring; highest CLABSI infection risk |
 
 ---
@@ -722,10 +722,10 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| MMR vaccine | Live attenuated; contraindicated in immunocompromised and pregnancy; egg allergy screening; not within 28 days of varicella |
-| influenza vaccine | Live (FluMist — avoid in immunocompromised, asthma) vs inactivated (preferred in pregnancy and elderly) |
-| varicella vaccine | Live; contraindicated in pregnancy; not within 28 days of MMR; avoid in immunocompromised |
-| hepatitis B vaccine | 3-dose series; newborn first dose within 12 hours of birth; healthcare worker requirement |
+| MMR vaccine | Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart |
+| influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
+| varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
+| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement |
 | nirsevimab (Beyfortus) | RSV prophylactic monoclonal antibody for infants; single IM injection before or during first RSV season; not a vaccine — passive immunization; replaces palivizumab for most infants |
 | Td/Tdap | Tdap in 3rd trimester every pregnancy; wound management protocol; Td booster every 10 years |
 | infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection risk; infusion reactions |

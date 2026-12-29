@@ -181,6 +181,14 @@
   color: #64748b;
 }
 
+.guide-note {
+  /* Keeps it in the value column of the phone layout. */
+  grid-column: 2;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 /* Phones: each row becomes a block, with the column name beside each value. */
 @media (max-width: 600px) {
   .guide-drugs > div {
