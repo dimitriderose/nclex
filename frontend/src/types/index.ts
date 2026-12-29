@@ -62,9 +62,6 @@ export interface HistoryEntry {
 // Progress
 // `correct` can be fractional: a case question is worth its score out of its maximum.
 export interface Progress {
-  readiness: { score: number } | null
-  // Set while the readiness score is locked.
-  readinessUnlock: { questionsAnswered: number; questionsNeeded: number; topicsCovered: number; topicsNeeded: number } | null
   questionsAnswered: number
   streak: number
   topics: { topic: string; correct: number; total: number }[]
@@ -73,7 +70,6 @@ export interface Progress {
   // Days are yyyy-mm-dd in the student's timezone.
   today: string
   examDate: string | null
-  readinessTrend: { date: string; score: number }[]
 }
 
 // One scored case study question. A type, not an interface, so it can go in the sync queue.

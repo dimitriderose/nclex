@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ProgressDashboard } from '../../components/ProgressDashboard'
 import type { Progress } from '../../types'
@@ -28,8 +28,6 @@ vi.mock('../../services/api', () => ({
 
 function makeProgress(overrides: Partial<Progress> = {}): Progress {
   return {
-    readiness: { score: 63.4 },
-    readinessUnlock: null,
     questionsAnswered: 42,
     streak: 3,
     topics: [
@@ -44,7 +42,6 @@ function makeProgress(overrides: Partial<Progress> = {}): Progress {
     activity: [{ date: '2026-12-22', count: 7, correct: 5.5 }],
     today: '2026-12-22',
     examDate: null,
-    readinessTrend: [],
     ...overrides,
   }
 }
@@ -73,28 +70,13 @@ describe('ProgressDashboard', () => {
   })
 
   it('shows the empty state when nothing has been answered', async () => {
-    mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
+    mockGetProgress.mockResolvedValue(makeProgress({ questionsAnswered: 0, topics: [] }))
     renderDashboard()
     expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/to unlock your readiness trend/)).toBeInTheDocument()
+    expect(screen.queryByText('Your practice so far')).not.toBeInTheDocument()
+    expect(screen.queryByText(/your exam/i)).not.toBeInTheDocument()
     expect(screen.getByText('Your practice by week')).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'December 2026' })).toBeInTheDocument()
-  })
-
-  it.each([
-    [24, 2, '24 of 50 questions, 2 of 3 topics'],
-    [80, 1, '50 of 50 questions, 1 of 3 topics'],
-    [12, 5, '12 of 50 questions, 3 of 3 topics'],
-  ])('shows how to unlock the score after %i answers in %i topics', async (answered, covered, line) => {
-    await renderProgress(makeProgress({
-      readiness: null,
-      readinessUnlock: { questionsAnswered: answered, questionsNeeded: 50, topicsCovered: covered, topicsNeeded: 3 },
-    }))
-    expect(screen.getByText('Answer 50 questions across 3 topics to unlock your Readiness Score.')).toBeInTheDocument()
-    expect(texts('.readiness-rec')).toEqual([line])
-    expect(texts('.readiness-score')).toEqual([])
-    expect(screen.queryByText(/pass the NCLEX|work on next/i)).not.toBeInTheDocument()
-    expect(texts('.stat-value')).toEqual(['42', '3', '3'])
   })
 
   it('says when progress could not be loaded', async () => {
@@ -104,37 +86,94 @@ describe('ProgressDashboard', () => {
     expect(screen.queryByText(/no study data yet/i)).not.toBeInTheDocument()
   })
 
-  it('shows the readiness and quick stats from the server', async () => {
-    await renderProgress(makeProgress())
-    expect(texts('.readiness-score')).toEqual(['63%'])
-    expect(texts('.stat-value')).toEqual(['42', '3', '3'])
+  const card = () => document.querySelector('.practice-summary') as HTMLElement
+  const lines = () => texts('.practice-summary li')
+
+  it('shows one card with the count right, then the quick stats', async () => {
+    await renderProgress(makeProgress({
+      topics: [
+        { topic: 'Management of Care', correct: 40, total: 80 },
+        { topic: 'Pharmacological Therapies', correct: 20, total: 40 },
+      ],
+    }))
+    expect(screen.getByRole('heading', { name: 'Your practice so far' })).toBeInTheDocument()
+    expect(texts('.practice-total')).toEqual(['60 of 120 right'])
+    expect(texts('.stat-value')).toEqual(['42', '3', '2'])
   })
 
-  it('shows the score under its heading, without a band or a pass prediction', async () => {
-    await renderProgress(makeProgress({ readiness: { score: 89.9 } }))
-    expect([...document.querySelector('.readiness-card')!.children].map((e) => e.textContent)).toEqual([
-      'Readiness score',
-      '89%',
-      'This does not tell you if you will pass the NCLEX.',
-      'Work on next: Pharmacological Therapies (6.5 of 10 right)',
+  it('adds up partial credit, with at most one decimal', async () => {
+    await renderProgress(makeProgress())
+    expect(texts('.practice-total')).toEqual(['18.2 of 27 right'])
+  })
+
+  it('names up to 3 topics under 80%, lowest share first', async () => {
+    await renderProgress(makeProgress({
+      topics: [
+        { topic: 'Management of Care', correct: 7, total: 10 },
+        { topic: 'Pharmacological Therapies', correct: 9, total: 22 },
+        { topic: 'Physiological Adaptation', correct: 9.666666666666666, total: 20 },
+        { topic: 'Psychosocial Integrity', correct: 6, total: 10 },
+      ],
+    }))
+    expect(card()).toHaveTextContent('Topics to work on:')
+    expect(lines()).toEqual([
+      'Pharmacological Therapies (9 of 22 right)',
+      'Physiological Adaptation (9.7 of 20 right)',
+      'Psychosocial Integrity (6 of 10 right)',
     ])
-    expect(screen.getByRole('heading', { name: 'Readiness score' })).toBeInTheDocument()
+  })
+
+  it('counts a topic from its 10th answer, and leaves out one at exactly 80%', async () => {
+    await renderProgress(makeProgress({
+      topics: [
+        { topic: 'Nine', correct: 0, total: 9 },
+        { topic: 'Ten', correct: 0, total: 10 },
+        { topic: 'Eighty', correct: 8, total: 10 },
+      ],
+    }))
+    expect(lines()).toEqual(['Ten (0 of 10 right)'])
   })
 
   it.each([
-    [
-      'the lowest share among topics with 10 or more answers',
-      [
-        { topic: 'Nine', correct: 0, total: 9 },
-        { topic: 'Strong', correct: 30, total: 40 },
-        { topic: 'Weak', correct: 9.666666666666666, total: 22 },
-      ],
-      'Work on next: Weak (9.7 of 22 right)',
-    ],
-    ['nothing without 10 answers in a topic', [{ topic: 'Nine', correct: 0, total: 9 }], 'Work on next: Not enough questions yet'],
-  ])('names %s to work on next', async (_, topics, line) => {
+    ['there are not enough questions with 9 answers', [{ topic: 'Nine', correct: 0, total: 9 }], 'Not enough questions yet'],
+    ['none stand out at 80% or more', [{ topic: 'Eighty', correct: 8, total: 10 }, { topic: 'Nine', correct: 0, total: 9 }], 'none stand out right now'],
+  ])('says %s', async (_, topics, words) => {
     await renderProgress(makeProgress({ topics }))
-    expect(texts('.readiness-rec')).toContain(line)
+    expect(within(card()).getByText(`Topics to work on: ${words}`)).toBeInTheDocument()
+    expect(lines()).toEqual([])
+  })
+
+  it('links a topic to work on to practice, unless it cannot be practiced', async () => {
+    await renderProgress(makeProgress({
+      topics: [{ topic: 'Management of Care', correct: 5, total: 10 }, { topic: 'Old Topic', correct: 1, total: 10 }],
+    }))
+    expect(lines()).toEqual(['Old Topic (1 of 10 right)', 'Management of Care (5 of 10 right)'])
+    expect(within(card()).getAllByRole('link')).toHaveLength(1)
+    expect(within(card()).getByRole('link', { name: 'Practice Management of Care (5 of 10 right)' }))
+      .toHaveAttribute('href', '/?topic=Management+of+Care')
+  })
+
+  it.each([
+    ['2027-01-31', 'Your exam is on Jan 31, 2027 (in 40 days)'],
+    ['2026-12-23', 'Your exam is on Dec 23, 2026 (in 1 day)'],
+    ['2026-12-22', 'Your exam is today'],
+    ['2026-12-01', 'Your exam was on Dec 1, 2026'],
+  ])('captions an exam on %s', async (examDate, caption) => {
+    await renderProgress(makeProgress({ examDate }))
+    expect(within(card()).getByText(caption)).toBeInTheDocument()
+  })
+
+  it('captions the exam before any question is answered', async () => {
+    mockGetProgress.mockResolvedValue(makeProgress({ questionsAnswered: 0, topics: [], examDate: '2027-01-31' }))
+    renderDashboard()
+    expect(await screen.findByText('Your exam is on Jan 31, 2027 (in 40 days)')).toBeInTheDocument()
+  })
+
+  it.each([0, 42])('says nothing about readiness with %i answers', async (questionsAnswered) => {
+    mockGetProgress.mockResolvedValue(makeProgress({ questionsAnswered, examDate: '2027-01-31' }))
+    renderDashboard()
+    await screen.findByText('Flagged Questions')
+    expect(document.body.textContent).not.toMatch(/readiness/i)
   })
 
   it('lists topics weakest first, with at most one decimal of credit', async () => {
@@ -180,11 +219,9 @@ describe('ProgressDashboard', () => {
     expect(texts('.focus-callout')).toEqual([])
   })
 
-  it('has the readiness trend after the score, then practice by week, and the study calendar last', async () => {
-    await renderProgress(makeProgress({ examDate: '2027-01-31', readinessTrend: [{ date: '2026-10-01', score: 50 }] }))
-    expect(texts('.progress-dashboard > *:nth-child(2) + section h3')).toEqual(['Readiness Trend'])
-    expect(texts('.readiness-trend + section h3')).toEqual(['Your practice by week'])
-    expect(screen.getByText('Your exam is on Jan 31, 2027 (in 40 days)')).toBeInTheDocument()
+  it('has practice by week after the card, and the study calendar last', async () => {
+    await renderProgress(makeProgress())
+    expect(texts('.practice-summary + section h3')).toEqual(['Your practice by week'])
     expect(screen.getByText('December 22: 7 questions, part of your current streak')).toBeInTheDocument()
     expect(texts('.progress-dashboard > section:last-child h3')).toEqual(['Study Calendar'])
   })
@@ -200,20 +237,18 @@ describe('ProgressDashboard with an older backend', () => {
     const progress: Partial<Progress> = makeProgress(overrides)
     delete progress.today
     delete progress.examDate
-    delete progress.readinessTrend
     return progress as Progress
   }
 
-  const expectNoTrendOrCalendar = () => {
-    expect(screen.queryByText('Readiness Trend')).not.toBeInTheDocument()
+  const expectNoWeeksOrCalendar = () => {
     expect(screen.queryByText('Your practice by week')).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   }
 
-  it('leaves out the trend and calendar and keeps the rest of the page', async () => {
+  it('leaves out practice by week and the calendar and keeps the rest of the page', async () => {
     await renderProgress(older())
-    expectNoTrendOrCalendar()
-    expect(screen.getByText('63%')).toBeInTheDocument()
+    expectNoWeeksOrCalendar()
+    expect(screen.getByText('18.2 of 27 right')).toBeInTheDocument()
     expect(screen.getByText('Topic Accuracy')).toBeInTheDocument()
     expect(await screen.findByText('Flagged Questions')).toBeInTheDocument()
   })
@@ -222,15 +257,14 @@ describe('ProgressDashboard with an older backend', () => {
     const activity = [{ date: '2026-12-22', count: 7 }] as Progress['activity']
     await renderProgress(makeProgress({ activity }))
     expect(screen.queryByText('Your practice by week')).not.toBeInTheDocument()
-    expect(screen.getByText('Readiness Trend')).toBeInTheDocument()
     expect(screen.getByText('Study Calendar')).toBeInTheDocument()
   })
 
   it('does the same before any question is answered', async () => {
-    mockGetProgress.mockResolvedValue(older({ readiness: null, questionsAnswered: 0 }))
+    mockGetProgress.mockResolvedValue(older({ questionsAnswered: 0 }))
     renderDashboard()
     expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
-    expectNoTrendOrCalendar()
+    expectNoWeeksOrCalendar()
   })
 })
 
@@ -263,7 +297,7 @@ describe('ProgressDashboard flagged questions', () => {
   })
 
   it('has an empty state, also before any question is answered', async () => {
-    mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
+    mockGetProgress.mockResolvedValue(makeProgress({ questionsAnswered: 0 }))
     mockGetFlags.mockResolvedValue([])
     renderDashboard()
 

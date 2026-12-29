@@ -109,8 +109,8 @@ export function NGNCasePage() {
         <div className="ngn-controls">
           <h2>NGN Case Studies</h2>
           <p>
-            Practice Next Generation NCLEX clinical judgment scenarios. They count toward your progress
-            and readiness, with partial credit. Repeating the same case doesn't count again.
+            Practice Next Generation NCLEX clinical judgment scenarios. They count toward your progress,
+            with partial credit. Repeating the same case doesn't count again.
           </p>
           <div className="ngn-topic-select">
             <label htmlFor="ngn-topic">Choose a topic</label>

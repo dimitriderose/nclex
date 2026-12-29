@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /** Older rows were saved before scores were locked; they stay stored but are not shown. */
-fun List<ReadinessSnapshot>.unlocked(): List<ReadinessSnapshot> =
+private fun List<ReadinessSnapshot>.unlocked(): List<ReadinessSnapshot> =
     filter { ReadinessScoreService.unlockProgress(it.topicBreakdown) == null }
 
 @RestController
