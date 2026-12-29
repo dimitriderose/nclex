@@ -38,3 +38,23 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+@media (max-width: 640px) {
+  .practice-weeks li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    padding: 4px 0;
+  }
+
+  .practice-weeks li > span:empty {
+    display: none;
+  }
+
+  .practice-weeks li > span:last-child {
+    grid-area: 1 / 2;
+  }
+
+  .practice-weeks .week-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}

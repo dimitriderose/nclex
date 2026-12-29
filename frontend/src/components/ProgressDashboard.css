@@ -194,3 +194,24 @@
   font-weight: 600;
   text-decoration: none;
 }
+
+/* Phones. Scoped because ExamSimulation.css also styles .topic-row and friends. */
+@media (max-width: 640px) {
+  .progress-dashboard {
+    padding: 24px 0;
+  }
+
+  .progress-dashboard .ncjmm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .progress-dashboard .topic-row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .progress-dashboard .topic-name {
+    width: 100%;
+    text-align: left;
+  }
+}

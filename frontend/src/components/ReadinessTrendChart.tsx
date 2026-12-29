@@ -4,6 +4,9 @@ import {
 import { addDays, dayTime, daysBetween, formatDay, SHORT_DATE } from '../services/dates'
 
 const TEXT = '#334155'
+// With more points than this, a dot on each one hides the line.
+const MAX_DOTS = 14
+const DOT = { r: 5, fill: '#2563eb', stroke: '#fff', strokeWidth: 2 }
 
 interface Props {
   points: { date: string; score: number }[]
@@ -30,6 +33,9 @@ export default function ReadinessTrendChart({ points, start, end, examDate }: Pr
   const span = daysBetween(from, to)
   const ticks = [...new Set([0, Math.round(span / 2), span])].map((n) => dayTime(addDays(from, n)))
   const data = points.map((p) => ({ time: dayTime(p.date), score: p.score }))
+
+  const lastDot = ({ key, cx, cy, index }: { key: string; cx: number; cy: number; index: number }) =>
+    index === data.length - 1 ? <circle key={key} {...DOT} cx={cx} cy={cy} /> : <g key={key} />
 
   return (
     <ResponsiveContainer width="100%" height={260}>
@@ -60,7 +66,7 @@ export default function ReadinessTrendChart({ points, start, end, examDate }: Pr
           dataKey="score"
           stroke="#2563eb"
           strokeWidth={2}
-          dot={{ r: 5, fill: '#2563eb', stroke: '#fff', strokeWidth: 2 }}
+          dot={data.length <= MAX_DOTS ? DOT : lastDot}
           activeDot={{ r: 6 }}
           isAnimationActive={false}
         />

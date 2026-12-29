@@ -71,6 +71,15 @@ describe('ReadinessTrend', () => {
   })
 
   it.each([
+    [14, 14],
+    [15, 1],
+  ])('with %s points, draws %s dots', async (points, count) => {
+    const trend = Array.from({ length: points }, (_, i) => ({ date: `2026-12-${String(i + 10).padStart(2, '0')}`, score: 50 }))
+    renderTrend({ trend })
+    await chartShows(count)
+  })
+
+  it.each([
     ['2027-01-31', 'Your exam is on Jan 31, 2027 (in 33 days)'],
     ['2026-12-30', 'Your exam is on Dec 30, 2026 (in 1 day)'],
     ['2026-12-29', 'Your exam is today'],
