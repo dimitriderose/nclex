@@ -215,7 +215,7 @@ describe('ProgressDashboard with an older backend', () => {
     expectNoTrendOrCalendar()
     expect(screen.getByText('63%')).toBeInTheDocument()
     expect(screen.getByText('Topic Accuracy')).toBeInTheDocument()
-    expect(screen.getByText('Flagged Questions')).toBeInTheDocument()
+    expect(await screen.findByText('Flagged Questions')).toBeInTheDocument()
   })
 
   it('leaves out only practice by week when activity has no credit', async () => {

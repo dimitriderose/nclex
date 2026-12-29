@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
-import type { AnswerResult } from '../components/QuestionCard'
+import type { AnswerResult, QuestionCardHandle } from '../components/QuestionCard'
+import { QuestionVoice } from '../components/QuestionVoice'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
@@ -78,13 +79,18 @@ interface PracticePageProps {
 export function PracticePage({ planned, filter }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // A new object for each failure, so that Voice says it again when a retry fails too.
+  const [error, setError] = useState<{ message: string } | null>(null)
   const [initial] = useState(() => initialChoice({ ...filter, topic: filter?.topic ?? planned?.topic }))
   const [selectedTopic, setSelectedTopic] = useState(initial.topic)
   const [selectedSubtopic, setSelectedSubtopic] = useState(initial.subtopic)
   const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
   const [selectedType, setSelectedType] = useState<QuestionType>('mc')
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
+  const [result, setResult] = useState<AnswerResult | null>(null)
+  // Counts questions shown: the same one can come up again, and must start unanswered.
+  const [showing, setShowing] = useState(0)
+  const cardRef = useRef<QuestionCardHandle>(null)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
   const [progress] = useState(() => plannedProgress(`${location.key}:${planned?.topic}:${planned?.count}`))
@@ -132,6 +138,8 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
     shownRef.current.add(next.id)
     queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
     setQuestion(next)
+    setResult(null)
+    setShowing((n) => n + 1)
   }, [])
 
   const fillQueue = useCallback(async (chosen: Selection, count: number) => {
@@ -187,7 +195,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
   }, [startFill])
 
   const generateQuestion = useCallback(async () => {
-    setError('')
+    setError(null)
 
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
@@ -224,9 +232,11 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
       if (offlineQ) {
         show(offlineQ)
       } else {
-        setError(isNarrow(selection)
-          ? 'Could not find a question for this sub-topic or step. Check your connection, or choose all sub-topics or all steps.'
-          : 'Could not generate a question. Check your connection or try a different topic.')
+        setError({
+          message: isNarrow(selection)
+            ? 'Could not find a question for this sub-topic or step. Check your connection, or choose all sub-topics or all steps.'
+            : 'Could not generate a question. Check your connection or try a different topic.',
+        })
       }
     } finally {
       if (requestRef.current === request) setLoading(false)
@@ -242,7 +252,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
     queueRef.current = []
     fillingRef.current = null
     setLoading(false)
-    setError('')
+    setError(null)
     if (!isNarrow(selection)) startFill(selection, QUEUE_TARGET)
     // A question that arrives after the student left must not start a fill.
     return () => { requestRef.current = null }
@@ -250,6 +260,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
   }, [queueKey])
 
   const handleAnswer = useCallback(async (result: AnswerResult) => {
+    setResult(result)
     setQuestionsAnswered((prev) => prev + 1)
 
     const historyEntry = {
@@ -350,14 +361,15 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
         <span className="questions-count">{questionsAnswered} answered this session</span>
       </div>
 
-      {error && <div className="practice-error">{error}</div>}
+      {error && <div className="practice-error">{error.message}</div>}
 
       {question && (
         <>
           <QuestionCard
-            key={question.id}
+            key={showing}
             question={question}
             onAnswer={handleAnswer}
+            voiceRef={cardRef}
           />
           <div className="practice-next">
             <button onClick={generateQuestion} disabled={loading}>
@@ -366,6 +378,15 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
           </div>
         </>
       )}
+
+      <QuestionVoice
+        question={question}
+        questionKey={String(showing)}
+        result={result}
+        card={cardRef}
+        onNext={() => { if (!loading) generateQuestion() }}
+        loadError={error}
+      />
 
       {!question && !loading && !error && (
         <div className="practice-empty">
