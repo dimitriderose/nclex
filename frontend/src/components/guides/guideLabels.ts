@@ -14,6 +14,8 @@ const LABELS: Record<string, string> = {
   lpn_scope: 'LPN scope',
   uap_scope: 'UAP scope',
   ct_with_contrast: 'CT with contrast',
+  covid_19: 'COVID-19',
+  c_diff_hand_hygiene: 'C. diff hand hygiene',
   hf_likely: 'HF likely',
   nclex_rules: 'NCLEX rules',
   non_therapeutic: 'Non-therapeutic',

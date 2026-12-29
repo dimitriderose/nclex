@@ -39,6 +39,15 @@ describe('staticData', () => {
       expect(metformin.name).toBe('metformin')
       expect(metformin.nclex_focus).toBeTruthy()
     })
+
+    it('lists each drug name once, with one albumin 5% and 25% entry', () => {
+      const names = Object.entries(staticData.drugs)
+        .filter(([key]) => key !== '_meta')
+        .map(([, drug]) => (drug as { name: string }).name)
+      expect(new Set(names).size).toBe(names.length)
+      expect(names.filter((name) => /^albumin\b/i.test(name))).toEqual(['albumin 5% and 25%'])
+      expect((staticData.drugs._meta as { count: number }).count).toBe(names.length)
+    })
   })
 
   describe('labs module', () => {

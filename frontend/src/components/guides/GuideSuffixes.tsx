@@ -10,11 +10,14 @@ export function GuideSuffixes({ entries }: { entries: [string, unknown][] }) {
       </thead>
       <tbody role="rowgroup">
         {entries.map(([suffix, value]) => {
-          const { class: drugClass, examples } = value as { class: string; examples: string[] }
+          const { class: drugClass, examples, note } = value as { class: string; examples: string[]; note?: string }
           return (
             <tr key={suffix} role="row">
               <th scope="row" role="rowheader">{suffix}</th>
-              <td role="cell" data-label="Drug class">{drugClass}</td>
+              <td role="cell" data-label="Drug class">
+                {drugClass}
+                {note && <p className="guide-note">{note}</p>}
+              </td>
               <td role="cell" data-label="Examples">{examples.join(', ')}</td>
             </tr>
           )
