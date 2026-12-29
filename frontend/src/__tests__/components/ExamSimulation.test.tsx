@@ -259,14 +259,11 @@ describe('ExamSimulation', () => {
       currentDifficulty: 0.7,
       elapsedSeconds: 3600,
       examContinues: false,
-      passPrediction: true,
-      confidenceLevel: 0.95,
       totalQuestions: 85,
       correctCount: 60,
       accuracy: 80,
       topicBreakdown: {},
       timeAnalysis: { avgTimePerQuestion: 48, totalTimeMinutes: 60, remainingMinutes: 240 },
-      difficultyAnalysis: { initial: 0.5, average: 0.6, final: 0.7, trend: 'increasing' },
     })
 
     render(<ExamSimulation />)
@@ -280,7 +277,7 @@ describe('ExamSimulation', () => {
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
     await waitFor(() => {
-      expect(screen.getByText('PASS')).toBeInTheDocument()
+      expect(screen.getByText('60 of 85 right')).toBeInTheDocument()
     })
   })
 
@@ -320,7 +317,8 @@ describe('ExamSimulation', () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     await renderChecked()
     expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
-    expect(screen.getByText(/or at 150 questions\./)).toBeInTheDocument()
+    expect(screen.getByText(/runs between 85 and 150 questions, depending on your answers\./)).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/pass\/fail|confidence/i)
 
     await clickBegin()
 
@@ -328,59 +326,63 @@ describe('ExamSimulation', () => {
     expect(screen.getByText('150')).toHaveStyle({ left: '100%' })
   })
 
-  // ── Too few answers for a prediction ─────────────────────────
+  // ── Scores ───────────────────────────────────────────────────
 
-  describe('without a pass prediction', () => {
-    const noPrediction = (totalQuestions: number) => ({
+  describe('results show only the score', () => {
+    const ended = (correctCount: number, totalQuestions: number) => ({
       sessionId: 'exam-1',
       status: 'COMPLETED',
-      passPrediction: null,
-      confidenceLevel: null,
       totalQuestions,
-      correctCount: 1,
+      correctCount,
       accuracy: 50,
       topicBreakdown: { Safety: { correct: 1, total: 2, accuracy: 50 } },
-      difficultyAnalysis: { initial: 0.5, average: 0.5, final: 0.5, trend: 'stable' },
+      timeAnalysis: { avgTimePerQuestion: 48, totalTimeMinutes: 60, remainingMinutes: 240 },
       questionReview: [],
       examContinues: false,
     })
 
+    const expectNoVerdict = () => {
+      expect(document.body).not.toHaveTextContent(/PASS|FAIL/)
+      expect(document.body).not.toHaveTextContent(/confidence|prediction/i)
+    }
+
     it.each([
-      [0, 'You answered 0 questions.'],
-      [1, 'You answered 1 question.'],
-      [12, 'You answered 12 questions.'],
-    ])('shows a neutral banner after %i answers', async (count, sentence) => {
+      [48, 85, '48 of 85 right'],
+      [1, 1, '1 of 1 right'],
+      [0, 12, '0 of 12 right'],
+      [0, 0, 'No questions answered'],
+    ])('heads the results for %i right of %i with "%s"', async (correct, total, heading) => {
       mockStartExam.mockResolvedValue(mockExamStart)
-      mockFinishExam.mockResolvedValue(noPrediction(count))
+      mockFinishExam.mockResolvedValue(ended(correct, total))
       render(<ExamSimulation />)
       await clickBegin()
       await endExam()
 
-      const banner = screen.getByRole('heading', { name: 'No prediction' }).closest('.result-banner')!
-      expect(banner).toHaveClass('none')
-      expect(banner).not.toHaveClass('pass')
-      expect(banner).not.toHaveClass('fail')
-      expect(banner).toHaveTextContent(
-        `${sentence} A prediction needs at least 85. On the real exam, stopping or running out of time before 85 counts as a fail.`
-      )
-      expect(screen.queryByText(/confidence/)).not.toBeInTheDocument()
-      expect(screen.queryByText('PASS')).not.toBeInTheDocument()
-      expect(screen.queryByText('BELOW PASSING')).not.toBeInTheDocument()
-      expect(screen.getByText('Accuracy')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: heading }).closest('.result-banner')).toBeInTheDocument()
+      expect(screen.getByText('60m')).toBeInTheDocument()
+      expect(screen.getByText('Time Used')).toBeInTheDocument()
       expect(screen.getByText('Topic Breakdown')).toBeInTheDocument()
-      expect(screen.getByText('Difficulty Trend')).toBeInTheDocument()
+      for (const removed of ['Questions', 'Correct', 'Accuracy', 'Difficulty Trend']) {
+        expect(screen.queryByText(removed)).not.toBeInTheDocument()
+      }
+      expectNoVerdict()
     })
 
-    it('shows No prediction in history instead of pass or fail', async () => {
+    it.each([
+      [48, 85, '48 of 85 right'],
+      [0, 0, 'No questions answered'],
+    ])('shows %i right of %i in history as "%s"', async (correct, total, text) => {
       mockGetExamHistory.mockResolvedValue([
-        { ...noPrediction(12), startedAt: '2026-01-15T10:00:00Z', completedAt: '', elapsedSeconds: 60 },
+        { ...ended(correct, total), startedAt: '2026-01-15T10:00:00Z', completedAt: '', elapsedSeconds: 3600 },
       ])
       render(<ExamSimulation />)
       fireEvent.click(screen.getByRole('button', { name: /view history/i }))
 
-      expect(await screen.findByText('No prediction')).toHaveClass('badge', 'none')
-      expect(screen.queryByText('PASS')).not.toBeInTheDocument()
-      expect(screen.queryByText('FAIL')).not.toBeInTheDocument()
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      expect(screen.getByText('Completed')).toBeInTheDocument()
+      expect(screen.getByText('60m')).toBeInTheDocument()
+      expect(screen.getByText(new Date('2026-01-15T10:00:00Z').toLocaleDateString())).toBeInTheDocument()
+      expectNoVerdict()
     })
   })
 
@@ -401,7 +403,9 @@ describe('ExamSimulation', () => {
       openPanel()
 
       expect(screen.getByRole('group')).toHaveTextContent("it can't be resumed")
-      expect(screen.getByRole('group')).toHaveTextContent('there will be no pass prediction')
+      expect(screen.getByRole('group')).toHaveTextContent(
+        'On the real exam, stopping before 85 questions counts as a fail.'
+      )
       expect(screen.getByRole('button', { name: 'Keep Going' })).toHaveFocus()
       expect(screen.getByRole('button', { name: 'End Exam' })).toHaveClass('btn-danger')
       expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
@@ -413,7 +417,7 @@ describe('ExamSimulation', () => {
     it.each([
       [84, true],
       [85, false],
-    ])('after %i answers, warns about the missing prediction: %s', async (answered, warns) => {
+    ])('after %i answers, warns that stopping early is a fail: %s', async (answered, warns) => {
       mockStartExam.mockResolvedValue(mockExamStart)
       mockSubmitAnswer.mockResolvedValue({
         questionsAnswered: answered,
@@ -429,7 +433,8 @@ describe('ExamSimulation', () => {
       })
       openPanel()
 
-      expect(screen.queryByText(/no pass prediction/) !== null).toBe(warns)
+      expect(screen.queryByText(/counts as a fail/) !== null).toBe(warns)
+      expect(screen.getByRole('group')).toHaveTextContent("it can't be resumed")
     })
 
     it('keeps the selected answer and returns focus on Keep Going', async () => {
@@ -447,8 +452,8 @@ describe('ExamSimulation', () => {
     it('shows the error and allows another try when ending fails', async () => {
       mockFinishExam.mockRejectedValueOnce(new Error('Finish failed')).mockResolvedValueOnce({
         status: 'COMPLETED',
-        passPrediction: true,
         totalQuestions: 90,
+        correctCount: 70,
       })
       await start()
       await endExam()
@@ -457,11 +462,11 @@ describe('ExamSimulation', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'End Exam' }))
       })
-      expect(screen.getByText('PASS')).toBeInTheDocument()
+      expect(screen.getByText('70 of 90 right')).toBeInTheDocument()
     })
 
     it('still finishes when time runs out with the panel open, and closes it for the next exam', async () => {
-      mockFinishExam.mockResolvedValue({ status: 'TIMED_OUT', passPrediction: null, totalQuestions: 0 })
+      mockFinishExam.mockResolvedValue({ status: 'TIMED_OUT', totalQuestions: 0 })
       mockStartExam.mockResolvedValueOnce({ ...mockExamStart, elapsedSeconds: 300 * 60 - 2 })
       await renderChecked()
       vi.useFakeTimers()
@@ -479,7 +484,7 @@ describe('ExamSimulation', () => {
         vi.useRealTimers()
       }
       expect(mockFinishExam).toHaveBeenCalledOnce()
-      expect(screen.getByRole('heading', { name: 'No prediction' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'No questions answered' })).toBeInTheDocument()
 
       mockStartExam.mockResolvedValueOnce(mockExamStart)
       await act(async () => {
@@ -578,7 +583,7 @@ describe('ExamSimulation', () => {
         expired: false,
       })
       mockGetExamState.mockResolvedValue({ ...state, nextQuestion: null })
-      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', passPrediction: null, totalQuestions: 1 })
+      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', totalQuestions: 1, correctCount: 1 })
       await renderChecked()
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Resume Exam' }))
@@ -591,15 +596,15 @@ describe('ExamSimulation', () => {
       await endExam()
 
       expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
-      expect(screen.getByRole('heading', { name: 'No prediction' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '1 of 1 right' })).toBeInTheDocument()
     })
 
     it('can still be ended', async () => {
-      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', passPrediction: null, totalQuestions: 1 })
+      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', totalQuestions: 1, correctCount: 1 })
       await answerWithoutNext()
       await endExam()
 
-      expect(screen.getByRole('heading', { name: 'No prediction' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '1 of 1 right' })).toBeInTheDocument()
     })
 
     it('keeps the timer running', async () => {
@@ -648,8 +653,6 @@ describe('ExamSimulation', () => {
         status: 'COMPLETED',
         totalQuestions: 85,
         correctCount: 60,
-        passPrediction: true,
-        confidenceLevel: 0.95,
         startedAt: '2026-01-15T10:00:00Z',
         completedAt: '2026-01-15T11:00:00Z',
         elapsedSeconds: 3600,
@@ -660,10 +663,8 @@ describe('ExamSimulation', () => {
     fireEvent.click(screen.getByRole('button', { name: /view history/i }))
 
     await waitFor(() => {
-      expect(screen.getByText('PASS')).toBeInTheDocument()
+      expect(screen.getByText('60 of 85 right')).toBeInTheDocument()
     })
-    expect(screen.getByText('85 questions')).toBeInTheDocument()
-    expect(screen.getByText('60 correct')).toBeInTheDocument()
   })
 
   it('shows Back button in history and returns to start', async () => {
@@ -703,8 +704,6 @@ describe('ExamSimulation', () => {
       currentDifficulty: 0.7,
       elapsedSeconds: 3600,
       examContinues: false,
-      passPrediction: false,
-      confidenceLevel: 0.9,
       totalQuestions: 85,
       correctCount: 30,
       accuracy: 40,
@@ -723,7 +722,7 @@ describe('ExamSimulation', () => {
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
     await waitFor(() => {
-      expect(screen.getByText('BELOW PASSING')).toBeInTheDocument()
+      expect(screen.getByText('30 of 85 right')).toBeInTheDocument()
     })
 
     expect(screen.getByRole('button', { name: /take another exam/i })).toBeInTheDocument()
@@ -734,13 +733,13 @@ describe('ExamSimulation', () => {
     ['hides', {}, 0],
   ])('%s the topic breakdown depending on whether it has topics', async (_, topicBreakdown, count) => {
     mockStartExam.mockResolvedValue(mockExamStart)
-    mockFinishExam.mockResolvedValue({ ...mockExamStart, status: 'COMPLETED', passPrediction: false, topicBreakdown })
+    mockFinishExam.mockResolvedValue({ ...mockExamStart, status: 'COMPLETED', correctCount: 60, topicBreakdown })
     render(<ExamSimulation />)
     await clickBegin()
     await screen.findByRole('button', { name: 'End Exam' })
     await endExam()
 
-    await screen.findByText('BELOW PASSING')
+    await screen.findByText('60 of 150 right')
     expect(screen.queryAllByText('Topic Breakdown')).toHaveLength(count)
     expect(screen.queryAllByText('Management of Care')).toHaveLength(count)
   })
@@ -797,14 +796,11 @@ describe('ExamSimulation', () => {
         currentDifficulty: 0.7,
         elapsedSeconds: 3600,
         examContinues: false,
-        passPrediction: true,
-        confidenceLevel: 0.95,
         totalQuestions: questionReview.length,
         correctCount: questionReview.filter((e) => (e as { correct: boolean }).correct).length,
         accuracy: 50,
         topicBreakdown: {},
         timeAnalysis: { avgTimePerQuestion: 48, totalTimeMinutes: 60, remainingMinutes: 240 },
-        difficultyAnalysis: { initial: 0.5, average: 0.6, final: 0.7, trend: 'increasing' },
         questionReview,
         ...overrides,
       }
@@ -825,7 +821,7 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
       await waitFor(() => {
-        expect(screen.getByText('PASS')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Take Another Exam' })).toBeInTheDocument()
       })
     }
 
@@ -847,8 +843,6 @@ describe('ExamSimulation', () => {
         currentDifficulty: 0.7,
         elapsedSeconds: 3600,
         examContinues: false,
-        passPrediction: true,
-        confidenceLevel: 0.95,
         totalQuestions: 85,
         correctCount: 60,
         accuracy: 80,
@@ -868,7 +862,7 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /next/i }))
 
       await waitFor(() => {
-        expect(screen.getByText('PASS')).toBeInTheDocument()
+        expect(screen.getByText('60 of 85 right')).toBeInTheDocument()
       })
 
       expect(screen.queryByRole('button', { name: /review answers/i })).not.toBeInTheDocument()
@@ -1086,7 +1080,7 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /back to results/i }))
 
       await waitFor(() => {
-        expect(screen.getByText('PASS')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Take Another Exam' })).toBeInTheDocument()
       })
       // The review screen's heading is gone (the results screen still has a "Review Answers" button)
       expect(screen.queryByRole('heading', { name: 'Review Answers' })).not.toBeInTheDocument()
@@ -1141,8 +1135,6 @@ describe('ExamSimulation', () => {
     const results = (overrides: Record<string, unknown> = {}) => ({
       sessionId: 'exam-1',
       status: 'TIMED_OUT',
-      passPrediction: true,
-      confidenceLevel: 0.9,
       totalQuestions: 12,
       correctCount: 8,
       accuracy: 66,
@@ -1222,7 +1214,7 @@ describe('ExamSimulation', () => {
       mockFinishExam.mockResolvedValue(results())
       await resume()
 
-      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(await screen.findByText('8 of 12 right')).toBeInTheDocument()
       expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
     })
 
@@ -1230,7 +1222,7 @@ describe('ExamSimulation', () => {
       mockGetExamState.mockResolvedValue(results({ status: 'COMPLETED' }))
       await resume()
 
-      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(await screen.findByText('8 of 12 right')).toBeInTheDocument()
       expect(mockFinishExam).not.toHaveBeenCalled()
     })
 
@@ -1279,7 +1271,7 @@ describe('ExamSimulation', () => {
       expect(await screen.findByText('Time ran out on your last exam')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'See Results' }))
 
-      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(await screen.findByText('8 of 12 right')).toBeInTheDocument()
       expect(mockFinishExam).toHaveBeenCalledWith('exam-1')
     })
 
@@ -1346,7 +1338,7 @@ describe('ExamSimulation', () => {
 
       await answer()
 
-      expect(await screen.findByText('PASS')).toBeInTheDocument()
+      expect(await screen.findByText('8 of 12 right')).toBeInTheDocument()
     })
 
     it('keeps the selection if reloading after a conflict fails', async () => {
@@ -1420,8 +1412,6 @@ describe('ExamSimulation', () => {
           status,
           totalQuestions: 3,
           correctCount: 1,
-          passPrediction: false,
-          confidenceLevel: 0,
           startedAt: '2026-01-15T10:00:00Z',
           completedAt: '',
           elapsedSeconds: 60,
@@ -1431,7 +1421,8 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /view history/i }))
 
       expect(await screen.findByText(label)).toBeInTheDocument()
-      expect(screen.queryByText('FAIL') !== null).toBe(status === 'TIMED_OUT')
+      expect(screen.getByText('1 of 3 right')).toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(/PASS|FAIL/)
     })
   })
 
@@ -1452,8 +1443,6 @@ describe('ExamSimulation', () => {
     const results = {
       sessionId: 'exam-1',
       status: 'TIMED_OUT',
-      passPrediction: true,
-      confidenceLevel: 0.9,
       totalQuestions: 12,
       correctCount: 8,
       accuracy: 66,
@@ -1529,7 +1518,7 @@ describe('ExamSimulation', () => {
 
     const lateResponses: [string, (answer: ReturnType<typeof deferred>) => void][] = [
       ['next question', (answer) => answer.resolve(nextAnswer)],
-      ['results', (answer) => answer.resolve({ ...results, passPrediction: false })],
+      ['results', (answer) => answer.resolve({ ...results, correctCount: 0 })],
       ['error', (answer) => answer.reject(new Error('Late failure'))],
       ['conflict', (answer) => answer.reject(conflict())],
     ]
@@ -1540,7 +1529,7 @@ describe('ExamSimulation', () => {
 
       await act(async () => respond(answer))
 
-      expect(screen.getByText('PASS')).toBeInTheDocument()
+      expect(screen.getByText('8 of 12 right')).toBeInTheDocument()
       expect(screen.queryByText('Late failure')).not.toBeInTheDocument()
       expect(mockGetExamState).not.toHaveBeenCalled()
     })

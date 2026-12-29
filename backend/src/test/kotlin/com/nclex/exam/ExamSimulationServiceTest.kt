@@ -28,6 +28,8 @@ import java.util.*
 
 class ExamSimulationServiceTest {
 
+    private val removedFromResults = arrayOf("passPrediction", "confidenceLevel", "minQuestions", "difficultyAnalysis")
+
     private val examSessionRepository: ExamSessionRepository = mockk()
     private val userStatsRepository: UserStatsRepository = mockk()
     private val auditLogger: AuditLogger = mockk()
@@ -1282,7 +1284,7 @@ class ExamSimulationServiceTest {
             // With 96%+ correct at 100 questions, lower CI bound should be > 0 -> pass
             // The exam should finish
             if (result["examContinues"] == false) {
-                assertThat(result["passPrediction"]).isEqualTo(true)
+                assertThat(session.passPrediction).isEqualTo(true)
             }
         }
 
@@ -1314,7 +1316,7 @@ class ExamSimulationServiceTest {
 
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
             if (result["examContinues"] == false) {
-                assertThat(result["passPrediction"]).isEqualTo(false)
+                assertThat(session.passPrediction).isEqualTo(false)
             }
         }
 
@@ -1333,45 +1335,45 @@ class ExamSimulationServiceTest {
         }
 
         /** Submits the 85th answer, leaving [correct] of 85 right. */
-        private fun answer85th(correct: Int, right: Boolean): Map<String, Any?> {
+        private fun answer85th(correct: Int, right: Boolean): Pair<ExamSession, Map<String, Any?>> {
             val session = examWith(answered = 84, correct = if (right) correct - 1 else correct)
             val option = if (right) "a" else "b"
             val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), option, 30))
             assertThat(session.totalQuestions).isEqualTo(85)
             assertThat(session.correctCount).isEqualTo(correct)
-            return result
+            return session to result
         }
 
         @Test
         fun `48 or 37 right of 85 is too close to the pass line to stop`() {
-            assertThat(answer85th(correct = 48, right = true)["examContinues"]).isEqualTo(true)
-            assertThat(answer85th(correct = 37, right = false)["examContinues"]).isEqualTo(true)
+            assertThat(answer85th(correct = 48, right = true).second["examContinues"]).isEqualTo(true)
+            assertThat(answer85th(correct = 37, right = false).second["examContinues"]).isEqualTo(true)
         }
 
         @Test
         fun `52 right of 85 stops with a pass`() {
-            val result = answer85th(correct = 52, right = true)
+            val (session, result) = answer85th(correct = 52, right = true)
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            assertThat(result["passPrediction"]).isEqualTo(true)
+            assertThat(session.passPrediction).isTrue()
         }
 
         @Test
         fun `33 right of 85 stops with a fail`() {
-            val result = answer85th(correct = 33, right = false)
+            val (session, result) = answer85th(correct = 33, right = false)
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            assertThat(result["passPrediction"]).isEqualTo(false)
+            assertThat(session.passPrediction).isFalse()
         }
 
         @Test
         fun `ending by hand with 48 right of 85 predicts a pass with moderate confidence`() {
             val session = examWith(answered = 85, correct = 48)
 
-            val result = service.finishExam(userId, session.id)
+            service.finishExam(userId, session.id)
 
-            assertThat(result["passPrediction"]).isEqualTo(true)
-            assertThat(result["confidenceLevel"] as Double).isCloseTo(0.88, within(0.01))
+            assertThat(session.passPrediction).isTrue()
+            assertThat(session.confidenceLevel!!).isCloseTo(0.88, within(0.01))
         }
 
         @Test
@@ -1379,10 +1381,10 @@ class ExamSimulationServiceTest {
             for ((correct, passes) in listOf(85 to true, 0 to false)) {
                 val session = examWith(answered = 85, correct = correct)
 
-                val result = service.finishExam(userId, session.id)
+                service.finishExam(userId, session.id)
 
-                assertThat(result["passPrediction"]).isEqualTo(passes)
-                assertThat(result["confidenceLevel"]).isEqualTo(0.99)
+                assertThat(session.passPrediction).isEqualTo(passes)
+                assertThat(session.confidenceLevel).isEqualTo(0.99)
             }
         }
     }
@@ -1554,7 +1556,7 @@ class ExamSimulationServiceTest {
 
             assertThat(state).doesNotContainKey("nextQuestion")
             assertThat(state["status"]).isEqualTo("COMPLETED")
-            assertThat(state).containsKey("passPrediction")
+            assertThat(state).doesNotContainKeys(*removedFromResults)
             assertThat(state).containsKey("accuracy")
         }
 
@@ -1618,13 +1620,12 @@ class ExamSimulationServiceTest {
             assertThat(history[0]["status"]).isEqualTo("COMPLETED")
             assertThat(history[0]["totalQuestions"]).isEqualTo(80)
             assertThat(history[0]["correctCount"]).isEqualTo(50)
-            assertThat(history[0]["passPrediction"]).isEqualTo(true)
-            assertThat(history[0]["confidenceLevel"]).isEqualTo(0.92)
+            history.forEach { assertThat(it).doesNotContainKeys(*removedFromResults) }
             assertThat(history[1]["status"]).isEqualTo("TIMED_OUT")
         }
 
         @Test
-        fun `handles null passPrediction and confidenceLevel`() {
+        fun `maps a session that never completed`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.ABANDONED,
@@ -1640,7 +1641,7 @@ class ExamSimulationServiceTest {
 
             val history = service.getExamHistory(userId)
 
-            assertThat(history[0]).containsEntry("passPrediction", null).containsEntry("confidenceLevel", null)
+            assertThat(history[0]).containsEntry("status", "ABANDONED").containsEntry("correctCount", 5)
             assertThat(history[0]["completedAt"]).isEqualTo("") // null defaults to ""
         }
 
@@ -1821,9 +1822,7 @@ class ExamSimulationServiceTest {
 
                 assertThat(session.passPrediction).isNull()
                 assertThat(session.confidenceLevel).isNull()
-                assertThat(results).containsEntry("passPrediction", null)
-                    .containsEntry("confidenceLevel", null)
-                    .containsEntry("minQuestions", 85)
+                assertThat(results).doesNotContainKeys(*removedFromResults)
             }
             verify(exactly = 2) {
                 auditLogger.logUserAction("EXAM_COMPLETED", userId, any(), match { "passPrediction" !in it })
@@ -1853,22 +1852,21 @@ class ExamSimulationServiceTest {
 
             assertThat(result["examContinues"]).isEqualTo(false)
             assertThat(session.currentDifficulty).isLessThan(0.5)
-            assertThat(result["passPrediction"]).isEqualTo(true)
+            assertThat(session.passPrediction).isTrue()
         }
 
         @Test
-        fun `a stored prediction from fewer than 75 answers is withheld`() {
-            val sessions = listOf(ended(74), ended(75), ended(1))
+        fun `a stored prediction is never sent`() {
+            val sessions = listOf(ended(1), ended(85), ended(150, stored = false))
             every { examSessionRepository.findByUserIdOrderByCreatedAtDesc(userId) } returns sessions
-            every { examSessionRepository.findById(sessions[0].id) } returns Optional.of(sessions[0])
+            sessions.forEach { every { examSessionRepository.findById(it.id) } returns Optional.of(it) }
+            sessions.forEach { every { examSessionRepository.findByIdForUpdate(it.id) } returns it }
 
-            val history = service.getExamHistory(userId)
+            val responses = service.getExamHistory(userId) +
+                sessions.map { service.getExamState(userId, it.id) } +
+                sessions.map { service.finishExam(userId, it.id) }
 
-            assertThat(history.map { it["passPrediction"] }).containsExactly(null, true, null)
-            assertThat(history.map { it["confidenceLevel"] }).containsExactly(null, 0.99, null)
-            assertThat(service.getExamState(userId, sessions[0].id))
-                .containsEntry("passPrediction", null)
-                .containsEntry("confidenceLevel", null)
+            responses.forEach { assertThat(it).doesNotContainKeys(*removedFromResults) }
         }
     }
 
@@ -1907,7 +1905,7 @@ class ExamSimulationServiceTest {
 
             assertThat(result["examContinues"]).isEqualTo(false)
             // At max questions with difficulty < 0.5, should fail
-            assertThat(result["passPrediction"]).isEqualTo(false)
+            assertThat(session.passPrediction).isFalse()
         }
     }
 
@@ -1980,8 +1978,7 @@ class ExamSimulationServiceTest {
     inner class BuildExamResultsNullFields {
 
         @Test
-        fun `session with null passPrediction and confidenceLevel in buildExamResults`() {
-            // Finish a session that has null passPrediction and confidenceLevel going in
+        fun `finishing sets no prediction on a short exam`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
@@ -1998,9 +1995,9 @@ class ExamSimulationServiceTest {
 
             val result = service.finishExam(userId, session.id)
 
-            // After finishExam, passPrediction and confidenceLevel are set
-            assertThat(result).containsKey("passPrediction")
-            assertThat(result).containsKey("confidenceLevel")
+            assertThat(session.passPrediction).isNull()
+            assertThat(session.confidenceLevel).isNull()
+            assertThat(result).doesNotContainKeys(*removedFromResults)
         }
 
         @Test
@@ -2053,11 +2050,6 @@ class ExamSimulationServiceTest {
             val timeAnalysis = result["timeAnalysis"] as Map<String, Any>
             assertThat(timeAnalysis["avgTimePerQuestion"]).isEqualTo(0.0)
 
-            @Suppress("UNCHECKED_CAST")
-            val difficultyAnalysis = result["difficultyAnalysis"] as Map<String, Any>
-            assertThat(difficultyAnalysis["initial"]).isEqualTo(0.5)
-            assertThat(difficultyAnalysis["average"]).isEqualTo(0.5) // fallback to INITIAL_DIFFICULTY
-            assertThat(difficultyAnalysis["final"]).isEqualTo(0.5)
         }
 
         @Test
@@ -2100,81 +2092,10 @@ class ExamSimulationServiceTest {
             val timeAnalysis = result["timeAnalysis"] as Map<String, Any>
             assertThat(timeAnalysis["avgTimePerQuestion"]).isEqualTo(30.0) // (20+40+30)/3
 
-            @Suppress("UNCHECKED_CAST")
-            val difficultyAnalysis = result["difficultyAnalysis"] as Map<String, Any>
-            assertThat(difficultyAnalysis["average"]).isEqualTo(0.5) // (0.4+0.6+0.5)/3
-            assertThat(difficultyAnalysis["final"]).isEqualTo(0.5)
         }
 
         @Test
-        fun `difficulty trend is increasing when final is above average`() {
-            val history = listOf(
-                mapOf<String, Any>(
-                    "questionId" to "q1", "correct" to true,
-                    "difficulty" to 0.3, "timeSpentSeconds" to 30,
-                    "timestamp" to Instant.now().toString()
-                ),
-                mapOf<String, Any>(
-                    "questionId" to "q2", "correct" to true,
-                    "difficulty" to 0.8, "timeSpentSeconds" to 30,
-                    "timestamp" to Instant.now().toString()
-                )
-            )
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 2,
-                correctCount = 2,
-                startedAt = Instant.now().minusSeconds(3600),
-                questionHistory = history
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            val result = service.finishExam(userId, session.id)
-
-            @Suppress("UNCHECKED_CAST")
-            val difficultyAnalysis = result["difficultyAnalysis"] as Map<String, Any>
-            // final (0.8) > average (0.55) -> "increasing"
-            assertThat(difficultyAnalysis["trend"]).isEqualTo("increasing")
-        }
-
-        @Test
-        fun `difficulty trend is decreasing when final is below or equal to average`() {
-            val history = listOf(
-                mapOf<String, Any>(
-                    "questionId" to "q1", "correct" to true,
-                    "difficulty" to 0.8, "timeSpentSeconds" to 30,
-                    "timestamp" to Instant.now().toString()
-                ),
-                mapOf<String, Any>(
-                    "questionId" to "q2", "correct" to true,
-                    "difficulty" to 0.3, "timeSpentSeconds" to 30,
-                    "timestamp" to Instant.now().toString()
-                )
-            )
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 2,
-                correctCount = 2,
-                startedAt = Instant.now().minusSeconds(3600),
-                questionHistory = history
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            val result = service.finishExam(userId, session.id)
-
-            @Suppress("UNCHECKED_CAST")
-            val difficultyAnalysis = result["difficultyAnalysis"] as Map<String, Any>
-            // final (0.3) < average (0.55) -> "decreasing"
-            assertThat(difficultyAnalysis["trend"]).isEqualTo("decreasing")
-        }
-
-        @Test
-        fun `buildExamResults with non-null passPrediction and confidenceLevel`() {
-            // Ensures the non-null branches of passPrediction a stored result passes through
+        fun `a completed exam's state has its completion time`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.COMPLETED,
@@ -2197,8 +2118,7 @@ class ExamSimulationServiceTest {
             val state = service.getExamState(userId, session.id)
 
             // buildExamResults is called because status != IN_PROGRESS
-            assertThat(state["passPrediction"]).isEqualTo(true)
-            assertThat(state["confidenceLevel"]).isEqualTo(0.92)
+            assertThat(state).doesNotContainKeys(*removedFromResults)
             assertThat(state["completedAt"]).isNotEqualTo("")
         }
 
@@ -2231,15 +2151,11 @@ class ExamSimulationServiceTest {
 
             val result = service.finishExam(userId, session.id)
 
-            // With missing keys, mapNotNull filters them out, so averages fall back to defaults
+            // With missing keys, mapNotNull filters them out, so the average falls back to 0
             @Suppress("UNCHECKED_CAST")
             val timeAnalysis = result["timeAnalysis"] as Map<String, Any>
             assertThat(timeAnalysis["avgTimePerQuestion"]).isEqualTo(0.0)
 
-            @Suppress("UNCHECKED_CAST")
-            val difficultyAnalysis = result["difficultyAnalysis"] as Map<String, Any>
-            assertThat(difficultyAnalysis["average"]).isEqualTo(0.5) // INITIAL_DIFFICULTY fallback
-            assertThat(difficultyAnalysis["final"]).isEqualTo(0.5)
 
             // completedAt was null going in, but finishExam sets it
             assertThat(result["completedAt"]).isNotEqualTo("")
@@ -2460,7 +2376,7 @@ class ExamSimulationServiceTest {
             // With 2% correct at 100 questions, upper CI bound should be well below 0
             // This covers the `if (upperBound < PASSING_STANDARD) return false` branch
             if (result["examContinues"] == false) {
-                assertThat(result["passPrediction"]).isEqualTo(false)
+                assertThat(session.passPrediction).isEqualTo(false)
             }
         }
     }
@@ -2543,8 +2459,7 @@ class ExamSimulationServiceTest {
             val history = service.getExamHistory(userId)
 
             assertThat(history[0]["completedAt"]).isEqualTo("")
-            assertThat(history[0]["passPrediction"]).isNull()
-            assertThat(history[0]["confidenceLevel"]).isNull()
+            assertThat(history[0]).doesNotContainKeys(*removedFromResults)
         }
     }
 

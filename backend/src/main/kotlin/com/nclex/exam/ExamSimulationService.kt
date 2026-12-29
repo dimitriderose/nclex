@@ -55,7 +55,6 @@ class ExamSimulationService(
     companion object {
         const val MIN_QUESTIONS = 85
         const val MAX_QUESTIONS = 150
-        private const val OLD_MIN_QUESTIONS = 75
         const val TIME_LIMIT_MINUTES = 300 // 5 hours
         const val PASSING_STANDARD = 0.0 // logit = 0.0 is the pass line
         const val CONFIDENCE_THRESHOLD = 0.95
@@ -261,6 +260,7 @@ class ExamSimulationService(
         session.updatedAt = Instant.now()
 
         // Too few answers to predict from.
+        // The prediction and confidence are saved and audited, but not sent to students.
         val enoughAnswers = session.totalQuestions >= MIN_QUESTIONS
         val passPrediction = if (enoughAnswers) catDecision ?: calculatePassPrediction(session) else null
         session.passPrediction = passPrediction
@@ -359,8 +359,6 @@ class ExamSimulationService(
                 "status" to session.status.name,
                 "totalQuestions" to session.totalQuestions,
                 "correctCount" to session.correctCount,
-                "passPrediction" to shownPrediction(session).first,
-                "confidenceLevel" to shownPrediction(session).second,
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
@@ -623,11 +621,6 @@ class ExamSimulationService(
 
     // ── Results Builder ──────────────────────────────────────────
 
-    // Some stored exams have a prediction made from fewer answers than any exam has required.
-    private fun shownPrediction(session: ExamSession): Pair<Boolean?, Double?> =
-        if (session.totalQuestions >= OLD_MIN_QUESTIONS) session.passPrediction to session.confidenceLevel
-        else null to null
-
     @Suppress("UNCHECKED_CAST")
     private fun buildExamResults(session: ExamSession): Map<String, Any?> {
         val accuracy = if (session.totalQuestions > 0)
@@ -639,19 +632,9 @@ class ExamSimulationService(
         }
         val avgTimePerQuestion = if (questionTimes.isNotEmpty()) questionTimes.average() else 0.0
 
-        // Difficulty trend
-        val difficulties = session.questionHistory.mapNotNull {
-            (it["difficulty"] as? Number)?.toDouble()
-        }
-        val avgDifficulty = if (difficulties.isNotEmpty()) difficulties.average() else INITIAL_DIFFICULTY
-        val finalDifficulty = difficulties.lastOrNull() ?: INITIAL_DIFFICULTY
-
         return mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
-            "passPrediction" to shownPrediction(session).first,
-            "confidenceLevel" to shownPrediction(session).second,
-            "minQuestions" to MIN_QUESTIONS,
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
@@ -662,12 +645,6 @@ class ExamSimulationService(
                 "avgTimePerQuestion" to avgTimePerQuestion,
                 "totalTimeMinutes" to session.elapsedSeconds / 60.0,
                 "remainingMinutes" to max(0, session.timeLimitMinutes * 60L - session.elapsedSeconds) / 60.0
-            ),
-            "difficultyAnalysis" to mapOf(
-                "initial" to INITIAL_DIFFICULTY,
-                "average" to avgDifficulty,
-                "final" to finalDifficulty,
-                "trend" to if (finalDifficulty > avgDifficulty) "increasing" else "decreasing"
             ),
             "startedAt" to session.startedAt.toString(),
             "completedAt" to (session.completedAt?.toString() ?: ""),

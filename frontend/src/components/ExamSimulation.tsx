@@ -34,6 +34,10 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback
 }
 
+function scoreText(correct: number, answered: number): string {
+  return answered > 0 ? `${correct} of ${answered} right` : 'No questions answered'
+}
+
 function isConflict(err: unknown): boolean {
   return err instanceof Error && (err as Error & { status?: number }).status === 409
 }
@@ -479,7 +483,7 @@ export function ExamSimulation() {
           </div>
           <p className="exam-description">
             This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level.
-            The exam ends when the algorithm can predict pass/fail with 95% confidence, or at {MAX_QUESTIONS} questions.
+            The exam runs between {MIN_QUESTIONS} and {MAX_QUESTIONS} questions, depending on your answers.
           </p>
           {notice && <p className="exam-notice" role="alert">{notice}</p>}
           {error && <p className="exam-error" role="alert">{error}</p>}
@@ -570,7 +574,7 @@ export function ExamSimulation() {
             <p id="exam-end-text">
               If you end the exam now, it can't be resumed.
               {questionsAnswered < MIN_QUESTIONS &&
-                ` You've answered fewer than ${MIN_QUESTIONS} questions, so there will be no pass prediction.`}
+                ` On the real exam, stopping before ${MIN_QUESTIONS} questions counts as a fail.`}
             </p>
             <div className="exam-actions">
               <button
@@ -617,50 +621,18 @@ export function ExamSimulation() {
   // ── Results Screen ────────────────────────────────────────────
 
   if (phase === 'results' && results) {
-    const passed = results.passPrediction
-    const answered = results.totalQuestions
     return (
       <div className="exam-container">
         <div className="exam-results-card">
-          {passed === null ? (
-            <div className="result-banner none">
-              <h2>No prediction</h2>
-              <p>
-                You answered {answered} {answered === 1 ? 'question' : 'questions'}. A prediction needs
-                at least {MIN_QUESTIONS}. On the real exam, stopping or running out of time before{' '}
-                {MIN_QUESTIONS} counts as a fail.
-              </p>
-            </div>
-          ) : (
-            <div className={`result-banner ${passed ? 'pass' : 'fail'}`}>
-              <h2>{passed ? 'PASS' : 'BELOW PASSING'}</h2>
-              <span className="confidence">
-                {Math.round((results.confidenceLevel || 0) * 100)}% confidence
-              </span>
-            </div>
-          )}
+          <div className="result-banner">
+            <h2>{scoreText(results.correctCount, results.totalQuestions)}</h2>
+          </div>
 
-          <div className="results-grid">
-            <div className="result-stat">
-              <span className="stat-value">{results.totalQuestions}</span>
-              <span className="stat-label">Questions</span>
-            </div>
-            <div className="result-stat">
-              <span className="stat-value">{results.correctCount}</span>
-              <span className="stat-label">Correct</span>
-            </div>
-            <div className="result-stat">
-              <span className="stat-value">{Math.round(results.accuracy || 0)}%</span>
-              <span className="stat-label">Accuracy</span>
-            </div>
-            <div className="result-stat">
-              <span className="stat-value">
-                {results.timeAnalysis
-                  ? Math.round(results.timeAnalysis.totalTimeMinutes)
-                  : 0}m
-              </span>
-              <span className="stat-label">Time Used</span>
-            </div>
+          <div className="result-time">
+            <span className="stat-value">
+              {results.timeAnalysis ? Math.round(results.timeAnalysis.totalTimeMinutes) : 0}m
+            </span>
+            <span className="stat-label">Time Used</span>
           </div>
 
           {/* Topic Breakdown */}
@@ -680,18 +652,6 @@ export function ExamSimulation() {
                   <span className="topic-count">{data.total} Qs</span>
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* Difficulty Analysis */}
-          {results.difficultyAnalysis && (
-            <div className="difficulty-section">
-              <h3>Difficulty Trend</h3>
-              <p>
-                Started at {Math.round(results.difficultyAnalysis.initial * 100)}%,
-                ended at {Math.round(results.difficultyAnalysis.final * 100)}%
-                ({results.difficultyAnalysis.trend})
-              </p>
             </div>
           )}
 
@@ -770,19 +730,10 @@ export function ExamSimulation() {
               {history.map((item) => (
                 <div key={item.sessionId} className="history-item">
                   <div className="history-result">
-                    {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') &&
-                      (item.passPrediction === null ? (
-                        <span className="badge none">No prediction</span>
-                      ) : (
-                        <span className={`badge ${item.passPrediction ? 'pass' : 'fail'}`}>
-                          {item.passPrediction ? 'PASS' : 'FAIL'}
-                        </span>
-                      ))}
                     <span className="history-status">{STATUS_LABELS[item.status] ?? item.status}</span>
                   </div>
                   <div className="history-details">
-                    <span>{item.totalQuestions} questions</span>
-                    <span>{item.correctCount} correct</span>
+                    <span>{scoreText(item.correctCount, item.totalQuestions)}</span>
                     <span>{Math.round(item.elapsedSeconds / 60)}m</span>
                     <span>{new Date(item.startedAt).toLocaleDateString()}</span>
                   </div>

@@ -130,11 +130,12 @@ class ExamFlowTest {
     private fun count(table: String): Int =
         jdbc.queryForObject("SELECT COUNT(*) FROM $table WHERE user_id = ?", Int::class.java, userId)!!
 
-    private fun JsonNode.assertNoPrediction() {
-        for (field in listOf("passPrediction", "confidenceLevel")) {
-            assertThat(has(field)).describedAs(field).isTrue()
-            assertThat(get(field).isNull).describedAs(field).isTrue()
+    private fun JsonNode.assertScoreOnly() {
+        for (field in listOf("passPrediction", "confidenceLevel", "minQuestions", "difficultyAnalysis")) {
+            assertThat(has(field)).describedAs(field).isFalse()
         }
+        assertThat(has("correctCount")).isTrue()
+        assertThat(has("totalQuestions")).isTrue()
     }
 
     @Test
@@ -290,25 +291,24 @@ class ExamFlowTest {
     }
 
     @Test
-    fun `a short exam and an old stored one report no prediction`() {
+    fun `responses give the score and no prediction, which stays on the saved exam`() {
         bankQuestion()
         val old = sessions.save(
             ExamSession(
-                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 1, correctCount = 1,
+                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 90, correctCount = 60,
                 passPrediction = true, confidenceLevel = 0.99
             )
         )
         val (sessionId, questionId) = start()
         answer(sessionId, questionId, "a").body()
 
-        val results = post("/api/exam/$sessionId/finish").body()
+        post("/api/exam/$sessionId/finish").body().assertScoreOnly()
 
-        results.assertNoPrediction()
-        assertThat(results["minQuestions"].asInt()).isEqualTo(85)
-        get("/api/exam/$sessionId").body().assertNoPrediction()
-        get("/api/exam/${old.id}").body().assertNoPrediction()
+        get("/api/exam/$sessionId").body().assertScoreOnly()
+        get("/api/exam/${old.id}").body().assertScoreOnly()
         val history = get("/api/exam/history").body()
         assertThat(history).hasSize(2)
-        history.forEach { it.assertNoPrediction() }
+        history.forEach { it.assertScoreOnly() }
+        assertThat(sessions.findById(old.id).orElseThrow().passPrediction).isTrue()
     }
 }

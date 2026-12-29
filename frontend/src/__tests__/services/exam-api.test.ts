@@ -110,7 +110,7 @@ describe('exam-api', () => {
   // ---- finishExam ----
   describe('finishExam', () => {
     it('sends POST to finish endpoint and returns results', async () => {
-      const results = { sessionId: 's1', status: 'completed', passPrediction: true }
+      const results = { sessionId: 's1', status: 'completed', totalQuestions: 85 }
       mockFetch.mockResolvedValue(mockOkResponse(results))
       const result = await examApi.finishExam('s1')
       expect(result).toEqual(results)
