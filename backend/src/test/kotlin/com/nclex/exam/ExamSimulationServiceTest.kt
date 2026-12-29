@@ -1984,13 +1984,64 @@ class ExamSimulationServiceTest {
             val planned = ExamSimulationService.TOPIC_DISTRIBUTION.keys.toList()
             val stored = (listOf("Unknown Topic") + planned.reversed())
                 .associateWith { mapOf("correct" to 1, "total" to 2) }
-            val session = ExamSession(userId = userId, status = ExamStatus.COMPLETED, topicBreakdown = stored)
+            assertThat(rowsOf(stored, totalQuestions = 18).keys.toList())
+                .containsExactlyElementsOf(planned + "Unknown Topic")
+        }
+
+        private val pharmacology = "Pharmacological and Parenteral Therapies"
+
+        private fun row(correct: Int, total: Int, accuracy: Double) =
+            mapOf("correct" to correct, "total" to total, "accuracy" to accuracy)
+
+        /** The breakdown in the results of a past exam. */
+        private fun rowsOf(stored: Map<String, Any>, totalQuestions: Int): Map<*, *> {
+            val session = ExamSession(
+                userId = userId, status = ExamStatus.COMPLETED,
+                totalQuestions = totalQuestions, topicBreakdown = stored
+            )
             every { examSessionRepository.findById(session.id) } returns Optional.of(session)
 
-            val state = service.getExamState(userId, session.id)
+            val rows = service.getExamState(userId, session.id)["topicBreakdown"] as Map<*, *>
 
-            assertThat((state["topicBreakdown"] as Map<*, *>).keys.toList())
-                .containsExactlyElementsOf(planned + "Unknown Topic")
+            assertThat(session.topicBreakdown).isEqualTo(stored)
+            return rows
+        }
+
+        @Test
+        fun `topics the exam never reached are listed with no questions`() {
+            val rows = rowsOf(mapOf("Management of Care" to row(1, 2, 50.0)), totalQuestions = 2)
+
+            val planned = ExamSimulationService.TOPIC_DISTRIBUTION.keys.toList()
+            assertThat(rows.keys.toList()).containsExactlyElementsOf(planned)
+            assertThat(rows["Management of Care"]).isEqualTo(row(1, 2, 50.0))
+            planned.drop(1).forEach { assertThat(rows[it]).isEqualTo(row(0, 0, 0.0)) }
+        }
+
+        @Test
+        fun `an exam with no answers has no topic rows`() {
+            assertThat(rowsOf(emptyMap(), totalQuestions = 0)).isEmpty()
+        }
+
+        @Test
+        fun `another spelling of a topic is shown under the exam's name`() {
+            val rows = rowsOf(mapOf("Pharmacological Therapies" to row(1, 4, 25.0)), totalQuestions = 4)
+
+            assertThat(rows.keys.toList())
+                .containsExactlyElementsOf(ExamSimulationService.TOPIC_DISTRIBUTION.keys)
+            assertThat(rows[pharmacology]).isEqualTo(row(1, 4, 25.0))
+        }
+
+        @Test
+        fun `two spellings of a topic are added into one row`() {
+            val stored = mapOf(
+                "Pharmacological Therapies" to row(1, 1, 100.0),
+                pharmacology to row(2, 4, 50.0)
+            )
+
+            val rows = rowsOf(stored, totalQuestions = 5)
+
+            assertThat(rows).hasSize(ExamSimulationService.TOPIC_DISTRIBUTION.size)
+            assertThat(rows[pharmacology]).isEqualTo(row(3, 5, 60.0))
         }
     }
 

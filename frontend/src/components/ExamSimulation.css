@@ -385,6 +385,10 @@
   white-space: nowrap;
 }
 
+.exam-topic-empty {
+  color: #666;
+}
+
 /* History */
 .exam-history-card {
   background: #fff;

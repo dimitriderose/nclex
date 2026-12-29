@@ -641,7 +641,9 @@ class ExamSimulationService(
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
-            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown),
+            // Nothing answered: no rows, rather than a list of empty ones.
+            "topicBreakdown" to
+                if (session.totalQuestions > 0) inTestPlanOrder(session.topicBreakdown) else emptyMap(),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -656,12 +658,23 @@ class ExamSimulationService(
         ) + OLD_PAGE_FIELDS
     }
 
-    /** Unknown topics go last. */
+    /** Every exam topic, including those the exam never reached. Unknown topics go last. */
     private fun inTestPlanOrder(breakdown: Map<String, Any>): Map<String, Any> {
-        val order = TOPIC_DISTRIBUTION.keys.withIndex().associate { it.value to it.index }
-        return breakdown.entries
-            .sortedBy { order[it.key] ?: order.size }
-            .associate { it.key to it.value }
+        val stored = breakdown.entries.groupBy({ canonicalTopic(it.key) }, { it.key to it.value })
+        return (TOPIC_DISTRIBUTION.keys + stored.keys).associateWith { topic ->
+            val rows = stored[topic].orEmpty()
+            val only = rows.singleOrNull()
+            if (only != null && only.first == topic) only.second else combinedRow(rows.map { it.second })
+        }
+    }
+
+    /** Adds up the counts of one topic's rows. No rows gives an empty one. */
+    private fun combinedRow(rows: List<Any>): Map<String, Any> {
+        fun sum(field: String) = rows.sumOf { ((it as? Map<*, *>)?.get(field) as? Number)?.toInt() ?: 0 }
+        val correct = sum("correct")
+        val total = sum("total")
+        val accuracy = if (total > 0) correct.toDouble() / total * 100 else 0.0
+        return mapOf("correct" to correct, "total" to total, "accuracy" to accuracy)
     }
 
     /**

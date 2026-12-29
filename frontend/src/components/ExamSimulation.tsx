@@ -647,7 +647,11 @@ export function ExamSimulation() {
               {Object.entries(results.topicBreakdown).map(([topic, data]) => (
                 <div key={topic} className="exam-topic-row">
                   <span className="exam-topic-name">{topic}</span>
-                  <span className="exam-topic-score">{scoreText(data.correct, data.total)}</span>
+                  {data.total > 0 ? (
+                    <span className="exam-topic-score">{scoreText(data.correct, data.total)}</span>
+                  ) : (
+                    <span className="exam-topic-score exam-topic-empty">No questions</span>
+                  )}
                 </div>
               ))}
             </div>
