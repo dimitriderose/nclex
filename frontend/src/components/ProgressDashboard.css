@@ -200,3 +200,29 @@
   transform: rotate(180deg);
   height: 30px;
 }
+
+/* Flagged questions */
+.flagged-summary ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.flagged-summary p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.flagged-start {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #3b82f6;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}

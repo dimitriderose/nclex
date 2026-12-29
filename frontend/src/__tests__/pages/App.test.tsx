@@ -17,6 +17,8 @@ vi.mock('../../pages/VoicePage', () => ({ VoicePage: () => <div>VoicePage</div> 
 vi.mock('../../pages/AdminDashboard', () => ({ AdminDashboard: () => <div>AdminDashboard</div> }))
 vi.mock('../../pages/ExamPage', () => ({ ExamPage: () => <div>ExamPage</div> }))
 vi.mock('../../pages/LibraryPage', () => ({ LibraryPage: () => <div>LibraryPage</div> }))
+vi.mock('../../pages/GuidesPage', () => ({ GuidesPage: () => <div>GuidesPage</div> }))
+vi.mock('../../pages/GuidePage', () => ({ GuidePage: () => <div>GuidePage</div> }))
 vi.mock('../../pages/SettingsPage', () => ({ SettingsPage: () => <div>SettingsPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => <div>OfflineBanner</div>,
@@ -216,6 +218,23 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Study Plan' }))
 
     expect(screen.getByText('StudyPlanPage')).toBeInTheDocument()
+  })
+
+  it('opens the study guides from the nav', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    render(<MemoryRouter><App /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Guides' }))
+
+    expect(screen.getByText('GuidesPage')).toBeInTheDocument()
+  })
+
+  it('opens one study guide, with the Guides link current', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
+    render(<MemoryRouter initialEntries={['/guides/labs']}><App /></MemoryRouter>)
+
+    expect(await screen.findByText('GuidePage')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Guides' })).toHaveClass('active')
   })
 
   it.each([

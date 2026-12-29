@@ -115,7 +115,10 @@ export interface StudyPreferences {
 }
 
 // Flagged questions
-export type FlagCategory = 'REVIEW' | 'WRONG' | 'BOOKMARK' | 'HARD' | 'FLASHCARD'
+// The flags a student puts on a question card. REVIEW is "Review later".
+export type StudentFlagCategory = 'GUESSED' | 'CONFUSED' | 'REVIEW'
+
+export type FlagCategory = StudentFlagCategory | 'WRONG' | 'BOOKMARK' | 'HARD' | 'FLASHCARD'
 
 // The `question` content of a FLASHCARD flag.
 export interface Flashcard {

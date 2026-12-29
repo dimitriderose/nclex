@@ -26,6 +26,8 @@ import { VoicePage } from './pages/VoicePage'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { ExamPage } from './pages/ExamPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { GuidesPage } from './pages/GuidesPage'
+import { GuidePage } from './pages/GuidePage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
@@ -300,6 +302,7 @@ function AuthenticatedApp({
     { path: '/voice', label: 'Voice' },
     { path: '/exam', label: 'Exam' },
     { path: '/library', label: 'Library' },
+    { path: '/guides', label: 'Guides' },
     ...(isAdmin ? [{ path: '/admin', label: 'Admin' }] : []),
   ]
 
@@ -372,6 +375,8 @@ function AuthenticatedApp({
           <Route path="/voice" element={<VoicePage />} />
           <Route path="/exam" element={<ExamPage />} />
           <Route path="/library" element={<LibraryPage />} />
+          <Route path="/guides" element={<GuidesPage />} />
+          <Route path="/guides/:guideId" element={<GuidePage />} />
           <Route path="/settings" element={<SettingsPage email={user.email} onAccountDeleted={onAccountDeleted} />} />
           {isAdmin && <Route path="/admin" element={<AdminDashboard />} />}
         </Routes>

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { calculateSM2, createInitialSM2, spacedRepetitionService } from '../../services/spaced-repetition'
+import { calculateSM2, createInitialSM2, isMastered, isStudentFlag, spacedRepetitionService } from '../../services/spaced-repetition'
 import type { SM2Data } from '../../types/content'
-import type { FlaggedQuestion } from '../../types'
+import type { FlagCategory, FlaggedQuestion, StudentFlagCategory } from '../../types'
 
 // spacedRepetitionService now syncs through to the backend (Phase 4: durable SM-2 —
 // localStorage is an offline-first cache layered on top, not the sole store). Mock the
@@ -760,5 +760,117 @@ describe('spaced repetition with several students', () => {
     expect(api.updateFlagReview).toHaveBeenCalledTimes(1)
     expect(spacedRepetitionService.getAllSM2Data()).toEqual({})
     expect(Object.keys(localStorage).filter((k) => k.endsWith(':u2'))).toEqual([])
+  })
+})
+
+describe('student flags', () => {
+  const NOW = new Date('2026-03-01T12:00:00Z')
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.clearAllMocks()
+    vi.mocked(api.updateFlagReview).mockResolvedValue({} as never)
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // Whole days from today's local midnight.
+  const daysAhead = (iso: string) => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return (Date.parse(iso) - today.getTime()) / 86_400_000
+  }
+
+  function flag(id: string, category: FlagCategory, extra: Partial<FlaggedQuestion> = {}): FlaggedQuestion {
+    return {
+      id, userId: 'u1', topic: 'Pharm', question: { stem: id }, category, notes: null,
+      questionId: 'q1', createdAt: '', updatedAt: '', ...extra,
+    }
+  }
+
+  const progress = (repetitionCount: number, nextReviewDate = '2020-01-01T00:00:00Z') => ({
+    repetitionCount, nextReviewDate, lastReviewedAt: '2019-12-01T00:00:00Z',
+  })
+
+  function review(category: StudentFlagCategory, current: SM2Data, grade = 4, correct = true) {
+    return spacedRepetitionService.reviewQuestion('f', grade, current, { category, correct })
+  }
+
+  it.each([
+    ['CONFUSED', [3, 7, 7]],
+    ['GUESSED', [7, 7, 7]],
+    ['REVIEW', [7, 7, 7]],
+  ] as const)('%s passes step through its intervals and master on the third', (category, intervals) => {
+    let sm2 = createInitialSM2()
+    for (const [i, days] of intervals.entries()) {
+      sm2 = review(category, sm2)
+      expect(sm2.repetitions).toBe(i + 1)
+      expect(sm2.interval).toBe(days)
+      expect(daysAhead(sm2.nextReviewDate)).toBe(days)
+      expect(isMastered(category, sm2)).toBe(i === 2)
+    }
+    expect(sm2.easeFactor).toBe(2.5)
+  })
+
+  it.each([
+    ['CONFUSED', 1],
+    ['GUESSED', 3],
+    ['REVIEW', 7],
+  ] as const)('a failed %s review starts again, whether answered wrongly or graded low', (category, first) => {
+    const twice = { ...createInitialSM2(), repetitions: 2 }
+    for (const sm2 of [review(category, twice, 5, false), review(category, twice, 2, true)]) {
+      expect(sm2).toMatchObject({ repetitions: 0, interval: first })
+      expect(daysAhead(sm2.nextReviewDate)).toBe(first)
+    }
+  })
+
+  it('leaves other categories to SM-2', () => {
+    for (const category of ['WRONG', 'FLASHCARD', 'BOOKMARK', 'HARD'] as const) {
+      expect(isStudentFlag(category)).toBe(false)
+      expect(isMastered(category, { ...createInitialSM2(), repetitions: 9 })).toBe(false)
+    }
+  })
+
+  it('makes one item of the flags on a question, due with the earliest', () => {
+    const items = spacedRepetitionService.getDueItems([
+      flag('w', 'WRONG', progress(1, '2099-01-01T00:00:00Z')),
+      flag('s', 'CONFUSED', { ...progress(1), question: { stem: 'fuller' } }),
+      flag('other', 'REVIEW', { questionId: null }),
+      flag('legacy', 'WRONG', { questionId: null }),
+    ])
+
+    expect(items).toHaveLength(3)
+    const grouped = items.find((i) => i.flagId === 's')!
+    expect(grouped.dueToday).toBe(true)
+    expect(grouped.question.stem).toBe('fuller')
+    expect(grouped.question.id).toBe('q1')
+    expect(grouped.flags.map((f) => f.id)).toEqual(['w', 's'])
+    expect(spacedRepetitionService.getDueCount([flag('w', 'WRONG'), flag('s', 'GUESSED')])).toBe(1)
+  })
+
+  it('leaves out a question once all its flags are mastered', () => {
+    expect(spacedRepetitionService.getDueItems([flag('s', 'GUESSED', progress(3))])).toEqual([])
+    expect(spacedRepetitionService.getDueCount([flag('s', 'GUESSED', progress(3))])).toBe(0)
+  })
+
+  it('carries on with the WRONG flag alone', () => {
+    const [item] = spacedRepetitionService.getDueItems([
+      flag('s', 'GUESSED', progress(3)),
+      flag('w', 'WRONG', progress(3, '2099-01-01T00:00:00Z')),
+    ])
+
+    expect(item).toMatchObject({ flagId: 'w', dueToday: false })
+  })
+
+  it('knows mastery from the cache, even when the server is behind', () => {
+    spacedRepetitionService.saveSM2Data('s', { ...createInitialSM2(), repetitions: 3 })
+
+    expect(spacedRepetitionService.getDueItems([flag('s', 'REVIEW')])).toEqual([])
+    expect(spacedRepetitionService.getDueItems([flag('s', 'REVIEW', progress(2))])).toEqual([])
+    expect(spacedRepetitionService.getDueItems([flag('s', 'WRONG', progress(2))])).toHaveLength(1)
   })
 })
