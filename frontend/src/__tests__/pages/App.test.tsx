@@ -52,6 +52,7 @@ vi.mock('../../services/content-setup', () => ({
 describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
   })
 
   it('shows loading initially', () => {

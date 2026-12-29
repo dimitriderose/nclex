@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -71,7 +71,7 @@ vi.mock('../../services/offline-bank', () => ({
   offlineBank: { getRandomQuestion: vi.fn() },
 }))
 vi.mock('../../services/sync-queue', () => ({
-  syncQueue: { enqueue: vi.fn() },
+  syncQueue: { enqueue: vi.fn(), remove: vi.fn() },
 }))
 vi.mock('../../services/api', () => ({
   api: { appendHistory: vi.fn() },
@@ -355,8 +355,81 @@ describe('PracticePage', () => {
     clearUserStudyData('u1')
     await act(async () => { fail(new Error('gone')) })
 
-    expect(syncQueue.enqueue).not.toHaveBeenCalled()
+    expect(syncQueue.enqueue).not.toHaveBeenCalledWith('history_append', expect.anything(), expect.anything())
     setStudyDataUser(null)
+  })
+
+  describe('recording the attempt', () => {
+    async function mocks() {
+      const { questionService } = await import('../../services/question-service')
+      const { api } = await import('../../services/api')
+      const { syncQueue } = await import('../../services/sync-queue')
+      return { questionService, api, syncQueue }
+    }
+
+    beforeEach(async () => {
+      const { questionService, api, syncQueue } = await mocks()
+      vi.mocked(questionService.generate).mockImplementation(async () => makeQuestion())
+      vi.mocked(api.appendHistory).mockReset().mockResolvedValue(undefined as any)
+      vi.mocked(syncQueue.enqueue).mockReset().mockImplementation((type) => `id-${type}`)
+      vi.mocked(syncQueue.remove).mockReset()
+    })
+
+    afterEach(() => vi.restoreAllMocks())
+
+    async function answer() {
+      render(<PracticePage />, { wrapper: MemoryRouter })
+      fireEvent.click(screen.getByText('New Question'))
+      const button = await screen.findByText('SubmitAnswer')
+      await act(async () => { fireEvent.click(button) })
+    }
+
+    it('queues it before the history is saved, and removes it once sent', async () => {
+      const { questionService, api, syncQueue } = await mocks()
+      vi.mocked(api.appendHistory).mockReturnValue(new Promise(() => {}))
+
+      await answer()
+
+      const [type, attempt] = vi.mocked(syncQueue.enqueue).mock.calls[0]
+      expect(type).toBe('attempt_record')
+      expect(attempt).toEqual({ questionId: expect.any(String), correct: true, attemptedAt: expect.any(String) })
+      expect(questionService.recordAttempt).toHaveBeenCalledWith(attempt.questionId, true, attempt.attemptedAt)
+      expect(syncQueue.remove).toHaveBeenCalledWith('id-attempt_record', null)
+    })
+
+    it.each([
+      [400, 1],
+      [404, 1],
+      [503, 0],
+      [undefined, 0],
+    ])('after a failure with status %s, removes it %i times', async (status, removals) => {
+      const { questionService, syncQueue } = await mocks()
+      vi.mocked(questionService.recordAttempt).mockRejectedValue(Object.assign(new Error('no'), { status }))
+
+      await answer()
+
+      expect(syncQueue.remove).toHaveBeenCalledTimes(removals)
+    })
+
+    it('still sends it when storage is full', async () => {
+      const { questionService, syncQueue } = await mocks()
+      vi.mocked(syncQueue.enqueue).mockImplementation(() => { throw new Error('full') })
+
+      await answer()
+
+      expect(questionService.recordAttempt).toHaveBeenCalled()
+      expect(syncQueue.remove).not.toHaveBeenCalled()
+    })
+
+    it('queues history straight away when offline', async () => {
+      const { api, syncQueue } = await mocks()
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+      await answer()
+
+      expect(api.appendHistory).not.toHaveBeenCalled()
+      expect(syncQueue.enqueue).toHaveBeenCalledWith('history_append', expect.objectContaining({ correct: true }), null)
+    })
   })
 
   // ---- Started from the study plan ----
@@ -707,7 +780,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true)
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String))
       })
 
       fireEvent.click(screen.getByText('Next Question'))
@@ -717,7 +790,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitWrongAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(2, 'attempt-q2', false)
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(2, 'attempt-q2', false, expect.any(String))
       })
 
       expect(questionService.recordAttempt).toHaveBeenCalledTimes(2)
@@ -745,7 +818,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true)
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String))
       })
 
       expect(screen.queryByText(/Could not generate a question/)).not.toBeInTheDocument()

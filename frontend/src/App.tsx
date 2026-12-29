@@ -6,10 +6,13 @@ import { contentSetup } from './services/content-setup'
 import {
   clearPlannedProgress,
   clearUserStudyData,
+  getStudyDataUser,
   onOtherStudentSignIn,
   setStudyDataUser,
 } from './services/user-study-data'
-import { endSession, onSessionEnded, resendPendingLogout } from './services/session'
+import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } from './services/session'
+import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
+import { isSignedInAs, syncQueue } from './services/sync-queue'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
@@ -31,6 +34,16 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { CancelDeletionPage } from './pages/CancelDeletionPage'
 import { AccountDeletedPage } from './pages/AccountDeletedPage'
 
+// How long startup waits for the server before opening with the saved login.
+const STARTUP_WAIT_MS = 5_000
+const RECHECK_MS = 30_000
+
+function isUnreachable(err: unknown): boolean {
+  const { name, status = 0 } = (err ?? {}) as { name?: string; status?: number }
+  // Not JSON: a Wi-Fi sign-in page answered instead of the server.
+  return err instanceof TypeError || err instanceof SyntaxError || name === 'AbortError' || status >= 500
+}
+
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -39,17 +52,22 @@ function App() {
   const [deletion, setDeletion] = useState<AccountDeletion | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
 
+  // Opened with the saved login, which the server has yet to confirm.
+  const [unconfirmed, setUnconfirmed] = useState(false)
+
   // The study data's student is set before the next render: the effects of signed-in
   // components run before App's own.
   const changeUser = useCallback((next: AuthUser | null, freshSignIn = false) => {
     setStudyDataUser(next?.userId ?? null, freshSignIn)
     setUser(next)
+    setUnconfirmed(false)
   }, [])
 
   // Only while signed in, so a late 401 after a logout says nothing.
   useEffect(() => {
     if (!user) return
     const unsubscribe = onSessionEnded(() => {
+      clearSavedLogin(user.userId)
       changeUser(null)
       setSessionEnded(true)
     })
@@ -65,20 +83,98 @@ function App() {
     return () => window.removeEventListener('online', resendPendingLogout)
   }, [])
 
+  // The server has confirmed the login the app was opened with.
+  const confirmLogin = useCallback((confirmed: AuthUser) => {
+    saveLogin(confirmed)
+    setUnconfirmed(false)
+    // The browser may have been online all along, with no event to start a sync.
+    syncQueue.flush().catch(() => {})
+  }, [])
+
   useEffect(() => {
+    // Set once the app has opened, so that only a definite late answer still counts.
+    let opened = false
+    let unmounted = false
+    // Set when the timer opened the app with the saved login, before the server answered.
+    let early: { userId: string; loginChanged: () => boolean } | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const open = () => {
+      opened = true
+      clearTimeout(timer)
+      setLoading(false)
+    }
+    // Read again each time, as another tab may have logged out meanwhile.
+    const openSaved = () => {
+      const saved = loadSavedLogin()
+      if (saved) {
+        changeUser(saved)
+        setUnconfirmed(true)
+      }
+      open()
+      return saved
+    }
+    const applyLate = (data: Record<string, unknown>) => {
+      if (!early || unmounted || early.loginChanged() || getStudyDataUser() !== early.userId) return
+      if (data.authenticated && data.userId === early.userId) confirmLogin(data as unknown as AuthUser)
+      else if (data.authenticated || !data.renewable) endSession()
+    }
+    if (loadSavedLogin()) {
+      if (!navigator.onLine) {
+        openSaved()
+        return
+      }
+      timer = setTimeout(() => {
+        const saved = openSaved()
+        if (saved) early = { userId: saved.userId, loginChanged: watchForLoginChange() }
+      }, STARTUP_WAIT_MS)
+    }
     api.getMe()
       .then((data) => {
+        if (opened) return applyLate(data)
         if (data.authenticated) {
           changeUser(data as unknown as AuthUser)
+          saveLogin(data as unknown as AuthUser)
+        } else if (data.renewable) {
+          // The login could not be renewed because the server could not be reached.
+          openSaved()
+          return
+        } else {
+          clearSavedLogin()
         }
+        open()
       })
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [changeUser])
+      .catch((err) => {
+        if (opened) return
+        if (isUnreachable(err)) openSaved()
+        else open()
+      })
+    return () => {
+      opened = true
+      unmounted = true
+      clearTimeout(timer)
+    }
+  }, [changeUser, confirmLogin])
+
+  // isSignedInAs ends the session itself if someone else or nobody is signed in.
+  useEffect(() => {
+    if (!user || !unconfirmed) return
+    let stopped = false
+    const recheck = async () => {
+      if (!(await isSignedInAs(user.userId)) || stopped) return
+      confirmLogin(user)
+    }
+    const timer = setInterval(() => { if (navigator.onLine) recheck() }, RECHECK_MS)
+    window.addEventListener('online', recheck)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      window.removeEventListener('online', recheck)
+    }
+  }, [user, unconfirmed, confirmLogin])
 
   // Run content setup after login
   useEffect(() => {
-    if (user && !setupDone) {
+    if (user && !setupDone && !unconfirmed) {
       if (contentSetup.needsSetup()) {
         contentSetup.runFullSetup((progress) => {
           setSetupProgress(progress)
@@ -91,7 +187,7 @@ function App() {
         setSetupDone(true)
       }
     }
-  }, [user, setupDone])
+  }, [user, setupDone, unconfirmed])
 
   if (loading) {
     return <div className="loading">Loading...</div>
@@ -112,13 +208,13 @@ function App() {
                 user ? <Navigate to="/" /> : (
                   <LoginPage
                     sessionEnded={sessionEnded}
-                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn, true) }}
+                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn, true); saveLogin(signedIn) }}
                   />
                 )
               }
             />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { changeUser(null); setSessionEnded(false) }} />} />
+            <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { clearSavedLogin(); changeUser(null); setSessionEnded(false) }} />} />
             <Route path="/cancel-deletion" element={<CancelDeletionPage />} />
             <Route
               path="/*"
@@ -130,10 +226,12 @@ function App() {
                       // A failed logout is sent again when back online, or at the next start.
                       api.logout().catch(() => {})
                       clearPlannedProgress()
+                      clearSavedLogin()
                       changeUser(null)
                     }}
                     onAccountDeleted={(result) => {
                       clearUserStudyData(user.userId)
+                      clearSavedLogin()
                       setDeletion(result)
                       changeUser(null)
                       setSessionEnded(false)

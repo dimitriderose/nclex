@@ -156,10 +156,37 @@ export function PracticePage({ planned }: PracticePageProps) {
 
     const cleared = watchForStudyDataClear()
     const student = getStudyDataUser()
+
+    // Records the attempt server-side (attempt history and auto-flagging of wrong answers).
+    // Queued before sending, so that closing the tab does not lose it.
+    const attempt = { questionId: result.questionId, correct: result.correct, attemptedAt: historyEntry.timestamp }
+    let queued: string | undefined
     try {
-      await api.appendHistory(historyEntry)
+      queued = syncQueue.enqueue('attempt_record', attempt, student)
     } catch {
+      // Storage is full: it can still be sent.
+    }
+    const dequeue = () => {
+      if (queued && !cleared()) syncQueue.remove(queued, student)
+    }
+    questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt).then(dequeue, (e) => {
+      // Refused for good, e.g. the question has no bank id. Otherwise it stays queued.
+      const status = (e as { status?: number } | undefined)?.status
+      if (status === 400 || status === 404) dequeue()
+    })
+
+    const queueHistory = () => {
       if (!cleared()) syncQueue.enqueue('history_append', historyEntry, student)
+    }
+    // Offline, the retries would only delay queueing it.
+    if (!navigator.onLine) {
+      queueHistory()
+    } else {
+      try {
+        await api.appendHistory(historyEntry)
+      } catch {
+        queueHistory()
+      }
     }
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
     if (result.topic === planned?.topic) {
@@ -167,13 +194,6 @@ export function PracticePage({ planned }: PracticePageProps) {
       setPlannedAnswered(plannedRef.current)
       progress.save(plannedRef.current)
     }
-
-    // Records the attempt server-side (drives attempt-history + auto-flagging of wrong
-    // answers — see POST /api/questions/{id}/attempt). Best-effort and fire-and-forget:
-    // questions served from the offline bank/single-generate fallback may not carry a
-    // durable bank id the server recognizes (404), and losing one attempt record isn't
-    // worth surfacing an error to the user mid-practice.
-    questionService.recordAttempt(result.questionId, result.correct).catch(() => {})
   }, [planned?.topic, progress])
 
   return (

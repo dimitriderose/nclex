@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { syncQueue } from '../../services/sync-queue'
 import { api } from '../../services/api'
+import { questionService } from '../../services/question-service'
 import { getStudyDataUser, setStudyDataUser } from '../../services/user-study-data'
 import { onSessionEnded } from '../../services/session'
+
+vi.mock('../../services/question-service', () => ({
+  questionService: { recordAttempt: vi.fn() },
+}))
 
 // Mock the api module
 vi.mock('../../services/api', () => ({
@@ -426,6 +431,69 @@ describe('syncQueue', () => {
       await syncQueue.flush()
 
       expect(syncQueue.getQueue('u1')).toMatchObject([{ retries: 0 }])
+    })
+  })
+
+  describe('attempt_record', () => {
+    const attempt = { questionId: 'q1', correct: false, attemptedAt: '2026-12-27T10:00:00.000Z' }
+    const refuse = (status: number) =>
+      vi.mocked(questionService.recordAttempt).mockRejectedValue(Object.assign(new Error('no'), { status }))
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      syncQueue.enqueue('attempt_record', attempt)
+    })
+
+    it('sends the attempt with the time it was answered', async () => {
+      vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined)
+
+      expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('keeps it, without counting a retry, when a sign-in page answers', async () => {
+      vi.mocked(questionService.recordAttempt).mockRejectedValue(new SyntaxError('Unexpected token <'))
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it.each([400, 404])('drops it at once on a %i', async (status) => {
+      refuse(status)
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('retries another failure as other items are', async () => {
+      refuse(500)
+
+      await syncQueue.flush()
+      expect(syncQueue.getQueue()[0].retries).toBe(1)
+      await syncQueue.flush()
+      await syncQueue.flush()
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('keeps it through a transient failure', async () => {
+      refuse(503)
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()[0].retries).toBe(0)
+    })
+
+    it('still retries other types refused with a 404', async () => {
+      syncQueue.clearQueue()
+      vi.mocked(api.deleteFlag).mockRejectedValueOnce(Object.assign(new Error('no'), { status: 404 }))
+      syncQueue.enqueue('flag_delete', { id: 'f1' })
+
+      await syncQueue.flush()
+
+      expect(syncQueue.getQueue()[0].retries).toBe(1)
     })
   })
 })
