@@ -28,7 +28,13 @@ import java.util.*
 
 class ExamSimulationServiceTest {
 
-    private val removedFromResults = arrayOf("passPrediction", "confidenceLevel", "minQuestions", "difficultyAnalysis")
+    private val removedFromResults = arrayOf("minQuestions", "difficultyAnalysis")
+
+    /** Still sent, as null, for pages opened before the update. */
+    private fun assertNoVerdict(response: Map<String, Any?>) {
+        assertThat(response).containsEntry("passPrediction", null).containsEntry("confidenceLevel", null)
+        assertThat(response).doesNotContainKeys(*removedFromResults)
+    }
 
     private val examSessionRepository: ExamSessionRepository = mockk()
     private val userStatsRepository: UserStatsRepository = mockk()
@@ -1556,7 +1562,7 @@ class ExamSimulationServiceTest {
 
             assertThat(state).doesNotContainKey("nextQuestion")
             assertThat(state["status"]).isEqualTo("COMPLETED")
-            assertThat(state).doesNotContainKeys(*removedFromResults)
+            assertNoVerdict(state)
             assertThat(state).containsKey("accuracy")
         }
 
@@ -1620,7 +1626,7 @@ class ExamSimulationServiceTest {
             assertThat(history[0]["status"]).isEqualTo("COMPLETED")
             assertThat(history[0]["totalQuestions"]).isEqualTo(80)
             assertThat(history[0]["correctCount"]).isEqualTo(50)
-            history.forEach { assertThat(it).doesNotContainKeys(*removedFromResults) }
+            history.forEach { assertNoVerdict(it) }
             assertThat(history[1]["status"]).isEqualTo("TIMED_OUT")
         }
 
@@ -1822,7 +1828,7 @@ class ExamSimulationServiceTest {
 
                 assertThat(session.passPrediction).isNull()
                 assertThat(session.confidenceLevel).isNull()
-                assertThat(results).doesNotContainKeys(*removedFromResults)
+                assertNoVerdict(results)
             }
             verify(exactly = 2) {
                 auditLogger.logUserAction("EXAM_COMPLETED", userId, any(), match { "passPrediction" !in it })
@@ -1866,7 +1872,7 @@ class ExamSimulationServiceTest {
                 sessions.map { service.getExamState(userId, it.id) } +
                 sessions.map { service.finishExam(userId, it.id) }
 
-            responses.forEach { assertThat(it).doesNotContainKeys(*removedFromResults) }
+            responses.forEach { assertNoVerdict(it) }
         }
     }
 
@@ -1970,6 +1976,24 @@ class ExamSimulationServiceTest {
         }
     }
 
+    @Nested
+    inner class TopicOrder {
+
+        @Test
+        fun `results list topics in test plan order, unknown ones last`() {
+            val planned = ExamSimulationService.TOPIC_DISTRIBUTION.keys.toList()
+            val stored = (listOf("Unknown Topic") + planned.reversed())
+                .associateWith { mapOf("correct" to 1, "total" to 2) }
+            val session = ExamSession(userId = userId, status = ExamStatus.COMPLETED, topicBreakdown = stored)
+            every { examSessionRepository.findById(session.id) } returns Optional.of(session)
+
+            val state = service.getExamState(userId, session.id)
+
+            assertThat((state["topicBreakdown"] as Map<*, *>).keys.toList())
+                .containsExactlyElementsOf(planned + "Unknown Topic")
+        }
+    }
+
     // ================================================================
     // buildExamResults - null passPrediction and confidenceLevel
     // ================================================================
@@ -1997,7 +2021,7 @@ class ExamSimulationServiceTest {
 
             assertThat(session.passPrediction).isNull()
             assertThat(session.confidenceLevel).isNull()
-            assertThat(result).doesNotContainKeys(*removedFromResults)
+            assertNoVerdict(result)
         }
 
         @Test
@@ -2118,7 +2142,7 @@ class ExamSimulationServiceTest {
             val state = service.getExamState(userId, session.id)
 
             // buildExamResults is called because status != IN_PROGRESS
-            assertThat(state).doesNotContainKeys(*removedFromResults)
+            assertNoVerdict(state)
             assertThat(state["completedAt"]).isNotEqualTo("")
         }
 
@@ -2459,7 +2483,7 @@ class ExamSimulationServiceTest {
             val history = service.getExamHistory(userId)
 
             assertThat(history[0]["completedAt"]).isEqualTo("")
-            assertThat(history[0]).doesNotContainKeys(*removedFromResults)
+            assertNoVerdict(history[0])
         }
     }
 

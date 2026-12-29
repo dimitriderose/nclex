@@ -131,7 +131,12 @@ class ExamFlowTest {
         jdbc.queryForObject("SELECT COUNT(*) FROM $table WHERE user_id = ?", Int::class.java, userId)!!
 
     private fun JsonNode.assertScoreOnly() {
-        for (field in listOf("passPrediction", "confidenceLevel", "minQuestions", "difficultyAnalysis")) {
+        // Sent as null for pages opened before the update.
+        for (field in listOf("passPrediction", "confidenceLevel")) {
+            assertThat(has(field)).describedAs(field).isTrue()
+            assertThat(get(field).isNull).describedAs(field).isTrue()
+        }
+        for (field in listOf("minQuestions", "difficultyAnalysis")) {
             assertThat(has(field)).describedAs(field).isFalse()
         }
         assertThat(has("correctCount")).isTrue()

@@ -744,6 +744,26 @@ describe('ExamSimulation', () => {
     expect(screen.queryAllByText('Management of Care')).toHaveLength(count)
   })
 
+  it('lists each topic with its score, in the order received', async () => {
+    const topicBreakdown = {
+      'Pharmacological and Parenteral Therapies': { correct: 10, total: 17, accuracy: 58.8 },
+      'Management of Care': { correct: 0, total: 1, accuracy: 0 },
+    }
+    mockStartExam.mockResolvedValue(mockExamStart)
+    mockFinishExam.mockResolvedValue({ ...mockExamStart, status: 'COMPLETED', correctCount: 10, topicBreakdown })
+    render(<ExamSimulation />)
+    await clickBegin()
+    await endExam()
+
+    const heading = await screen.findByRole('heading', { name: 'Topic Breakdown' })
+    const rows = [...heading.parentElement!.children].slice(1)
+    expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+      ['Pharmacological and Parenteral Therapies', '10 of 17 right'],
+      ['Management of Care', '0 of 1 right'],
+    ])
+    expect(heading.parentElement).not.toHaveTextContent(/%|Qs/)
+  })
+
   // ── Review Answers screen ────────────────────────────────────
 
   describe('Review Answers screen', () => {

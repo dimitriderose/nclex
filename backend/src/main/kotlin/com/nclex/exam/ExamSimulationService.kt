@@ -64,6 +64,9 @@ class ExamSimulationService(
         const val MIN_DIFFICULTY = 0.1
         const val MAX_DIFFICULTY = 0.95
 
+        // Pages opened before the update read a missing key as a fail. Remove once they're gone.
+        private val OLD_PAGE_FIELDS = mapOf<String, Any?>("passPrediction" to null, "confidenceLevel" to null)
+
         // NCLEX-RN client needs category distribution
         val TOPIC_DISTRIBUTION = mapOf(
             "Management of Care" to 0.21,
@@ -362,7 +365,7 @@ class ExamSimulationService(
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
-            )
+            ) + OLD_PAGE_FIELDS
         }
     }
 
@@ -638,7 +641,7 @@ class ExamSimulationService(
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
-            "topicBreakdown" to session.topicBreakdown,
+            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -650,7 +653,15 @@ class ExamSimulationService(
             "completedAt" to (session.completedAt?.toString() ?: ""),
             "examContinues" to false,
             "questionReview" to buildQuestionReview(session)
-        )
+        ) + OLD_PAGE_FIELDS
+    }
+
+    /** Unknown topics go last. */
+    private fun inTestPlanOrder(breakdown: Map<String, Any>): Map<String, Any> {
+        val order = TOPIC_DISTRIBUTION.keys.withIndex().associate { it.value to it.index }
+        return breakdown.entries
+            .sortedBy { order[it.key] ?: order.size }
+            .associate { it.key to it.value }
     }
 
     /**

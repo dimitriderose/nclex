@@ -360,48 +360,24 @@
   color: #1a1a2e;
 }
 
-.topic-row {
+.exam-topic-row {
   display: flex;
-  align-items: center;
+  justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   margin-bottom: 10px;
-}
-
-.topic-name {
-  width: 220px;
   font-size: 0.85rem;
   color: #333;
+}
+
+/* A long name wraps; the score stays on one line. */
+.exam-topic-name {
+  min-width: 0;
+}
+
+.exam-topic-score {
   flex-shrink: 0;
-}
-
-.topic-bar-container {
-  flex: 1;
-  height: 8px;
-  background: #e5e7eb;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.topic-bar {
-  height: 100%;
-  background: #2563eb;
-  border-radius: 4px;
-  transition: width 0.5s ease;
-}
-
-.topic-pct {
-  width: 40px;
-  text-align: right;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #333;
-}
-
-.topic-count {
-  width: 45px;
-  text-align: right;
-  font-size: 0.8rem;
-  color: #888;
+  white-space: nowrap;
 }
 
 /* History */
@@ -621,9 +597,6 @@
   }
   .exam-actions {
     flex-wrap: wrap;
-  }
-  .topic-name {
-    width: 140px;
   }
   .history-item {
     flex-direction: column;

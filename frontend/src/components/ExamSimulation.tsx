@@ -640,16 +640,9 @@ export function ExamSimulation() {
             <div className="topic-breakdown">
               <h3>Topic Breakdown</h3>
               {Object.entries(results.topicBreakdown).map(([topic, data]) => (
-                <div key={topic} className="topic-row">
-                  <span className="topic-name">{topic}</span>
-                  <div className="topic-bar-container">
-                    <div
-                      className="topic-bar"
-                      style={{ width: `${data.accuracy || 0}%` }}
-                    />
-                  </div>
-                  <span className="topic-pct">{Math.round(data.accuracy || 0)}%</span>
-                  <span className="topic-count">{data.total} Qs</span>
+                <div key={topic} className="exam-topic-row">
+                  <span className="exam-topic-name">{topic}</span>
+                  <span className="exam-topic-score">{scoreText(data.correct, data.total)}</span>
                 </div>
               ))}
             </div>
