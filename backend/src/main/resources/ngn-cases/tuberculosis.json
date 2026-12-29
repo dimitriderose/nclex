@@ -17,6 +17,12 @@
       "supports": "Fever, night sweats and weight loss, spread through the air, inactive infection has no symptoms and cannot spread (q1, q3, q4)"
     },
     {
+      "title": "CDC, Questions and Answers About Tuberculosis",
+      "section": "How TB is spread",
+      "url": "https://www.cdc.gov/tb/media/Question_Answers_About_TB_English.pdf",
+      "supports": "Not spread by handshakes, toilet seats, or shared dishes and utensils (q3)"
+    },
+    {
       "title": "CDC, Clinical and Laboratory Diagnosis for Tuberculosis",
       "section": "Medical history, chest radiograph, bacteriologic examination, reporting",
       "url": "https://www.cdc.gov/tb/hcp/testing-diagnosis/clinical-and-laboratory-diagnosis.html",
@@ -134,10 +140,10 @@
           },
           "BLANK2": {
             "options": [
-              "shared dishes and bed linen",
+              "shared dishes and utensils",
               "the air, where the germs can stay for hours",
-              "contact with the client's skin",
-              "food prepared by the client"
+              "handshakes",
+              "toilet seats"
             ],
             "correct": "the air, where the germs can stay for hours"
           }

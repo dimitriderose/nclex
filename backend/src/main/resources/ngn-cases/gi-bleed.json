@@ -33,6 +33,18 @@
       "section": "3.3 Applying the Nursing Process (blood products)",
       "url": "https://wtcs.pressbooks.pub/nursingadvancedskills/chapter/3-3-applying-the-nursing-process/",
       "supports": "Check with a second qualified person, normal saline only, staying for at least the first 15 minutes (q5)"
+    },
+    {
+      "title": "OpenStax Fundamentals of Nursing",
+      "section": "Appendix A, Adult Lab Values",
+      "url": "https://openstax.org/books/fundamentals-nursing/pages/a-adult-lab-values",
+      "supports": "INR range (chart, q1)"
+    },
+    {
+      "title": "American Board of Internal Medicine (ABIM)",
+      "section": "Laboratory Reference Ranges",
+      "url": "https://www.abim.org/Media/bfijryql/laboratory-reference-ranges.pdf",
+      "supports": "Hemoglobin, platelet, BUN and creatinine ranges (chart, q1, q2)"
     }
   ],
   "clinicallyReviewed": false,
@@ -42,7 +54,7 @@
       "id": "1",
       "label": "History",
       "type": "history",
-      "content": "58-year-old with osteoarthritis of both knees.\nHas taken naproxen twice a day for 4 months, often without food.\nNo heart, liver or kidney disease. Does not drink alcohol.\nNo known allergies."
+      "content": "58-year-old woman with osteoarthritis of both knees.\nHas taken naproxen twice a day for 4 months, often without food.\nNo heart, liver or kidney disease. Does not drink alcohol.\nNo known allergies."
     },
     {
       "id": "2",
@@ -60,7 +72,7 @@
       "id": "4",
       "label": "Lab Results",
       "type": "lab_results",
-      "content": "1320:\nHemoglobin 6.7 g/dL (12-16); was 13.4 g/dL 6 months ago\nPlatelets 240,000/mm³ (150,000-400,000)\nINR 1.0 (0.8-1.1)\nBUN 40 mg/dL (10-20)\nCreatinine 0.9 mg/dL (0.6-1.2)"
+      "content": "1320:\nHemoglobin 6.7 g/dL (12-16); was 13.4 g/dL 6 months ago\nPlatelets 240,000/mm³ (150,000-450,000)\nINR 1.0 (0.8-1.2)\nBUN 40 mg/dL (8-20)\nCreatinine 0.9 mg/dL (0.5-1.1)"
     }
   ],
   "questions": [
