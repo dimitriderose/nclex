@@ -491,6 +491,17 @@
   gap: 12px;
 }
 
+.history-view {
+  padding: 6px 14px;
+  font-size: 0.85rem;
+}
+
+.exam-taken {
+  padding: 16px 24px;
+  text-align: center;
+  color: #555;
+}
+
 .badge {
   padding: 4px 12px;
   border-radius: 12px;

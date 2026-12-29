@@ -695,6 +695,90 @@ describe('ExamSimulation', () => {
 
   // ── Results Screen ───────────────────────────────────────────
 
+  describe('reopening a past exam', () => {
+    const item = (sessionId: string, status: string, startedAt: string) => ({
+      sessionId, status, startedAt, completedAt: startedAt, totalQuestions: 90, correctCount: 60,
+      passPrediction: true, confidenceLevel: 0.9, elapsedSeconds: 3600,
+    })
+    const STARTED = '2026-11-05T15:00:00Z'
+    const results = {
+      sessionId: 'done', status: 'COMPLETED', passPrediction: true, confidenceLevel: 0.9, totalQuestions: 90,
+      correctCount: 60, accuracy: 66.7, topicBreakdown: {}, elapsedSeconds: 3600, timeLimitMinutes: 300,
+      timeAnalysis: { avgTimePerQuestion: 40, totalTimeMinutes: 60, remainingMinutes: 240 },
+      difficultyAnalysis: { initial: 0.5, average: 0.5, final: 0.6, trend: 'increasing' },
+      startedAt: STARTED, completedAt: STARTED, examContinues: false, currentDifficulty: 0.6,
+      questionReview: [{
+        questionId: 'q1', correct: true, stem: 'Past stem', options: [], selectedAnswer: 'A',
+        correctAnswer: { correctOptionIds: ['A'] }, rationale: '', topic: 'T', ncjmmStep: 'take_action',
+      }],
+    }
+    const viewButtons = () => screen.queryAllByRole('button', { name: /view results/i })
+    const onDate = `Taken on ${new Date(STARTED).toLocaleDateString()}`
+
+    async function openHistory(...items: ReturnType<typeof item>[]) {
+      mockGetExamHistory.mockResolvedValue(items)
+      await renderChecked()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /view history/i }))
+      })
+    }
+
+    const click = async (element: HTMLElement) => {
+      await act(async () => {
+        fireEvent.click(element)
+      })
+    }
+
+    it('is offered for completed and timed out exams only, named by date', async () => {
+      await openHistory(
+        item('done', 'COMPLETED', STARTED),
+        item('late', 'TIMED_OUT', '2026-10-01T15:00:00Z'),
+        item('gone', 'ABANDONED', STARTED),
+        item('open', 'IN_PROGRESS', STARTED)
+      )
+      expect(viewButtons()).toHaveLength(2)
+      expect(viewButtons()[0]).toHaveAccessibleName(`View Results for exam on ${new Date(STARTED).toLocaleString()}`)
+    })
+
+    it('opens the results, with the date and the answer review', async () => {
+      mockGetExamState.mockResolvedValue(results)
+      await openHistory(item('done', 'COMPLETED', STARTED))
+      await click(viewButtons()[0])
+
+      expect(mockGetExamState).toHaveBeenCalledWith('done')
+      expect(screen.getByRole('heading', { name: 'PASS' })).toBeInTheDocument()
+      expect(screen.getByText(onDate)).toBeInTheDocument()
+      await click(screen.getByRole('button', { name: 'Review Answers' }))
+      expect(screen.getByText('Past stem')).toBeInTheDocument()
+    })
+
+    it('says when the results cannot be loaded, and clears that on Back', async () => {
+      mockGetExamState.mockRejectedValue('nope')
+      await openHistory(item('done', 'COMPLETED', STARTED))
+      await click(viewButtons()[0])
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load results')
+      expect(viewButtons()[0]).toBeEnabled()
+      await click(screen.getByRole('button', { name: 'Back' }))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('stays on the start screen if the student goes back while it loads', async () => {
+      let answer: (value: unknown) => void = () => {}
+      mockGetExamState.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      await openHistory(item('done', 'COMPLETED', STARTED), item('late', 'TIMED_OUT', STARTED))
+      await click(viewButtons()[0])
+      viewButtons().forEach((button) => expect(button).toBeDisabled())
+
+      await click(screen.getByRole('button', { name: 'Back' }))
+      expect(screen.getByRole('button', { name: /begin exam/i })).toBeEnabled()
+      await act(async () => answer(results))
+
+      expect(screen.getByRole('button', { name: /begin exam/i })).toBeInTheDocument()
+      expect(screen.queryByText(onDate)).not.toBeInTheDocument()
+    })
+  })
+
   it('shows Take Another Exam button on results', async () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     mockSubmitAnswer.mockResolvedValue({

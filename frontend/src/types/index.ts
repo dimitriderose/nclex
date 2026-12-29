@@ -61,6 +61,10 @@ export interface Progress {
   topics: { topic: string; correct: number; total: number }[]
   ncjmmSteps: { step: NCJMMStep; correct: number; total: number }[]
   activity: { date: string; count: number }[]
+  // Days are yyyy-mm-dd in the student's timezone.
+  today: string
+  examDate: string | null
+  readinessTrend: { date: string; score: number }[]
 }
 
 // One scored case study question. A type, not an interface, so it can go in the sync queue.

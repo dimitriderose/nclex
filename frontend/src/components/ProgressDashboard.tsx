@@ -1,19 +1,15 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { NCJMM_STEPS } from '../types/content';
-import type { FlaggedQuestion, Progress, ReadinessBand, StudentFlagCategory } from '../types';
+import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
+import { BANDS } from './readiness-bands';
+import { ReadinessTrend } from './ReadinessTrend';
+import { StudyCalendar } from './StudyCalendar';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { formatScore } from '../services/format-score';
 import { logger } from '../services/logger';
 import './ProgressDashboard.css';
-
-const BANDS: Record<ReadinessBand, { label: string; color: string }> = {
-  Low: { label: 'Low (<60)', color: '#ef4444' },
-  Borderline: { label: 'Borderline (60-74)', color: '#f59e0b' },
-  High: { label: 'High (75-89)', color: '#22c55e' },
-  'Very High': { label: 'Very High (90+)', color: '#059669' },
-};
 
 const percent = ({ correct, total }: { correct: number; total: number }) =>
   total > 0 ? Math.round((correct / total) * 100) : 0;
@@ -88,17 +84,22 @@ export function ProgressDashboard() {
   }, []);
 
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
-  if (failed) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
-  if (!progress?.questionsAnswered) {
+  if (failed || !progress) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
+  const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity, today } = progress;
+  const trend = <ReadinessTrend trend={progress.readinessTrend} today={today} examDate={progress.examDate} />;
+  const calendar = <StudyCalendar activity={activity} today={today} streak={streak} />;
+
+  if (!questionsAnswered) {
     return (
       <div className="progress-dashboard">
         <div className="dashboard-empty">No study data yet. Start answering questions!</div>
+        {trend}
+        {calendar}
         <FlaggedSummary />
       </div>
     );
   }
 
-  const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity } = progress;
   const band = readiness && BANDS[readiness.band];
   const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
 
@@ -128,6 +129,8 @@ export function ProgressDashboard() {
           </p>
         </div>
       )}
+
+      {trend}
 
       {/* Quick stats */}
       <div className="stats-row">
@@ -187,22 +190,7 @@ export function ProgressDashboard() {
 
       <FlaggedSummary />
 
-      {/* Study Session History */}
-      <div className="section">
-        <h3>Study Activity (Last 30 Days)</h3>
-        <div className="session-chart">
-          {activity.map((s) => (
-            <div key={s.date} className="session-bar-wrapper">
-              <div
-                className="session-bar"
-                style={{ height: `${Math.min(s.count * 4, 100)}px` }}
-                title={`${s.date}: ${s.count} questions`}
-              />
-              <div className="session-date">{s.date.slice(5)}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {calendar}
     </div>
   );
 }

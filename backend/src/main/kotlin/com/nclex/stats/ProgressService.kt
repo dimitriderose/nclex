@@ -2,6 +2,7 @@ package com.nclex.stats
 
 import com.nclex.model.UserStats
 import com.nclex.question.QuestionGenerationService
+import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -18,6 +19,8 @@ data class StepProgress(val step: String, val correct: Double, val total: Int)
 
 data class DayActivity(val date: LocalDate, val count: Int)
 
+data class ReadinessPoint(val date: LocalDate, val score: Double)
+
 data class Progress(
     val readiness: ProgressReadiness?,
     /** Set while [readiness] is locked. */
@@ -26,19 +29,20 @@ data class Progress(
     val streak: Int,
     val topics: List<TopicProgress>,
     val ncjmmSteps: List<StepProgress>,
-    val activity: List<DayActivity>
+    val activity: List<DayActivity>,
+    val today: LocalDate,
+    val examDate: LocalDate?,
+    /** Oldest first. */
+    val readinessTrend: List<ReadinessPoint>
 )
 
 @Service
 class ProgressService(
     private val userStatsRepository: UserStatsRepository,
     private val studentAnswersLoader: StudentAnswersLoader,
-    private val readinessUpdater: ReadinessUpdater
+    private val readinessUpdater: ReadinessUpdater,
+    private val readinessSnapshotRepository: ReadinessSnapshotRepository
 ) {
-    private companion object {
-        const val ACTIVITY_DAYS = 30L
-    }
-
     /** Read-only, so the scores that working out readiness sets on the stats are not saved. */
     @Transactional(readOnly = true)
     fun getProgress(userId: UUID, zone: ZoneId, now: Instant = Instant.now()): Progress {
@@ -49,9 +53,10 @@ class ProgressService(
         val today = now.atZone(zone).toLocalDate()
         val perDay = answers.groupingBy { it.answeredAt.atZone(zone).toLocalDate() }.eachCount()
         val byStep = answers.groupBy { it.ncjmmStep }
+        val unlocked = readiness?.takeIf { it.unlock == null }
 
         return Progress(
-            readiness = readiness?.takeIf { it.unlock == null }
+            readiness = unlocked
                 ?.let { ProgressReadiness(it.score, it.band, it.recommendation) },
             readinessUnlock = if (readiness == null) {
                 ReadinessScoreService.ReadinessUnlock(questionsAnswered = 0, topicsCovered = 0)
@@ -67,10 +72,26 @@ class ProgressService(
                 StepProgress(step, inStep.sumOf { it.credit }, inStep.size)
             },
             activity = perDay
-                .filterKeys { it > today.minusDays(ACTIVITY_DAYS) && it <= today }
+                .filterKeys { it <= today }
                 .toSortedMap()
-                .map { (date, count) -> DayActivity(date, count) }
+                .map { (date, count) -> DayActivity(date, count) },
+            today = today,
+            examDate = stats.examDate,
+            readinessTrend = trend(userId, today, unlocked?.score)
         )
+    }
+
+    /**
+     * Snapshots carry the server's date, so one can be dated today or, west of UTC, tomorrow.
+     * The live score stands in for those.
+     */
+    private fun trend(userId: UUID, today: LocalDate, liveScore: Double?): List<ReadinessPoint> {
+        val past = readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId)
+            .unlocked()
+            .filter { it.snapshotDate < today }
+            .asReversed()
+            .map { ReadinessPoint(it.snapshotDate, it.readinessScore) }
+        return past + listOfNotNull(liveScore?.let { ReadinessPoint(today, it) })
     }
 
     /** Still running if the last answer was yesterday: today isn't over. */

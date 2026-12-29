@@ -1,9 +1,11 @@
 package com.nclex.stats
 
 import com.nclex.model.NgnResult
+import com.nclex.model.ReadinessSnapshot
 import com.nclex.model.UserStats
 import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.QuestionAttemptRepository
+import com.nclex.repository.ReadinessSnapshotRepository
 import com.nclex.repository.UserStatsRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -25,8 +27,10 @@ class ProgressServiceTest {
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
     private val ngnResultRepository: NgnResultRepository = mockk()
     private val loader = StudentAnswersLoader(questionAttemptRepository, ngnResultRepository)
+    private val readinessSnapshotRepository: ReadinessSnapshotRepository = mockk()
     private val service = ProgressService(
-        userStatsRepository, loader, ReadinessUpdater(loader, ReadinessScoreService(), userStatsRepository)
+        userStatsRepository, loader, ReadinessUpdater(loader, ReadinessScoreService(), userStatsRepository),
+        readinessSnapshotRepository
     )
     private val userId = UUID.randomUUID()
     private val now: Instant = Instant.parse("2026-12-22T15:00:00Z")
@@ -37,7 +41,27 @@ class ProgressServiceTest {
         every { questionAttemptRepository.findRecentWithQuestion(userId, any()) } returns emptyList()
         every { questionAttemptRepository.findExamWithQuestion(userId) } returns emptyList()
         givenResults()
+        givenSnapshots()
     }
+
+    /** Newest first, as the repository returns them. */
+    private fun givenSnapshots(vararg snapshots: ReadinessSnapshot) {
+        every { readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId) } returns
+            snapshots.sortedByDescending { it.snapshotDate }
+    }
+
+    private fun snapshot(date: String, score: Double, perTopic: Int = 20) = ReadinessSnapshot(
+        userId = userId, snapshotDate = LocalDate.parse(date), readinessScore = score, readinessBand = "Low",
+        topicBreakdown = listOf("Management of Care", "Physiological Adaptation", "Basic Care and Comfort")
+            .associateWith { mapOf("correct" to 1, "total" to perTopic) }
+    )
+
+    private fun givenUnlockingResults() = givenResults(
+        *Array(50) {
+            val topic = listOf("Sepsis", "Maternal Health", "Postoperative Care")[it % 3]
+            result("2026-12-22T11:00:00Z", topic = topic)
+        }
+    )
 
     private fun givenResults(vararg results: NgnResult) {
         every { ngnResultRepository.findByUserId(userId) } returns results.toList()
@@ -109,12 +133,7 @@ class ProgressServiceTest {
 
     @Test
     fun `readiness is shown once 50 answers cover 3 topics`() {
-        givenResults(
-            *Array(50) {
-                val topic = listOf("Sepsis", "Maternal Health", "Postoperative Care")[it % 3]
-                result("2026-12-22T11:00:00Z", topic = topic)
-            }
-        )
+        givenUnlockingResults()
 
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
@@ -157,18 +176,86 @@ class ProgressServiceTest {
     }
 
     @Test
-    fun `activity covers the last 30 days, oldest first`() {
+    fun `activity covers every answered day up to today, oldest first`() {
         givenResults(
             result("2026-12-22T12:00:00Z"),
-            result("2026-11-23T12:00:00Z"),
             result("2026-11-22T12:00:00Z"),
+            result("2025-03-01T12:00:00Z"),
             // A client clock can put practice history in the future.
             result("2026-12-25T12:00:00Z")
         )
 
         val progress = service.getProgress(userId, ZoneOffset.UTC, now)
 
-        assertThat(progress.activity.map { it.date.toString() }).containsExactly("2026-11-23", "2026-12-22")
+        assertThat(progress.activity.map { it.date.toString() })
+            .containsExactly("2025-03-01", "2026-11-22", "2026-12-22")
         assertThat(progress.questionsAnswered).isEqualTo(4)
+    }
+
+    @Test
+    fun `the trend is the stored scores, oldest first, ending with the live score`() {
+        givenUnlockingResults()
+        givenSnapshots(snapshot("2026-12-20", 55.0), snapshot("2026-10-01", 40.0), snapshot("2026-12-21", 58.0))
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.readinessTrend).containsExactly(
+            ReadinessPoint(LocalDate.parse("2026-10-01"), 40.0),
+            ReadinessPoint(LocalDate.parse("2026-12-20"), 55.0),
+            ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0),
+            ReadinessPoint(LocalDate.parse("2026-12-22"), progress.readiness!!.score)
+        )
+        verify(exactly = 1) { readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId) }
+    }
+
+    @Test
+    fun `the live score replaces snapshots dated today or later`() {
+        givenUnlockingResults()
+        givenSnapshots(snapshot("2026-12-21", 58.0), snapshot("2026-12-22", 59.0), snapshot("2026-12-23", 60.0))
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.readinessTrend).containsExactly(
+            ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0),
+            ReadinessPoint(LocalDate.parse("2026-12-22"), progress.readiness!!.score)
+        )
+    }
+
+    @Test
+    fun `the trend leaves out snapshots saved while the score was locked`() {
+        givenSnapshots(snapshot("2026-12-20", 70.0, perTopic = 5), snapshot("2026-12-21", 58.0))
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0))
+    }
+
+    @Test
+    fun `there is no live point while the score is locked`() {
+        givenResults(result("2026-12-22T11:00:00Z"))
+
+        assertThat(service.getProgress(userId, ZoneOffset.UTC, now).readinessTrend).isEmpty()
+    }
+
+    @Test
+    fun `today is the student's day, and the exam date comes from their stats`() {
+        every { userStatsRepository.findByUserId(userId) } returns
+            UserStats(userId = userId, examDate = LocalDate.parse("2027-01-31"))
+        givenSnapshots(snapshot("2026-12-21", 50.0), snapshot("2026-12-22", 51.0))
+        val justAfterMidnightUtc = Instant.parse("2026-12-22T02:00:00Z")
+
+        val utc = service.getProgress(userId, ZoneOffset.UTC, justAfterMidnightUtc)
+        val newYork = service.getProgress(userId, ZoneId.of("America/New_York"), justAfterMidnightUtc)
+
+        assertThat(utc.today).isEqualTo(LocalDate.parse("2026-12-22"))
+        assertThat(utc.examDate).isEqualTo(LocalDate.parse("2027-01-31"))
+        assertThat(utc.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-21")
+        assertThat(newYork.today).isEqualTo(LocalDate.parse("2026-12-21"))
+        assertThat(newYork.readinessTrend).isEmpty()
+    }
+
+    @Test
+    fun `no exam date when none is set`() {
+        assertThat(service.getProgress(userId, ZoneOffset.UTC, now).examDate).isNull()
     }
 }

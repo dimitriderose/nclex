@@ -270,14 +270,14 @@ export function ExamSimulation() {
     }
   }
 
-  const handleResume = async (id: string) => {
+  const handleResume = async (id: string, failure = 'Failed to resume exam') => {
     const request = beginRequest()
     setError(null)
     setNotice(null)
     try {
       await loadExam(id, request.isStale)
     } catch (err: unknown) {
-      if (!request.isStale()) setError(errorMessage(err, 'Failed to resume exam'))
+      if (!request.isStale()) setError(errorMessage(err, failure))
     } finally {
       request.done()
     }
@@ -640,6 +640,8 @@ export function ExamSimulation() {
             </div>
           )}
 
+          <p className="exam-taken">Taken on {new Date(results.startedAt).toLocaleDateString()}</p>
+
           <div className="results-grid">
             <div className="result-stat">
               <span className="stat-value">{results.totalQuestions}</span>
@@ -786,11 +788,30 @@ export function ExamSimulation() {
                     <span>{Math.round(item.elapsedSeconds / 60)}m</span>
                     <span>{new Date(item.startedAt).toLocaleDateString()}</span>
                   </div>
+                  {(item.status === 'COMPLETED' || item.status === 'TIMED_OUT') && (
+                    <button
+                      className="btn-secondary history-view"
+                      aria-label={`View Results for exam on ${new Date(item.startedAt).toLocaleString()}`}
+                      onClick={() => handleResume(item.sessionId, 'Failed to load results')}
+                      disabled={loading}
+                    >
+                      View Results
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
           )}
-          <button className="btn-secondary" onClick={() => goToStart()}>
+          {error && <p className="exam-error" role="alert">{error}</p>}
+          <button
+            className="btn-secondary"
+            onClick={() => {
+              // A result still loading must not pull the student away again.
+              attemptRef.current += 1
+              setLoading(false)
+              goToStart()
+            }}
+          >
             Back
           </button>
         </div>

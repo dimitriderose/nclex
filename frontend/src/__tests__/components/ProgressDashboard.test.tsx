@@ -42,6 +42,9 @@ function makeProgress(overrides: Partial<Progress> = {}): Progress {
       { step: 'analyze_cues', correct: 0, total: 0 },
     ],
     activity: [{ date: '2026-12-22', count: 7 }],
+    today: '2026-12-22',
+    examDate: null,
+    readinessTrend: [],
     ...overrides,
   }
 }
@@ -73,6 +76,8 @@ describe('ProgressDashboard', () => {
     mockGetProgress.mockResolvedValue(makeProgress({ readiness: null, questionsAnswered: 0 }))
     renderDashboard()
     expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/to unlock your readiness trend/)).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'December 2026' })).toBeInTheDocument()
   })
 
   it.each([
@@ -131,10 +136,12 @@ describe('ProgressDashboard', () => {
     expect(texts('.ncjmm-count')).toEqual(['3/4', '0/0'])
   })
 
-  it('charts the daily activity', async () => {
-    await renderProgress(makeProgress())
-    expect(screen.getByTitle('2026-12-22: 7 questions')).toBeInTheDocument()
-    expect(screen.getByText('12-22')).toBeInTheDocument()
+  it('has the readiness trend after the score, and the study calendar last', async () => {
+    await renderProgress(makeProgress({ examDate: '2027-01-31', readinessTrend: [{ date: '2026-10-01', score: 50 }] }))
+    expect(texts('.progress-dashboard > *:nth-child(2) + section h3')).toEqual(['Readiness Trend'])
+    expect(screen.getByText('Your exam is on Jan 31, 2027 (in 40 days)')).toBeInTheDocument()
+    expect(screen.getByText('December 22: 7 questions, part of your current streak')).toBeInTheDocument()
+    expect(texts('.progress-dashboard > section:last-child h3')).toEqual(['Study Calendar'])
   })
 })
 
