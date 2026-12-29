@@ -29,7 +29,7 @@ class GenerationRequestValidationTest {
 
     private val mockMvc: MockMvc = MockMvcBuilders
         .standaloneSetup(
-            QuestionGenerationController(questionBankService, mockk(), mockk(), mockk()),
+            QuestionGenerationController(questionBankService, mockk(), mockk(), mockk(), mockk()),
             NGNCaseStudyController(ngnService)
         )
         .setControllerAdvice(GlobalExceptionHandler(mockk<AuditLogger>(relaxed = true), MockHttpServletRequest()))

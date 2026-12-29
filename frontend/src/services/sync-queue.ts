@@ -4,7 +4,9 @@
  */
 
 import type { SyncQueueItem } from '../types/content';
+import type { StudentFlagCategory } from '../types';
 import { api } from './api';
+import { questionService } from './question-service';
 import { endSession, withTimeout } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
@@ -40,7 +42,8 @@ export async function isSignedInAs(userId: string): Promise<boolean> {
 // A timeout, an expired login or an unreachable server says nothing about the item itself.
 export function isTransient(e: unknown): boolean {
   const { status, name } = (e ?? {}) as { status?: number; name?: string };
-  return e instanceof TypeError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
+  // SyntaxError: a Wi-Fi sign-in page answered instead of the server.
+  return e instanceof TypeError || e instanceof SyntaxError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
 export const syncQueue = {
@@ -83,6 +86,18 @@ export const syncQueue = {
     if (remaining.length < queue.length) this.saveQueue(remaining, student);
   },
 
+  /** The question's flag change that has yet to be sent, if any. */
+  queuedQuestionFlag(questionId: string, student = getStudyDataUser()): SyncQueueItem | undefined {
+    return this.getQueue(student).find(
+      (item) => item.type === 'question_flag' && item.payload.questionId === questionId
+    );
+  },
+
+  removeQuestionFlag(questionId: string, student = getStudyDataUser()): void {
+    const queued = this.queuedQuestionFlag(questionId, student);
+    if (queued) this.remove(queued.id, student);
+  },
+
   /**
    * Flush the queue - process all pending operations
    * Returns number of successful operations.
@@ -97,6 +112,11 @@ export const syncQueue = {
       inFlight.set(student, run);
     }
     return run;
+  },
+
+  /** Waits for the student's running flush, if any. */
+  async settled(student: string | null): Promise<void> {
+    if (student !== null) await inFlight.get(student);
   },
 
   async sendQueued(student: string): Promise<{ success: number; failed: number }> {
@@ -116,6 +136,8 @@ export const syncQueue = {
       if (cleared()) return { success, failed };
       // The rest waits until this student is signed in again.
       if (getStudyDataUser() !== student) break;
+      // A newer choice has replaced this one since the flush began.
+      if (item.type === 'question_flag' && !this.getQueue(student).some((q) => q.id === item.id)) continue;
 
       try {
         await this.processItem(item);
@@ -126,7 +148,10 @@ export const syncQueue = {
         // Nor does a refusal that arrives after the student has changed.
         if (!isTransient(e) && getStudyDataUser() === student) {
           const retries = item.retries + 1;
-          if (retries < MAX_RETRIES) {
+          // An attempt on a question that the server does not have will never be taken.
+          const { status } = (e ?? {}) as { status?: number };
+          const refused = item.type === 'attempt_record' && (status === 400 || status === 404);
+          if (!refused && retries < MAX_RETRIES) {
             retried.set(item.id, retries);
           } else {
             done.add(item.id);
@@ -173,6 +198,17 @@ export const syncQueue = {
       case 'case_result':
         await api.saveCaseResult(item.payload as Parameters<typeof api.saveCaseResult>[0]);
         break;
+      case 'question_flag': {
+        const { questionId, category } = item.payload as { questionId: string; category: StudentFlagCategory | null };
+        if (category) await api.setQuestionFlag(questionId, category);
+        else await api.clearQuestionFlag(questionId);
+        break;
+      }
+      case 'attempt_record': {
+        const { questionId, correct, attemptedAt } = item.payload as { questionId: string; correct: boolean; attemptedAt: string };
+        await questionService.recordAttempt(questionId, correct, attemptedAt);
+        break;
+      }
       default:
         console.warn('Unknown sync queue item type:', item.type);
     }

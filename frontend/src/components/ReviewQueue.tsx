@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { Fragment, useState, useEffect } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { ReviewItem, SM2Data } from '../types/content';
-import type { Flashcard as FlashcardContent, FlaggedQuestion } from '../types';
-import { spacedRepetitionService } from '../services/spaced-repetition';
+import type { ReviewFlag, ReviewItem } from '../types/content';
+import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
+import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
+import { syncQueue } from '../services/sync-queue';
 import { getStudyDataUser } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
 import { Flashcard } from './Flashcard';
@@ -18,9 +19,35 @@ const TABS: { id: Tab; label: string }[] = [
 
 const GRADES = ['Blackout', 'Wrong', 'Barely', 'Hard', 'Good', 'Perfect'];
 
+const FLAG_LABELS: Record<StudentFlagCategory, string> = {
+  GUESSED: 'Guessed',
+  CONFUSED: 'Confused',
+  REVIEW: 'Review later',
+};
+
+const activeFlags = (item: ReviewItem) => item.flags.filter((f) => !isMastered(f.category, f.sm2));
+
+function reasons(flags: ReviewFlag[]): string[] {
+  const lines: string[] = [];
+  for (const { category } of flags) {
+    if (isStudentFlag(category)) lines.push(`You flagged this: ${FLAG_LABELS[category]}`);
+  }
+  if (flags.some((f) => f.category === 'WRONG')) lines.push('You missed this question');
+  return lines;
+}
+
+async function deleteIfPresent(flagId: string) {
+  try {
+    await api.deleteFlag(flagId);
+  } catch (e) {
+    // Already gone, e.g. removed in another tab or by an earlier try.
+    if ((e as { status?: number }).status !== 404) throw e;
+  }
+}
+
 export function ReviewQueue() {
   const [flags, setFlags] = useState<FlaggedQuestion[]>([]);
-  const [dueItems, setDueItems] = useState<ReviewItem[]>([]);
+  const [allItems, setAllItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('questions');
@@ -51,13 +78,14 @@ export function ReviewQueue() {
           console.warn('SM-2 reconciliation failed (will retry next load):', e);
         }
 
-        const items = spacedRepetitionService.getDueItems(flagsForQueue).filter((i) => i.dueToday);
+        const all = spacedRepetitionService.getDueItems(flagsForQueue);
+        const items = all.filter((i) => i.dueToday);
         const cardIds = new Set(flagsForQueue.filter((f) => f.category === 'FLASHCARD').map((f) => f.id));
         const onlyCardsDue = items.length > 0 && items.every((i) => cardIds.has(i.flagId));
         const firstTab: Tab = onlyCardsDue ? 'flashcards' : 'questions';
 
         setFlags(flagsForQueue);
-        setDueItems(items);
+        setAllItems(all);
         setActiveTab(firstTab);
         setVisited([firstTab]);
       } catch (e) {
@@ -82,12 +110,13 @@ export function ReviewQueue() {
   }
 
   const cardIds = new Set(flags.filter((f) => f.category === 'FLASHCARD').map((f) => f.id));
+  const dueItems = allItems.filter((i) => i.dueToday);
   const itemsFor: Record<Tab, ReviewItem[]> = {
     questions: dueItems.filter((i) => !cardIds.has(i.flagId)),
     flashcards: dueItems.filter((i) => cardIds.has(i.flagId)),
   };
   const totals: Record<Tab, number> = {
-    questions: flags.length - cardIds.size,
+    questions: allItems.filter((i) => !cardIds.has(i.flagId)).length,
     flashcards: cardIds.size,
   };
 
@@ -159,8 +188,10 @@ interface ReviewSessionProps {
 
 function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [showGrading, setShowGrading] = useState(false);
-  const [results, setResults] = useState<{ flagId: string; grade: number; sm2: SM2Data }[]>([]);
+  // Whether the answer shown was correct; null until answered or flipped.
+  const [answer, setAnswer] = useState<boolean | null>(null);
+  // nextReviewDate is null once nothing on the question is left to review.
+  const [results, setResults] = useState<{ flagId: string; grade: number; nextReviewDate: string | null }[]>([]);
   const [removedCount, setRemovedCount] = useState(0);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -170,7 +201,7 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
   const currentItem = items[currentIndex];
 
   function advance() {
-    setShowGrading(false);
+    setAnswer(null);
     setConfirmingRemove(false);
     setRemoveError(false);
     setCurrentIndex((prev) => prev + 1);
@@ -178,8 +209,19 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
   }
 
   function handleGrade(grade: number) {
-    const sm2 = spacedRepetitionService.reviewQuestion(currentItem.flagId, grade, currentItem.sm2);
-    setResults((prev) => [...prev, { flagId: currentItem.flagId, grade, sm2 }]);
+    const upcoming: string[] = [];
+    for (const { id, category, sm2 } of activeFlags(currentItem)) {
+      // Another flag on the question that isn't due yet keeps its own schedule.
+      if (!isDueNow(sm2)) {
+        upcoming.push(sm2.nextReviewDate);
+        continue;
+      }
+      const student = isStudentFlag(category) ? { category, correct: answer === true } : undefined;
+      const updated = spacedRepetitionService.reviewQuestion(id, grade, sm2, student);
+      if (!isMastered(category, updated)) upcoming.push(updated.nextReviewDate);
+    }
+    const nextReviewDate = upcoming.sort()[0] ?? null;
+    setResults((prev) => [...prev, { flagId: currentItem.flagId, grade, nextReviewDate }]);
     advance();
   }
 
@@ -187,11 +229,13 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
     setRemoving(true);
     setRemoveError(false);
     try {
-      await api.deleteFlag(currentItem.flagId);
+      for (const { id } of currentItem.flags) await deleteIfPresent(id);
+      // Or an unsent flag would bring the question back.
+      if (!isCards) syncQueue.removeQuestionFlag(currentItem.question.id);
       setRemovedCount((prev) => prev + 1);
       advance();
     } catch (e) {
-      console.warn('Failed to remove flashcard:', e);
+      console.warn('Failed to remove from review:', e);
       setRemoveError(true);
       setConfirmingRemove(false);
     } finally {
@@ -250,7 +294,9 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
             <div key={r.flagId} className="summary-row">
               <span>{isCards ? 'Card' : 'Question'} {i + 1}</span>
               <span className={`grade grade-${r.grade >= 3 ? 'pass' : 'fail'}`}>Grade: {r.grade}</span>
-              <span className="next-review">Next: {new Date(r.sm2.nextReviewDate).toLocaleDateString()}</span>
+              <span className="next-review">
+                {r.nextReviewDate ? `Next: ${new Date(r.nextReviewDate).toLocaleDateString()}` : 'Mastered'}
+              </span>
             </div>
           ))}
         </div>
@@ -266,17 +312,22 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
         <Flashcard
           key={currentItem.flagId}
           card={currentItem.question as unknown as FlashcardContent}
-          onReveal={() => setShowGrading(true)}
+          onReveal={() => setAnswer(true)}
         />
       ) : (
-        <QuestionCard
-          key={currentItem.flagId}
-          question={currentItem.question}
-          onAnswer={() => setShowGrading(true)}
-        />
+        <Fragment key={currentItem.flagId}>
+          {reasons(activeFlags(currentItem)).map((line) => (
+            <p key={line} className="review-reason">{line}</p>
+          ))}
+          <QuestionCard
+            question={currentItem.question}
+            onAnswer={(result) => setAnswer(result.correct)}
+            allowFlag={false}
+          />
+        </Fragment>
       )}
 
-      {showGrading && (
+      {answer !== null && (
         <div className="grading-panel">
           <p>How well did you know this?</p>
           <div className="grade-buttons">
@@ -294,20 +345,20 @@ function ReviewSession({ kind, items, total, onDone }: ReviewSessionProps) {
         </div>
       )}
 
-      {isCards && (
-        <div className="remove-card">
-          {confirmingRemove ? (
-            <>
-              <span>Remove this card?</span>
-              <button type="button" disabled={removing} onClick={handleRemove}>Yes</button>
-              <button type="button" disabled={removing} onClick={() => setConfirmingRemove(false)}>Cancel</button>
-            </>
-          ) : (
-            <button type="button" onClick={() => setConfirmingRemove(true)}>Remove card</button>
-          )}
-          {removeError && <p role="alert">Couldn't remove the card. Please try again.</p>}
-        </div>
-      )}
+      <div className="remove-card">
+        {confirmingRemove ? (
+          <>
+            <span>{isCards ? 'Remove this card?' : 'Remove from review?'}</span>
+            <button type="button" disabled={removing} onClick={handleRemove}>Yes</button>
+            <button type="button" disabled={removing} onClick={() => setConfirmingRemove(false)}>Cancel</button>
+          </>
+        ) : (
+          <button type="button" onClick={() => setConfirmingRemove(true)}>
+            {isCards ? 'Remove card' : 'Remove from review'}
+          </button>
+        )}
+        {removeError && <p role="alert">Couldn't remove the {isCards ? 'card' : 'question'}. Please try again.</p>}
+      </div>
     </>
   );
 }

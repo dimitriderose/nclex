@@ -6,6 +6,7 @@ import com.nclex.exception.NotFoundException
 import com.nclex.model.QuestionAttempt
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
+import com.nclex.repository.UserStatsRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
@@ -18,7 +19,9 @@ import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
+import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @RestController
@@ -27,7 +30,8 @@ class QuestionGenerationController(
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionAttemptRepository: QuestionAttemptRepository,
-    private val wrongAnswerFlagger: WrongAnswerFlagger
+    private val wrongAnswerFlagger: WrongAnswerFlagger,
+    private val userStatsRepository: UserStatsRepository
 ) {
     /**
      * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService], which
@@ -115,6 +119,9 @@ class QuestionGenerationController(
      * id can't silently create an orphaned attempt row.
      *
      * A wrong answer also goes into the review queue; the client relies on this.
+     *
+     * Answers given offline arrive later with their `attemptedAt`, possibly more than once when a
+     * response was lost: a repeat returns the stored attempt (200) instead of saving another.
      */
     @PostMapping("/{id}/attempt")
     @Transactional
@@ -126,12 +133,22 @@ class QuestionGenerationController(
         val userId = extractUserId(request)
         val question = generatedQuestionRepository.findById(id)
             .orElseThrow { NotFoundException("Question not found: $id") }
-        val attempt = questionAttemptRepository.save(
+        // Makes simultaneous copies of one attempt take turns until commit, so the second sees the first.
+        // Every registered user has a stats row; without one there is only no lock.
+        if (body.attemptedAt != null) userStatsRepository.findByUserIdForUpdate(userId)
+        val now = Instant.now()
+        // Truncated to what Postgres keeps, so a repeat matches the stored value.
+        val sentAt = body.attemptedAt?.takeUnless { it.isAfter(now.plus(MAX_CLOCK_SKEW)) }?.truncatedTo(ChronoUnit.MICROS)
+        val existing = sentAt?.let {
+            questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, id, it)
+        }
+        val attempt = existing ?: questionAttemptRepository.save(
             QuestionAttempt(
                 userId = userId,
                 questionId = id,
                 correct = body.correct,
-                source = body.source ?: "practice"
+                source = body.source ?: "practice",
+                attemptedAt = sentAt ?: now
             )
         )
 
@@ -139,7 +156,7 @@ class QuestionGenerationController(
             wrongAnswerFlagger.flag(userId, question)
         }
 
-        return ResponseEntity.status(201).body(
+        return ResponseEntity.status(if (existing == null) 201 else 200).body(
             mapOf(
                 "id" to attempt.id,
                 "questionId" to attempt.questionId,
@@ -150,6 +167,9 @@ class QuestionGenerationController(
         )
     }
 }
+
+// A device clock may run a little ahead. Its time is kept as sent, so that a repeat still matches.
+private val MAX_CLOCK_SKEW: Duration = Duration.ofMinutes(5)
 
 // Also used by the NGN case request.
 internal const val DIFFICULTY_PATTERN = "easy|medium|hard"
@@ -214,7 +234,9 @@ data class RecordAttemptRequest(
     // "Coordination with issue #22") — defaults to "practice" since this endpoint's
     // primary caller is Practice mode; exam attempts are written server-side by
     // ExamSimulationService with source = "exam".
-    val source: String? = "practice"
+    val source: String? = "practice",
+    // When the question was answered, if sent later. Missing or well in the future means now.
+    val attemptedAt: Instant? = null
 )
 
 data class GeneratedQuestionResponse(

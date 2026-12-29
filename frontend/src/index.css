@@ -129,8 +129,8 @@ body {
   }
 }
 
-/* The full bar with an admin's links doesn't fit below this. */
-@media (max-width: 1199px) {
+/* Below this the full bar with an admin's links leaves no room to read the email. */
+@media (max-width: 1279px) {
   .main-nav {
     gap: 8px;
     padding: 0 12px;

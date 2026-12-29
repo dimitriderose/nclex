@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { NCJMM_STEPS } from '../types/content';
-import type { Progress, ReadinessBand } from '../types';
+import type { FlaggedQuestion, Progress, ReadinessBand, StudentFlagCategory } from '../types';
+import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { formatScore } from '../services/format-score';
 import { logger } from '../services/logger';
@@ -17,6 +19,58 @@ const percent = ({ correct, total }: { correct: number; total: number }) =>
   total > 0 ? Math.round((correct / total) * 100) : 0;
 
 const accuracyColor = (pct: number) => (pct >= 75 ? '#22c55e' : pct >= 60 ? '#f59e0b' : '#ef4444');
+
+const FLAG_ROWS: [StudentFlagCategory, string][] = [
+  ['CONFUSED', 'Confused'],
+  ['GUESSED', 'Guessed'],
+  ['REVIEW', 'Review later'],
+];
+
+function FlaggedSummary() {
+  const [flags, setFlags] = useState<FlaggedQuestion[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    api.getFlags()
+      .then(setFlags)
+      .catch((err) => {
+        logger.error('Failed to load flagged questions', { error: String(err) });
+        setFailed(true);
+      });
+  }, []);
+
+  if (!flags && !failed) return null;
+
+  const itemsIn = (category: FlaggedQuestion['category']) =>
+    spacedRepetitionService.getDueItems((flags ?? []).filter((f) => f.category === category));
+  const rows = FLAG_ROWS.map(([category, label]) => {
+    const items = itemsIn(category);
+    return { label, total: items.length, due: items.filter((i) => i.dueToday).length };
+  });
+  const cards = itemsIn('FLASHCARD');
+  const empty = cards.length === 0 && rows.every((r) => r.total === 0);
+
+  return (
+    <section className="section flagged-summary" aria-labelledby="flagged-summary-title">
+      <h3 id="flagged-summary-title">Flagged Questions</h3>
+      {failed ? (
+        <p role="alert">Could not load your flagged questions.</p>
+      ) : empty ? (
+        <p>No flagged questions yet. Flag questions while drilling to build your review queue.</p>
+      ) : (
+        <>
+          <ul>
+            {rows.map((r) => (
+              <li key={r.label}>{r.label}: {r.total} ({r.due} due for review)</li>
+            ))}
+            <li>Flashcards due: {cards.filter((i) => i.dueToday).length}</li>
+          </ul>
+          <Link to="/review" className="flagged-start">Start review session</Link>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function ProgressDashboard() {
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -35,7 +89,14 @@ export function ProgressDashboard() {
 
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
   if (failed) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
-  if (!progress?.questionsAnswered) return <div className="dashboard-empty">No study data yet. Start answering questions!</div>;
+  if (!progress?.questionsAnswered) {
+    return (
+      <div className="progress-dashboard">
+        <div className="dashboard-empty">No study data yet. Start answering questions!</div>
+        <FlaggedSummary />
+      </div>
+    );
+  }
 
   const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity } = progress;
   const band = readiness && BANDS[readiness.band];
@@ -123,6 +184,8 @@ export function ProgressDashboard() {
           })}
         </div>
       </div>
+
+      <FlaggedSummary />
 
       {/* Study Session History */}
       <div className="section">
