@@ -94,25 +94,23 @@ class NgnResultIntegrationTest {
             mapOf("topic" to topic, "correct" to true, "timestamp" to Instant.now().minus(2, ChronoUnit.DAYS).toString())
         }
         jdbc.update("UPDATE user_stats SET history = ?::jsonb WHERE user_id = ?", json.writeValueAsString(history), student.id)
-        val locked = read(student, "/api/progress")
-        assertThat(locked.get("readiness").isNull).isTrue()
-        assertThat(locked["readinessUnlock"]["questionsAnswered"].asInt()).isEqualTo(49)
-        assertThat(read(student, "/api/readiness").has("score")).isFalse()
+        val locked = read(student, "/api/readiness")
+        assertThat(locked.has("score")).isFalse()
+        assertThat(locked["unlock"]["questionsAnswered"].asInt()).isEqualTo(49)
 
         send(student, body()).andExpect { status { isNoContent() } }
 
         val progress = read(student, "/api/progress?timeZone=America/New_York")
         assertThat(progress["questionsAnswered"].asInt()).isEqualTo(50)
-        assertThat(progress["readinessUnlock"].isNull).isTrue()
+        assertThat(progress.has("readiness") || progress.has("readinessUnlock") || progress.has("readinessTrend")).isFalse()
         val caseTopic = progress["topics"].single { it["topic"].asText() == "Physiological Adaptation" }
         assertThat(caseTopic["correct"].asDouble()).isEqualTo(0.5)
         assertThat(progress["ncjmmSteps"][0]["step"].asText()).isEqualTo("recognize_cues")
         assertThat(progress["ncjmmSteps"][0]["total"].asInt()).isEqualTo(1)
         assertThat(progress["activity"].last()["count"].asInt()).isEqualTo(1)
 
-        val score = progress["readiness"]["score"].asDouble()
+        val score = read(student, "/api/readiness")["score"].asDouble()
         assertThat(score).isPositive()
-        assertThat(read(student, "/api/readiness")["score"].asDouble()).isEqualTo(score)
         val saved = stats(student)
         assertThat(saved["readiness_score"] as Double).isEqualTo(score)
         assertThat(saved["last_active_at"]).isNotNull()
