@@ -32,19 +32,6 @@ export const contentApi = {
     return res.json();
   },
 
-  async setCachedContent(data: {
-    contentKey: string;
-    source: string;
-    data: Record<string, unknown>;
-    ttlDays?: number;
-  }): Promise<ContentCache> {
-    const res = await authedFetch('/content', {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-    return res.json();
-  },
-
   async searchContent(query: string): Promise<ContentCache[]> {
     const res = await authedFetch(`/content/search?q=${encodeURIComponent(query)}`);
     return res.json();
@@ -58,8 +45,4 @@ export const contentApi = {
     return res.json();
   },
 
-  async deleteExpiredContent(): Promise<{ deleted: number }> {
-    const res = await authedFetch('/content/expired', { method: 'DELETE' });
-    return res.json();
-  },
 };

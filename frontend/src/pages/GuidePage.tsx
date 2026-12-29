@@ -4,6 +4,7 @@ import { guideEntries, guideTitle, isGuideId } from '../components/guides/guideC
 import { GuideContent } from '../components/guides/GuideContent'
 import { GuideDrugs } from '../components/guides/GuideDrugs'
 import { GuideLabs } from '../components/guides/GuideLabs'
+import { GuideReviewNote } from '../components/guides/GuideReviewNote'
 import { GuideSuffixes } from '../components/guides/GuideSuffixes'
 import '../styles/Guides.css'
 
@@ -35,6 +36,7 @@ export function GuidePage() {
     <div className="guides-page">
       {back}
       <h1>{guideTitle(guideId)}</h1>
+      <GuideReviewNote />
       <View key={guideId} entries={guideEntries(guideId)} />
     </div>
   )

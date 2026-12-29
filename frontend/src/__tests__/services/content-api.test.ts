@@ -59,26 +59,6 @@ describe('content-api', () => {
     })
   })
 
-  // ---- setCachedContent ----
-  describe('setCachedContent', () => {
-    it('sends PUT with content data', async () => {
-      const input = { contentKey: 'drug/x', source: 'fda', data: { name: 'X' }, ttlDays: 30 }
-      const response = { id: '1', ...input }
-      mockFetch.mockResolvedValue(mockOkResponse(response))
-      const result = await contentApi.setCachedContent(input)
-      expect(result).toEqual(response)
-      expect(mockFetch).toHaveBeenCalledWith('/api/content', expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify(input),
-      }))
-    })
-
-    it('throws on error', async () => {
-      mockFetch.mockResolvedValue(mockErrorResponse(500, { message: 'DB error' }))
-      await expect(contentApi.setCachedContent({ contentKey: 'k', source: 's', data: {} })).rejects.toThrow('DB error')
-    })
-  })
-
   // ---- searchContent ----
   describe('searchContent', () => {
     it('searches with encoded query', async () => {
@@ -114,23 +94,6 @@ describe('content-api', () => {
     it('throws on error', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(500))
       await expect(contentApi.bulkGetContent(['k1'])).rejects.toThrow('Request failed')
-    })
-  })
-
-  // ---- deleteExpiredContent ----
-  describe('deleteExpiredContent', () => {
-    it('sends DELETE and returns count', async () => {
-      mockFetch.mockResolvedValue(mockOkResponse({ deleted: 5 }))
-      const result = await contentApi.deleteExpiredContent()
-      expect(result).toEqual({ deleted: 5 })
-      expect(mockFetch).toHaveBeenCalledWith('/api/content/expired', expect.objectContaining({
-        method: 'DELETE',
-      }))
-    })
-
-    it('throws on error', async () => {
-      mockFetch.mockResolvedValue(mockErrorResponse(403, { message: 'Forbidden' }))
-      await expect(contentApi.deleteExpiredContent()).rejects.toThrow('Forbidden')
     })
   })
 })

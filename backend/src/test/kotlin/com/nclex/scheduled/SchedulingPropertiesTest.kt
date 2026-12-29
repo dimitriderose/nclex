@@ -23,12 +23,12 @@ class SchedulingPropertiesTest {
     }
 
     @Test
-    fun `the cache refresh is disabled unless CACHE_REFRESH_CRON is set`() {
-        assertThat(cron(ContentCacheRefreshService::class)).isEqualTo(Scheduled.CRON_DISABLED)
-
-        environment.setProperty("CACHE_REFRESH_CRON", "0 30 2 * * *")
-
+    fun `the cache refresh runs nightly unless CACHE_REFRESH_CRON says otherwise`() {
         assertThat(cron(ContentCacheRefreshService::class)).isEqualTo("0 30 2 * * *")
+
+        environment.setProperty("CACHE_REFRESH_CRON", "-")
+
+        assertThat(cron(ContentCacheRefreshService::class)).isEqualTo(Scheduled.CRON_DISABLED)
     }
 
     @Test

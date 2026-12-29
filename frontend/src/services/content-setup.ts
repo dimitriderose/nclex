@@ -9,6 +9,7 @@ import { localStorageManager, STATIC_MODULES } from './localstorage-manager';
 import type { DBMeta, StaticModule } from './localstorage-manager';
 import { indexedDBStore } from './indexeddb-store';
 import { indexBundledContent } from './index-bundled-content';
+import { logger } from './logger';
 import { staticData } from '../data/static-modules';
 
 export type SetupPhase = 'checking' | 'phase1' | 'phase2' | 'complete';
@@ -124,7 +125,7 @@ export const contentSetup = {
   },
 
   /**
-   * Full setup flow
+   * Full setup flow. Complete once phase 1 is done; phase 2 carries on in the background.
    */
   async runFullSetup(onProgress?: ProgressCallback): Promise<void> {
     onProgress?.({
@@ -136,7 +137,11 @@ export const contentSetup = {
 
     if (this.needsSetup()) {
       await this.runPhase1(onProgress);
-      await this.runPhase2(onProgress);
+      // Nothing reads the textbook text yet, so a failure is only logged. No onProgress:
+      // it would bring the setup overlay back.
+      this.runPhase2().catch((err) => {
+        logger.warn('Textbook content was not downloaded', { error: String(err) });
+      });
     }
 
     onProgress?.({

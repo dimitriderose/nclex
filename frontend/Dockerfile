@@ -12,7 +12,18 @@ COPY . .
 # Vite only: CI already type-checks, and tsconfig has noEmit, so tsc produces nothing to bundle.
 RUN npx vite build
 
-# ── Stage 2: Runtime ──────────────────────────────────────────────
+# ── Stage 2: Textbooks ────────────────────────────────────────────
+# Copies only the manifest and script, so app changes don't download the books again:
+# every download counts against the repository owner's Git LFS bandwidth.
+FROM nginx:1.25-alpine AS books
+
+ARG BOOKS_BASE_URL=https://media.githubusercontent.com/media/dimitriderose/nclex/main/docs/books
+ARG SKIP_BOOKS=0
+
+COPY books.sha256 download-books.sh /tmp/
+RUN sh /tmp/download-books.sh /tmp/books.sha256 /books "$BOOKS_BASE_URL"
+
+# ── Stage 3: Runtime ──────────────────────────────────────────────
 FROM nginx:1.25-alpine
 
 # Remove default config
@@ -24,6 +35,9 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Sets up which proxies may name the client's address
 COPY docker-entrypoint.d/40-real-ip.sh /docker-entrypoint.d/
 RUN chmod +x /docker-entrypoint.d/40-real-ip.sh
+
+# Textbooks before the app, so their layer is reused when only the app changes
+COPY --from=books /books /usr/share/nginx/html/books
 
 # Copy built assets
 COPY --from=builder /app/dist /usr/share/nginx/html
