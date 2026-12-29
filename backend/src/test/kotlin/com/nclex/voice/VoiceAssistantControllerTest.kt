@@ -42,7 +42,25 @@ class VoiceAssistantControllerTest {
             apiUrl = "https://api.test.com",
             model = "test-model"
         )
+        stored()
     }
+
+    private fun stored(vararg rows: ContentCache) {
+        every { contentCacheRepository.findUnexpiredKeys(any(), any()) } answers {
+            firstArg<List<String>>().filter { key -> rows.any { it.contentKey == key } }
+        }
+        every { contentCacheRepository.findByContentKeyIn(any()) } answers {
+            rows.filter { it.contentKey in firstArg<List<String>>() }
+        }
+    }
+
+    private fun row(source: String, subject: String, data: Map<String, Any> = mapOf("info" to "drug details")) =
+        ContentCache(
+            contentKey = "$source:$subject",
+            source = source,
+            data = data,
+            expiresAt = Instant.now().plusSeconds(3600)
+        )
 
     private fun mockAuth() {
         every { httpRequest.getAttribute("userId") } returns userId.toString()
@@ -103,7 +121,6 @@ class VoiceAssistantControllerTest {
         fun allowClaude() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             mockClaudeCall("Claude answer")
             every { requestBodySpec.bodyValue(capture(requestBody)) } returns requestHeadersSpec
         }
@@ -155,15 +172,13 @@ class VoiceAssistantControllerTest {
         fun `off-topic reply carries no source`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns listOf(
-                ContentCache(source = "openfda", contentKey = "aspirin", data = mapOf("a" to "b"), expiresAt = Instant.now())
-            )
+            stored(row("fda_labels", "aspirin"))
             mockClaudeCall(
                 " I'm focused on helping you study for the NCLEX. " +
                     "Could you ask me a nursing or clinical question instead?\n"
             )
 
-            val result = controller.ask(VoiceRequest(question = "Which team won yesterday?"), httpRequest)
+            val result = controller.ask(VoiceRequest(question = "Does aspirin sponsor a football team?"), httpRequest)
 
             assertThat(result.body!!.source).isNull()
         }
@@ -282,7 +297,6 @@ class VoiceAssistantControllerTest {
         fun `active question without answer keywords not withheld`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             mockClaudeCall("Helpful explanation")
 
             val body = VoiceRequest(
@@ -298,7 +312,6 @@ class VoiceAssistantControllerTest {
         fun `inactive question with answer keywords not withheld`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             mockClaudeCall("The answer is...")
 
             val body = VoiceRequest(
@@ -316,76 +329,72 @@ class VoiceAssistantControllerTest {
     @Nested
     inner class ContentContextSearch {
 
-        @Test
-        fun `content cache results are used`() {
+        /** Asks [question] and returns the response with the system prompt Claude was sent. */
+        private fun ask(question: String): Pair<VoiceResponse, String> {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            val cache = ContentCache(
-                contentKey = "pharm-101",
-                source = "OpenStax",
-                data = mapOf("info" to "drug details"),
-                expiresAt = Instant.now().plusSeconds(3600)
+            mockClaudeCall("Answer")
+            val sent = slot<Any>()
+            every { requestBodySpec.bodyValue(capture(sent)) } returns requestHeadersSpec
+            val response = controller.ask(VoiceRequest(question = question), httpRequest).body!!
+            return response to (sent.captured as Map<*, *>)["system"].toString()
+        }
+
+        @Test
+        fun `every field of a named subject's rows is passed, each cut to 600 characters`() {
+            val label = listOf("generic_name", "effective_time", "boxed_warning", "indications_and_usage",
+                "drug_interactions", "dosage_and_administration", "warnings").associateWith { "about $it" }
+            stored(
+                row("fda_labels", "warfarin", label + ("adverse_reactions" to "x".repeat(600) + "CUT")),
+                row("rxnorm", "warfarin", mapOf("drugClasses" to listOf("Vitamin K Antagonist"))),
+                row("medlineplus", "Falls")
             )
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns listOf(cache)
-            mockClaudeCall("Answer with context")
 
-            val body = VoiceRequest(question = "Tell me about pharmacology medication effects")
-            val result = controller.ask(body, httpRequest)
+            val (response, prompt) = ask("Explain what warfarin interacts with")
 
-            assertThat(result.body!!.answer).isEqualTo("Answer with context")
-            verify(atLeast = 1) { contentCacheRepository.searchByKeyOrSource(any(), any()) }
+            label.values.forEach { assertThat(prompt).contains(it) }
+            assertThat(prompt).contains("x".repeat(600)).doesNotContain("CUT")
+            assertThat(prompt).contains("[Source: rxnorm/rxnorm:warfarin] drugClasses: [Vitamin K Antagonist]")
+            assertThat(prompt).doesNotContain("medlineplus:Falls")
+            assertThat(response.source).isEqualTo("fda_labels/fda_labels:warfarin")
+        }
+
+        @Test
+        fun `words that only look like a subject cite nothing`() {
+            stored(row("medlineplus", "Postpartum Care"), row("medlineplus", "Sepsis"))
+
+            val (response, prompt) = ask("nursing care for sepsis")
+
+            assertThat(response.source).isEqualTo("medlineplus/medlineplus:Sepsis")
+            assertThat(prompt).doesNotContain("Postpartum")
+        }
+
+        @Test
+        fun `at most three subjects with something stored are used`() {
+            stored(*listOf("Shock", "Stroke", "Burns", "Sepsis").map { row("medlineplus", it) }.toTypedArray())
+
+            val (_, prompt) = ask("Explain pneumonia, shock, stroke, burns and sepsis")
+
+            assertThat(Regex("""\[Source: [^\]]+]""").findAll(prompt).count()).isEqualTo(3)
+            assertThat(prompt).doesNotContain("medlineplus:Sepsis")
+        }
+
+        @Test
+        fun `nothing stored or named uses the fallback message`() {
+            val (response, prompt) = ask("Tell me about nursing patient care")
+
+            assertThat(prompt).contains("No specific content found in database.")
+            assertThat(response.source).isNull()
         }
 
         @Test
         fun `content cache exception handled gracefully`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } throws RuntimeException("DB error")
-            mockClaudeCall("Answer without context")
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } throws RuntimeException("DB error")
 
-            val body = VoiceRequest(question = "Tell me about nursing assessment")
-            val result = controller.ask(body, httpRequest)
+            val (response, prompt) = ask("Tell me about nursing assessment")
 
-            assertThat(result.body!!.answer).isEqualTo("Answer without context")
-        }
-
-        @Test
-        fun `empty cache results uses fallback message`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
-            mockClaudeCall("Generated answer")
-
-            val body = VoiceRequest(question = "Tell me about nursing patient care")
-            val result = controller.ask(body, httpRequest)
-
-            assertThat(result.body!!.answer).isEqualTo("Generated answer")
-        }
-    }
-
-    // ── Source Extraction ──────────────────────────────────────────
-
-    @Nested
-    inner class SourceExtraction {
-
-        @Test
-        fun `source extracted from context containing Source tag`() {
-            mockAuth()
-            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            val cache = ContentCache(
-                contentKey = "pharm-101",
-                source = "OpenStax",
-                data = mapOf("info" to "drug details"),
-                expiresAt = Instant.now().plusSeconds(3600)
-            )
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns listOf(cache)
-            mockClaudeCall("Answer with source")
-
-            val body = VoiceRequest(question = "Tell me about pharmacology drugs")
-            val result = controller.ask(body, httpRequest)
-
-            // Source should be extracted from the context that contains [Source: OpenStax/pharm-101]
-            assertThat(result.body!!.source).isNotNull()
+            assertThat(response.answer).isEqualTo("Answer")
+            assertThat(prompt).contains("Content search unavailable.")
         }
     }
 
@@ -398,7 +407,6 @@ class VoiceAssistantControllerTest {
         fun `Claude API error returns friendly error response`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             every { webClientBuilder.build() } throws RuntimeException("Connection refused")
 
             val body = VoiceRequest(question = "Tell me about nursing assessment")
@@ -422,7 +430,6 @@ class VoiceAssistantControllerTest {
             )
             every { httpRequest.getAttribute("userId") } returns userId.toString()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
             val body = VoiceRequest(question = "Tell me about nursing patient safety")
             // The ExternalServiceException is caught by the catch block, returning friendly message
@@ -435,7 +442,6 @@ class VoiceAssistantControllerTest {
         fun `empty response from Claude returns error`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             every { webClientBuilder.build() } returns webClient
             every { webClient.post() } returns requestBodyUriSpec
             every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
@@ -454,7 +460,6 @@ class VoiceAssistantControllerTest {
         fun `invalid response format returns error`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             every { webClientBuilder.build() } returns webClient
             every { webClient.post() } returns requestBodyUriSpec
             every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
@@ -473,7 +478,6 @@ class VoiceAssistantControllerTest {
         fun `response with no text content returns error`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             every { webClientBuilder.build() } returns webClient
             every { webClient.post() } returns requestBodyUriSpec
             every { requestBodyUriSpec.uri(any<String>()) } returns requestBodySpec
@@ -500,7 +504,6 @@ class VoiceAssistantControllerTest {
         fun `answer is read from the text block after a thinking block`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
             mockClaudeCall("")
             every { responseSpec.bodyToMono(Map::class.java) } returns Mono.just(
                 mapOf(
@@ -527,7 +530,6 @@ class VoiceAssistantControllerTest {
         fun `conversation history is included in Claude call`() {
             mockAuth()
             every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
-            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
             val capturedBodies = mutableListOf<Any>()
             every { webClientBuilder.build() } returns webClient

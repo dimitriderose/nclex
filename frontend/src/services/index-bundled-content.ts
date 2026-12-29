@@ -29,6 +29,10 @@ export async function indexBundledContent(
   onProgress('Downloading textbook content...');
 
   const res = await fetch('/bundled-content.json');
+  // A server with an SPA fallback answers a missing file with index.html
+  if (res.status === 404 || res.headers.get('content-type')?.includes('text/html')) {
+    throw new Error('bundled-content.json is not there');
+  }
   if (!res.ok) throw new Error(`Failed to fetch bundled-content.json: ${res.status}`);
 
   const buffer = await res.arrayBuffer();

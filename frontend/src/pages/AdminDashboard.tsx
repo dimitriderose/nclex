@@ -284,9 +284,16 @@ function AuditLogPanel() {
 
 // ── Content Cache Panel ──────────────────────────────────────
 
+const REFRESH_POLL_MS = 10_000
+const REFRESH_POLL_FOR_MS = 5 * 60_000
+
 function ContentCachePanel() {
   const [cacheStatus, setCacheStatus] = useState<ContentCacheStatusDto[]>([])
   const [refreshing, setRefreshing] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [refreshError, setRefreshError] = useState('')
+  // Counts accepted refreshes, so that each one restarts the polling
+  const [pollRun, setPollRun] = useState(0)
 
   const loadStatus = useCallback(async () => {
     try {
@@ -299,11 +306,30 @@ function ContentCachePanel() {
 
   useEffect(() => { loadStatus() }, [loadStatus])
 
+  // The refresh runs in the background on the server and takes a few minutes
+  useEffect(() => {
+    if (!pollRun) return
+    const poll = setInterval(loadStatus, REFRESH_POLL_MS)
+    const stop = setTimeout(() => clearInterval(poll), REFRESH_POLL_FOR_MS)
+    return () => {
+      clearInterval(poll)
+      clearTimeout(stop)
+    }
+  }, [pollRun, loadStatus])
+
   const handleRefresh = async (source?: string) => {
     setRefreshing(true)
+    setNotice('')
+    setRefreshError('')
     try {
-      await adminApi.triggerCacheRefresh(source)
-      setTimeout(loadStatus, 2000)
+      const { status } = await adminApi.triggerCacheRefresh(source)
+      setNotice(status === 'already_running'
+        ? 'A refresh is already running.'
+        : 'Refresh started. The table updates as it runs.')
+      setPollRun((n) => n + 1)
+    } catch (err) {
+      logger.error('Failed to start cache refresh', { error: String(err) })
+      setRefreshError('Could not start the refresh. Please try again.')
     } finally {
       setRefreshing(false)
     }
@@ -319,6 +345,8 @@ function ContentCachePanel() {
         >
           {refreshing ? 'Refreshing...' : 'Refresh All Sources'}
         </button>
+        {notice && <span role="status">{notice}</span>}
+        {refreshError && <span role="alert">{refreshError}</span>}
       </div>
       <table className="admin-table">
         <thead>
