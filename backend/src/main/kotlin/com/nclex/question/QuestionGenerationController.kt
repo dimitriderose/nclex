@@ -3,13 +3,10 @@ package com.nclex.question
 import com.nclex.config.extractUserId
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.NotFoundException
-import com.nclex.model.FlagCategory
-import com.nclex.model.FlaggedQuestion
-import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
-import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
+import com.nclex.repository.UserStatsRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
@@ -22,7 +19,9 @@ import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
+import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @RestController
@@ -31,12 +30,14 @@ class QuestionGenerationController(
     private val questionBankService: QuestionBankService,
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionAttemptRepository: QuestionAttemptRepository,
-    private val flaggedQuestionRepository: FlaggedQuestionRepository
+    private val wrongAnswerFlagger: WrongAnswerFlagger,
+    private val userStatsRepository: UserStatsRepository
 ) {
     /**
      * Bank-first single-question fetch (Phase 1): delegates to [QuestionBankService], which
      * generates and saves a question when the bank has none. Only saved questions are returned,
-     * since an attempt on an unsaved id would be lost; if there is none, the request fails.
+     * since an attempt on an unsaved id would be lost. If that gives nothing, an excluded bank
+     * question other than the last is served again; with none, the request fails.
      */
     @PostMapping("/generate")
     fun generateQuestion(
@@ -44,13 +45,20 @@ class QuestionGenerationController(
         request: HttpServletRequest
     ): ResponseEntity<GeneratedQuestionResponse> {
         val userId = extractUserId(request)
+        val difficulty = body.difficulty ?: "medium"
+        val excludeIds = body.excludeIds.orEmpty().filterNotNull()
         val question = questionBankService.getQuestions(
             topic = body.topic,
             questionType = body.questionType,
-            difficulty = body.difficulty ?: "medium",
+            difficulty = difficulty,
             userId = userId,
-            count = 1
-        ).firstOrNull() ?: throw ExternalServiceException("Could not generate a question. Please try again.")
+            count = 1,
+            excludeIds = excludeIds
+        ).firstOrNull()
+            ?: excludeIds.lastOrNull()?.let {
+                questionBankService.findRepeatQuestion(body.topic, body.questionType, difficulty, userId, it)
+            }
+            ?: throw ExternalServiceException("Could not generate a question. Please try again.")
         return ResponseEntity.ok(question)
     }
 
@@ -71,6 +79,7 @@ class QuestionGenerationController(
         // One deadline for the whole request, not one per group.
         val deadline = Instant.now().plus(QuestionBankService.REQUEST_TIME_BUDGET)
 
+        val excludeIds = body.excludeIds.orEmpty().filterNotNull()
         val questions = mutableListOf<GeneratedQuestionResponse>()
         var i = 0
         while (i < effectiveCount) {
@@ -93,7 +102,8 @@ class QuestionGenerationController(
                     difficulty = difficulty,
                     userId = userId,
                     count = groupSize,
-                    deadline = deadline
+                    deadline = deadline,
+                    excludeIds = excludeIds + questions.map { UUID.fromString(it.id) }
                 )
             )
             i += groupSize
@@ -105,14 +115,13 @@ class QuestionGenerationController(
     /**
      * POST /api/questions/{id}/attempt — records a per-user attempt against a bank question
      * (Phase 4: "record every attempt in question_attempts"). `id` must reference an existing
-     * `generated_questions` row (FK constraint) — 404 if it doesn't, so a stale/placeholder
+     * `generated_questions` row (FK constraint) — 404 if it doesn't, so a stale
      * id can't silently create an orphaned attempt row.
      *
-     * Also implements Phase 4's "when the answer is incorrect, auto-create a
-     * `flagged_questions` entry with `category = WRONG` linked via `question_id`" — the
-     * frontend (question-service.ts: recordAttempt doc) deliberately does NOT duplicate this
-     * logic client-side ("the client doesn't need to duplicate that logic"), so it must live
-     * here for the contract to actually be fulfilled end to end.
+     * A wrong answer also goes into the review queue; the client relies on this.
+     *
+     * Answers given offline arrive later with their `attemptedAt`, possibly more than once when a
+     * response was lost: a repeat returns the stored attempt (200) instead of saving another.
      */
     @PostMapping("/{id}/attempt")
     @Transactional
@@ -124,20 +133,30 @@ class QuestionGenerationController(
         val userId = extractUserId(request)
         val question = generatedQuestionRepository.findById(id)
             .orElseThrow { NotFoundException("Question not found: $id") }
-        val attempt = questionAttemptRepository.save(
+        // Makes simultaneous copies of one attempt take turns until commit, so the second sees the first.
+        // Every registered user has a stats row; without one there is only no lock.
+        if (body.attemptedAt != null) userStatsRepository.findByUserIdForUpdate(userId)
+        val now = Instant.now()
+        // Truncated to what Postgres keeps, so a repeat matches the stored value.
+        val sentAt = body.attemptedAt?.takeUnless { it.isAfter(now.plus(MAX_CLOCK_SKEW)) }?.truncatedTo(ChronoUnit.MICROS)
+        val existing = sentAt?.let {
+            questionAttemptRepository.findFirstByUserIdAndQuestionIdAndAttemptedAt(userId, id, it)
+        }
+        val attempt = existing ?: questionAttemptRepository.save(
             QuestionAttempt(
                 userId = userId,
                 questionId = id,
                 correct = body.correct,
-                source = body.source ?: "practice"
+                source = body.source ?: "practice",
+                attemptedAt = sentAt ?: now
             )
         )
 
         if (!body.correct) {
-            autoFlagWrongAnswer(userId, question)
+            wrongAnswerFlagger.flag(userId, question)
         }
 
-        return ResponseEntity.status(201).body(
+        return ResponseEntity.status(if (existing == null) 201 else 200).body(
             mapOf(
                 "id" to attempt.id,
                 "questionId" to attempt.questionId,
@@ -147,39 +166,10 @@ class QuestionGenerationController(
             )
         )
     }
-
-    /**
-     * Auto-creates a WRONG-category flag linked via question_id when the user misses a
-     * bank question — feeds "questions that gave you trouble" directly into the existing,
-     * tested ReviewQueue/SM-2 flow (plan's Phase 4) rather than building a parallel feature.
-     * Idempotent per (user, question): skips creation if a WRONG flag for this question
-     * already exists, so repeatedly missing the same question doesn't spam duplicate rows
-     * (SM-2's repetitionCount/easinessFactor already capture "keeps getting this wrong").
-     */
-    private fun autoFlagWrongAnswer(userId: UUID, question: GeneratedQuestion) {
-        if (flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, question.id, FlagCategory.WRONG)) {
-            return
-        }
-        flaggedQuestionRepository.save(
-            FlaggedQuestion(
-                userId = userId,
-                topic = question.topic,
-                question = buildMap {
-                    put("stem", question.stem)
-                    put("options", question.options)
-                    put("rationale", question.rationale)
-                    put("type", question.questionType)
-                    put("difficulty", question.difficulty)
-                    // Dosage questions can't be shown or scored in review without it.
-                    question.correctAnswer["calculation"]?.let { put("calculation", it) }
-                },
-                category = FlagCategory.WRONG,
-                questionId = question.id
-            )
-        )
-    }
-
 }
+
+// A device clock may run a little ahead. Its time is kept as sent, so that a repeat still matches.
+private val MAX_CLOCK_SKEW: Duration = Duration.ofMinutes(5)
 
 // Also used by the NGN case request.
 internal const val DIFFICULTY_PATTERN = "easy|medium|hard"
@@ -188,6 +178,9 @@ internal const val DIFFICULTY_MESSAGE = "difficulty must be easy, medium or hard
 // The size of the topic column.
 internal const val TOPIC_MAX_LENGTH = 255
 internal const val TOPIC_LENGTH_MESSAGE = "topic must be at most $TOPIC_MAX_LENGTH characters"
+
+private const val MAX_EXCLUDE_IDS = 500
+private const val EXCLUDE_IDS_MESSAGE = "excludeIds must have at most $MAX_EXCLUDE_IDS entries"
 
 private const val QUESTION_TYPE_MESSAGE = "questionType must be one of mc, sata, dosage, pharmacology"
 
@@ -200,7 +193,11 @@ data class GenerateRequest(
     val difficulty: String? = "medium",
     // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
-    val context: Map<String, Any>? = null
+    val context: Map<String, Any>? = null,
+    // Questions already shown, oldest first. They are not served again unless nothing else is
+    // left, and the last one, just shown, never is. A JSON null can reach the list or its elements.
+    @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
+    val excludeIds: List<UUID?>? = emptyList()
 ) {
     @get:AssertTrue(message = QUESTION_TYPE_MESSAGE)
     val isQuestionTypeKnown: Boolean
@@ -216,7 +213,9 @@ data class BatchGenerateRequest(
     @field:NotEmpty(message = "At least one questionType is required")
     val questionTypes: List<String> = listOf("mc"),
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
-    val difficulty: String? = "medium"
+    val difficulty: String? = "medium",
+    @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
+    val excludeIds: List<UUID?>? = emptyList()
 ) {
     // Checked here because Kotlin drops annotations on list elements by default.
     // A JSON null can reach these lists despite their type.
@@ -235,7 +234,9 @@ data class RecordAttemptRequest(
     // "Coordination with issue #22") — defaults to "practice" since this endpoint's
     // primary caller is Practice mode; exam attempts are written server-side by
     // ExamSimulationService with source = "exam".
-    val source: String? = "practice"
+    val source: String? = "practice",
+    // When the question was answered, if sent later. Missing or well in the future means now.
+    val attemptedAt: Instant? = null
 )
 
 data class GeneratedQuestionResponse(

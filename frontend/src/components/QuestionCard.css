@@ -1,3 +1,4 @@
+/* Scoped to the card: the exam and case study screens use some of the same class names. */
 .question-card {
   background: #fff;
   border: 1px solid #e2e8f0;
@@ -8,14 +9,14 @@
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
-.question-header {
+.question-card .question-header {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
 
-.badge {
+.question-card .badge {
   display: inline-block;
   padding: 2px 10px;
   border-radius: 12px;
@@ -24,22 +25,22 @@
   text-transform: uppercase;
 }
 
-.badge-type {
+.question-card .badge-type {
   background: #e8f4fd;
   color: #1976d2;
 }
 
-.badge-difficulty {
+.question-card .badge-difficulty {
   background: #fef3e2;
   color: #e65100;
 }
 
-.badge-ncjmm {
+.question-card .badge-ncjmm {
   background: #e8f5e9;
   color: #2e7d32;
 }
 
-.badge-validated {
+.question-card .badge-validated {
   background: #c8e6c9;
   color: #1b5e20;
   border-radius: 50%;
@@ -51,33 +52,33 @@
   padding: 0;
 }
 
-.question-topic {
+.question-card .question-topic {
   font-size: 13px;
   color: #64748b;
   margin-bottom: 16px;
 }
 
-.question-stem {
+.question-card .question-stem {
   font-size: 16px;
   line-height: 1.6;
   margin-bottom: 20px;
   color: #1e293b;
 }
 
-.sata-instruction {
+.question-card .sata-instruction {
   color: #7c3aed;
   font-size: 14px;
   margin-top: 8px;
 }
 
-.question-options {
+.question-card .question-options {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-bottom: 20px;
 }
 
-.question-option {
+.question-card .question-option {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -91,31 +92,31 @@
   transition: all 0.15s;
 }
 
-.question-option:hover:not(:disabled) {
+.question-card .question-option:hover:not(:disabled) {
   border-color: #93c5fd;
   background: #f0f9ff;
 }
 
-.question-option.selected {
+.question-card .question-option.selected {
   border-color: #3b82f6;
   background: #eff6ff;
 }
 
-.question-option.correct {
+.question-card .question-option.correct {
   border-color: #22c55e;
   background: #f0fdf4;
 }
 
-.question-option.incorrect {
+.question-card .question-option.incorrect {
   border-color: #ef4444;
   background: #fef2f2;
 }
 
-.question-option:disabled {
+.question-card .question-option:disabled {
   cursor: default;
 }
 
-.option-letter {
+.question-card .option-letter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -129,27 +130,27 @@
   flex-shrink: 0;
 }
 
-.option-text {
+.question-card .option-text {
   flex: 1;
 }
 
-.option-check {
+.question-card .option-check {
   color: #22c55e;
   font-size: 18px;
   font-weight: 700;
 }
 
-.option-x {
+.question-card .option-x {
   color: #ef4444;
   font-size: 18px;
   font-weight: 700;
 }
 
-.dosage-input {
+.question-card .dosage-input {
   margin-bottom: 20px;
 }
 
-.dosage-formula {
+.question-card .dosage-formula {
   font-family: monospace;
   background: #f8fafc;
   padding: 8px 12px;
@@ -158,13 +159,13 @@
   color: #475569;
 }
 
-.dosage-answer-row {
+.question-card .dosage-answer-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.dosage-field {
+.question-card .dosage-field {
   padding: 10px 14px;
   border: 2px solid #e2e8f0;
   border-radius: 8px;
@@ -172,23 +173,23 @@
   width: 200px;
 }
 
-.dosage-field:focus {
+.question-card .dosage-field:focus {
   border-color: #3b82f6;
   outline: none;
 }
 
-.dosage-unit {
+.question-card .dosage-unit {
   font-size: 14px;
   color: #64748b;
 }
 
-.dosage-correct {
+.question-card .dosage-correct {
   color: #22c55e;
   font-weight: 600;
   margin-top: 8px;
 }
 
-.submit-btn {
+.question-card .submit-btn {
   width: 100%;
   padding: 12px;
   border: none;
@@ -201,16 +202,16 @@
   transition: background 0.15s;
 }
 
-.submit-btn:hover:not(:disabled) {
+.question-card .submit-btn:hover:not(:disabled) {
   background: #2563eb;
 }
 
-.submit-btn:disabled {
+.question-card .submit-btn:disabled {
   background: #94a3b8;
   cursor: not-allowed;
 }
 
-.rationale {
+.question-card .rationale {
   margin-top: 20px;
   padding: 16px;
   background: #f8fafc;
@@ -218,25 +219,25 @@
   border-left: 4px solid #3b82f6;
 }
 
-.rationale h4 {
+.question-card .rationale h4 {
   margin: 0 0 8px;
   color: #1e293b;
   font-size: 14px;
 }
 
-.rationale p {
+.question-card .rationale > p {
   margin: 0;
   color: #475569;
   line-height: 1.6;
   font-size: 14px;
 }
 
-.source-attribution {
+.question-card .source-attribution {
   margin-top: 12px;
   text-align: right;
 }
 
-.source-badge {
+.question-card .source-badge {
   display: inline-block;
   padding: 4px 10px;
   background: #f1f5f9;

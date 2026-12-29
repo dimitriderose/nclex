@@ -177,6 +177,7 @@ class ExamResumeTest {
         val old = List(2) { sessions.save(ExamSession(userId = userId)) }
 
         val started = service.startExam(userId)
+        service.endOtherExams(userId, started.id)
 
         assertThat(old.map { stored(it.id).status }).containsOnly(ExamStatus.ABANDONED)
         assertThat(stored(started.id).status).isEqualTo(ExamStatus.IN_PROGRESS)
@@ -191,13 +192,38 @@ class ExamResumeTest {
         )
 
         val started = service.startExam(userId)
+        service.endOtherExams(userId, started.id)
 
         val ended = stored(old.id)
         assertThat(ended.status).isEqualTo(ExamStatus.TIMED_OUT)
         assertThat(ended.elapsedSeconds).isEqualTo(ended.timeLimitMinutes * 60L)
         assertThat(ended.completedAt).isEqualTo(startedAt.plusSeconds(ended.timeLimitMinutes * 60L))
-        assertThat(ended.passPrediction).isTrue()
+        assertThat(ended.passPrediction).isNull()
         assertThat(stored(started.id).status).isEqualTo(ExamStatus.IN_PROGRESS)
+    }
+
+    @Test
+    fun `an exam that has a question is not discarded`() {
+        val userId = newStudent()
+        val session = service.startExam(userId)
+        questionOf(userId, session.id)
+
+        assertThat(service.discardExam(userId, session.id)).isFalse()
+
+        assertThat(sessions.existsById(session.id)).isTrue()
+    }
+
+    @Test
+    fun `two starts finishing one after the other leave one exam`() {
+        val userId = newStudent()
+        val first = service.startExam(userId)
+        val second = service.startExam(userId)
+
+        service.endOtherExams(userId, second.id)
+        service.endOtherExams(userId, first.id)
+
+        assertThat(stored(second.id).status).isEqualTo(ExamStatus.IN_PROGRESS)
+        assertThat(stored(first.id).status).isEqualTo(ExamStatus.ABANDONED)
     }
 
     @Test

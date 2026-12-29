@@ -69,5 +69,10 @@ data class FlaggedQuestion(
 )
 
 enum class FlagCategory {
-    REVIEW, WRONG, BOOKMARK, HARD, FLASHCARD
+    REVIEW, WRONG, BOOKMARK, HARD, FLASHCARD, GUESSED, CONFUSED;
+
+    companion object {
+        /** Flags a student puts on a question card; at most one per question (V19 index). */
+        val STUDENT_FLAGS = setOf(GUESSED, CONFUSED, REVIEW)
+    }
 }

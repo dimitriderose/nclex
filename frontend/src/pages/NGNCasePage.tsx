@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { NGNCaseStudyComponent } from '../components/NGNCaseStudy'
 import type { CaseQuestionResult } from '../components/NGNCaseStudy'
 import type { NGNCaseStudy } from '../types/content'
@@ -17,6 +17,22 @@ export function NGNCasePage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [selectedTopic, setSelectedTopic] = useState(NGN_TOPICS[0])
+  const pickerRef = useRef<HTMLSelectElement>(null)
+  const focusPickerRef = useRef(false)
+
+  // The picker is only on the page once the finished case is gone.
+  useEffect(() => {
+    if (caseStudy || !focusPickerRef.current) return
+    focusPickerRef.current = false
+    pickerRef.current?.focus()
+    window.scrollTo(0, 0)
+  }, [caseStudy])
+
+  const startAnother = useCallback(() => {
+    focusPickerRef.current = true
+    setSelectedTopic((topic) => NGN_TOPICS[(NGN_TOPICS.indexOf(topic) + 1) % NGN_TOPICS.length])
+    setCaseStudy(null)
+  }, [])
 
   const generateCase = useCallback(async () => {
     setLoading(true)
@@ -79,7 +95,7 @@ export function NGNCasePage() {
             and readiness, with partial credit. Repeating the same case doesn't count again.
           </p>
           <div className="ngn-topic-select">
-            <select value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
+            <select ref={pickerRef} value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
               {NGN_TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
             <button onClick={generateCase} disabled={loading}>
@@ -94,6 +110,7 @@ export function NGNCasePage() {
         <NGNCaseStudyComponent
           caseStudy={caseStudy}
           onAnswer={handleAnswer}
+          onStartAnother={startAnother}
         />
       )}
     </div>

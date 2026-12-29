@@ -23,6 +23,8 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
 
     fun findByUserIdAndQuestionId(userId: UUID, questionId: UUID): List<QuestionAttempt>
 
+    fun findFirstByUserIdAndQuestionIdAndAttemptedAt(userId: UUID, questionId: UUID, attemptedAt: Instant): QuestionAttempt?
+
     @Query(
         """
         SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,

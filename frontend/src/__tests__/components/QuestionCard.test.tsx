@@ -12,6 +12,14 @@ vi.mock('../../services/question-service', () => ({
   },
 }))
 
+vi.mock('../../services/api', () => ({
+  api: {
+    createFlashcard: vi.fn(),
+    submitReport: vi.fn(),
+    getQuestionFlag: vi.fn(() => new Promise(() => {})),
+  },
+}))
+
 import { questionService } from '../../services/question-service'
 
 function makeMCQuestion(overrides: Partial<GeneratedQuestion> = {}): GeneratedQuestion {
@@ -82,6 +90,15 @@ describe('QuestionCard', () => {
   it('offers a flashcard with the rationale', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} showRationale />)
     expect(screen.getByRole('button', { name: 'Add to flashcard +' })).toBeInTheDocument()
+  })
+
+  it('offers flag buttons unless told not to', () => {
+    const { unmount } = render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
+    expect(screen.getByRole('group', { name: 'Flag this question' })).toBeInTheDocument()
+    unmount()
+
+    render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} allowFlag={false} />)
+    expect(screen.queryByRole('group', { name: 'Flag this question' })).not.toBeInTheDocument()
   })
 
   it('renders question stem', () => {

@@ -178,7 +178,7 @@ class ReportedQuestionIntegrationTest {
             .map { json.readTree(it) }
 
     private fun servable(question: GeneratedQuestion) = questions
-        .findUnattemptedForUser(question.topic, question.questionType, "medium", studentId, 100)
+        .findUnattemptedForUser(question.topic, question.questionType, "medium", studentId, 100, emptyArray())
         .map { it.id }
 
     @Test
@@ -596,7 +596,7 @@ class ReportedQuestionIntegrationTest {
         assertThat(reply.body["status"].asText()).isEqualTo("FIXED")
         assertThat(reply.body["target"]["inUse"].asBoolean()).isTrue()
         assertThat(reply.body["target"]["changedSinceReport"].asBoolean()).isTrue()
-        val served = questions.findUnattemptedForUser("Pharmacology", "mc", "medium", studentId, 10).single()
+        val served = questions.findUnattemptedForUser("Pharmacology", "mc", "medium", studentId, 10, emptyArray()).single()
         assertThat(served.stem).isEqualTo("Corrected stem")
         assertThat(served.rationale).isEqualTo("Corrected rationale")
         assertThat(served.options.map { it["text"] }).containsExactly("New a", "New b")

@@ -66,6 +66,18 @@ describe('question-service', () => {
       }))
     })
 
+    it('sends the ids to exclude, to the batch call too', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse([]))
+      const excludeIds = ['00000000-0000-4000-8000-000000000001']
+
+      await questionService.generate({ topic: 'pharm', excludeIds })
+      await questionService.generateBatch({ topics: ['pharm'], excludeIds })
+
+      for (const [, options] of mockFetch.mock.calls) {
+        expect(JSON.parse(options.body).excludeIds).toEqual(excludeIds)
+      }
+    })
+
     it('throws on server error with message', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(500, { message: 'Generation failed' }))
       await expect(questionService.generate({ topic: 'pharm' })).rejects.toThrow('Generation failed')
@@ -240,6 +252,39 @@ describe('question-service', () => {
         { id: 'b', isCorrect: false },
       ]
       expect(questionService.scoreMC('a', noCorrect)).toBe(false)
+    })
+  })
+
+  describe('recordAttempt', () => {
+    const at = '2026-12-27T10:00:00.000Z'
+
+    it('posts the result with the time it was answered', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse({}))
+
+      await questionService.recordAttempt('q1', true, at)
+
+      expect(mockFetch).toHaveBeenCalledWith('/api/questions/q1/attempt', expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ correct: true, attemptedAt: at }),
+      }))
+    })
+
+    it('rejects when a sign-in page answers instead of the server', async () => {
+      mockFetch.mockResolvedValue(new Response('<html>Sign in</html>', { status: 200 }))
+
+      await expect(questionService.recordAttempt('q1', true, at)).rejects.toThrow(SyntaxError)
+    })
+
+    it.each([
+      [{ message: 'No such question' }, 'No such question'],
+      [undefined, 'Request failed'],
+      [{}, 'Request failed: 404'],
+    ])('reports the status of a refusal', async (body, message) => {
+      mockFetch.mockResolvedValue(mockErrorResponse(404, body))
+
+      await expect(questionService.recordAttempt('q1', true, at)).rejects.toMatchObject({
+        name: 'ApiError', status: 404, message,
+      })
     })
   })
 })

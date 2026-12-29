@@ -3,6 +3,7 @@ import type {
   UserStats,
   FlaggedQuestion,
   FlagCategory,
+  StudentFlagCategory,
   ClaudeMessage,
   ContentCache,
   ReadingPosition,
@@ -314,6 +315,24 @@ export const api = {
 
   async deleteFlag(id: string): Promise<void> {
     await authedFetch(`/flags/${id}`, { method: 'DELETE' })
+  },
+
+  // The student's own flag on a bank question
+  async getQuestionFlag(questionId: string): Promise<{ category: StudentFlagCategory | null }> {
+    const res = await authedFetch(`/flags/questions/${encodeURIComponent(questionId)}`)
+    return res.json()
+  },
+
+  async setQuestionFlag(questionId: string, category: StudentFlagCategory): Promise<FlaggedQuestion> {
+    const res = await authedFetch(`/flags/questions/${encodeURIComponent(questionId)}?${timeZoneQuery()}`, {
+      method: 'PUT',
+      body: JSON.stringify({ category }),
+    })
+    return res.json()
+  },
+
+  async clearQuestionFlag(questionId: string): Promise<void> {
+    await authedFetch(`/flags/questions/${encodeURIComponent(questionId)}`, { method: 'DELETE' })
   },
 
   // Question reports

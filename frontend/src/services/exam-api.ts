@@ -57,12 +57,13 @@ export interface AnswerResponse {
   correct: boolean
   questionsAnswered: number
   currentDifficulty: number
-  nextQuestion?: ExamQuestion
+  /** Null while the exam continues if the answer was saved but no question could be loaded. */
+  nextQuestion?: ExamQuestion | null
   elapsedSeconds: number
   examContinues: boolean
   // Exam results fields (when examContinues is false)
-  passPrediction?: boolean
-  confidenceLevel?: number
+  passPrediction?: boolean | null
+  confidenceLevel?: number | null
   accuracy?: number
   topicBreakdown?: Record<string, { correct: number; total: number; accuracy: number }>
   timeAnalysis?: { avgTimePerQuestion: number; totalTimeMinutes: number; remainingMinutes: number }
@@ -91,8 +92,9 @@ export interface QuestionReviewEntry {
 export interface ExamResults {
   sessionId: string
   status: string
-  passPrediction: boolean
-  confidenceLevel: number
+  /** Null, like confidenceLevel, when the exam ended with too few answers to predict. */
+  passPrediction: boolean | null
+  confidenceLevel: number | null
   totalQuestions: number
   correctCount: number
   accuracy: number
@@ -131,7 +133,7 @@ interface ExamStateBase {
 }
 
 export type ExamState =
-  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: false; nextQuestion: ExamQuestion })
+  | (ExamStateBase & { status: 'IN_PROGRESS'; expired: false; nextQuestion: ExamQuestion | null })
   | (ExamStateBase & { status: 'IN_PROGRESS'; expired: true })
   | (ExamResults & { status: Exclude<ExamStatus, 'IN_PROGRESS'>; currentDifficulty: number })
 
@@ -140,8 +142,8 @@ export interface ExamHistoryItem {
   status: ExamStatus
   totalQuestions: number
   correctCount: number
-  passPrediction: boolean
-  confidenceLevel: number
+  passPrediction: boolean | null
+  confidenceLevel: number | null
   startedAt: string
   completedAt: string
   elapsedSeconds: number
