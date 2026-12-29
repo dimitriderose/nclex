@@ -76,8 +76,6 @@ export const handlers = [
   http.post('/api/exam/:id/finish', () => HttpResponse.json({
     sessionId: 'exam-1',
     status: 'COMPLETED',
-    passPrediction: true,
-    confidenceLevel: 0.95,
     totalQuestions: 85,
     correctCount: 68,
     accuracy: 80,
@@ -85,7 +83,6 @@ export const handlers = [
     elapsedSeconds: 3600,
     timeLimitMinutes: 300,
     timeAnalysis: { avgTimePerQuestion: 48, totalTimeMinutes: 60, remainingMinutes: 240 },
-    difficultyAnalysis: { initial: 0.5, average: 0.6, final: 0.7, trend: 'increasing' },
     startedAt: '2026-01-01T00:00:00Z',
     completedAt: '2026-01-01T01:00:00Z',
     examContinues: false,
