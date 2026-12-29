@@ -93,6 +93,7 @@ export interface NGNCaseStudy {
   tabs: NGNCaseTab[];
   questions: NGNCaseQuestion[];
   topic: string;
+  category?: string;
   source: string;
   safetyValidated: boolean;
   createdAt: string;

@@ -68,6 +68,7 @@ export type CaseResultSubmission = {
   caseId: string
   questionId: string
   topic: string
+  category?: string
   ncjmmStep: string
   score: number
   maxScore: number

@@ -150,6 +150,23 @@ class NgnResultIntegrationTest {
 
     @ParameterizedTest
     @CsvSource(
+        "Psychosocial Integrity, Psychosocial Integrity, Psychosocial Integrity",
+        "Pharmacological and Parenteral Therapies, Pharmacological and Parenteral Therapies, Pharmacological Therapies",
+        "Psychiatry, , Physiological Adaptation",
+        ", , Physiological Adaptation"
+    )
+    fun `a result counts toward its category when it is a known one`(sent: String?, stored: String?, counted: String) {
+        val student = newStudent()
+
+        send(student, body("category" to sent)).andExpect { status { isNoContent() } }
+
+        assertThat(results(student).single()["category"]).isEqualTo(stored)
+        val topics = read(student, "/api/progress")["topics"]
+        assertThat(topics.filter { it["total"].asInt() > 0 }.map { it["topic"].asText() }).containsExactly(counted)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
         "caseId,' '", "caseId,", "questionId,", "topic,' '", "score,-1", "score,3", "score,",
         "maxScore,0", "maxScore,101", "maxScore,", "answeredAt,yesterday", "answeredAt,"
     )

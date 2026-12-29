@@ -21,7 +21,8 @@ data class NgnResultRequest(
     val ncjmmStep: String? = null,
     @field:NotNull val score: Int? = null,
     @field:NotNull @field:Min(1) @field:Max(100) val maxScore: Int? = null,
-    @field:NotNull val answeredAt: String? = null
+    @field:NotNull val answeredAt: String? = null,
+    val category: String? = null
 )
 
 @RestController
@@ -41,7 +42,8 @@ class NgnResultController(private val ngnResultService: NgnResultService) {
             .getOrElse { throw ValidationException("answeredAt must be an ISO instant") }
 
         ngnResultService.record(
-            userId, body.caseId!!, body.questionId!!, body.topic!!, body.ncjmmStep, score, maxScore, answeredAt
+            userId, body.caseId!!, body.questionId!!, body.topic!!, body.ncjmmStep, score, maxScore, answeredAt,
+            category = body.category
         )
         return ResponseEntity.noContent().build()
     }

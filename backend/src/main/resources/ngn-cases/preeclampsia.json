@@ -1,0 +1,279 @@
+{
+  "id": "preeclampsia-case-1",
+  "title": "Headache at 35 Weeks of Pregnancy",
+  "topic": "Preeclampsia",
+  "source": "Open RN Nursing Health Promotion; ACOG guidance (American Family Physician summary); FDA drug label",
+  "references": [
+    {
+      "title": "Open RN Nursing Health Promotion",
+      "section": "19.5 High Blood Pressure Disorders of Pregnancy",
+      "url": "https://wtcs.pressbooks.pub/healthpromo/chapter/19-5-high-blood-pressure-disorders-of-pregnancy/",
+      "supports": "Severe features (blood pressure, platelets, headache, right upper abdominal pain, liver enzymes, creatinine), quiet darkened room, reflexes, respirations and urine output during magnesium sulfate, loss of reflexes as the first sign of toxicity, calcium gluconate kept ready (q1-q6)"
+    },
+    {
+      "title": "Gestational Hypertension and Preeclampsia: A Practice Bulletin from ACOG. Am Fam Physician 2019",
+      "section": "Treatment and delivery recommendations",
+      "url": "https://www.aafp.org/pubs/afp/issues/2019/1115/p649.html",
+      "supports": "Severe range of 160/110 mm Hg, treatment as soon as possible and within 60 minutes when it lasts 15 minutes or more, labetalol, hydralazine or nifedipine, magnesium sulfate for severe features, delivery at 34 weeks or later (q2-q5)"
+    },
+    {
+      "title": "Magnesium Sulfate in 5% Dextrose Injection, FDA label (DailyMed)",
+      "section": "2 Dosage and Administration; 10 Overdosage",
+      "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=03ebeabb-8386-4af4-3086-bdf3c3fc4a5a",
+      "supports": "Infusion pump, loss of the patellar reflex and breathing difficulty as toxicity, stopping the infusion at once, injectable calcium (q5, q6)"
+    },
+    {
+      "title": "OpenStax Maternal-Newborn Nursing",
+      "section": "16.1 Basic Terms of Fetal Heart Rate and Contraction Patterns",
+      "url": "https://openstax.org/books/maternal-newborn-nursing/pages/16-1-basic-terms-of-fetal-heart-rate-and-contraction-patterns",
+      "supports": "Normal fetal heart rate of 110-160/min and moderate variability (q1, q2)"
+    },
+    {
+      "title": "AHRQ Safety Program for Perinatal Care",
+      "section": "Simulation: magnesium toxicity",
+      "url": "https://www.ahrq.gov/patient-safety/settings/labor-delivery/perinatal-care/modules/situ/simulation-mg-toxicity.html",
+      "supports": "Slurred speech, lethargy, absent reflexes and falling urine output in magnesium toxicity (q6)"
+    },
+    {
+      "title": "American Board of Internal Medicine (ABIM)",
+      "section": "Laboratory Reference Ranges",
+      "url": "https://www.abim.org/Media/bfijryql/laboratory-reference-ranges.pdf",
+      "supports": "Platelet, AST, ALT and creatinine ranges (chart, q1, q2)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 34-year-old client, G1 P0, at 35 weeks of pregnancy comes to the labor and delivery triage unit at 1000 because of a headache that will not go away. You are the triage nurse.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "34-year-old, first pregnancy, 35 weeks.\nBlood pressure at the 12-week visit was 112/70 mm Hg. No high blood pressure before pregnancy.\nNo asthma or heart disease. No known allergies.\nTook acetaminophen 3 hours ago with no relief."
+    },
+    {
+      "id": "2",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1000: Severe headache, 8/10, since last night. Sees flashing spots. Pain under the right ribs. Patellar reflexes 3+. Lungs clear. Says the baby is moving as usual. No contractions, bleeding or leaking fluid.\n1015: Fetal heart rate 140/min with moderate variability."
+    },
+    {
+      "id": "3",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "1000: BP 172/112 mm Hg, HR 88/min, RR 18/min, T 36.9°C (98.4°F), SpO2 98% on room air\n1015: BP 170/114 mm Hg, HR 90/min, RR 18/min"
+    },
+    {
+      "id": "4",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "1040:\nPlatelets 88,000/mm³ (150,000-450,000)\nAST 102 units/L (10-40)\nALT 96 units/L (10-40)\nCreatinine 0.8 mg/dL\nUrine protein to creatinine ratio 0.6 (less than 0.3)"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_text",
+      "prompt": "Highlight the findings that require immediate follow-up.",
+      "data": {
+        "text": "Client reports a severe headache that acetaminophen did not relieve. Client sees flashing spots. Baby is moving as usual. Client has pain under the right ribs. Lungs are clear. Blood pressure is 170/114 mm Hg on the second reading. Fetal heart rate is 140/min with moderate variability. Platelet count is 88,000/mm³. Temperature is 36.9°C (98.4°F). Oxygen saturation is 98% on room air.",
+        "correctHighlights": [
+          "Client reports a severe headache that acetaminophen did not relieve",
+          "Client sees flashing spots",
+          "Client has pain under the right ribs",
+          "Blood pressure is 170/114 mm Hg on the second reading",
+          "Platelet count is 88,000/mm³"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "A lasting headache and visual changes suggest the brain is affected, and pain under the right ribs suggests the liver is. Two blood pressure readings 15 minutes apart are in the severe range, and the platelet count is low. The baby's movement and heart rate, clear lungs, temperature and oxygen saturation are reassuring.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 5
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each finding, select whether it is a severe feature of preeclampsia.",
+      "data": {
+        "rows": [
+          "Platelets of 88,000/mm³",
+          "Creatinine of 0.8 mg/dL",
+          "Blood pressure of 170/114 mm Hg",
+          "Pain under the right ribs with raised liver enzymes",
+          "Fetal heart rate of 140/min",
+          "Headache that medicine does not relieve"
+        ],
+        "columns": [
+          "Severe feature",
+          "Not a severe feature"
+        ],
+        "correctSelections": {
+          "Platelets of 88,000/mm³": "Severe feature",
+          "Creatinine of 0.8 mg/dL": "Not a severe feature",
+          "Blood pressure of 170/114 mm Hg": "Severe feature",
+          "Pain under the right ribs with raised liver enzymes": "Severe feature",
+          "Fetal heart rate of 140/min": "Not a severe feature",
+          "Headache that medicine does not relieve": "Severe feature"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Severe features include blood pressure of 160/110 mm Hg or higher, platelets below 100,000/mm³, liver involvement and a headache that does not respond to medicine. A creatinine of 0.8 mg/dL is not raised, and 140/min is a normal fetal heart rate.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority problem.",
+      "data": {
+        "text": "The client's findings are most consistent with [BLANK1], and the most urgent risks are [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "preeclampsia with severe features",
+              "a migraine",
+              "high blood pressure that existed before pregnancy",
+              "gallstones"
+            ],
+            "correct": "preeclampsia with severe features"
+          },
+          "BLANK2": {
+            "options": [
+              "preterm labor and infection",
+              "dehydration and falls",
+              "seizure and stroke"
+            ],
+            "correct": "seizure and stroke"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "New high blood pressure late in pregnancy with protein in the urine, low platelets and raised liver enzymes is preeclampsia, and several findings are in the severe range. A migraine or gallstones would not explain all of these findings, and blood pressure was normal in early pregnancy. Seizures (eclampsia) and stroke are the immediate dangers.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each action, select whether it is indicated now.",
+      "data": {
+        "rows": [
+          "Notify the provider of the blood pressure readings now",
+          "Recheck the blood pressure in 4 hours before calling anyone",
+          "Start seizure precautions",
+          "Keep the room quiet and dim",
+          "Send the client home to rest in bed",
+          "Anticipate an order for magnesium sulfate",
+          "Anticipate an order for a fast-acting blood pressure medicine",
+          "Tell the client that the birth will wait until 40 weeks"
+        ],
+        "columns": [
+          "Indicated",
+          "Not indicated"
+        ],
+        "correctSelections": {
+          "Notify the provider of the blood pressure readings now": "Indicated",
+          "Recheck the blood pressure in 4 hours before calling anyone": "Not indicated",
+          "Start seizure precautions": "Indicated",
+          "Keep the room quiet and dim": "Indicated",
+          "Send the client home to rest in bed": "Not indicated",
+          "Anticipate an order for magnesium sulfate": "Indicated",
+          "Anticipate an order for a fast-acting blood pressure medicine": "Indicated",
+          "Tell the client that the birth will wait until 40 weeks": "Not indicated"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Severe blood pressure that lasts 15 minutes needs treatment within the hour, so waiting or going home is unsafe. Magnesium sulfate prevents seizures, and a calm, dim room reduces triggers. With severe features at 34 weeks or later, birth is recommended once the client is stable rather than waiting for the due date.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 8
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "IV labetalol and a magnesium sulfate infusion are ordered. Complete the nursing actions.",
+      "data": {
+        "text": "The nurse gives the labetalol [BLANK1]. The nurse runs the magnesium sulfate [BLANK2] and regularly checks the client's [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "only if a seizure occurs",
+              "as soon as possible",
+              "after the baby is born"
+            ],
+            "correct": "as soon as possible"
+          },
+          "BLANK2": {
+            "options": [
+              "by gravity, as fast as it will flow",
+              "mixed into the labetalol",
+              "through an infusion pump"
+            ],
+            "correct": "through an infusion pump"
+          },
+          "BLANK3": {
+            "options": [
+              "reflexes, respirations and urine output",
+              "hearing, taste and smell",
+              "fundal height and weight"
+            ],
+            "correct": "reflexes, respirations and urine output"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Lowering severe blood pressure quickly reduces the risk of stroke. Labetalol is avoided with asthma or a pulse under 50/min, and this client has neither. Magnesium sulfate is a high-alert medicine given by infusion pump. Clients with poor kidney function or low urine output need lower doses, and lost reflexes and trouble breathing warn of toxicity.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "The magnesium sulfate infusion started at 1100. Review the reassessments.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1100",
+            "data": {
+              "BP": "166/108 mm Hg",
+              "RR": "18/min",
+              "Patellar reflexes": "3+",
+              "Urine output": "40 mL/hour",
+              "Mental status": "Alert"
+            }
+          },
+          {
+            "time": "1300",
+            "data": {
+              "BP": "148/94 mm Hg",
+              "RR": "16/min",
+              "Patellar reflexes": "2+",
+              "Urine output": "32 mL/hour",
+              "Mental status": "Alert"
+            }
+          },
+          {
+            "time": "1500",
+            "data": {
+              "BP": "138/88 mm Hg",
+              "RR": "9/min",
+              "Patellar reflexes": "Absent",
+              "Urine output": "15 mL/hour",
+              "Mental status": "Drowsy, slurred speech"
+            }
+          }
+        ],
+        "question": "What should the nurse do first at 1500?",
+        "options": [
+          "Stop the magnesium sulfate, call for help and get calcium gluconate ready",
+          "Record that treatment is working and recheck in 2 hours",
+          "Increase the magnesium sulfate to prevent a seizure",
+          "Give another dose of labetalol"
+        ],
+        "correct": "Stop the magnesium sulfate, call for help and get calcium gluconate ready"
+      },
+      "correctAnswer": null,
+      "rationale": "Absent reflexes, slow breathing, slurred speech and drowsiness are signs of magnesium toxicity, and low urine output raises the risk. The infusion is stopped at once, breathing is supported if needed, and calcium gluconate is the antidote. The better blood pressure does not make these findings safe.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}
