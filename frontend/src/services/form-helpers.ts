@@ -13,3 +13,8 @@ export function newPasswordProblem(password: string, confirmation: string): stri
   if (password !== confirmation) return 'The new passwords do not match.'
   return ''
 }
+
+/** What a student without a display name is called. */
+export function emailPrefix(email: string): string {
+  return email.split('@')[0]
+}

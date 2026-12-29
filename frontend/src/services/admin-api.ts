@@ -1,4 +1,5 @@
 import { apiFetch } from './session'
+import type { Passkey } from '../types'
 import type { QuestionCorrection } from '../types/admin'
 
 const BASE_URL = '/api'
@@ -63,6 +64,16 @@ export const adminApi = {
 
   async hardDeleteUser(userId: string) {
     const res = await adminFetch(`/admin/users/${userId}?confirm=true`, { method: 'DELETE' })
+    return res.json()
+  },
+
+  async listPasskeys(userId: string): Promise<Passkey[]> {
+    const res = await adminFetch(`/admin/users/${userId}/passkeys`)
+    return res.json()
+  },
+
+  async revokePasskeys(userId: string) {
+    const res = await adminFetch(`/admin/users/${userId}/passkeys`, { method: 'DELETE' })
     return res.json()
   },
 

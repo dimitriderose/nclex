@@ -181,6 +181,26 @@ describe('opening the app without the server', () => {
   })
 
   it.each([
+    ['a late answer', async () => {
+      const late = await startSlow()
+      await late.answer({ ...me, displayName: 'Fresh' })
+    }],
+    ['a later check', async () => {
+      save()
+      online = false
+      await start()
+      online = true
+      mockApi.getMe.mockResolvedValue({ ...me, displayName: 'Fresh' })
+      await goOnline()
+    }],
+  ])('takes the server\'s values from %s', async (_name, confirm) => {
+    await confirm()
+
+    expect(screen.getByText('Fresh')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject({ displayName: 'Fresh' })
+  })
+
+  it.each([
     ['nobody', { authenticated: false }],
     ['someone else', { ...me, userId: 'u2' }],
   ])('ends the session when a late answer finds %s signed in', async (_name, value) => {

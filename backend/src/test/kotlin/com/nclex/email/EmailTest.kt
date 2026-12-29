@@ -123,4 +123,32 @@ class EmailTest {
 
         verify(exactly = 1) { sender.send(any(), any(), any()) }
     }
+
+    @Test
+    fun `the email change notice goes to the old address only when email is set up`() {
+        val sender = mockk<EmailSender>(relaxed = true)
+        val emails = AccountEmails(sender, JwtUtil("a".repeat(64), 60_000, 60_000), "http://localhost:3000", "")
+
+        every { sender.available } returns false
+        emails.sendEmailChanged(UUID.randomUUID(), "old@b.com")
+        verify(exactly = 0) { sender.send(any(), any(), any()) }
+
+        every { sender.available } returns true
+        emails.sendEmailChanged(UUID.randomUUID(), "old@b.com")
+        verify { sender.send("old@b.com", "Your NCLEX Trainer email address was changed", any()) }
+    }
+
+    @Test
+    fun `the new passkey notice goes to the owner only when email is set up`() {
+        val sender = mockk<EmailSender>(relaxed = true)
+        val emails = AccountEmails(sender, JwtUtil("a".repeat(64), 60_000, 60_000), "http://localhost:3000", "")
+
+        every { sender.available } returns false
+        emails.sendPasskeyAdded(UUID.randomUUID(), "a@b.com")
+        verify(exactly = 0) { sender.send(any(), any(), any()) }
+
+        every { sender.available } returns true
+        emails.sendPasskeyAdded(UUID.randomUUID(), "a@b.com")
+        verify { sender.send("a@b.com", "A passkey was added to your NCLEX Trainer account", match { "Forgot password?" in it }) }
+    }
 }

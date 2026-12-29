@@ -3,9 +3,9 @@
  * 401 was not executed, so it is renewed and the request repeated.
  */
 
-const CHANGES_SESSION = /^\/api\/(auth\/(login|register|logout|reset-password)|account\/(password|delete))$/
+const CHANGES_SESSION = /^\/api\/(auth\/(login|passkey\/login|register|logout|reset-password)|account\/(password|email|delete))$/
 // A success here replaces whoever was signed in, which also settles an earlier logout.
-const SETS_LOGIN = /^\/api\/auth\/(login|register|logout)$/
+const SETS_LOGIN = /^\/api\/auth\/(login|passkey\/login|register|logout)$/
 const REFRESH_TIMEOUT_MS = 15_000
 const QUEUED_TIMEOUT_MS = 20_000
 const LOCK_TIMEOUT_MS = 30_000

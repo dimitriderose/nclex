@@ -18,6 +18,21 @@ const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: 'pharmacology', label: 'Pharmacology' },
 ]
 
+type PracticeType = QuestionType | 'mixed'
+
+const TYPE_CHOICES: { value: PracticeType; label: string }[] = [...QUESTION_TYPES, { value: 'mixed', label: 'Mixed' }]
+
+const randomTypeIndex = () => Math.floor(Math.random() * QUESTION_TYPES.length)
+
+// The server deals the types out in the order given, so a mixed batch starts at a random one;
+// otherwise small top-ups would rarely reach the last.
+function batchTypes(selection: PracticeType): QuestionType[] {
+  if (selection !== 'mixed') return [selection]
+  const types = QUESTION_TYPES.map((t) => t.value)
+  const start = randomTypeIndex()
+  return [...types.slice(start), ...types.slice(0, start)]
+}
+
 // Prefetch queue tuning: fill to QUEUE_TARGET on (re)selection, top back up in the
 // background once the queue drops to QUEUE_REPLENISH_THRESHOLD remaining (after serving
 // the current question, so the user always has a couple buffered while we fetch more).
@@ -29,7 +44,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface Selection {
   topic: string
-  questionType: QuestionType
+  questionType: PracticeType
   subtopic?: string
   ncjmmStep?: NCJMMStep
 }
@@ -74,9 +89,11 @@ interface PracticePageProps {
   /** Set when practice was started from the study plan. */
   planned?: { topic: string; count: number }
   filter?: PracticeFilter
+  initialType?: PracticeType
+  greetingName?: string
 }
 
-export function PracticePage({ planned, filter }: PracticePageProps) {
+export function PracticePage({ planned, filter, initialType = 'mc', greetingName }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   // A new object for each failure, so that Voice says it again when a retry fails too.
@@ -85,7 +102,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
   const [selectedTopic, setSelectedTopic] = useState(initial.topic)
   const [selectedSubtopic, setSelectedSubtopic] = useState(initial.subtopic)
   const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
-  const [selectedType, setSelectedType] = useState<QuestionType>('mc')
+  const [selectedType, setSelectedType] = useState<PracticeType>(initialType)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
   const [result, setResult] = useState<AnswerResult | null>(null)
   // Counts questions shown: the same one can come up again, and must start unanswered.
@@ -147,7 +164,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
     try {
       const batch = await questionService.generateBatch({
         topics: [chosen.topic],
-        questionTypes: [chosen.questionType],
+        questionTypes: batchTypes(chosen.questionType),
         count,
         difficulty: 'medium',
         ncjmmStep: chosen.ncjmmStep,
@@ -213,7 +230,7 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
     try {
       const q = await questionService.generate({
         topic: selection.topic,
-        questionType: selection.questionType,
+        questionType: selection.questionType === 'mixed' ? QUESTION_TYPES[randomTypeIndex()].value : selection.questionType,
         difficulty: 'medium',
         ncjmmStep: selection.ncjmmStep,
         subtopic: selection.subtopic,
@@ -327,6 +344,8 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
         </div>
       )}
 
+      {greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
+
       <div className="practice-controls">
         <select
           aria-label="Topic"
@@ -352,8 +371,8 @@ export function PracticePage({ planned, filter }: PracticePageProps) {
           <option value="">All steps</option>
           {NCJMM_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
-        <select aria-label="Question type" value={selectedType} onChange={(e) => setSelectedType(e.target.value as QuestionType)}>
-          {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        <select aria-label="Question type" value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
+          {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
         <button onClick={generateQuestion} disabled={loading}>
           {loading ? 'Generating...' : 'New Question'}

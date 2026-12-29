@@ -52,6 +52,9 @@ dependencies {
     implementation("com.bucket4j:bucket4j-core:8.10.1")
     implementation("com.github.ben-manes.caffeine:caffeine") // bounded, expiring bucket store
 
+    // Passkeys
+    implementation("com.yubico:webauthn-server-core:2.10.1")
+
     // Testing
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
@@ -60,6 +63,7 @@ dependencies {
     testImplementation("org.testcontainers:postgresql:1.21.3")
     testImplementation("org.testcontainers:junit-jupiter:1.21.3")
     testImplementation("org.assertj:assertj-core:3.26.3")
+    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-cbor") // for the software authenticator
 }
 
 tasks.withType<KotlinCompile> {

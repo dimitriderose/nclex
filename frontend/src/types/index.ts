@@ -1,11 +1,22 @@
 import type { NCJMMStep } from './content'
 
 // Auth types
+export type QuestionMode = 'MC' | 'MIXED' | 'NGN'
+
 export interface AuthUser {
   authenticated: true
   userId: string
   email: string
   role: string
+  // Missing from logins saved by earlier versions.
+  displayName?: string | null
+  questionMode?: QuestionMode
+}
+
+export interface EmailChange {
+  message: string
+  email: string
+  emailAvailable: boolean
 }
 
 export interface AuthResponse {
@@ -237,4 +248,37 @@ export interface ApiError {
   error: string
   message: string
   requestId: string
+}
+
+export interface Passkey {
+  id: string
+  label: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** WebAuthn options as the server sends them: binary values are base64url text. */
+export interface PasskeyCreationOptions
+  extends Omit<PublicKeyCredentialCreationOptions, 'challenge' | 'user' | 'excludeCredentials'> {
+  challenge: string
+  user: { id: string; name: string; displayName: string }
+  excludeCredentials?: { type: 'public-key'; id: string }[]
+}
+
+export interface PasskeyRequestOptions extends Omit<PublicKeyCredentialRequestOptions, 'challenge' | 'allowCredentials'> {
+  challenge: string
+  allowCredentials?: { type: 'public-key'; id: string }[]
+}
+
+export interface PasskeyCeremony<Options> {
+  ceremonyId: string
+  publicKey: Options
+}
+
+export interface PasskeyCredentialJson {
+  id: string
+  rawId: string
+  type: string
+  response: Record<string, string | null>
+  clientExtensionResults: Record<string, never>
 }

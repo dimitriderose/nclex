@@ -203,6 +203,13 @@ describe('apiFetch', () => {
     expect(calls).toEqual(['/api/account/password', 'refresh', '/api/account/password'])
   })
 
+  it('does not deadlock when changing the email needs a renewal', async () => {
+    guard('put', '/api/account/email', { message: 'ok' })
+
+    await expect(api.changeEmail('password', 'new@b.com')).resolves.toEqual({ message: 'ok' })
+    expect(calls).toEqual(['/api/account/email', 'refresh', '/api/account/email'])
+  })
+
   it.each(['/api/auth/login', '/api/auth/logout'])('holds a refresh until %s is done', async (path) => {
     server.use(http.post(path, async () => {
       await delay(30)
@@ -264,6 +271,7 @@ describe('apiFetch', () => {
     ['/api/auth/logout', unreached],
     ['/api/auth/reset-password', unconfirmed],
     ['/api/account/password', unconfirmed],
+    ['/api/account/email', unconfirmed],
     ['/api/account/delete', unconfirmed],
   ])('gives up on a stalled %s and frees the turn', async (path, message) => {
     const timers = shorten(20_000)

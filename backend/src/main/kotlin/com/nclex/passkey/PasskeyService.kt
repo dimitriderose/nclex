@@ -1,0 +1,267 @@
+package com.nclex.passkey
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.account.hasHiddenCharacters
+import com.nclex.account.showsNothing
+import com.nclex.auth.AuthService
+import com.nclex.exception.NotFoundException
+import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.ValidationException
+import com.nclex.model.User
+import com.nclex.model.WebAuthnCredential
+import com.nclex.repository.UserRepository
+import com.nclex.repository.WebAuthnCredentialRepository
+import com.yubico.webauthn.AssertionRequest
+import com.yubico.webauthn.AssertionResult
+import com.yubico.webauthn.FinishAssertionOptions
+import com.yubico.webauthn.FinishRegistrationOptions
+import com.yubico.webauthn.RegistrationResult
+import com.yubico.webauthn.RelyingParty
+import com.yubico.webauthn.StartAssertionOptions
+import com.yubico.webauthn.StartRegistrationOptions
+import com.yubico.webauthn.data.AuthenticatorSelectionCriteria
+import com.yubico.webauthn.data.PublicKeyCredential
+import com.yubico.webauthn.data.ResidentKeyRequirement
+import com.yubico.webauthn.data.UserIdentity
+import com.yubico.webauthn.data.UserVerificationRequirement
+import org.springframework.dao.DataAccessException
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.util.UUID
+
+const val MAX_PASSKEYS = 10
+private const val MAX_LABEL_LENGTH = 60
+private const val DEFAULT_LABEL = "Passkey"
+// The longest WebAuthn allows; much longer would not fit the database index.
+private const val MAX_CREDENTIAL_ID_BYTES = 1023
+private const val WRONG_PASSWORD = "Current password is incorrect"
+private const val TOO_MANY = "You can have up to $MAX_PASSKEYS passkeys. Remove one to add another."
+private const val NOT_ADDED = "Couldn't add passkey. Please try again."
+// One message for every failure, so it says nothing about which check it was.
+private const val SIGN_IN_FAILED = "Could not sign in with that passkey."
+
+data class CeremonyOptions(val ceremonyId: String, val publicKey: JsonNode)
+
+data class PasskeyDto(val id: UUID, val label: String, val createdAt: Instant, val lastUsedAt: Instant?) {
+    companion object {
+        fun from(credential: WebAuthnCredential) = PasskeyDto(
+            credential.id,
+            credential.deviceName ?: DEFAULT_LABEL,
+            credential.createdAt,
+            credential.lastUsedAt
+        )
+    }
+}
+
+/** [email] is where the notice of the new passkey goes. */
+data class AddedPasskey(val passkey: PasskeyDto, val email: String)
+
+/**
+ * Passkeys: adding, listing and removing them, and signing in with one. Changes lock the user
+ * row first, as AccountService does. Nothing about credentials or challenges is logged.
+ */
+@Service
+class PasskeyService(
+    private val relyingParty: RelyingParty,
+    private val ceremonies: CeremonyStore,
+    private val credentials: WebAuthnCredentialRepository,
+    private val users: UserRepository,
+    private val authService: AuthService,
+    private val objectMapper: ObjectMapper
+) {
+
+    fun list(userId: UUID): List<PasskeyDto> =
+        credentials.findByUserIdOrderByCreatedAt(userId).map(PasskeyDto::from)
+
+    /** Needs the password: a passkey added from a stolen session would outlive it. */
+    fun startRegistration(userId: UUID, currentPassword: String, label: String?): CeremonyOptions {
+        // Refused now: after the ceremony the device would be left holding a passkey that doesn't work.
+        cleanLabel(label)
+        val user = users.findByIdOrNull(userId) ?: throw UnauthorizedException()
+        if (!authService.passwordMatches(currentPassword, user)) {
+            throw ValidationException(WRONG_PASSWORD)
+        }
+        requireRoom(userId)
+
+        val options = relyingParty.startRegistration(
+            StartRegistrationOptions.builder()
+                .user(
+                    UserIdentity.builder()
+                        .name(user.email)
+                        .displayName(user.displayName ?: user.email)
+                        .id(userHandle(user.id))
+                        .build()
+                )
+                // The passkey alone signs the student in: it must name the account and check who holds it.
+                .authenticatorSelection(
+                    AuthenticatorSelectionCriteria.builder()
+                        .residentKey(ResidentKeyRequirement.REQUIRED)
+                        .userVerification(UserVerificationRequirement.REQUIRED)
+                        .build()
+                )
+                .build()
+        )
+        val id = ceremonies.add(PendingRegistration(user.id, user.tokenVersion, options))
+        return CeremonyOptions(id, publicKey(options.toCredentialsCreateJson()))
+    }
+
+    @Transactional
+    fun finishRegistration(userId: UUID, ceremonyId: String?, credential: JsonNode?, label: String?): AddedPasskey {
+        val name = cleanLabel(label)
+        val pending = ceremonies.takeRegistration(ceremonyId)?.takeIf { it.userId == userId }
+            ?: throw ValidationException("That took too long. Please try again.")
+        val user = users.findByIdForUpdate(userId) ?: throw UnauthorizedException()
+        if (user.tokenVersion != pending.tokenVersion) throw ValidationException(NOT_ADDED)
+        requireRoom(userId)
+
+        val result = verifyRegistration(pending, credential)
+        val saved = save(
+            WebAuthnCredential(
+                userId = userId,
+                credentialId = result.keyId.id.base64Url,
+                publicKey = result.publicKeyCose.base64Url,
+                signCount = result.signatureCount,
+                deviceName = name
+            )
+        )
+        return AddedPasskey(PasskeyDto.from(saved), user.email)
+    }
+
+    @Transactional
+    fun rename(userId: UUID, passkeyId: UUID, label: String?): PasskeyDto {
+        val credential = lockOwned(userId, passkeyId)
+        credential.deviceName = cleanLabel(label)
+        return PasskeyDto.from(credentials.save(credential))
+    }
+
+    // No "last way to sign in" check: every account has a password.
+    @Transactional
+    fun remove(userId: UUID, passkeyId: UUID) {
+        credentials.delete(lockOwned(userId, passkeyId))
+    }
+
+    /** For an admin. */
+    fun listOf(userId: UUID): List<PasskeyDto> {
+        if (!users.existsById(userId)) throw NotFoundException("User not found: $userId")
+        return list(userId)
+    }
+
+    /** For an admin, as after a lost device, which may well be signed in too. */
+    @Transactional
+    fun revokeAll(userId: UUID): Int {
+        val user = users.findByIdForUpdate(userId) ?: throw NotFoundException("User not found: $userId")
+        val count = credentials.deleteByUserId(userId)
+        user.tokenVersion++
+        user.updatedAt = Instant.now()
+        authService.deleteAllRefreshTokens(userId)
+        users.save(user)
+        return count
+    }
+
+    fun startSignIn(): CeremonyOptions {
+        // No username: the passkey says whose it is.
+        val request = relyingParty.startAssertion(
+            StartAssertionOptions.builder().userVerification(UserVerificationRequirement.REQUIRED).build()
+        )
+        val id = ceremonies.add(request)
+        return CeremonyOptions(id, publicKey(request.toCredentialsGetJson()))
+    }
+
+    /** The student the passkey belongs to, if it proves genuine and they may sign in. */
+    @Transactional
+    fun signIn(ceremonyId: String?, credential: JsonNode?): User {
+        val request = ceremonies.takeSignIn(ceremonyId) ?: throw UnauthorizedException(SIGN_IN_FAILED)
+        // A JSON null parses to null rather than failing, hence the check.
+        val response = verified { checkNotNull(PublicKeyCredential.parseAssertionResponseJson(json(credential))) }
+        // Locked before the stored counter is read, so two uses of it cannot both pass.
+        val user = response.response.userHandle.map { userIdOf(it) }.orElse(null)
+            ?.let { users.findByIdForUpdate(it) }
+            ?: throw UnauthorizedException(SIGN_IN_FAILED)
+
+        val result = verifyAssertion(request) {
+            relyingParty.finishAssertion(FinishAssertionOptions.builder().request(request).response(response).build())
+        }
+        authService.requireMaySignIn(user)
+        recordUse(result)
+        return user
+    }
+
+    private fun verifyRegistration(pending: PendingRegistration, credential: JsonNode?): RegistrationResult {
+        val result = try {
+            relyingParty.finishRegistration(
+                FinishRegistrationOptions.builder()
+                    .request(pending.options)
+                    .response(PublicKeyCredential.parseRegistrationResponseJson(json(credential)))
+                    .build()
+            )
+        } catch (e: DataAccessException) {
+            throw e
+        } catch (e: Exception) {
+            // The library reports bad input in many ways, not all of them its own.
+            throw ValidationException(NOT_ADDED, e)
+        }
+        if (result.keyId.id.size() > MAX_CREDENTIAL_ID_BYTES) throw ValidationException(NOT_ADDED)
+        return result
+    }
+
+    private fun verifyAssertion(request: AssertionRequest, finish: () -> AssertionResult): AssertionResult {
+        val result = verified(finish)
+        if (!result.isSuccess || !result.isUserVerified) throw UnauthorizedException(SIGN_IN_FAILED)
+        return result
+    }
+
+    // A database failure is ours, not a bad passkey, so it is not reported as one.
+    private fun <T> verified(check: () -> T): T =
+        try {
+            check()
+        } catch (e: DataAccessException) {
+            throw e
+        } catch (e: Exception) {
+            throw UnauthorizedException(SIGN_IN_FAILED, e)
+        }
+
+    private fun recordUse(result: AssertionResult) {
+        val credential = credentials.findByCredentialId(result.credential.credentialId.base64Url)
+            ?: throw UnauthorizedException(SIGN_IN_FAILED)
+        credential.signCount = result.signatureCount
+        credential.lastUsedAt = Instant.now()
+        credentials.save(credential)
+    }
+
+    // Flushed here so that a credential already stored is a refusal, not a failure at commit.
+    private fun save(credential: WebAuthnCredential): WebAuthnCredential =
+        try {
+            credentials.saveAndFlush(credential)
+        } catch (e: DataIntegrityViolationException) {
+            throw ValidationException(NOT_ADDED, e)
+        }
+
+    private fun lockOwned(userId: UUID, passkeyId: UUID): WebAuthnCredential {
+        users.findByIdForUpdate(userId) ?: throw UnauthorizedException()
+        // Someone else's passkey is as unknown as no passkey.
+        return credentials.findByIdAndUserId(passkeyId, userId) ?: throw NotFoundException("Passkey not found")
+    }
+
+    private fun requireRoom(userId: UUID) {
+        if (credentials.countByUserId(userId) >= MAX_PASSKEYS) throw ValidationException(TOO_MANY)
+    }
+
+    private fun cleanLabel(label: String?): String {
+        val name = label?.trim().orEmpty()
+        if (showsNothing(name) || name.codePointCount(0, name.length) > MAX_LABEL_LENGTH) {
+            throw ValidationException("Passkey name must be 1 to $MAX_LABEL_LENGTH characters")
+        }
+        if (hasHiddenCharacters(name)) {
+            throw ValidationException("Passkey name can't contain hidden or control characters")
+        }
+        return name
+    }
+
+    private fun json(credential: JsonNode?): String = objectMapper.writeValueAsString(credential)
+
+    private fun publicKey(optionsJson: String): JsonNode = objectMapper.readTree(optionsJson).get("publicKey")
+}

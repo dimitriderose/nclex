@@ -1,5 +1,6 @@
 package com.nclex.auth
 
+import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
 import io.jsonwebtoken.Claims
@@ -72,7 +73,10 @@ class JwtCookieFilterTest {
         @Test
         fun `valid cookie token sets authentication and request attributes`() {
             val userId = UUID.randomUUID()
-            val user = User(id = userId, email = "test@test.com", passwordHash = "hash", tokenVersion = 5)
+            val user = User(
+                id = userId, email = "test@test.com", passwordHash = "hash", tokenVersion = 5,
+                displayName = "Sam", questionMode = QuestionMode.MIXED
+            )
             val claims: Claims = mockk(relaxed = true)
 
             request.setCookies(Cookie("nclex_token", "valid-token"))
@@ -89,6 +93,8 @@ class JwtCookieFilterTest {
             assertThat(request.getAttribute("userId")).isEqualTo(userId)
             assertThat(request.getAttribute("userEmail")).isEqualTo("test@test.com")
             assertThat(request.getAttribute("userRole")).isEqualTo("ADMIN")
+            assertThat(request.getAttribute("displayName")).isEqualTo("Sam")
+            assertThat(request.getAttribute("questionMode")).isEqualTo("MIXED")
             assertThat(SecurityContextHolder.getContext().authentication).isNotNull
             assertThat(SecurityContextHolder.getContext().authentication.principal).isEqualTo(userId)
         }

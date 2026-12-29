@@ -1,14 +1,22 @@
 package com.nclex.account
 
 import com.nclex.auth.AuthService
+import com.nclex.auth.EMAIL_TAKEN_MESSAGE
 import com.nclex.auth.JwtUtil
 import com.nclex.exception.ConflictException
 import com.nclex.exception.GoneException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
 import com.nclex.model.DELETION_GRACE_DAYS
+import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
+import com.nclex.repository.WebAuthnCredentialRepository
+import jakarta.validation.Validator
+import jakarta.validation.constraints.Email
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -17,6 +25,19 @@ import java.util.UUID
 
 private const val INVALID_RESET_LINK = "This reset link is invalid or has expired. Request a new one."
 private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or has expired."
+private const val WRONG_PASSWORD = "Current password is incorrect"
+private const val MAX_DISPLAY_NAME_LENGTH = 50
+
+/** Registration's rule for an address, plus the size of the column. */
+private class NewEmail(
+    @field:NotBlank
+    @field:Email
+    @field:Size(max = 255)
+    val email: String
+)
+
+/** [oldEmail] is where the notice of the change goes. */
+data class EmailChange(val user: User, val oldEmail: String)
 
 /**
  * Every method locks the user row first, so concurrent changes (two uses of one reset link,
@@ -26,21 +47,57 @@ private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or ha
 class AccountService(
     private val userRepository: UserRepository,
     private val authService: AuthService,
-    private val jwtUtil: JwtUtil
+    private val jwtUtil: JwtUtil,
+    private val validator: Validator,
+    private val passkeys: WebAuthnCredentialRepository
 ) {
 
     @Transactional
     fun changePassword(userId: UUID, currentPassword: String, newPassword: String): User {
         val user = lockSignedInUser(userId)
-        if (!authService.passwordMatches(currentPassword, user)) {
-            throw ValidationException("Current password is incorrect")
-        }
+        requireCurrentPassword(currentPassword, user)
         authService.validatePasswordLength(newPassword)
         if (authService.passwordMatches(newPassword, user)) {
             throw ValidationException("New password must be different from the current password")
         }
         user.passwordHash = authService.encodePassword(newPassword)
         return revokeSessions(user)
+    }
+
+    @Transactional
+    fun changeEmail(userId: UUID, currentPassword: String, newEmail: String): EmailChange {
+        val user = lockSignedInUser(userId)
+        // Before anything that says whether an address is taken.
+        requireCurrentPassword(currentPassword, user)
+        val email = authService.normalizeEmail(newEmail)
+        if (validator.validate(NewEmail(email)).isNotEmpty()) {
+            throw ValidationException("Invalid email format")
+        }
+        if (email == user.email) {
+            throw ValidationException("New email must be different from the current email")
+        }
+        if (userRepository.existsByEmail(email)) {
+            throw ConflictException(EMAIL_TAKEN_MESSAGE)
+        }
+        val oldEmail = user.email
+        user.email = email
+        flushNewEmail(user)
+        return EmailChange(revokeSessions(user), oldEmail)
+    }
+
+    @Transactional
+    fun updateDisplayName(userId: UUID, displayName: String?): User {
+        val user = lockSignedInUser(userId)
+        user.displayName = cleanDisplayName(displayName)
+        return saveProfile(user)
+    }
+
+    @Transactional
+    fun updateQuestionMode(userId: UUID, questionMode: String?): User {
+        val user = lockSignedInUser(userId)
+        user.questionMode = QuestionMode.entries.find { it.name == questionMode }
+            ?: throw ValidationException("Question mode must be MC, MIXED or NGN")
+        return saveProfile(user)
     }
 
     @Transactional
@@ -53,6 +110,8 @@ class AccountService(
         }
         authService.validatePasswordLength(newPassword)
         user.passwordHash = authService.encodePassword(newPassword)
+        // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
+        passkeys.deleteByUserId(user.id)
         return revokeSessions(user)
     }
 
@@ -98,6 +157,39 @@ class AccountService(
 
     private fun lockSignedInUser(userId: UUID): User =
         userRepository.findByIdForUpdate(userId) ?: throw UnauthorizedException()
+
+    private fun requireCurrentPassword(password: String, user: User) {
+        if (!authService.passwordMatches(password, user)) {
+            throw ValidationException(WRONG_PASSWORD)
+        }
+    }
+
+    // Flushed here so that losing a race for the address is a conflict, not a failure at commit.
+    private fun flushNewEmail(user: User) {
+        try {
+            userRepository.saveAndFlush(user)
+        } catch (e: DataIntegrityViolationException) {
+            // Thrown on, so the transaction, now unusable, rolls back.
+            throw ConflictException(EMAIL_TAKEN_MESSAGE, e)
+        }
+    }
+
+    private fun cleanDisplayName(displayName: String?): String? {
+        val name = displayName?.trim().orEmpty()
+        // Code points, as the column counts them.
+        if (name.codePointCount(0, name.length) > MAX_DISPLAY_NAME_LENGTH) {
+            throw ValidationException("Display name must be $MAX_DISPLAY_NAME_LENGTH characters or fewer")
+        }
+        if (hasHiddenCharacters(name)) {
+            throw ValidationException("Display name can't contain hidden or control characters")
+        }
+        return name.takeUnless(::showsNothing)
+    }
+
+    private fun saveProfile(user: User): User {
+        user.updatedAt = Instant.now()
+        return userRepository.save(user)
+    }
 
     private fun pendingDeletionDate(user: User): Instant =
         user.deletionScheduledAt ?: throw ConflictException("This account is not scheduled for deletion")

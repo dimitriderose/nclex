@@ -42,6 +42,34 @@ class AccountEmails(
         )
     }
 
+    /** Tells the old address, so its owner hears of a change they didn't make. */
+    @Async
+    fun sendEmailChanged(userId: UUID, oldEmail: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, oldEmail, "Your NCLEX Trainer email address was changed",
+            """
+            |The email address on your NCLEX Trainer account was changed, so you can no longer sign in with this one.
+            |
+            |If you didn't make this change, contact the site administrator.
+            """.trimMargin()
+        )
+    }
+
+    /** So that the owner hears of a passkey they didn't add. */
+    @Async
+    fun sendPasskeyAdded(userId: UUID, email: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, email, "A passkey was added to your NCLEX Trainer account",
+            """
+            |A passkey was added to your NCLEX Trainer account. It can be used to sign in without your password.
+            |
+            |If you didn't add it, reset your password with "Forgot password?" on the sign-in page. That removes all passkeys and signs out every device.
+            """.trimMargin()
+        )
+    }
+
     @Async
     fun sendDeletionConfirmation(userId: UUID, email: String, deletionScheduledAt: Instant) {
         val link = link("cancel-deletion", jwtUtil.createCancelDeletionToken(userId, deletionScheduledAt))

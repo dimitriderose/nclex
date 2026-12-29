@@ -1,7 +1,6 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { api } from './services/api'
-import type { ApiError } from './services/api'
+import { api, ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
 import { logger } from './services/logger'
 import {
@@ -9,15 +8,25 @@ import {
   clearUserStudyData,
   getStudyDataUser,
   onOtherStudentSignIn,
+  SAVED_LOGIN_KEY,
   setStudyDataUser,
 } from './services/user-study-data'
 import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } from './services/session'
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
+import { emailPrefix } from './services/form-helpers'
+import {
+  hasUsedPasskey,
+  isPasskeyCancelled,
+  isPasskeySupported,
+  shouldOfferPasskey,
+  signInWithPasskey,
+} from './services/passkeys'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
 import { PracticePage } from './pages/PracticePage'
 import { StudyPlanPage } from './pages/StudyPlanPage'
 import { NGNCasePage } from './pages/NGNCasePage'
@@ -38,6 +47,8 @@ import { AccountDeletedPage } from './pages/AccountDeletedPage'
 // How long startup waits for the server before opening with the saved login.
 const STARTUP_WAIT_MS = 5_000
 const RECHECK_MS = 30_000
+const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign in.'
+const PASSKEY_FAILED = 'Could not sign in with that passkey.'
 
 function isUnreachable(err: unknown): boolean {
   const { name, status = 0 } = (err ?? {}) as { name?: string; status?: number }
@@ -56,10 +67,19 @@ function App() {
   // Opened with the saved login, which the server has yet to confirm.
   const [unconfirmed, setUnconfirmed] = useState(false)
 
+  // The password just signed in with, while a passkey is offered. Held in memory only.
+  const [passkeyOffer, setPasskeyOffer] = useState<string | null>(null)
+
+  // Changes to the profile made since sign-in, here or in another tab. An answer from the
+  // server may have been sent before them.
+  const profileChanges = useRef<Partial<AuthUser>>({})
+
   // The study data's student is set before the next render: the effects of signed-in
   // components run before App's own.
   const changeUser = useCallback((next: AuthUser | null, freshSignIn = false) => {
     setStudyDataUser(next?.userId ?? null, freshSignIn)
+    profileChanges.current = {}
+    setPasskeyOffer(null)
     setUser(next)
     setUnconfirmed(false)
   }, [])
@@ -84,13 +104,54 @@ function App() {
     return () => window.removeEventListener('online', resendPendingLogout)
   }, [])
 
+  // A change made in Settings. Ignored if that student has signed out meanwhile.
+  const updateUser = useCallback((userId: string, changes: Partial<AuthUser>) => {
+    setUser((current) => {
+      if (current?.userId !== userId) return current
+      profileChanges.current = { ...profileChanges.current, ...changes }
+      const next = { ...current, ...changes }
+      saveLogin(next)
+      return next
+    })
+  }, [])
+
   // The server has confirmed the login the app was opened with.
   const confirmLogin = useCallback((confirmed: AuthUser) => {
-    saveLogin(confirmed)
+    // The saved copy may be out of date, e.g. after a change on another device. An updater,
+    // so that it runs after any change still waiting to be applied.
+    setUser(() => {
+      const next = { ...confirmed, ...profileChanges.current }
+      saveLogin(next)
+      return next
+    })
     setUnconfirmed(false)
     // The browser may have been online all along, with no event to start a sync.
     syncQueue.flush().catch(() => {})
   }, [])
+
+  // Another tab of this student saved a change. Signing in and out is not decided here, and
+  // nothing is saved back: the tabs would keep answering each other.
+  useEffect(() => {
+    if (!user) return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== SAVED_LOGIN_KEY) return
+      const saved = loadSavedLogin()
+      if (saved?.userId !== user.userId) return
+      const { email, displayName, questionMode } = saved
+      const changes: Partial<AuthUser> = {
+        email,
+        ...(displayName !== undefined && { displayName }),
+        ...(questionMode && { questionMode }),
+      }
+      setUser((current) => {
+        if (current?.userId !== saved.userId) return current
+        profileChanges.current = { ...profileChanges.current, ...changes }
+        return { ...current, ...changes }
+      })
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [user])
 
   useEffect(() => {
     // Set once the app has opened, so that only a definite late answer still counts.
@@ -161,8 +222,8 @@ function App() {
     if (!user || !unconfirmed) return
     let stopped = false
     const recheck = async () => {
-      if (!(await isSignedInAs(user.userId)) || stopped) return
-      confirmLogin(user)
+      const confirmed = await isSignedInAs(user.userId)
+      if (confirmed && !stopped) confirmLogin(confirmed)
     }
     const timer = setInterval(() => { if (navigator.onLine) recheck() }, RECHECK_MS)
     window.addEventListener('online', recheck)
@@ -206,6 +267,9 @@ function App() {
         {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
         {deletion ? (
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
+        ) : user && passkeyOffer !== null ? (
+          // In place of the routes, so that Back cannot bring up the login form.
+          <AddPasskeyPrompt password={passkeyOffer} onDone={() => setPasskeyOffer(null)} />
         ) : (
           <Routes>
             <Route
@@ -214,7 +278,13 @@ function App() {
                 user ? <Navigate to="/" /> : (
                   <LoginPage
                     sessionEnded={sessionEnded}
-                    onLogin={(signedIn) => { setSessionEnded(false); changeUser(signedIn, true); saveLogin(signedIn) }}
+                    onLogin={(signedIn, offerPassword) => {
+                      setSessionEnded(false)
+                      changeUser(signedIn, true)
+                      // After changeUser, which clears any earlier offer.
+                      setPasskeyOffer(offerPassword ?? null)
+                      saveLogin(signedIn)
+                    }}
                   />
                 )
               }
@@ -228,6 +298,7 @@ function App() {
                 user ? (
                   <AuthenticatedApp
                     user={user}
+                    onUserChanged={(changes) => updateUser(user.userId, changes)}
                     onLogout={() => {
                       // A failed logout is sent again when back online, or at the next start.
                       api.logout().catch(() => {})
@@ -259,12 +330,14 @@ function App() {
 
 function AuthenticatedApp({
   user,
+  onUserChanged,
   onLogout,
   onAccountDeleted,
   setupProgress,
   setupDone,
 }: {
   user: AuthUser
+  onUserChanged: (changes: Partial<AuthUser>) => void
   onLogout: () => void
   onAccountDeleted: (deletion: AccountDeletion) => void
   setupProgress: SetupProgress | null
@@ -276,6 +349,14 @@ function AuthenticatedApp({
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
+
+  // Decided once, as the app opens or the student signs in, so the Practice link still works.
+  const [startOnCases, setStartOnCases] = useState(
+    () => user.questionMode === 'NGN' && location.pathname === '/' && !practiceLink(location.search).isLink
+  )
+  useEffect(() => {
+    if (location.pathname !== '/') setStartOnCases(false)
+  }, [location.pathname])
 
   // The key changes on Back, and on a link to the current page too.
   useEffect(() => { setMenuOpen(false) }, [location.key])
@@ -346,7 +427,7 @@ function AuthenticatedApp({
             ))}
           </div>
           <div className="nav-right">
-            <span className="nav-email" title={user.email}>{user.email}</span>
+            <span className="nav-email" title={user.email}>{user.displayName || user.email}</span>
             <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
               Settings
             </Link>
@@ -373,7 +454,7 @@ function AuthenticatedApp({
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<PracticeRoute />} />
+          <Route path="/" element={startOnCases ? <Navigate to="/ngn" replace /> : <PracticeRoute user={user} />} />
           <Route path="/plan" element={<StudyPlanPage />} />
           <Route path="/ngn" element={<NGNCasePage />} />
           <Route path="/review" element={<ReviewPage />} />
@@ -383,7 +464,7 @@ function AuthenticatedApp({
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/guides" element={<GuidesPage />} />
           <Route path="/guides/:guideId" element={<GuidePage />} />
-          <Route path="/settings" element={<SettingsPage email={user.email} onAccountDeleted={onAccountDeleted} />} />
+          <Route path="/settings" element={<SettingsPage user={user} onUserChanged={onUserChanged} onAccountDeleted={onAccountDeleted} />} />
           {isAdmin && <Route path="/admin" element={<AdminDashboard />} />}
         </Routes>
       </main>
@@ -392,26 +473,50 @@ function AuthenticatedApp({
 }
 
 // The study plan and progress page open practice as /?topic=&subtopic=&step=&count=, all optional.
-function PracticeRoute() {
-  const [params] = useSearchParams()
-  const topic = params.get('topic')
+function practiceLink(search: string | URLSearchParams) {
+  const params = new URLSearchParams(search)
+  const topic = params.get('topic') ?? undefined
   const count = Number(params.get('count'))
-  const planned = topic && count > 0 ? { topic, count } : undefined
   const filter = {
-    topic: topic ?? undefined,
+    topic,
     subtopic: params.get('subtopic') ?? undefined,
     step: params.get('step') ?? undefined,
   }
-  return <PracticePage key={params.toString()} planned={planned} filter={filter} />
+  return {
+    planned: topic && count > 0 ? { topic, count } : undefined,
+    filter,
+    isLink: Object.values(filter).some(Boolean),
+  }
 }
 
-function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => void; sessionEnded: boolean }) {
+function PracticeRoute({ user }: { user: AuthUser }) {
+  const [params] = useSearchParams()
+  const { planned, filter, isLink } = practiceLink(params)
+  // Practice opened from a link is always multiple choice, whatever the student's default.
+  const initialType = !isLink && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
+  return (
+    <PracticePage
+      key={params.toString()}
+      planned={planned}
+      filter={filter}
+      initialType={initialType}
+      greetingName={user.displayName || emailPrefix(user.email)}
+    />
+  )
+}
+
+function LoginPage({ onLogin, sessionEnded }: {
+  /** With `offerPassword`, a passkey is offered next. */
+  onLogin: (user: AuthUser, offerPassword?: string) => void
+  sessionEnded: boolean
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isRegister, setIsRegister] = useState(false)
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
 
   const clearPendingDeletion = () => {
     if (pendingDeletion) {
@@ -428,7 +533,26 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
     }
     const me = await api.getMe()
     if (me.authenticated) {
-      onLogin(me as unknown as AuthUser)
+      onLogin(me as unknown as AuthUser, shouldOfferPasskey() ? password : undefined)
+    }
+  }
+
+  const handlePasskey = async () => {
+    setError('')
+    setPendingDeletion(false)
+    if (!navigator.onLine) {
+      setError(PASSKEY_OFFLINE)
+      return
+    }
+    setPasskeyBusy(true)
+    try {
+      await signInWithPasskey()
+      const me = await api.getMe()
+      if (me.authenticated) onLogin(me as unknown as AuthUser)
+    } catch (err: unknown) {
+      if (!isPasskeyCancelled(err)) setError(passkeyProblem(err))
+    } finally {
+      setPasskeyBusy(false)
     }
   }
 
@@ -475,9 +599,18 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
     }
   }
 
+  // First where this browser has used one, otherwise below the form.
+  const passkeyFirst = hasUsedPasskey()
+  const passkeyButton = isPasskeySupported() && (
+    <button type="button" className={passkeyFirst ? undefined : 'passkey-secondary'} onClick={handlePasskey} disabled={passkeyBusy}>
+      Sign in with passkey
+    </button>
+  )
+
   return (
     <div className="login-page">
       <h1>NCLEX Trainer v5</h1>
+      {passkeyFirst && passkeyButton}
       <form onSubmit={handleSubmit}>
         <h2>{isRegister ? 'Register' : 'Login'}</h2>
         {sessionEnded && <p role="status">Your session has ended. Please sign in again.</p>}
@@ -502,7 +635,7 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
           required
           minLength={8}
         />
-        <button type="submit">{isRegister ? 'Register' : 'Login'}</button>
+        <button type="submit" disabled={passkeyBusy}>{isRegister ? 'Register' : 'Login'}</button>
         {!isRegister && <Link to="/forgot-password">Forgot password?</Link>}
         <p>
           <button type="button" onClick={() => { setIsRegister(!isRegister); clearPendingDeletion() }}>
@@ -510,8 +643,21 @@ function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => voi
           </button>
         </p>
       </form>
+      {!passkeyFirst && passkeyButton}
     </div>
   )
+}
+
+function passkeyProblem(err: unknown): string {
+  if (!navigator.onLine) return PASSKEY_OFFLINE
+  // A browser error or a lost connection; the server's answers are ApiErrors.
+  if (!(err instanceof ApiError)) return `${PASSKEY_FAILED} Please try again or use your password.`
+  if (err.status === 401) return PASSKEY_FAILED
+  // The "Cancel deletion" button needs a typed email and password, so it is not offered here.
+  if (err.code === 'AccountPendingDeletionException') {
+    return `${err.message} To cancel the deletion, sign in with your email and password.`
+  }
+  return err.message
 }
 
 export default App

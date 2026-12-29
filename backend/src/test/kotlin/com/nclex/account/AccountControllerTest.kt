@@ -7,6 +7,7 @@ import com.nclex.config.RateLimitService
 import com.nclex.email.AccountEmails
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.ValidationException
+import com.nclex.model.QuestionMode
 import com.nclex.model.RefreshToken
 import com.nclex.model.User
 import io.mockk.*
@@ -95,5 +96,48 @@ class AccountControllerTest {
         every { rateLimitService.tryConsumeLogin(any()) } returns false
         assertThatThrownBy { controller.cancelDeletion(CancelDeletionRequest(token = "tok"), request) }
             .isInstanceOf(RateLimitException::class.java)
+    }
+
+    @Test
+    fun `changeEmail notifies the old address and sets fresh cookies`() {
+        user.email = "new@test.com"
+        every { accountService.changeEmail(user.id, "old", "new@test.com") } returns
+            EmailChange(user, "test@test.com")
+        every { authService.createRefreshToken(user) } returns
+            RefreshToken(userId = user.id, token = "fresh", expiresAt = Instant.now())
+        every { accountEmails.available } returns false
+
+        val result = controller.changeEmail(ChangeEmailRequest("old", "new@test.com"), request, response)
+
+        assertThat(result.body!!.email).isEqualTo("new@test.com")
+        assertThat(result.body!!.emailAvailable).isFalse()
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(2)
+        verifyOrder {
+            auditLogger.log("AUTH_EMAIL_CHANGED", user.id, ipAddress = any())
+            authService.createRefreshToken(user)
+        }
+        verify { accountEmails.sendEmailChanged(user.id, "test@test.com") }
+    }
+
+    @Test
+    fun `changeEmail is rate limited per user`() {
+        every { rateLimitService.tryConsumePasswordCheck(user.id.toString()) } returns false
+
+        assertThatThrownBy {
+            controller.changeEmail(ChangeEmailRequest("old", "new@test.com"), request, response)
+        }.isInstanceOf(RateLimitException::class.java)
+        verify { accountService wasNot Called }
+    }
+
+    @Test
+    fun `profile and question mode return what was saved`() {
+        user.displayName = "Sam"
+        user.questionMode = QuestionMode.MIXED
+        every { accountService.updateDisplayName(user.id, " Sam ") } returns user
+        every { accountService.updateQuestionMode(user.id, "MIXED") } returns user
+
+        assertThat(controller.updateProfile(ProfileRequest(" Sam "), request).body).isEqualTo(ProfileResponse("Sam"))
+        assertThat(controller.updateQuestionMode(QuestionModeRequest("MIXED"), request).body)
+            .isEqualTo(QuestionModeResponse(QuestionMode.MIXED))
     }
 }

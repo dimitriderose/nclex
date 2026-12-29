@@ -75,8 +75,14 @@ nclex:
     flashcard:
       capacity: 30
       refill-minutes: 60
+    passkey-login:  # per IP, apart from password logins
+      capacity: 5
+      refill-minutes: 15
+    passkey-options:  # per IP
+      capacity: 20
+      refill-minutes: 15
   app:
-    base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links
+    base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links; passkeys are tied to it
   email:
     from: ${EMAIL_FROM:}  # falls back to SMTP_USER
     admin: ${ADMIN_EMAIL:}

@@ -4,6 +4,8 @@ import com.nclex.audit.AuditLogger
 import com.nclex.exception.ValidationException
 import com.nclex.model.QuestionReport
 import com.nclex.model.ReportStatus
+import com.nclex.passkey.PasskeyDto
+import com.nclex.passkey.PasskeyService
 import com.nclex.question.CalculationDTO
 import com.nclex.question.QuestionOptionDTO
 import jakarta.validation.Valid
@@ -24,7 +26,8 @@ import java.util.UUID
 class AdminController(
     private val adminService: AdminService,
     private val auditLogger: AuditLogger,
-    private val reportedQuestionService: ReportedQuestionService
+    private val reportedQuestionService: ReportedQuestionService,
+    private val passkeyService: PasskeyService
 ) {
 
     // ── User Management ──────────────────────────────────────────────
@@ -112,6 +115,25 @@ class AdminController(
             metadata = mapOf("targetUserId" to userId.toString())
         )
         return ResponseEntity.ok(mapOf("status" to "deleted"))
+    }
+
+    @GetMapping("/users/{userId}/passkeys")
+    fun listPasskeys(@PathVariable userId: UUID): ResponseEntity<List<PasskeyDto>> =
+        ResponseEntity.ok(passkeyService.listOf(userId))
+
+    @DeleteMapping("/users/{userId}/passkeys")
+    fun revokePasskeys(
+        @PathVariable userId: UUID,
+        principal: Principal
+    ): ResponseEntity<Map<String, Int>> {
+        val count = passkeyService.revokeAll(userId)
+        auditLogger.log(
+            eventType = "ADMIN_PASSKEY_REVOKE",
+            userId = userId,
+            actorId = UUID.fromString(principal.name),
+            metadata = mapOf("credentialCount" to count)
+        )
+        return ResponseEntity.ok(mapOf("credentialCount" to count))
     }
 
     // ── Audit Log ────────────────────────────────────────────────────

@@ -1,11 +1,13 @@
-import { useState, useEffect, useCallback } from 'react'
+import { Fragment, useState, useEffect, useCallback } from 'react'
 import { adminApi } from '../services/admin-api'
 import { logger } from '../services/logger'
+import { errorMessage } from '../services/form-helpers'
 import { AdminReports } from '../components/AdminReports'
 import type {
   AdminUserDto, AuditLogEntry,
   ContentCacheStatusDto, KpiDto
 } from '../types/admin'
+import type { Passkey } from '../types'
 import '../styles/AdminDashboard.css'
 
 type Tab = 'users' | 'audit' | 'reports' | 'content' | 'kpis'
@@ -71,6 +73,8 @@ function UsersPanel() {
   const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(false)
   const [actionError, setActionError] = useState('')
+  // Whose passkeys are open below their row.
+  const [passkeysFor, setPasskeysFor] = useState<string | null>(null)
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -145,7 +149,8 @@ function UsersPanel() {
         </thead>
         <tbody>
           {users.map((user) => (
-            <tr key={user.id} className={user.deletionRequestedAt ? 'row-deleted' : ''}>
+            <Fragment key={user.id}>
+            <tr className={user.deletionRequestedAt ? 'row-deleted' : ''}>
               <td data-label="Email" className="wrap-cell">
                 {user.email}
                 {user.deletionRequestedAt && (
@@ -173,8 +178,23 @@ function UsersPanel() {
                   <button className="btn-warn" onClick={() => handleDeactivate(user.id, user.email)}>Deactivate</button>
                 )}
                 <button className="btn-danger" onClick={() => handleHardDelete(user.id, user.email)}>Delete</button>
+                <button
+                  className="btn-primary"
+                  aria-expanded={passkeysFor === user.id}
+                  onClick={() => setPasskeysFor(passkeysFor === user.id ? null : user.id)}
+                >
+                  Passkeys
+                </button>
               </td>
             </tr>
+            {passkeysFor === user.id && (
+              <tr>
+                <td colSpan={7} className="empty-cell">
+                  <UserPasskeys userId={user.id} email={user.email} />
+                </td>
+              </tr>
+            )}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -182,6 +202,53 @@ function UsersPanel() {
         <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
         <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
       </div>
+    </div>
+  )
+}
+
+function UserPasskeys({ userId, email }: { userId: string; email: string }) {
+  const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
+  const [error, setError] = useState('')
+  const [revoking, setRevoking] = useState(false)
+
+  useEffect(() => {
+    adminApi.listPasskeys(userId)
+      .then(setPasskeys)
+      .catch((err) => setError(errorMessage(err, 'Could not load the passkeys.')))
+  }, [userId])
+
+  const handleRevoke = async () => {
+    if (!confirm(`Revoke all passkeys for ${email}? This also signs them out on every device.`)) return
+    setRevoking(true)
+    setError('')
+    try {
+      await adminApi.revokePasskeys(userId)
+      setPasskeys([])
+    } catch (err) {
+      setError(errorMessage(err, 'Could not revoke the passkeys.'))
+    } finally {
+      setRevoking(false)
+    }
+  }
+
+  return (
+    <div>
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      {!passkeys && !error && <p>Loading passkeys...</p>}
+      {passkeys?.length === 0 && <p>No passkeys.</p>}
+      {passkeys && passkeys.length > 0 && (
+        <>
+          <ul className="admin-passkeys">
+            {passkeys.map((passkey) => (
+              <li key={passkey.id}>
+                <strong>{passkey.label}</strong>: added {new Date(passkey.createdAt).toLocaleDateString()},{' '}
+                {passkey.lastUsedAt ? `last used ${new Date(passkey.lastUsedAt).toLocaleDateString()}` : 'never used'}
+              </li>
+            ))}
+          </ul>
+          <button className="btn-danger" onClick={handleRevoke} disabled={revoking}>Revoke all</button>
+        </>
+      )}
     </div>
   )
 }
@@ -235,6 +302,7 @@ function AuditLogPanel() {
           <option value="ADMIN_SOFT_DELETE">Deactivate</option>
           <option value="ADMIN_REACTIVATE">Reactivate</option>
           <option value="ADMIN_HARD_DELETE">Hard Delete</option>
+          <option value="ADMIN_PASSKEY_REVOKE">Passkey Revoke</option>
           <option value="ADMIN_REPORT_REVIEW">Report Review</option>
           <option value="ADMIN_QUESTION_PULLED">Question Pulled</option>
           <option value="ADMIN_QUESTION_RESTORED">Question Restored</option>

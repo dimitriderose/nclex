@@ -80,7 +80,9 @@ describe('ResetPasswordPage', () => {
 
     submit('new-password')
 
-    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(await screen.findByText(/Your password has been reset\./)).toHaveTextContent(
+      'Any passkeys were removed; you can add them again in Settings.',
+    )
     expect(mockReset).toHaveBeenCalledWith('abc123', 'new-password')
     expect(onReset).toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Go to login' })).toHaveAttribute('href', '/login')
@@ -112,7 +114,7 @@ describe('ResetPasswordPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(window.location.hash).toBe('')
     submit('new-password')
-    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(await screen.findByText(/Your password has been reset\./)).toBeInTheDocument()
     expect(mockReset).toHaveBeenLastCalledWith('fresh', 'new-password')
 
     openLink('#token=newest')
@@ -125,7 +127,7 @@ describe('ResetPasswordPage', () => {
     openLink('#top')
     expect(window.location.hash).toBe('')
     submit('new-password')
-    expect(await screen.findByText('Your password has been reset.')).toBeInTheDocument()
+    expect(await screen.findByText(/Your password has been reset\./)).toBeInTheDocument()
     expect(mockReset).toHaveBeenCalledWith('abc123', 'new-password')
   })
 

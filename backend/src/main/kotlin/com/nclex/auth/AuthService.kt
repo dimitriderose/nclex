@@ -22,6 +22,7 @@ import java.util.UUID
 /** How long a rotated token still works, for parallel tabs and lost responses. */
 private val REPLACED_TOKEN_GRACE = Duration.ofSeconds(60)
 private const val INVALID_REFRESH_TOKEN = "Invalid refresh token"
+const val EMAIL_TAKEN_MESSAGE = "An account with this email already exists"
 
 /** The user as read under the row lock, so the access token matches the refresh token. */
 data class RefreshedSession(val user: User, val refreshToken: RefreshToken)
@@ -42,7 +43,7 @@ class AuthService(
         validatePasswordLength(password)
 
         if (userRepository.existsByEmail(normalizedEmail)) {
-            throw ConflictException("An account with this email already exists")
+            throw ConflictException(EMAIL_TAKEN_MESSAGE)
         }
 
         val user = userRepository.save(
@@ -67,11 +68,16 @@ class AuthService(
         }
 
         // Checked only after the password, so guessers learn nothing about the account.
+        requireMaySignIn(user)
+
+        return user
+    }
+
+    /** The checks every way of signing in makes, once the credential has proved who is asking. */
+    fun requireMaySignIn(user: User) {
         // Pending deletion comes first, so that a deactivated student can still cancel it.
         user.deletionScheduledAt?.let { throw AccountPendingDeletionException.scheduledFor(it) }
         if (user.deactivated) throw AccountDeactivatedException()
-
-        return user
     }
 
     fun normalizeEmail(email: String): String = email.trim().lowercase()

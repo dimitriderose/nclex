@@ -234,6 +234,12 @@ body {
   font-size: 14px;
 }
 
+.practice-greeting {
+  margin-bottom: 16px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
 .practice-controls {
   display: flex;
   gap: 12px;
@@ -497,6 +503,18 @@ body {
   border-radius: 8px;
   background: #3b82f6;
   color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-page button.passkey-secondary {
+  padding: 12px 24px;
+  margin-top: 12px;
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  background: #fff;
+  color: #3b82f6;
   font-size: 16px;
   font-weight: 600;
   cursor: pointer;

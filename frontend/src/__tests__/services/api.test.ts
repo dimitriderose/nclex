@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { endSession } from '../../services/session'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
@@ -452,6 +452,9 @@ describe('account endpoints', () => {
     ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password'), { token: 't', newPassword: 'new-password' }],
     ['put', '/api/account/password', () => api.changePassword('old', 'new-password'), { currentPassword: 'old', newPassword: 'new-password' }],
     ['post', '/api/account/delete', () => api.deleteAccount('a@b.com'), { confirmEmail: 'a@b.com' }],
+    ['put', '/api/account/email', () => api.changeEmail('old', 'new@b.com'), { currentPassword: 'old', newEmail: 'new@b.com' }],
+    ['put', '/api/account/profile', () => api.updateProfile('Sam'), { displayName: 'Sam' }],
+    ['put', '/api/account/question-mode', () => api.updateQuestionMode('NGN'), { questionMode: 'NGN' }],
     ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' }), { token: 't' }],
   ] as const)('%s %s', async (method, path, call, body) => {
     let sent: unknown
@@ -485,6 +488,7 @@ describe('requests that are sent only once', () => {
   const calls = [
     ['post', '/api/auth/reset-password', () => api.resetPassword('t', 'new-password')],
     ['put', '/api/account/password', () => api.changePassword('old', 'new-password')],
+    ['put', '/api/account/email', () => api.changeEmail('old', 'new@b.com')],
     ['post', '/api/account/delete', () => api.deleteAccount('a@b.com')],
     ['post', '/api/account/cancel-deletion', () => api.cancelDeletion({ token: 't' })],
   ] as const
@@ -513,5 +517,23 @@ describe('requests that are sent only once', () => {
 
     await expect(call()).rejects.toThrow(TypeError)
     expect(attempts).toBe(1)
+  })
+})
+
+describe('admin passkey requests', () => {
+  it('list and revoke by user', async () => {
+    const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { adminApi } = await import('../../services/admin-api')
+
+    await adminApi.listPasskeys('u1')
+    await adminApi.revokePasskeys('u1')
+
+    expect(fetchMock.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      '/api/admin/users/u1/passkeys',
+      '/api/admin/users/u1/passkeys',
+    ])
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ method: 'DELETE' }))
+    vi.unstubAllGlobals()
   })
 })

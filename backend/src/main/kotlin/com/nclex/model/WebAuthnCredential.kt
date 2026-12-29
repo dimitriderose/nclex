@@ -23,8 +23,9 @@ data class WebAuthnCredential(
     @Column(name = "sign_count", nullable = false)
     var signCount: Long = 0,
 
+    /** The label the student sees. */
     @Column(name = "device_name")
-    val deviceName: String? = null,
+    var deviceName: String? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

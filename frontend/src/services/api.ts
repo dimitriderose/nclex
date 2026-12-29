@@ -17,6 +17,13 @@ import type {
   CancelDeletionRequest,
   Progress,
   CaseResultSubmission,
+  QuestionMode,
+  EmailChange,
+  Passkey,
+  PasskeyCeremony,
+  PasskeyCreationOptions,
+  PasskeyCredentialJson,
+  PasskeyRequestOptions,
 } from '../types'
 import {
   apiFetch,
@@ -167,6 +174,30 @@ export const api = {
     return res.json()
   },
 
+  async changeEmail(currentPassword: string, newEmail: string): Promise<EmailChange> {
+    const res = await authedFetchOnce('/account/email', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newEmail }),
+    })
+    return res.json()
+  },
+
+  async updateProfile(displayName: string): Promise<{ displayName: string | null }> {
+    const res = await authedFetch('/account/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ displayName }),
+    })
+    return res.json()
+  },
+
+  async updateQuestionMode(questionMode: QuestionMode): Promise<{ questionMode: QuestionMode }> {
+    const res = await authedFetch('/account/question-mode', {
+      method: 'PUT',
+      body: JSON.stringify({ questionMode }),
+    })
+    return res.json()
+  },
+
   async deleteAccount(confirmEmail: string): Promise<AccountDeletion> {
     const res = await authedFetchOnce('/account/delete', {
       method: 'POST',
@@ -181,6 +212,56 @@ export const api = {
       body: JSON.stringify(request),
     })
     return res.json()
+  },
+
+  // Passkeys. None of these is retried: a ceremony can only be answered once.
+  async passkeyLoginOptions(): Promise<PasskeyCeremony<PasskeyRequestOptions>> {
+    const res = await authedFetchOnce('/auth/passkey/options', { method: 'POST' })
+    return res.json()
+  },
+
+  async passkeyLogin(ceremonyId: string, credential: PasskeyCredentialJson): Promise<AuthResponse> {
+    const res = await authedFetchOnce('/auth/passkey/login', {
+      method: 'POST',
+      body: JSON.stringify({ ceremonyId, credential }),
+    })
+    return res.json()
+  },
+
+  async listPasskeys(): Promise<Passkey[]> {
+    const res = await authedFetch('/account/passkeys')
+    return res.json()
+  },
+
+  async passkeyRegistrationOptions(
+    currentPassword: string,
+    label: string
+  ): Promise<PasskeyCeremony<PasskeyCreationOptions>> {
+    const res = await authedFetchOnce('/account/passkeys/options', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, label }),
+    })
+    return res.json()
+  },
+
+  async registerPasskey(ceremonyId: string, credential: PasskeyCredentialJson, label: string): Promise<Passkey> {
+    const res = await authedFetchOnce('/account/passkeys', {
+      method: 'POST',
+      body: JSON.stringify({ ceremonyId, credential, label }),
+    })
+    return res.json()
+  },
+
+  async renamePasskey(id: string, label: string): Promise<Passkey> {
+    const res = await authedFetchOnce(`/account/passkeys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ label }),
+    })
+    return res.json()
+  },
+
+  async removePasskey(id: string): Promise<void> {
+    await authedFetchOnce(`/account/passkeys/${id}`, { method: 'DELETE' })
   },
 
   // Stats

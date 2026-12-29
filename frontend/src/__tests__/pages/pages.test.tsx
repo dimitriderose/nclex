@@ -285,6 +285,43 @@ describe('PracticePage', () => {
     expect(typeSelect).toHaveValue('sata')
   })
 
+  it('greets the student by name', () => {
+    render(<PracticePage greetingName="Sam" />, { wrapper: MemoryRouter })
+    expect(screen.getByRole('heading', { name: 'Hi, Sam' })).toBeInTheDocument()
+  })
+
+  it('asks for all four types in a mixed batch, and one of them for a single question', async () => {
+    const { questionService } = await import('../../services/question-service')
+    vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {}))
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    render(<PracticePage initialType="mixed" />, { wrapper: MemoryRouter })
+    expect(screen.getByLabelText('Question type')).toHaveValue('mixed')
+
+    await waitFor(() => expect(questionService.generateBatch).toHaveBeenCalledWith(
+      expect.objectContaining({ questionTypes: ['dosage', 'pharmacology', 'mc', 'sata'] })
+    ))
+    fireEvent.click(screen.getByText('New Question'))
+
+    expect(questionService.generate).toHaveBeenCalledWith(expect.objectContaining({ questionType: 'dosage' }))
+    vi.mocked(Math.random).mockRestore()
+  })
+
+  it('queues mixed questions, and drops a batch that arrives after the type changes', async () => {
+    const { questionService } = await import('../../services/question-service')
+    let arrive!: (batch: ReturnType<typeof makeQuestion>[]) => void
+    vi.mocked(questionService.generateBatch)
+      .mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+      .mockResolvedValue([makeQuestion({ id: 'mixed-1', stem: 'From the mixed batch' })])
+    render(<PracticePage />, { wrapper: MemoryRouter })
+
+    fireEvent.change(screen.getByLabelText('Question type'), { target: { value: 'mixed' } })
+    await act(async () => arrive([makeQuestion({ id: 'stale', stem: 'From the old batch' })]))
+    fireEvent.click(screen.getByText('New Question'))
+
+    expect(screen.getByText('From the mixed batch')).toBeInTheDocument()
+    expect(screen.queryByText('From the old batch')).not.toBeInTheDocument()
+  })
+
   it('calls api.appendHistory on answer submission', async () => {
     const { questionService } = await import('../../services/question-service')
     const { api } = await import('../../services/api')

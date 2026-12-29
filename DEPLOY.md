@@ -31,7 +31,7 @@ Add these environment variables in the Railway dashboard:
 | `SPRING_DATASOURCE_URL` | (auto from Railway PostgreSQL) | Railway injects this as `DATABASE_URL` |
 | `SPRING_PROFILES_ACTIVE` | `prod` | |
 | `PORT` | `8080` | Railway uses this |
-| `APP_BASE_URL` | `https://your-frontend-domain` | Public frontend URL, used for links in emails |
+| `APP_BASE_URL` | `https://your-frontend-domain` | The exact public address of the frontend, used for links in emails and for passkeys (see below) |
 | `RESEND_API_KEY` | `re_...` | Sends email through [Resend](https://resend.com); wins over SMTP |
 | `EMAIL_FROM` | `no-reply@your-domain` | Sender address. Required with Resend; with SMTP it defaults to `SMTP_USER` if that is an email address |
 | `SMTP_HOST` | `smtp.example.com` | Used when `RESEND_API_KEY` is not set |
@@ -40,6 +40,8 @@ Add these environment variables in the Railway dashboard:
 | `ADMIN_EMAIL` | (optional) | Alerted if an account deletion fails |
 
 **Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent.
+
+**Passkeys:** they are tied to `APP_BASE_URL`, so it must be exactly the address students see in their browser (scheme, host and port), or adding and using passkeys fails. Changing the domain stops all existing passkeys from working; students then sign in with email and password and add new ones. Browsers only offer passkeys over HTTPS, except on `localhost`.
 
 Optionally, choose which Claude models are used. Leave these unset to get the defaults:
 
