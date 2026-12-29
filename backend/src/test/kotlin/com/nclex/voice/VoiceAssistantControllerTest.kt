@@ -779,6 +779,68 @@ class VoiceAssistantControllerTest {
             assertThat(replyTo("So 9 mL.", "mL", history).withheld).isTrue()
         }
 
+        private fun withheld(reply: String, unit: String): Boolean {
+            mockClaudeCall(reply)
+            every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
+            val dose = CurrentQuestion(stem = "How much should the nurse give?", unit = unit)
+            return controller.ask(VoiceRequest(question = "help me", currentQuestion = dose), httpRequest).body!!.withheld
+        }
+
+        @Test
+        fun `conversion statements are not taken for doses`() {
+            listOf(
+                "mg" to "Remember that 1 g equals 1000 mg.", "mg" to "1 g = 1,000 mg", "mg" to "One gram is 1000 milligrams.",
+                "mg" to "There are 1000 mg in 1 g.", "mg" to "Think 1000 mg per gram.", "mg" to "There are 1000 mg in a gram.",
+                "g" to "1 g equals 1000 mg.", "g" to "There are 1000 mg in 1 g.", "mL" to "1 tsp is 5 mL.",
+                "mL" to "There are 15 mL in one tablespoon.", "mL" to "1 oz contains 30 mL.", "mL" to "1 cup has 240 mL.",
+                "min" to "There are 60 minutes in an hour.", "lb" to "Use 2.2 lb per kg.", "kg" to "1 kg is 2.2 pounds.",
+                "mg" to "**1 g** equals **1000 mg**."
+            ).forEach { (unit, reply) ->
+                assertThat(withheld(reply, unit)).describedAs("$unit: $reply").isFalse()
+            }
+        }
+
+        @Test
+        fun `doses worded like a conversion are still withheld`() {
+            listOf(
+                "mg" to "1 g is 750 mg.", "mg" to "Give 1000 mg.", "mg" to "Give 30 mg per hour.",
+                "mg" to "1 tablet has 5 mg.", "mL" to "1 dose is 30 mL.", "mL" to "Give 5 mL per dose.",
+                "g" to "Give 1 g now.", "g" to "1 g is 750 mg.", "g" to "Give 750 mg in 1 g bags.",
+                "mg" to "1 g equals 1000 mg, so give 500 mg.", "mg" to "11 g is 1000 mg.",
+                "mL/hr" to "Run 30 mL/hr in one bag.", "tablet(s)" to "Give 2 tablets.", "capsule(s)" to "Take 3 capsules.",
+                "mEq" to "Give 20 milliequivalents.", "mEq" to "Add 40 mEq.", "mg" to "Give **75** mg."
+            ).forEach { (unit, reply) ->
+                assertThat(withheld(reply, unit)).describedAs("$unit: $reply").isTrue()
+            }
+        }
+
+        @Test
+        fun `a verdict on any option is replaced, however it is marked up`() {
+            val replies = listOf(
+                "Correct answer: B", "**Correct answer:** A", "Correct answer: Furosemide", "**B** is correct.",
+                "_A_ is the best choice.", "B is the correct answer.", "B. Digoxin is correct.",
+                "Digoxin is the correct answer.", "**Furosemide** is the right choice.", "digoxin is the best option",
+                "Furosemide is correct.", "A. Furosemide is wrong."
+            )
+            replies.forEach {
+                mockClaudeCall(it)
+                every { requestBodySpec.bodyValue(any()) } returns requestHeadersSpec
+
+                assertThat(ask("help me", question).withheld).describedAs(it).isTrue()
+            }
+        }
+
+        @Test
+        fun `a demand for the answer is told apart from a question that starts the same way`() {
+            listOf(
+                "just tell me", "Just tell me.", "just tell me the answer", "just tell me which one",
+                "just tell me if it's b", "i give up", "I give up on this one", "i give up, which is it"
+            ).forEach { assertThat(ask(it, question).withheld).describedAs(it).isTrue() }
+            listOf(
+                "just tell me what digoxin does", "the patient says i give up what should the nurse do"
+            ).forEach { assertThat(ask(it, question).withheld).describedAs(it).isFalse() }
+        }
+
         @Test
         fun `withheld reply offers giving up only when there is a question on screen`() {
             assertThat(ask("is it b", question).answer).isEqualTo(

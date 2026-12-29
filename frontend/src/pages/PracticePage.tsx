@@ -40,7 +40,8 @@ interface PracticePageProps {
 export function PracticePage({ planned }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // A new object for each failure, so that Voice says it again when a retry fails too.
+  const [error, setError] = useState<{ message: string } | null>(null)
   const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
   const [selectedType, setSelectedType] = useState<QuestionType>('mc')
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
@@ -130,7 +131,7 @@ export function PracticePage({ planned }: PracticePageProps) {
   }, [fillQueue])
 
   const generateQuestion = useCallback(async () => {
-    setError('')
+    setError(null)
 
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
@@ -157,7 +158,7 @@ export function PracticePage({ planned }: PracticePageProps) {
       if (offlineQ) {
         show(offlineQ)
       } else {
-        setError('Could not generate a question. Check your connection or try a different topic.')
+        setError({ message: 'Could not generate a question. Check your connection or try a different topic.' })
       }
     } finally {
       setLoading(false)
@@ -258,7 +259,7 @@ export function PracticePage({ planned }: PracticePageProps) {
         <span className="questions-count">{questionsAnswered} answered this session</span>
       </div>
 
-      {error && <div className="practice-error">{error}</div>}
+      {error && <div className="practice-error">{error.message}</div>}
 
       {question && (
         <>
@@ -282,6 +283,7 @@ export function PracticePage({ planned }: PracticePageProps) {
         result={result}
         card={cardRef}
         onNext={() => { if (!loading) generateQuestion() }}
+        loadError={error}
       />
 
       {!question && !loading && !error && (

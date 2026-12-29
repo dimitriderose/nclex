@@ -127,6 +127,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const stoppedNotice = "I've stopped listening. Tap Listen when you're ready."
+
 describe('QuestionVoice', () => {
   it('is collapsed until the Voice button is pressed', () => {
     render(<Harness />)
@@ -254,7 +256,7 @@ describe('QuestionVoice', () => {
     mic().onerror({ error: 'no-speech' })
     mic().onend()
   })
-  const stopped = "I've stopped listening. Tap Listen when you're ready."
+  const stopped = stoppedNotice
 
   it('beeps after 15 seconds of silence and stops 15 seconds later', async () => {
     render(<Harness />)
@@ -556,6 +558,39 @@ describe('QuestionVoice', () => {
     click('Voice')
     expect(mic().abort).toHaveBeenCalled()
     expect(vi.mocked(window.speechSynthesis.cancel).mock.calls.length).toBeGreaterThan(cancels)
+  })
+
+  it('listens again after Stop Speaking, hands-free only', async () => {
+    const { rerender } = render(<Harness />)
+    click('Voice')
+    click('Read question')
+    click('Stop Speaking')
+    expect(mics).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    click('Stop Speaking')
+    expect(mics).toHaveLength(1)
+    await sayAndWait('option b')
+    expect(said()).toContain('B. Digoxin. Submit?')
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.queryByRole('button', { name: 'Stop Speaking' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox'))
+    rerender(<Harness active={false} />)
+    expect(screen.queryByRole('button', { name: 'Stop Speaking' })).not.toBeInTheDocument()
+    click('Read question')
+    click('Stop Speaking')
+    expect(mics).toHaveLength(1)
+  })
+
+  it('stays stopped after Stop Speaking cuts off the notice that it stopped listening', async () => {
+    render(<Harness />)
+    openHandsFree()
+    await finishSpeaking()
+    await tick(30_000)
+    expect(said()).toContain(stoppedNotice)
+    click('Stop Speaking')
+    expect(mics).toHaveLength(1)
   })
 
   it('clears the conversation and drops a late reply on a new question', async () => {

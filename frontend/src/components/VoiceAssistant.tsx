@@ -3,7 +3,8 @@ import type { RefObject } from 'react';
 import { useSpeechRecognition, speak, stopSpeaking } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
-  confirmChoice, confirmDosage, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech, toVoiceQuestion,
+  confirmChoice, confirmDosage, isNextRequest, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech,
+  toVoiceQuestion,
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
@@ -30,6 +31,8 @@ interface VoiceAssistantProps {
   result?: AnswerResult | null;
   card?: RefObject<QuestionCardHandle>;
   onNext?: () => void;
+  /** Why the next question could not be loaded; a new object for each failure. */
+  loadError?: { message: string } | null;
   /** False while the panel is out of sight. */
   active?: boolean;
   /** On the Review screen a missed question is already in Review. */
@@ -51,7 +54,8 @@ interface Pending {
 }
 
 export function VoiceAssistant({
-  isQuestionActive, onResponse, question, questionKey, result = null, card, onNext, active = true, inReview = false,
+  isQuestionActive, onResponse, question, questionKey, result = null, card, onNext, loadError, active = true,
+  inReview = false,
 }: VoiceAssistantProps) {
   const {
     isListening, transcript, error, isSupported, endCount,
@@ -75,6 +79,8 @@ export function VoiceAssistant({
   const lastSaidRef = useRef<string | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const handsFreeRef = useRef(false);
+  // Whether hands-free listens again after what is being said.
+  const replyExpectedRef = useRef(false);
   // Changes with the question, so a reply to the previous one is dropped.
   const generationRef = useRef(0);
   // Until when a mic the browser closes is reopened; null once it has been closed on purpose.
@@ -117,6 +123,7 @@ export function VoiceAssistant({
         closeMic();
         if (latest.current.error) return;
         reply(STOPPED_REPLY);
+        replyExpectedRef.current = false;
         setIsSpeaking(true);
         speak(STOPPED_REPLY, () => setIsSpeaking(false));
       }, STOP_AFTER_BEEP_MS);
@@ -130,12 +137,19 @@ export function VoiceAssistant({
     // Left over words must not be sent while, or after, this is read.
     clearTranscript();
     lastSaidRef.current = text;
+    replyExpectedRef.current = true;
     setIsSpeaking(true);
     speak(text, () => {
       setIsSpeaking(false);
       if (handsFreeRef.current) openMic();
     });
   }, [closeMic, clearTranscript, openMic]);
+
+  /** A cancelled utterance never reports that it ended, so what follows it is done here. */
+  const handleStopSpeaking = () => {
+    quiet();
+    if (handsFreeRef.current && replyExpectedRef.current) openMic();
+  };
 
   const readAgain = () => {
     const { question, result } = latest.current;
@@ -254,6 +268,10 @@ export function VoiceAssistant({
       wait();
       return;
     }
+    if (!question && onNext && isNextRequest(text)) {
+      onNext();
+      return;
+    }
 
     const offlineReply = 'Voice needs an internet connection to answer questions.'
       + (question ? ' I can still read the question aloud.' : '');
@@ -335,6 +353,11 @@ export function VoiceAssistant({
     if (handsFreeRef.current && question && active) say(questionToSpeech(question));
   }, [currentKey, closeMic, quiet, clearTranscript, say]);
 
+  // After the effect above, which would cut this off.
+  useEffect(() => {
+    if (loadError && handsFreeRef.current && latest.current.active) say(loadError.message);
+  }, [loadError, say]);
+
   useEffect(() => {
     if (readResultRef.current === result) return;
     readResultRef.current = result;
@@ -393,6 +416,8 @@ export function VoiceAssistant({
     } else if (question) {
       // Spoken straight from the tap, which some browsers require for speech.
       say(questionToSpeech(question));
+    } else if (loadError) {
+      say(loadError.message);
     }
   };
 
@@ -473,7 +498,7 @@ export function VoiceAssistant({
         )}
 
         {isSpeaking && (
-          <button className="stop-speak-btn" onClick={quiet}>
+          <button className="stop-speak-btn" onClick={handleStopSpeaking}>
             Stop Speaking
           </button>
         )}

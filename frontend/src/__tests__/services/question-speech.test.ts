@@ -172,6 +172,38 @@ describe('parseVoiceCommand', () => {
     for (const said of other) expect(parseVoiceCommand(said, q, false), said).toEqual({ type: 'wrongUnit', unit })
   })
 
+  it.each([
+    ['zero', '0'], ['five', '5'], ['sixteen', '16'], ['ninety', '90'], ['twenty five', '25'], ['ninety-nine', '99'],
+    ['one hundred', '100'], ['one hundred twenty five', '125'], ['one hundred and five', '105'],
+    ['zero point five', '0.5'], ['two point five', '2.5'], ['twelve point zero five', '12.05'],
+    ['half', '0.5'], ['one half', '0.5'], ['one and a half', '1.5'], ['My answer is twenty-five.', '25'],
+    ['the answer is two point five milliliters', '2.5'], ['five mL', '5'], ['half a mL', '0.5'],
+  ])('reads the dosage said in words, "%s"', (said, value) => {
+    expect(parseVoiceCommand(said, dosage, false)).toEqual({ type: 'dosage', value })
+  })
+
+  it.each([
+    'to', 'too', 'for', 'five to', 'one more question', 'is it five', 'what is half life', 'halfway',
+    'one of them', 'two hundred', 'point', 'two point',
+  ])('does not take "%s" for a dosage', (said) => {
+    expect(parseVoiceCommand(said, dosage, false)).toBeNull()
+  })
+
+  it('takes number words only for dosage questions', () => {
+    for (const said of ['one', 'half', 'one and a half']) expect(parseVoiceCommand(said, mc, false)).toBeNull()
+  })
+
+  it('reads "(s)" units and milliequivalents', () => {
+    const inUnit = (unit: string) => ({ ...dosage, calculation: { ...dosage.calculation!, unit } })
+    for (const said of ['two', '2 tablets', '2 tablet', '2 tabs']) {
+      expect(parseVoiceCommand(said, inUnit('tablet(s)'), false), said).toEqual({ type: 'dosage', value: '2' })
+    }
+    for (const said of ['20 mEq', '20 milliequivalents', 'twenty milliequivalent']) {
+      expect(parseVoiceCommand(said, inUnit('mEq'), false), said).toEqual({ type: 'dosage', value: '20' })
+    }
+    expect(parseVoiceCommand('20 mg', inUnit('mEq'), false)).toEqual({ type: 'wrongUnit', unit: 'mEq' })
+  })
+
   it('adds, removes and clears choices', () => {
     for (const said of ['not C', 'remove option c', 'take off C.']) {
       expect(parseVoiceCommand(said, sata, false), said).toEqual({ type: 'remove', ids: ['C'] })

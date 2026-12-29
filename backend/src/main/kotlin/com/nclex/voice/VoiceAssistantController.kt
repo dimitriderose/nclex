@@ -55,6 +55,9 @@ class VoiceAssistantController(
         private const val NUMBER_GUESS =
             """\b(is (it|the( (right|correct|best))? answer)|would (it|the answer) be)"""
 
+        // The end of the utterance, or words that make clear it is the answer being asked for
+        private const val REQUEST_END = """(\W*$|\W+(the answer|which|if it(['’]?s| is))\b)"""
+
         // A single letter must end the utterance or be followed by "right", "correct" or "or",
         // so that "is it a side effect" gets through. A number may carry a unit.
         private val ANSWER_REQUEST_PATTERNS = listOf(
@@ -65,15 +68,18 @@ class VoiceAssistantController(
             """$NUMBER_GUESS (\d[\d,]*(\.\d+)?|\.\d+)( ?[a-z]+((/| per )[a-z]+)?)?(\W*$| or\b| (right|correct)\b)""",
             """\bam i (right|correct)\b""",
             """\bright answer\b""",
-            """\bjust tell me\b""",
+            // Only as a demand: "just tell me what digoxin does" is an ordinary question
+            """\bjust tell me$REQUEST_END""",
             """\bgive me the answer\b""",
-            """\bi give up\b"""
+            // Nor is a question that quotes a patient saying it
+            """\bi give up($REQUEST_END|\W+on this\b)"""
         ).map { Regex(it) }
 
         // Where a spoken letter or number follows: quotes, "option", "the" and a colon may come between
         private const val STATES =
-            """\b(?i:(answer|option|choice) (is|would be)|answers are)\s*:?\s*(?:["'“”‘’*(]\s*|(?i:option|choice|letter|the)\s+)*"""
-        private const val VERDICT = """(?i:is (correct|right|incorrect|wrong))\b"""
+            """\b(?i:(answer|option|choice) (is|would be)|answers are|correct answers?(?=\s*:))\s*:?\s*(?:["'“”‘’(]\s*|(?i:option|choice|letter|the)\s+)*"""
+        private const val VERDICT =
+            """(?i:is (correct|right|incorrect|wrong|the (correct|right|best) (answer|choice|option)))(?![\w-])"""
         private const val PICKS = """\b(?i:it's|it’s|it is|go with|pick|choose)\s+"""
         // Not the start of "B-type", "K'" or "C. difficile"
         private const val ALONE = """(?![\w'’-])(?!\.\s?[a-z])"""
@@ -89,6 +95,9 @@ class VoiceAssistantController(
             """${PICKS}A$SENTENCE_END"""
         ).map { Regex(it) }
 
+        // Bold and italics would otherwise split "**B** is correct"
+        private val MARKDOWN = Regex("[*_]")
+
         // The ways a unit is written, so that a dose is caught however Claude words it
         private val UNIT_FORMS = listOf(
             listOf("ml", "milliliter", "milliliters"),
@@ -103,8 +112,24 @@ class VoiceAssistantController(
             listOf("drop", "drops", "gtt", "gtts"),
             listOf("hr", "hour", "hours", "h"),
             listOf("min", "minute", "minutes"),
-            listOf("day", "days")
+            listOf("day", "days"),
+            listOf("meq", "milliequivalent", "milliequivalents"),
+            listOf("tsp", "teaspoon", "teaspoons"),
+            listOf("tbsp", "tablespoon", "tablespoons"),
+            listOf("oz", "ounce", "ounces"),
+            listOf("cup", "cups"),
+            listOf("lb", "lbs", "pound", "pounds")
         )
+
+        // Units that convert into one another: weight, volume and time
+        private val UNIT_GROUPS = listOf(
+            setOf("mcg", "mg", "g", "kg", "lb"),
+            setOf("ml", "l", "tsp", "tbsp", "oz", "cup", "drop"),
+            setOf("hr", "min", "day")
+        )
+        private val CONVERSION_FACTORS =
+            listOf("1000", "60", "2.2", "5", "15", "30", "240").map { BigDecimal(it).stripTrailingZeros() }.toSet()
+        private const val EQUALS = """\s*(?:=|\b(?:is|equals|contains|has)\b)\s*"""
         private val UNIT_SEPARATOR = Regex("""\s*/\s*|(?:^|\s+)(?:per|an?)\s+""")
         private val NUMBER = Regex("""\d[\d,]*(\.\d+)?|\.\d+""")
 
@@ -203,22 +228,30 @@ class VoiceAssistantController(
             ANSWER_REQUEST_PATTERNS.any { it.containsMatchIn(lower) }
     }
 
-    private fun statesAnswer(reply: String, body: VoiceRequest): Boolean {
+    private fun statesAnswer(markdown: String, body: VoiceRequest): Boolean {
+        val reply = markdown.replace(MARKDOWN, "")
         if (STATED_ANSWER_PATTERNS.any { it.containsMatchIn(reply) }) return true
         val question = body.currentQuestion ?: return false
 
         // Any option's text, never only the right one's
         val texts = question.options.orEmpty().filterNotNull().take(MAX_OPTIONS)
-            .map { it.text.orEmpty().take(MAX_OPTION_TEXT).trim().trimEnd('.', '!', '?') }
+            .map { it.text.orEmpty().take(MAX_OPTION_TEXT).replace(MARKDOWN, "").trim().trimEnd('.', '!', '?') }
             .filter { it.isNotEmpty() }
-        if (texts.any { Regex("""$STATES(?i:${Regex.escape(it)})(?!\w)""").containsMatchIn(reply) }) return true
+        val stated = texts.any {
+            val text = """(?i:${Regex.escape(it)})(?!\w)"""
+            Regex("$STATES$text").containsMatchIn(reply) ||
+                Regex("""(?<!\w)$text["'”’)]*\s+$VERDICT""").containsMatchIn(reply)
+        }
+        if (stated) return true
 
         return statesNewDose(reply, question, body)
     }
 
     // A dose the student has not seen or said can only be one Claude worked out
     private fun statesNewDose(reply: String, question: CurrentQuestion, body: VoiceRequest): Boolean {
-        val unit = question.unit?.take(MAX_LABEL)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        // "tablet(s)" is written for one or several
+        val unit = question.unit?.take(MAX_LABEL)?.lowercase()?.replace("(s)", "")?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return false
         val parts = unit.split(UNIT_SEPARATOR).filter { it.isNotBlank() }.map { part ->
             val forms = UNIT_FORMS.firstOrNull { part in it } ?: listOf(part)
             "(?:" + forms.joinToString("|") { Regex.escape(it) } + ")"
@@ -232,7 +265,32 @@ class VoiceAssistantController(
 
         val said = body.conversationHistory.filter { it["role"] == "user" }.map { it["content"].toString() }
         val seen = numbersIn((said + body.question + question.stem.orEmpty()).joinToString(" "))
-        return dose.findAll(reply).any { match -> numbersIn(match.groupValues[1]).any { it !in seen } }
+        return dose.findAll(reply).any { match ->
+            numbersIn(match.groupValues[1]).any { it !in seen } && !isConversion(reply, match, unit)
+        }
+    }
+
+    // "1 g equals 1000 mg" or "1000 mg in 1 g" is a fact to work from, not a dose
+    private fun isConversion(reply: String, dose: MatchResult, unit: String): Boolean {
+        val own = UNIT_FORMS.firstOrNull { unit in it } ?: return false
+        val group = UNIT_GROUPS.firstOrNull { own.first() in it } ?: return false
+        val other = UNIT_FORMS.filter { it != own && it.first() in group }.flatten()
+            .joinToString("|", "(?:", """)(?![A-Za-z])""")
+        val before = reply.substring(0, dose.range.first)
+        val after = reply.substring(dose.range.last + 1)
+        val number = numbersIn(dose.groupValues[1]).single()
+        fun find(pattern: String, text: String) = Regex(pattern, RegexOption.IGNORE_CASE).find(text)
+
+        // The factor is in the question's unit
+        if (number in CONVERSION_FACTORS) {
+            return find("""(?<![\d.,])\b(?:1|one)[\s-]*$other\.?$EQUALS$""", before) != null ||
+                find("""^\.?\s*\b(?:per(?:\s+(?:1|one))?|in\s+(?:an?|one|1))\s+$other""", after) != null
+        }
+        // The question's unit is the one there is 1 of
+        if (number.compareTo(BigDecimal.ONE) != 0) return false
+        val factor = find("""^$EQUALS(${NUMBER.pattern})[\s-]*$other""", after)
+            ?: find("""(?<![\d.,])(${NUMBER.pattern})[\s-]*$other\s+(?:in|per)\s+$""", before)
+        return factor != null && numbersIn(factor.groupValues[1]).single() in CONVERSION_FACTORS
     }
 
     private fun numbersIn(text: String): Set<BigDecimal> =

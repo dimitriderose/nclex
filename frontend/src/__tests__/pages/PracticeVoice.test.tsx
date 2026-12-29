@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { PracticePage } from '../../pages/PracticePage'
 import { questionService } from '../../services/question-service'
+import { offlineBank } from '../../services/offline-bank'
 import type { GeneratedQuestion } from '../../types/content'
 
 vi.mock('../../services/question-service', async (importOriginal) => {
@@ -42,6 +43,67 @@ describe('PracticePage voice', () => {
     vi.mocked(questionService.generate).mockResolvedValue(question)
     vi.mocked(questionService.generateBatch).mockResolvedValue([])
     vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined as never)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('says why the next question would not load, and retries on "next" or "try again"', async () => {
+    vi.useFakeTimers()
+    const spoken: any[] = []
+    const mics: any[] = []
+    vi.stubGlobal('speechSynthesis', { speak: (u: unknown) => spoken.push(u), cancel: vi.fn() })
+    vi.stubGlobal('SpeechSynthesisUtterance', vi.fn((text: string) => ({ text })))
+    vi.stubGlobal('SpeechRecognition', vi.fn(() => {
+      const instance = { start: vi.fn(), stop: vi.fn(), abort: vi.fn() }
+      mics.push(instance)
+      return instance
+    }))
+    const noOfflineQuestion = vi.spyOn(offlineBank, 'getRandomQuestion').mockReturnValue(null)
+    const failure = 'Could not generate a question. Check your connection or try a different topic.'
+    const said = () => spoken.map((u) => u.text).join(' ')
+    const finishSpeaking = async () => {
+      const last = spoken[spoken.length - 1]
+      spoken.length = 0
+      await act(async () => { last.onend() })
+    }
+    const sayAndWait = async (transcript: string) => {
+      await act(async () => { mics[mics.length - 1].onresult({ results: [[{ transcript }]] }) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    }
+
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    await act(async () => { fireEvent.click(screen.getByText('New Question')) })
+    fireEvent.click(screen.getByRole('button', { name: 'Voice' }))
+    fireEvent.click(screen.getByRole('checkbox'))
+    await finishSpeaking()
+
+    vi.mocked(questionService.generate).mockRejectedValue(new Error('offline'))
+    await act(async () => { fireEvent.click(screen.getByText('Next Question')) })
+    expect(said()).toBe(failure)
+    await finishSpeaking()
+
+    // The same message again, then by the other phrase.
+    for (const phrase of ['next', 'try again']) {
+      const before = mics.length
+      await sayAndWait(phrase)
+      expect(said()).toBe(failure)
+      await finishSpeaking()
+      expect(mics.length).toBe(before + 1)
+    }
+
+    // Turning hands-free back on says it too.
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(said()).toBe(failure)
+    await finishSpeaking()
+
+    vi.mocked(questionService.generate).mockResolvedValue(question)
+    await sayAndWait('next question')
+    expect(said()).toContain('Which drug?')
+    noOfflineQuestion.mockRestore()
   })
 
   it('stays open while loading, and a repeated question starts unanswered', async () => {

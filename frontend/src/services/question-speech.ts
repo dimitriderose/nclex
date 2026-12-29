@@ -141,7 +141,38 @@ const UNIT_NAMES: Record<string, string[]> = {
   hr: ['h', 'hr', 'hour', 'hours'],
   min: ['min', 'minute', 'minutes'],
   day: ['day', 'days'],
+  meq: ['meq', 'milliequivalent', 'milliequivalents'],
 }
+
+const ONES = [
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+]
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+
+// "twenty five" before "twenty", and whole words only, so that "six" is not read out of "sixteen".
+const UP_TO_99 = `(?:(?:${TENS.join('|')})(?: (?:${ONES.slice(1, 10).join('|')}))?|(?:${ONES.join('|')}))(?![a-z])`
+const SPOKEN_NUMBER = new RegExp(
+  '^((?:(?:my |the )?answer is )?)(one and a half|one half|half|'
+  + `(?:one hundred(?: (?:and )?${UP_TO_99})?|${UP_TO_99})(?: point(?: (?:${ONES.slice(0, 10).join('|')}))+)?)(?![a-z])`
+)
+
+const wordValue = (word: string) => (ONES.includes(word) ? ONES.indexOf(word) : (TENS.indexOf(word) + 2) * 10)
+
+function numberValue(words: string): string {
+  if (words === 'one and a half') return '1.5'
+  if (words === 'half' || words === 'one half') return '0.5'
+  const [whole, decimals] = words.split(' point ')
+  const value = whole.split(' ')
+    .filter((word) => word !== 'and')
+    .reduce((total, word) => (word === 'hundred' ? total * 100 : total + wordValue(word)), 0)
+  return decimals ? `${value}.${decimals.split(' ').map(wordValue).join('')}` : String(value)
+}
+
+/** A number said in words at the start of an answer, written in figures. */
+const inFigures = (text: string) =>
+  text.replace(/(?<=[a-z])-(?=[a-z])/g, ' ')
+    .replace(SPOKEN_NUMBER, (_, lead: string, words: string) => lead + numberValue(words))
 
 const usualName = (word: string) => Object.keys(UNIT_NAMES).find((name) => UNIT_NAMES[name].includes(word))
 
@@ -150,6 +181,7 @@ function unitParts(unit: string): string[] {
   return unit
     .toLowerCase()
     .replace(/\bm l\b/g, 'ml')
+    .replace(/\(s\)/g, '')
     .split(/\s*\/\s*|(?:^|\s+)(?:per|an?)\s+/)
     .map((part) => part.trim())
     .filter((part, i) => part || i > 0)
@@ -183,7 +215,7 @@ function parseSelection(text: string, q: GeneratedQuestion): string[] | null {
 }
 
 function parseDosage(text: string, q: GeneratedQuestion): VoiceCommand | null {
-  const match = /^(?:(?:my |the )?answer is )?(\d+(?:\.\d+)?|\.\d+)(?: ?(\D.*))?$/.exec(text)
+  const match = /^(?:(?:my |the )?answer is )?(\d+(?:\.\d+)?|\.\d+)(?: ?(\D.*))?$/.exec(inFigures(text))
   if (!match) return null
   const [, value, said] = match
   const wanted = unitOf(q)
@@ -196,6 +228,11 @@ function parseDosage(text: string, q: GeneratedQuestion): VoiceCommand | null {
     }
   }
   return { type: 'dosage', value }
+}
+
+/** Asks to move on; "try again" is for a question that would not load. */
+export function isNextRequest(transcript: string): boolean {
+  return /^(next|next question|try again)$/.test(normalize(transcript))
 }
 
 /** "wait" is understood with or without a question on screen. */
