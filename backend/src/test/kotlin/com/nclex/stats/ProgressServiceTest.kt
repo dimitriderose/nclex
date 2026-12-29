@@ -50,8 +50,13 @@ class ProgressServiceTest {
             snapshots.sortedByDescending { it.snapshotDate }
     }
 
-    private fun snapshot(date: String, score: Double, perTopic: Int = 20) = ReadinessSnapshot(
-        userId = userId, snapshotDate = LocalDate.parse(date), readinessScore = score, readinessBand = "Low",
+    private fun snapshot(
+        date: String,
+        score: Double,
+        perTopic: Int = 20,
+        createdAt: String = "${date}T04:00:00Z"
+    ) = ReadinessSnapshot(
+        userId = userId, createdAt = Instant.parse(createdAt), snapshotDate = LocalDate.parse(date), readinessScore = score, readinessBand = "Low",
         topicBreakdown = listOf("Management of Care", "Physiological Adaptation", "Basic Care and Comfort")
             .associateWith { mapOf("correct" to 1, "total" to perTopic) }
     )
@@ -222,6 +227,30 @@ class ProgressServiceTest {
     }
 
     @Test
+    fun `a snapshot is shown on the student's day it was taken`() {
+        givenSnapshots(snapshot("2026-12-22", 58.0, createdAt = "2026-12-22T04:00:00Z"))
+        val nextDay = Instant.parse("2026-12-23T15:00:00Z")
+
+        val utc = service.getProgress(userId, ZoneOffset.UTC, nextDay)
+        val newYork = service.getProgress(userId, ZoneId.of("America/New_York"), nextDay)
+
+        assertThat(utc.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-22"), 58.0))
+        assertThat(newYork.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-21"), 58.0))
+    }
+
+    @Test
+    fun `the newest of two snapshots taken on the same day wins`() {
+        givenSnapshots(
+            snapshot("2026-12-21", 61.0, createdAt = "2026-12-20T23:00:00Z"),
+            snapshot("2026-12-20", 55.0, createdAt = "2026-12-20T04:00:00Z")
+        )
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.readinessTrend).containsExactly(ReadinessPoint(LocalDate.parse("2026-12-20"), 61.0))
+    }
+
+    @Test
     fun `the trend leaves out snapshots saved while the score was locked`() {
         givenSnapshots(snapshot("2026-12-20", 70.0, perTopic = 5), snapshot("2026-12-21", 58.0))
 
@@ -251,7 +280,7 @@ class ProgressServiceTest {
         assertThat(utc.examDate).isEqualTo(LocalDate.parse("2027-01-31"))
         assertThat(utc.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-21")
         assertThat(newYork.today).isEqualTo(LocalDate.parse("2026-12-21"))
-        assertThat(newYork.readinessTrend).isEmpty()
+        assertThat(newYork.readinessTrend.map { it.date.toString() }).containsExactly("2026-12-20")
     }
 
     @Test

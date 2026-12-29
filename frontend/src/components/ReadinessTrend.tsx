@@ -1,11 +1,30 @@
-import { lazy, Suspense, useState } from 'react'
+import { Component, lazy, Suspense, useState, type ReactNode } from 'react'
 import type { Progress } from '../types'
 import { addDays, daysBetween, formatDay, SHORT_DATE } from '../services/dates'
+import { logger } from '../services/logger'
 import { bandFor } from './readiness-bands'
 import './ReadinessTrend.css'
 
 // Keeps recharts out of the main bundle.
 const ReadinessTrendChart = lazy(() => import('./ReadinessTrendChart'))
+
+// A chunk that can't be fetched must not reach the app-wide ErrorBoundary.
+class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: Error) {
+    logger.error('Failed to load readiness chart', { error: String(error) })
+  }
+
+  render() {
+    if (this.state.failed) return <p role="alert">The chart couldn't be loaded. Reload the page to try again.</p>
+    return this.props.children
+  }
+}
 
 const RANGES = [
   { label: '7 days', days: 7 },
@@ -53,15 +72,17 @@ export function ReadinessTrend({ trend, today, examDate }: Props) {
             <p>No readiness scores in the last {days} days. Try a longer range.</p>
           ) : (
             <>
-              <div
-                className="trend-chart"
-                role="img"
-                aria-label={`Line chart of your readiness score, ${formatDay(start, SHORT_DATE)} to ${formatDay(end, SHORT_DATE)}`}
-              >
-                <Suspense fallback={<p>Loading chart...</p>}>
-                  <ReadinessTrendChart points={shown} start={start} end={end} examDate={marker} />
-                </Suspense>
-              </div>
+              <ChartBoundary>
+                <div
+                  className="trend-chart"
+                  role="img"
+                  aria-label={`Line chart of your readiness score, ${formatDay(start, SHORT_DATE)} to ${formatDay(end, SHORT_DATE)}`}
+                >
+                  <Suspense fallback={<p>Loading chart...</p>}>
+                    <ReadinessTrendChart points={shown} start={start} end={end} examDate={marker} />
+                  </Suspense>
+                </div>
+              </ChartBoundary>
               {trend.length === 1 && <p>Your trend builds up as you study on more days.</p>}
               <details>
                 <summary>Show as table</summary>

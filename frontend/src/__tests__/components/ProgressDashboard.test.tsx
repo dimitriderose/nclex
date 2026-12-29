@@ -145,6 +145,41 @@ describe('ProgressDashboard', () => {
   })
 })
 
+describe('ProgressDashboard with an older backend', () => {
+  beforeEach(() => {
+    mockGetProgress.mockReset()
+    mockGetFlags.mockReset().mockResolvedValue([])
+  })
+
+  const older = (overrides: Partial<Progress> = {}) => {
+    const progress: Partial<Progress> = makeProgress(overrides)
+    delete progress.today
+    delete progress.examDate
+    delete progress.readinessTrend
+    return progress as Progress
+  }
+
+  const expectNoTrendOrCalendar = () => {
+    expect(screen.queryByText('Readiness Trend')).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  }
+
+  it('leaves out the trend and calendar and keeps the rest of the page', async () => {
+    await renderProgress(older())
+    expectNoTrendOrCalendar()
+    expect(screen.getByText('63%')).toBeInTheDocument()
+    expect(screen.getByText('Topic Accuracy')).toBeInTheDocument()
+    expect(screen.getByText('Flagged Questions')).toBeInTheDocument()
+  })
+
+  it('does the same before any question is answered', async () => {
+    mockGetProgress.mockResolvedValue(older({ readiness: null, questionsAnswered: 0 }))
+    renderDashboard()
+    expect(await screen.findByText(/no study data yet/i)).toBeInTheDocument()
+    expectNoTrendOrCalendar()
+  })
+})
+
 describe('ProgressDashboard flagged questions', () => {
   const flag = (id: string, category: string, nextReviewDate = '2020-01-01T00:00:00Z', repetitionCount = 0) => ({
     id, userId: 'u1', topic: 'T', question: {}, category, notes: null, questionId: id,

@@ -1,5 +1,6 @@
 package com.nclex.stats
 
+import com.nclex.model.ReadinessSnapshot
 import com.nclex.model.UserStats
 import com.nclex.question.QuestionGenerationService
 import com.nclex.repository.ReadinessSnapshotRepository
@@ -77,20 +78,23 @@ class ProgressService(
                 .map { (date, count) -> DayActivity(date, count) },
             today = today,
             examDate = stats.examDate,
-            readinessTrend = trend(userId, today, unlocked?.score)
+            readinessTrend = trend(userId, zone, today, unlocked?.score)
         )
     }
 
     /**
-     * Snapshots carry the server's date, so one can be dated today or, west of UTC, tomorrow.
-     * The live score stands in for those.
+     * A snapshot is dated by when it was taken on the student's calendar, not by the server's
+     * [ReadinessSnapshot.snapshotDate]. One point per day, the newest winning, and the live score
+     * stands in for today.
      */
-    private fun trend(userId: UUID, today: LocalDate, liveScore: Double?): List<ReadinessPoint> {
+    private fun trend(userId: UUID, zone: ZoneId, today: LocalDate, liveScore: Double?): List<ReadinessPoint> {
         val past = readinessSnapshotRepository.findByUserIdOrderBySnapshotDateDesc(userId)
             .unlocked()
-            .filter { it.snapshotDate < today }
-            .asReversed()
-            .map { ReadinessPoint(it.snapshotDate, it.readinessScore) }
+            .sortedBy { it.createdAt }
+            .associate { it.createdAt.atZone(zone).toLocalDate() to it.readinessScore }
+            .filterKeys { it < today }
+            .toSortedMap()
+            .map { (date, score) -> ReadinessPoint(date, score) }
         return past + listOfNotNull(liveScore?.let { ReadinessPoint(today, it) })
     }
 

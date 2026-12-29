@@ -86,8 +86,10 @@ export function ProgressDashboard() {
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
   if (failed || !progress) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
   const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity, today } = progress;
-  const trend = <ReadinessTrend trend={progress.readinessTrend} today={today} examDate={progress.examDate} />;
-  const calendar = <StudyCalendar activity={activity} today={today} streak={streak} />;
+  // The backend deploys separately, so an older one can briefly answer without these fields.
+  const dated = today && progress.readinessTrend;
+  const trend = dated && <ReadinessTrend trend={progress.readinessTrend} today={today} examDate={progress.examDate} />;
+  const calendar = dated && <StudyCalendar activity={activity} today={today} streak={streak} />;
 
   if (!questionsAnswered) {
     return (
