@@ -204,7 +204,7 @@ describe('an exam across an expired login', () => {
         currentQuestion: { questionId: 'q1', stem: 'Only question?', options: [] },
       })),
       http.post('/api/exam/:id/finish', () =>
-        expired ? unauthorized() : HttpResponse.json({ passPrediction: true, totalQuestions: 1 })
+        expired ? unauthorized() : HttpResponse.json({ correctCount: 1, totalQuestions: 1 })
       )
     )
     render(<ExamSimulation />)
@@ -212,7 +212,7 @@ describe('an exam across an expired login', () => {
     await screen.findByText('Only question?')
     expired = true
 
-    await waitFor(() => expect(screen.getByText('PASS')).toBeInTheDocument(), { timeout: 3000 })
+    await waitFor(() => expect(screen.getByText('1 of 1 right')).toBeInTheDocument(), { timeout: 3000 })
   })
 })
 

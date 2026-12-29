@@ -37,6 +37,12 @@ export function useEPUBLoader(epubUrl: string, contentKey: string): UseEPUBLoade
 
       try {
         const response = await fetch(epubUrl, { signal })
+        // A server with an SPA fallback answers a missing book with index.html
+        const isHtml = response.headers.get('content-type')?.includes('text/html')
+        if (response.status === 404 || isHtml) {
+          readerLog.error('book.not_available', new Error('HTTP ' + response.status), { epubUrl })
+          throw new Error("This book isn't available right now.")
+        }
         if (!response.ok) {
           readerLog.error('book.fetch_failed', new Error('HTTP ' + response.status), { epubUrl })
           throw new Error(`Failed to fetch EPUB (${response.status})`)

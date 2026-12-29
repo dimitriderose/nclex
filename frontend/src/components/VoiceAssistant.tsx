@@ -326,6 +326,12 @@ export function VoiceAssistant({
     }
   };
 
+  // The list scrolls on its own; scrollIntoView would move the page away from the question.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [messages, isProcessing]);
+
   const sendRef = useRef(handleSend);
   const respondRef = useRef(respond);
   useLayoutEffect(() => {
@@ -455,7 +461,7 @@ export function VoiceAssistant({
         </div>
       )}
 
-      <div className="voice-messages">
+      <div className="voice-messages" ref={listRef}>
         {messages.length === 0 && (
           <div className="voice-empty">
             {isSupported ? 'Tap the mic and ask an NCLEX-related question.' : 'Tap Read question to hear it.'}

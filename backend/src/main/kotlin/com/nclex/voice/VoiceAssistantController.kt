@@ -3,11 +3,13 @@ package com.nclex.voice
 import com.nclex.claude.claudeReplyText
 import com.nclex.claude.claudeRequestBody
 import com.nclex.config.RateLimitService
+import com.nclex.content.ContentCatalogue
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
 import com.nclex.model.ExamStatus
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.ExamSessionRepository
+import com.nclex.repository.findUnexpiredBySubject
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -344,13 +346,11 @@ class VoiceAssistantController(
 
     private fun searchContentForContext(question: String): String {
         return try {
-            val keywords = question.split(" ").filter { it.length > 3 }.take(3)
-            val results = mutableListOf<String>()
-            for (kw in keywords) {
-                val cached = contentCacheRepository.searchByKeyOrSource(kw, Instant.now())
-                for (entry in cached.take(2)) {
-                    results.add("[Source: ${entry.source}/${entry.contentKey}] ${entry.data.entries.take(5).joinToString("; ") { "${it.key}: ${it.value}" }}")
-                }
+            val subjects = ContentCatalogue.subjectsNamedIn(question)
+            val results = contentCacheRepository.findUnexpiredBySubject(subjects, 3).flatten().map { entry ->
+                // Every field, each cut short: jsonb keeps no useful order to pick the first few by.
+                val fields = entry.data.entries.joinToString("; ") { "${it.key}: ${it.value.toString().take(600)}" }
+                "[Source: ${entry.source}/${entry.contentKey}] $fields"
             }
             if (results.isEmpty()) "No specific content found in database."
             else results.joinToString("\n")

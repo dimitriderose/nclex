@@ -56,6 +56,8 @@ Optionally, choose which Claude models are used. Leave these unset to get the de
 
 Any `CLAUDE_MODEL*` value already set on Railway overrides these defaults. `claude-sonnet-4-20250514` was retired on 2026-06-15, so remove or update variables that still name it.
 
+**Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content Cache tab, to fill it straight away and replace anything stored before.
+
 Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
 
 ### 4. Deploy the frontend
@@ -72,6 +74,13 @@ The frontend's nginx config proxies `/api/` requests to the backend. In Railway,
 | `BACKEND_URL` | `http://backend.railway.internal:8080` |
 
 Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railway's service networking.
+
+**Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 0.7 GB of the repository owner's GitHub LFS bandwidth. Set these as service variables if needed:
+
+| Variable | Effect |
+|----------|--------|
+| `SKIP_BOOKS` | `1` builds without the books, for when the download is unavailable. The library then can't open or download them |
+| `BOOKS_BASE_URL` | Where to download from: the folder holding `epubs/` and `pdfs/`. Defaults to `docs/books` on this repo's `main`, so change it for a fork with different books |
 
 ### 5. Set up a custom domain (optional)
 

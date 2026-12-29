@@ -1,0 +1,8 @@
+# Added to src/main/resources/application.yml for tests, so that none of them calls a real content source.
+nclex:
+  cache:
+    refresh-cron: "-"
+    fda-base-url: http://127.0.0.1:1
+    medlineplus-search-base-url: http://127.0.0.1:1
+    rxnorm-base-url: http://127.0.0.1:1
+    request-pause-ms: 0

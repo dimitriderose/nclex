@@ -159,4 +159,9 @@ describe('service worker', () => {
     expect(response.status).toBe(503)
     expect(cache.put).not.toHaveBeenCalled()
   })
+
+  it('leaves book downloads to the browser, so they never fill Cache Storage', () => {
+    expect(dispatch(request('/books/pdfs/pharmacology.pdf'))).toBeUndefined()
+    expect(dispatch(request('/books/epubs/pharmacology.epub'))).toBeUndefined()
+  })
 })
