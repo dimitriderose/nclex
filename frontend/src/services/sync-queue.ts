@@ -5,6 +5,7 @@
 
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
+import { questionService } from './question-service';
 import { endSession, withTimeout } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
@@ -40,7 +41,8 @@ export async function isSignedInAs(userId: string): Promise<boolean> {
 // A timeout, an expired login or an unreachable server says nothing about the item itself.
 export function isTransient(e: unknown): boolean {
   const { status, name } = (e ?? {}) as { status?: number; name?: string };
-  return e instanceof TypeError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
+  // SyntaxError: a Wi-Fi sign-in page answered instead of the server.
+  return e instanceof TypeError || e instanceof SyntaxError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
 export const syncQueue = {
@@ -126,7 +128,10 @@ export const syncQueue = {
         // Nor does a refusal that arrives after the student has changed.
         if (!isTransient(e) && getStudyDataUser() === student) {
           const retries = item.retries + 1;
-          if (retries < MAX_RETRIES) {
+          // An attempt on a question that the server does not have will never be taken.
+          const { status } = (e ?? {}) as { status?: number };
+          const refused = item.type === 'attempt_record' && (status === 400 || status === 404);
+          if (!refused && retries < MAX_RETRIES) {
             retried.set(item.id, retries);
           } else {
             done.add(item.id);
@@ -173,6 +178,11 @@ export const syncQueue = {
       case 'case_result':
         await api.saveCaseResult(item.payload as Parameters<typeof api.saveCaseResult>[0]);
         break;
+      case 'attempt_record': {
+        const { questionId, correct, attemptedAt } = item.payload as { questionId: string; correct: boolean; attemptedAt: string };
+        await questionService.recordAttempt(questionId, correct, attemptedAt);
+        break;
+      }
       default:
         console.warn('Unknown sync queue item type:', item.type);
     }

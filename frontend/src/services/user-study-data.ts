@@ -19,6 +19,9 @@
  *
  * Tabs share cookies, so each sign-in is also announced to the other tabs.
  *
+ * The last confirmed login (nclex:saved_login, see saved-login.ts) is not study data either, but
+ * must not be treated as content. It is removed at logout, session end and account deletion.
+ *
  * Shared, because it is shared content or a display preference: static modules
  * (nclex:<module>), db:meta, the offline question bank, the textbooks in IndexedDB, reader
  * font size, font, line height, margin and theme, and the reader-debug switch.
@@ -41,6 +44,7 @@ const TAB_STUDENT_KEY = 'nclex:tab_student'
 const USER_MARK = ':user:'
 // The student of the latest sign-in in any tab.
 const SIGNED_IN_KEY = 'nclex:signed_in_user'
+export const SAVED_LOGIN_KEY = 'nclex:saved_login'
 
 const clearCounts = new Map<string | null, number>()
 let plannedClearCount = 0
@@ -57,7 +61,7 @@ export function studyKey(base: string, userId: string | null = currentUser): str
 
 /** True for the `nclex:` keys that hold study data, not content. */
 export function isStudyDataKey(key: string): boolean {
-  return key === SIGNED_IN_KEY || KEYS.some((base) => key === base || key.startsWith(base + USER_MARK))
+  return key === SIGNED_IN_KEY || key === SAVED_LOGIN_KEY || KEYS.some((base) => key === base || key.startsWith(base + USER_MARK))
 }
 
 /** `freshSignIn`: with the login form, not a login that the page load found. */
