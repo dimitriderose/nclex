@@ -104,6 +104,33 @@ describe('GuidePage', () => {
     expect(screen.getByRole('row', { name: /-pril/ })).toHaveTextContent('lisinopril, enalapril, captopril')
   })
 
+  it.each(['/guides', '/guides/labs', '/guides/infection_control'])('says on %s that no nurse has reviewed it', (path) => {
+    renderAt(path)
+    expect(screen.getByText(/A nurse has not\s+reviewed them/)).toBeInTheDocument()
+  })
+
+  it('shows the note on a suffix that has one', () => {
+    renderAt('/guides/drug_suffixes')
+    expect(screen.getByRole('row', { name: /-thromycin/ })).toHaveTextContent('-mycin alone does not mean macrolide')
+    expect(screen.getByRole('row', { name: /-apine\/-peridone/ })).toHaveTextContent('Check the whole name')
+    expect(screen.getByRole('row', { name: /-pril/ }).querySelector('.guide-note')).toBeNull()
+  })
+
+  it.each([
+    ['infection_control', 'heading', 'COVID-19'],
+    ['infection_control', 'term', 'C. diff hand hygiene'],
+    ['diagnostics', 'term', 'Conditional'],
+  ])('labels the entry in %s as a %s reading %s', (id, role, label) => {
+    renderAt(`/guides/${id}`)
+    const found = screen.getAllByRole(role).map((el) => el.textContent)
+    expect(found).toContain(label)
+  })
+
+  it('labels the magnesium sulfate value', () => {
+    renderAt('/guides/labs')
+    expect(screen.getByRole('row', { name: /Magnesium/ })).toHaveTextContent('During magnesium sulfate: 4-7 mEq/L')
+  })
+
   describe('drugs', () => {
     const search = () => screen.getByRole('searchbox', { name: 'Search drugs' })
     const names = () => screen.queryAllByRole('term').map((t) => t.textContent)
@@ -123,7 +150,7 @@ describe('GuidePage', () => {
 
     it('filters by category, counting the matches', async () => {
       renderAt('/guides/drugs')
-      expect(screen.getByRole('status')).toHaveTextContent('305 drugs')
+      expect(screen.getByRole('status')).toHaveTextContent('304 drugs')
 
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'Hematologic')
       expect(screen.getByRole('status')).toHaveTextContent('6 drugs')

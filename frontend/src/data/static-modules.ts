@@ -14,7 +14,7 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
     sodium: { normal: '136-145 mEq/L', critical_low: '<120', critical_high: '>160', unit: 'mEq/L' },
     potassium: { normal: '3.5-5.0 mEq/L', critical_low: '<2.5', critical_high: '>6.5', unit: 'mEq/L' },
     calcium: { normal: '9.0-10.5 mg/dL', critical_low: '<6.0', critical_high: '>13.0', unit: 'mg/dL' },
-    magnesium: { normal: '1.3-2.1 mEq/L', critical_low: '<1.0', critical_high: '>4.7', unit: 'mEq/L' },
+    magnesium: { normal: '1.3-2.1 mEq/L', critical_low: '<1.0', critical_high: '>4.7', unit: 'mEq/L', critical_cutoffs: 'Vary by lab: Mayo Clinic Laboratories uses 9.0 mg/dL or higher, about 7.4 mEq/L. Use the one your course teaches', during_magnesium_sulfate: '4-7 mEq/L is the target in preeclampsia/eclampsia; reflexes are lost at about 8-10 mEq/L' },
     glucose: { normal: '70-100 mg/dL', critical_low: '<40', critical_high: '>400', unit: 'mg/dL' },
     BUN: { normal: '10-20 mg/dL', unit: 'mg/dL' },
     creatinine: { normal: '0.7-1.3 mg/dL', unit: 'mg/dL' },
@@ -25,9 +25,9 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
     INR: { normal: '0.8-1.1', therapeutic_warfarin: '2.0-3.0', mechanical_valve: '2.5-3.5' },
     aPTT: { normal: '30-40 sec', therapeutic_heparin: '1.5-2.5x control' },
     PT: { normal: '11-12.5 sec', unit: 'sec' },
-    troponin: { normal: '<0.04 ng/mL', elevated: '>0.4 suggests MI', unit: 'ng/mL' },
+    troponin: { normal: '<0.04 ng/mL (cutoffs vary by lab and test; use the one your course teaches)', elevated: "Above the lab's 99th percentile means heart muscle injury; a rise or fall plus signs of ischemia points to MI", unit: 'ng/mL' },
     BNP: { normal: '<100 pg/mL', hf_likely: '>400', unit: 'pg/mL' },
-    HbA1c: { normal: '<5.7%', prediabetes: '5.7-6.4%', diabetes: '>6.5%' },
+    HbA1c: { normal: '<5.7%', prediabetes: '5.7-6.4%', diabetes: '≥6.5% (confirm with a second abnormal result unless hyperglycemia is unequivocal)' },
     ABG_pH: { normal: '7.35-7.45', acidosis: '<7.35', alkalosis: '>7.45' },
     ABG_PaCO2: { normal: '35-45 mmHg', unit: 'mmHg' },
     ABG_HCO3: { normal: '22-26 mEq/L', unit: 'mEq/L' },
@@ -36,7 +36,7 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
 
   formulas: {
     _meta: { name: 'NCLEX Calculation Formulas', version: 1 },
-    iv_drip_rate: { formula: '(Volume mL / Time min) × Drop factor', example: '(1000 / 480) × 15 = 31.25 gtt/min' },
+    iv_drip_rate: { formula: '(Volume mL / Time min) × Drop factor', example: '(1000 / 480) × 15 = 31.25, rounded to 31 gtt/min (whole drops only)' },
     iv_flow_rate: { formula: 'Volume mL / Time hrs', example: '1000 mL / 8 hrs = 125 mL/hr' },
     dosage_weight: { formula: '(Desired dose mg/kg × Weight kg)', example: '5 mg/kg × 70 kg = 350 mg' },
     desired_over_have: { formula: '(Desired / Have) × Vehicle', example: '(500 / 250) × 1 tab = 2 tabs' },
@@ -73,9 +73,9 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
   diagnostics: {
     _meta: { name: 'Diagnostic Tests & Procedures', version: 1 },
     cardiac_cath: { prep: 'NPO 6-8hrs, assess allergies (contrast dye), mark peripheral pulses', post: 'Bed rest 4-6hrs, pressure on site, monitor VS & pulses q15min, assess for bleeding' },
-    ct_with_contrast: { prep: 'Assess iodine/shellfish allergy, check creatinine, hold metformin 48hrs', post: 'Push fluids, monitor renal function' },
-    mri: { prep: 'Remove all metal, assess for implants/pacemaker', contraindications: ['Pacemaker', 'Metal implants', 'Cochlear implants'] },
-    lumbar_puncture: { position: 'Fetal position or sitting leaning forward', post: 'Flat 4-8hrs, push fluids, monitor for headache' },
+    ct_with_contrast: { prep: 'Ask about past contrast reactions (shellfish allergy does not raise the risk); check eGFR. Hold metformin at or before the scan if eGFR is 30-60, for liver disease, alcoholism or heart failure, or for intra-arterial contrast; recheck eGFR at 48 hours before restarting. Metformin is contraindicated at any time if eGFR is below 30', post: 'Push fluids, monitor renal function' },
+    mri: { prep: 'Remove all metal; identify every implant and check its MRI labeling', contraindications: ['Any implant labeled MR Unsafe', 'Any implant not yet identified or checked'], conditional: 'Many pacemakers and some cochlear implants can be scanned under set conditions' },
+    lumbar_puncture: { position: 'Fetal position or sitting leaning forward', post: 'Position as ordered; routine bed rest does not prevent headache, and the benefit of extra fluids is unproven. Monitor for headache. Some courses still teach lying flat for 4-8 hours with extra fluids, so go by yours' },
     bronchoscopy: { prep: 'NPO 6-8hrs, remove dentures', post: 'NPO until gag reflex returns, semi-Fowlers, monitor for bleeding' },
     paracentesis: { prep: 'Empty bladder, baseline weight/girth', post: 'Monitor VS, measure drainage, daily weight' },
     thoracentesis: { position: 'Sitting upright leaning forward', post: 'Chest X-ray to rule out pneumothorax, monitor breathing' },
@@ -111,9 +111,10 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
   infection_control: {
     _meta: { name: 'Infection Control & Precautions', version: 1 },
     standard: { applies: 'ALL patients', components: ['Hand hygiene', 'PPE as needed', 'Safe injection practices', 'Respiratory hygiene'] },
-    contact: { ppe: ['Gown', 'Gloves'], examples: ['MRSA', 'VRE', 'C. diff', 'Scabies', 'Wound infections'], room: 'Private or cohort' },
-    droplet: { ppe: ['Surgical mask within 3 feet'], examples: ['Influenza', 'Pertussis', 'Meningitis (bacterial)', 'Mumps', 'Rubella'], room: 'Private, door can be open' },
-    airborne: { ppe: ['N95 respirator'], examples: ['TB', 'Measles', 'Varicella', 'COVID-19'], room: 'Negative pressure, door closed' },
+    contact: { ppe: ['Gown', 'Gloves'], examples: ['MRSA', 'VRE', 'C. diff', 'Scabies', 'Wound infections'], room: 'Private or cohort', c_diff_hand_hygiene: 'Wear gloves; alcohol hand rub does not kill the spores. Wash with soap and water if hands are visibly soiled and during outbreaks. For routine care, guidance differs: CDC prefers alcohol rub, while SHEA/IDSA/APIC lists soap and water as an added measure. Go by what your course teaches' },
+    droplet: { ppe: ['Surgical mask on entering the room'], examples: ['Influenza', 'Pertussis', 'Meningitis (meningococcal or H. influenzae type b)', 'Mumps', 'Rubella'], room: 'Private, door can be open' },
+    airborne: { ppe: ['N95 respirator'], examples: ['TB', 'Measles', 'Varicella (plus contact precautions)'], room: 'Negative pressure, door closed' },
+    covid_19: { ppe: ['N95 respirator', 'Gown', 'Gloves', 'Eye protection'], room: 'Private, door closed; negative pressure for aerosol-generating procedures if possible' },
     neutropenic: { precautions: ['Private room', 'No fresh flowers/fruit', 'Low-bacteria diet', 'Strict hand hygiene', 'Avoid crowds'] },
   },
 
@@ -125,12 +126,12 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
     '-statin': { class: 'HMG-CoA Reductase Inhibitors', examples: ['atorvastatin', 'simvastatin', 'rosuvastatin'] },
     '-prazole': { class: 'Proton Pump Inhibitors', examples: ['omeprazole', 'pantoprazole', 'esomeprazole'] },
     '-tidine': { class: 'H2 Blockers', examples: ['famotidine', 'ranitidine'] },
-    '-mycin': { class: 'Macrolide Antibiotics', examples: ['azithromycin', 'erythromycin', 'clarithromycin'] },
+    '-thromycin': { class: 'Macrolide Antibiotics', examples: ['azithromycin', 'erythromycin', 'clarithromycin'], note: '-mycin alone does not mean macrolide: vancomycin, clindamycin and tobramycin belong to other classes' },
     '-cillin': { class: 'Penicillins', examples: ['amoxicillin', 'ampicillin'] },
     '-caine': { class: 'Local Anesthetics', examples: ['lidocaine', 'bupivacaine'] },
     '-dipine': { class: 'Calcium Channel Blockers (DHP)', examples: ['amlodipine', 'nifedipine'] },
     '-lam/-pam': { class: 'Benzodiazepines', examples: ['lorazepam', 'diazepam', 'midazolam'] },
-    '-pine/-done': { class: 'Atypical Antipsychotics', examples: ['olanzapine', 'quetiapine', 'risperidone'] },
+    '-apine/-peridone': { class: 'Atypical Antipsychotics', examples: ['olanzapine', 'quetiapine', 'risperidone'], note: 'Check the whole name: amlodipine is a calcium channel blocker, mirtazapine an antidepressant and methadone an opioid' },
     '-oxacin': { class: 'Fluoroquinolones', examples: ['ciprofloxacin', 'levofloxacin'] },
   },
 
@@ -166,8 +167,8 @@ export const staticData: Record<StaticModule, Record<string, unknown>> = {
 
   vaccines: {
     _meta: { name: 'Immunization Schedule Essentials', version: 1 },
-    live_vaccines: { vaccines: ['MMR', 'Varicella', 'Rotavirus', 'Intranasal flu (FluMist)', 'BCG', 'Yellow fever'], rules: ['Contraindicated in pregnancy', 'Contraindicated in immunocompromised', 'Give all live vaccines same day or wait 28 days'] },
+    live_vaccines: { vaccines: ['MMR', 'Varicella', 'Rotavirus', 'Intranasal flu (FluMist)', 'BCG', 'Yellow fever'], rules: ['Contraindicated in pregnancy', 'Contraindicated in immunocompromised (for MMR and varicella, when it is severe)', 'Give injectable and nasal live vaccines on the same day or at least 28 days apart; oral rotavirus vaccine can be given at any time'] },
     inactivated_vaccines: { vaccines: ['DTaP/Tdap', 'IPV', 'Hep A', 'Hep B', 'Influenza (injection)', 'Pneumococcal', 'HPV', 'Meningococcal'], rules: ['Can be given at any interval', 'Safe in immunocompromised'] },
-    nclex_rules: ['Check for egg allergy (flu vaccine)', 'Check for gelatin/neomycin allergy (MMR, Varicella)', 'Withhold live vaccines if on immunosuppressants', 'Pregnancy: give Tdap (27-36 weeks), flu; avoid live vaccines'],
+    nclex_rules: ['Egg allergy is not a reason to withhold flu vaccine; no extra precautions are needed', 'Check for a severe allergy (anaphylaxis) to gelatin or neomycin (MMR, Varicella)', 'Withhold live vaccines if on immunosuppressants', 'Pregnancy: give Tdap (27-36 weeks), flu; avoid live vaccines'],
   },
 };
