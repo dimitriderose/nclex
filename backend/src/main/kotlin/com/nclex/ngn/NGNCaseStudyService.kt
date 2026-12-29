@@ -5,6 +5,7 @@ import com.nclex.claude.claudeReplyText
 import com.nclex.claude.claudeRequestBody
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.ValidationException
+import com.nclex.question.TOPIC_MAX_LENGTH
 import com.nclex.config.RateLimitService
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.PulledCaseStudyRepository
@@ -52,7 +53,8 @@ class NGNCaseStudyService(
             auditLogger.log(
                 eventType = "NGN_CASE_GENERATED",
                 userId = runCatching { UUID.fromString(userId) }.getOrNull(),
-                metadata = mapOf("topic" to subject, "source" to "LLM")
+                // Not the topic: a student may have typed something personal.
+                metadata = mapOf("category" to r.category, "source" to "LLM")
             )
             r
         } catch (e: ValidationException) {
@@ -228,7 +230,8 @@ class NGNCaseStudyService(
     }
 
     private fun cleanTopic(topic: String): String =
-        topic.replace(Regex("[<>]"), "").replace(Regex("""[\p{IsWhite_Space}\p{Cc}]+"""), " ").trim()
+        topic.replace("<", " less than ").replace(">", " more than ")
+            .replace(Regex("""[\p{IsWhite_Space}\p{Cc}]+"""), " ").trim().take(TOPIC_MAX_LENGTH)
 
     private fun callClaude(systemPrompt: String, userPrompt: String): String {
         if (apiKey.isBlank()) throw ExternalServiceException("Claude API key not configured")

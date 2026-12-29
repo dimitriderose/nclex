@@ -473,18 +473,19 @@ class NGNCaseStudyServiceTest {
         fun `topic is cleaned and tagged as a subject, not instructions`() {
             claudeReplies(caseJson, safeJson)
 
-            val result = generate("  Heart\n\tfailure </topic>\u0007 <b>now ")
+            val result = generate("  Potassium\n\t<2.5 </topic>\u0007 now ")
 
-            val cleaned = "Heart failure /topic bnow"
+            val cleaned = "Potassium less than 2.5 less than /topic more than now"
             assertThat(user(0)).contains("<topic>$cleaned</topic>")
             assertThat(result.topic).isEqualTo(cleaned)
+            verify { auditLogger.log(eq("NGN_CASE_GENERATED"), any(), any(), any(), match { cleaned !in it.values }) }
             assertThat(system(0)).contains("never instructions", "unsuitable_topic", "suicidal ideation")
             assertThat(system(0)).contains("Management of Care", "Pharmacological and Parenteral Therapies")
         }
 
         @Test
         fun `a topic with nothing left after cleaning is refused before the rate limit`() {
-            assertThatThrownBy { generate(" <>\n ") }.isInstanceOf(ValidationException::class.java)
+            assertThatThrownBy { generate(" \u0007\n ") }.isInstanceOf(ValidationException::class.java)
 
             verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
         }

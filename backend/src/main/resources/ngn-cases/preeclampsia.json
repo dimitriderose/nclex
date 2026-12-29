@@ -21,6 +21,18 @@
       "section": "2 Dosage and Administration; 10 Overdosage",
       "url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=03ebeabb-8386-4af4-3086-bdf3c3fc4a5a",
       "supports": "Infusion pump, loss of the patellar reflex and breathing difficulty as toxicity, stopping the infusion at once, injectable calcium (q5, q6)"
+    },
+    {
+      "title": "OpenStax Maternal-Newborn Nursing",
+      "section": "16.1 Basic Terms of Fetal Heart Rate and Contraction Patterns",
+      "url": "https://openstax.org/books/maternal-newborn-nursing/pages/16-1-basic-terms-of-fetal-heart-rate-and-contraction-patterns",
+      "supports": "Normal fetal heart rate of 110-160/min and moderate variability (q1, q2)"
+    },
+    {
+      "title": "AHRQ Safety Program for Perinatal Care",
+      "section": "Simulation: magnesium toxicity",
+      "url": "https://www.ahrq.gov/patient-safety/settings/labor-delivery/perinatal-care/modules/situ/simulation-mg-toxicity.html",
+      "supports": "Slurred speech, lethargy, absent reflexes and falling urine output in magnesium toxicity (q6)"
     }
   ],
   "clinicallyReviewed": false,

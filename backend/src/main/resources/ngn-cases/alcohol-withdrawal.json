@@ -1,14 +1,14 @@
 {
   "id": "alcohol-withdrawal-case-1",
-  "title": "Restless Two Days After Ankle Surgery",
+  "title": "Restless the Morning After Ankle Surgery",
   "topic": "Alcohol Withdrawal",
   "source": "ASAM Clinical Practice Guideline on Alcohol Withdrawal Management; Open RN-based nursing text (Texas State University)",
   "references": [
     {
       "title": "The ASAM Clinical Practice Guideline on Alcohol Withdrawal Management (2020)",
-      "section": "Table 1; Recommendations V.1, V.3, V.5, V.7, V.16, V.37, VI.13",
+      "section": "Recommendations II.5, V.1, V.3, V.5, V.7, V.9, V.13, V.16, V.37, VI.9, VI.12, VI.13",
       "url": "https://www.asam.org/docs/default-source/quality-science/the_asam_clinical_practice_guideline_on_alcohol-1.pdf",
-      "supports": "CIWA-Ar 19 or higher as severe, benzodiazepines first line, thiamine to prevent Wernicke encephalopathy, quiet and evenly lit room, reassessment every 1-4 hours, watching for oversedation and respiratory depression, beta-blockers not used to prevent or treat withdrawal seizures (q3-q6)"
+      "supports": "A past withdrawal seizure as a risk factor, benzodiazepines first line for severe withdrawal and delirium and to prevent seizures, magnesium for low levels, restraints only to prevent injury, CIWA-Ar not used once a client is delirious, thiamine to prevent Wernicke encephalopathy, quiet and evenly lit room, reassessment every 1-4 hours, watching for oversedation and respiratory depression, beta-blockers not used to prevent or treat withdrawal seizures (q3-q6)"
     },
     {
       "title": "Nursing text, Texas State University Pressbooks",
@@ -36,7 +36,7 @@
       "id": "2",
       "label": "Nurses Notes",
       "type": "nurses_notes",
-      "content": "Yesterday 2000: Alert and oriented. Slight hand tremor. Says, \"I can't sleep and I feel on edge.\" Pain 3/10.\nToday 0800: Restless, picking at the sheets. Marked tremor with arms at rest. Gown damp with sweat. Says there are insects crawling on the wall. Knows own name but not the place or date. Pain 3/10. Surgical dressing dry and intact. Toes warm with brisk capillary refill. CIWA-Ar score 24."
+      "content": "Yesterday 2000: Alert and oriented. Slight hand tremor. Says, \"I can't sleep and I feel on edge.\" Pain 3/10.\nToday 0800: Restless, picking at the sheets. Marked tremor with arms at rest. Gown damp with sweat. Says there are insects crawling on the wall. Knows own name but not the place or date. Pain 3/10. Surgical dressing dry and intact. Toes warm with brisk capillary refill."
     },
     {
       "id": "3",
@@ -175,7 +175,7 @@
         }
       },
       "correctAnswer": null,
-      "rationale": "Heavy daily drinking, a last drink about 44 hours ago, tremor, sweating, hallucinations, disorientation and a CIWA-Ar score of 24 fit severe withdrawal with delirium. Pain is only 3/10, and the dressing and white cell count do not suggest a wound infection. A past withdrawal seizure adds to the concern, and untreated delirium tremens can be fatal.",
+      "rationale": "Heavy daily drinking, a last drink about 44 hours ago, tremor, sweating, hallucinations and disorientation fit severe withdrawal with delirium. Pain is only 3/10, and the dressing and white cell count do not suggest a wound infection. A past withdrawal seizure adds to the concern, and untreated delirium tremens can be fatal.",
       "ncjmmStep": "prioritize_hypotheses",
       "maxScore": 2
     },
@@ -210,14 +210,14 @@
         }
       },
       "correctAnswer": null,
-      "rationale": "Benzodiazepines are the first-line treatment and lower the risk of seizures, which beta-blockers do not. Thiamine and electrolyte replacement treat common deficits. A quiet, evenly lit room is recommended in severe withdrawal. Restraints may make symptoms last longer, so they are rarely used and are not a first step. A client with severe withdrawal needs frequent reassessment, not hours alone in the dark.",
+      "rationale": "Benzodiazepines are the first-line treatment and lower the risk of seizures, which beta-blockers do not. Thiamine and electrolyte replacement treat common deficits. A quiet, evenly lit room is recommended in severe withdrawal. Restraints are used only when needed to prevent injury, not as a first step. A client with severe withdrawal needs frequent reassessment, not hours alone in the dark.",
       "ncjmmStep": "generate_solutions",
       "maxScore": 8
     },
     {
       "id": "q5",
       "type": "drop_down_cloze",
-      "prompt": "The provider orders IV lorazepam based on the CIWA-Ar score, and IV thiamine. Complete the nursing actions.",
+      "prompt": "The provider orders IV lorazepam and IV thiamine. Complete the nursing actions.",
       "data": {
         "text": "The nurse gives [BLANK1] promptly to control the withdrawal. After each dose, the nurse checks the client's [BLANK2]. The nurse explains to the family that thiamine is given to prevent [BLANK3].",
         "blanks": {
@@ -261,7 +261,7 @@
           {
             "time": "0800",
             "data": {
-              "CIWA-Ar": "24",
+              "Tremor": "Marked at rest",
               "HR": "122/min",
               "BP": "172/100 mm Hg",
               "RR": "22/min",
@@ -271,7 +271,7 @@
           {
             "time": "1200",
             "data": {
-              "CIWA-Ar": "16",
+              "Tremor": "Moderate",
               "HR": "104/min",
               "BP": "152/90 mm Hg",
               "RR": "18/min",
@@ -281,7 +281,7 @@
           {
             "time": "1600",
             "data": {
-              "CIWA-Ar": "9",
+              "Tremor": "Slight",
               "HR": "90/min",
               "BP": "138/84 mm Hg",
               "RR": "16/min",
@@ -293,13 +293,13 @@
         "options": [
           "The client is oversedated; prepare to support breathing",
           "The withdrawal is getting worse; request a transfer to intensive care",
-          "The withdrawal is over; stop the CIWA-Ar checks",
+          "The withdrawal is over; stop the withdrawal checks",
           "The withdrawal is responding to treatment; continue regular reassessment"
         ],
         "correct": "The withdrawal is responding to treatment; continue regular reassessment"
       },
       "correctAnswer": null,
-      "rationale": "The falling score, pulse and blood pressure and the return of orientation show that treatment is working. Waking easily with a respiratory rate of 16/min is not oversedation. Withdrawal can last several days and symptoms can return, so assessments continue.",
+      "rationale": "The lighter tremor, falling pulse and blood pressure and the return of orientation show that treatment is working. Waking easily with a respiratory rate of 16/min is not oversedation. Moderate to severe withdrawal can last up to 6 days, so assessments continue.",
       "ncjmmStep": "evaluate_outcomes",
       "maxScore": 1
     }

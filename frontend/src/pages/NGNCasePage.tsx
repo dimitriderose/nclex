@@ -58,7 +58,7 @@ export function NGNCasePage() {
       }
       const data = await res.json()
       typedRef.current = typed
-      setOwnTopic('')
+      if (typed) setOwnTopic((current) => (current.trim() === topic ? '' : current))
       setCaseStudy(data as NGNCaseStudy)
     } catch {
       setError(GENERIC_ERROR)

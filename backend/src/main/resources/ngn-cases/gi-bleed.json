@@ -2,7 +2,7 @@
   "id": "gi-bleed-case-1",
   "title": "Black Stools and Lightheadedness",
   "topic": "GI Bleed",
-  "source": "StatPearls; Lippincott NursingCenter; Open RN Nursing Advanced Skills; OpenStax Medical-Surgical Nursing",
+  "source": "StatPearls; MSD Manual; Lippincott NursingCenter; Open RN Nursing Advanced Skills; OpenStax Medical-Surgical Nursing",
   "references": [
     {
       "title": "StatPearls (NCBI Bookshelf)",
@@ -21,6 +21,12 @@
       "section": "23.2 Hypovolemic Shock",
       "url": "https://openstax.org/books/medical-surgical-nursing/pages/23-2-hypovolemic-shock",
       "supports": "Cool clammy skin, falling blood pressure and rising pulse, large-bore IV access, crystalloid fluids (q1-q4)"
+    },
+    {
+      "title": "MSD Manual Professional Edition",
+      "section": "Overview of Gastrointestinal Bleeding",
+      "url": "https://www.msdmanuals.com/professional/gastrointestinal-disorders/gi-bleeding/overview-of-gi-bleeding",
+      "supports": "Black stool lasting several days after bleeding stops, coffee-ground vomit, fast pulse, low blood pressure and pallor with major blood loss, fresh blood on the stool surface with hemorrhoids (q1-q3, q6)"
     },
     {
       "title": "Open RN Nursing Advanced Skills",
@@ -277,7 +283,7 @@
               "HR": "90/min",
               "Hemoglobin": "8.6 g/dL",
               "Skin": "Warm and dry",
-              "Stool": "None"
+              "Bleeding": "None seen"
             }
           },
           {
@@ -287,7 +293,7 @@
               "HR": "94/min",
               "Hemoglobin": "8.4 g/dL",
               "Skin": "Warm and dry",
-              "Stool": "Small, black"
+              "Bleeding": "Small black stool"
             }
           },
           {
@@ -297,7 +303,7 @@
               "HR": "124/min",
               "Hemoglobin": "6.9 g/dL",
               "Skin": "Cool and clammy",
-              "Stool": "Large, maroon"
+              "Bleeding": "Vomits bright red blood"
             }
           }
         ],
@@ -311,7 +317,7 @@
         "correct": "The client is probably bleeding again; get help and notify the provider now"
       },
       "correctAnswer": null,
-      "rationale": "Black stool can continue for a while after bleeding stops, which fits the 2000 findings. By 2300 the blood pressure and hemoglobin have dropped, the pulse has jumped and the stool is large and maroon, which together mean new bleeding. Up to 1 in 5 ulcers rebleed after endoscopic treatment, and this client needs urgent care.",
+      "rationale": "Black stool can continue for several days after bleeding stops, which fits the 2000 findings. By 2300 the client is vomiting fresh blood, the blood pressure and hemoglobin have dropped and the pulse has jumped, which together mean new bleeding. Up to 1 in 5 ulcers rebleed after endoscopic treatment, and this client needs urgent care.",
       "ncjmmStep": "evaluate_outcomes",
       "maxScore": 1
     }

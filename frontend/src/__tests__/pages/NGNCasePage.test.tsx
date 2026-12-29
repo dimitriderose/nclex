@@ -136,6 +136,18 @@ describe('NGNCasePage', () => {
       vi.restoreAllMocks()
     })
 
+    it('keeps typed text when a listed topic is started', async () => {
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      mockFetch.mockResolvedValue(reply())
+      render(<NGNCasePage />)
+      type('Burns')
+      fireEvent.click(screen.getByRole('button', { name: 'Start Case Study' }))
+
+      fireEvent.click(await screen.findByText('Another'))
+      expect(input()).toHaveValue('Burns')
+      vi.restoreAllMocks()
+    })
+
     it('disables both starts and says it is working while loading', async () => {
       let finish!: (res: unknown) => void
       mockFetch.mockReturnValue(new Promise((resolve) => { finish = resolve }))
