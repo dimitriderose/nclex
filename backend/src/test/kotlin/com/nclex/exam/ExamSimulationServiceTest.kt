@@ -18,6 +18,7 @@ import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.ReadinessUpdater
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -1314,6 +1315,74 @@ class ExamSimulationServiceTest {
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
             if (result["examContinues"] == false) {
                 assertThat(result["passPrediction"]).isEqualTo(false)
+            }
+        }
+
+        /** An exam with [answered] answers, [correct] of them right. */
+        private fun examWith(answered: Int, correct: Int): ExamSession {
+            val session = ExamSession(
+                userId = userId,
+                status = ExamStatus.IN_PROGRESS,
+                totalQuestions = answered,
+                correctCount = correct,
+                questionHistory = (1..answered).map { mapOf<String, Any>("questionId" to "q$it") }
+            )
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            return session
+        }
+
+        /** Submits the 85th answer, leaving [correct] of 85 right. */
+        private fun answer85th(correct: Int, right: Boolean): Map<String, Any?> {
+            val session = examWith(answered = 84, correct = if (right) correct - 1 else correct)
+            val option = if (right) "a" else "b"
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), option, 30))
+            assertThat(session.totalQuestions).isEqualTo(85)
+            assertThat(session.correctCount).isEqualTo(correct)
+            return result
+        }
+
+        @Test
+        fun `48 or 37 right of 85 is too close to the pass line to stop`() {
+            assertThat(answer85th(correct = 48, right = true)["examContinues"]).isEqualTo(true)
+            assertThat(answer85th(correct = 37, right = false)["examContinues"]).isEqualTo(true)
+        }
+
+        @Test
+        fun `52 right of 85 stops with a pass`() {
+            val result = answer85th(correct = 52, right = true)
+
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(result["passPrediction"]).isEqualTo(true)
+        }
+
+        @Test
+        fun `33 right of 85 stops with a fail`() {
+            val result = answer85th(correct = 33, right = false)
+
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(result["passPrediction"]).isEqualTo(false)
+        }
+
+        @Test
+        fun `ending by hand with 48 right of 85 predicts a pass with moderate confidence`() {
+            val session = examWith(answered = 85, correct = 48)
+
+            val result = service.finishExam(userId, session.id)
+
+            assertThat(result["passPrediction"]).isEqualTo(true)
+            assertThat(result["confidenceLevel"] as Double).isCloseTo(0.88, within(0.01))
+        }
+
+        @Test
+        fun `all right or all wrong gives a finite, capped confidence`() {
+            for ((correct, passes) in listOf(85 to true, 0 to false)) {
+                val session = examWith(answered = 85, correct = correct)
+
+                val result = service.finishExam(userId, session.id)
+
+                assertThat(result["passPrediction"]).isEqualTo(passes)
+                assertThat(result["confidenceLevel"]).isEqualTo(0.99)
             }
         }
     }

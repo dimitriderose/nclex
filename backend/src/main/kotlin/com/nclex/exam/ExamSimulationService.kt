@@ -508,19 +508,25 @@ class ExamSimulationService(
         return null // continue testing
     }
 
+    /** Kept off 0 and 1, where the logit is infinite; one half before any answer. */
+    private fun proportionCorrect(session: ExamSession): Double {
+        if (session.totalQuestions == 0) return 0.5
+        val proportion = session.correctCount.toDouble() / session.totalQuestions
+        return max(0.01, min(0.99, proportion))
+    }
+
     private fun estimateAbility(session: ExamSession): Double {
         // Simple ability estimate based on proportion correct at given difficulties
-        if (session.totalQuestions == 0) return 0.0
-        val proportionCorrect = session.correctCount.toDouble() / session.totalQuestions
+        val p = proportionCorrect(session)
         // Convert to logit scale
-        val p = max(0.01, min(0.99, proportionCorrect))
         return Math.log(p / (1 - p))
     }
 
     private fun calculateStandardError(session: ExamSession): Double {
-        // SE decreases as more questions are answered
+        // Standard error of a logit: 1 / sqrt(n * p * (1 - p))
         val n = max(1, session.totalQuestions)
-        return 1.0 / Math.sqrt(n.toDouble())
+        val p = proportionCorrect(session)
+        return 1.0 / Math.sqrt(n * p * (1 - p))
     }
 
     private fun calculatePassPrediction(session: ExamSession): Boolean {
