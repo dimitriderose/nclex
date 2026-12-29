@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { NCJMM_STEPS } from '../types/content';
+import { NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content';
 import type { FlaggedQuestion, Progress, ReadinessBand, StudentFlagCategory } from '../types';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
@@ -101,6 +101,10 @@ export function ProgressDashboard() {
   const { readiness, readinessUnlock: unlock, questionsAnswered, streak, ncjmmSteps, activity } = progress;
   const band = readiness && BANDS[readiness.band];
   const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
+  // Too few answers in a step say little about it.
+  const focusStep = ncjmmSteps
+    .filter((s) => s.total >= 10 && percent(s) < 80 && NCJMM_STEPS.some((info) => info.key === s.step))
+    .sort((a, b) => a.correct / a.total - b.correct / b.total)[0];
 
   return (
     <div className="progress-dashboard">
@@ -149,17 +153,30 @@ export function ProgressDashboard() {
       <div className="section">
         <h3>Topic Accuracy</h3>
         <div className="topic-bars">
-          {topics.map((t) => {
+          {topics.map((t, i) => {
             const pct = percent(t);
-            return (
-              <div key={t.topic} className="topic-row">
+            const row = (
+              <>
                 <div className="topic-name">{t.topic}</div>
                 <div className="topic-bar-container">
                   <div className="topic-bar-fill" style={{ width: `${pct}%`, background: accuracyColor(pct) }} />
                 </div>
-                <div className="topic-pct">{pct}%</div>
-                <div className="topic-count">({formatScore(t.correct)}/{t.total})</div>
-              </div>
+                <div className="topic-pct" id={`topic-pct-${i}`}>{pct}%</div>
+                <div className="topic-count" id={`topic-count-${i}`}>({formatScore(t.correct)}/{t.total})</div>
+              </>
+            );
+            return PRACTICE_TOPICS.includes(t.topic) ? (
+              <Link
+                key={t.topic}
+                className="topic-row practice-link"
+                to={`/?${new URLSearchParams({ topic: t.topic })}`}
+                aria-label={`Practice ${t.topic}`}
+                aria-describedby={`topic-pct-${i} topic-count-${i}`}
+              >
+                {row}
+              </Link>
+            ) : (
+              <div key={t.topic} className="topic-row">{row}</div>
             );
           })}
         </div>
@@ -168,18 +185,37 @@ export function ProgressDashboard() {
       {/* NCJMM Step Analytics */}
       <div className="section">
         <h3>Clinical Judgment (NCJMM) Steps</h3>
+        {focusStep && (
+          <p className="focus-callout">
+            Focus area: {NCJMM_STEPS.find((info) => info.key === focusStep.step)?.label} ({percent(focusStep)}%){' '}
+            <Link to={`/?step=${focusStep.step}`}>Practice this step</Link>
+          </p>
+        )}
         <div className="ncjmm-grid">
           {ncjmmSteps.map((s) => {
             const pct = percent(s);
             const stepInfo = NCJMM_STEPS.find((info) => info.key === s.step);
-            return (
-              <div key={s.step} className="ncjmm-card">
+            const card = (
+              <>
                 <div className="ncjmm-label">{stepInfo?.label || s.step}</div>
-                <div className="ncjmm-pct" style={{ color: accuracyColor(pct) }}>
+                <div className="ncjmm-pct" id={`step-pct-${s.step}`} style={{ color: accuracyColor(pct) }}>
                   {s.total > 0 ? `${pct}%` : '--'}
                 </div>
-                <div className="ncjmm-count">{formatScore(s.correct)}/{s.total}</div>
-              </div>
+                <div className="ncjmm-count" id={`step-count-${s.step}`}>{formatScore(s.correct)}/{s.total}</div>
+              </>
+            );
+            return stepInfo ? (
+              <Link
+                key={s.step}
+                className="ncjmm-card practice-link"
+                to={`/?step=${s.step}`}
+                aria-label={`Practice ${stepInfo.label}`}
+                aria-describedby={`step-pct-${s.step} step-count-${s.step}`}
+              >
+                {card}
+              </Link>
+            ) : (
+              <div key={s.step} className="ncjmm-card">{card}</div>
             );
           })}
         </div>

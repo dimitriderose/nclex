@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
@@ -117,7 +117,10 @@ function TodaysPlan({ plan }: { plan: StudyPlan }) {
 
       {weakestStep && (
         <p className="study-plan-note">
-          Your weakest clinical judgment step is <strong>{stepLabel ?? weakestStep.name}</strong>{' '}
+          Your weakest clinical judgment step is{' '}
+          {stepLabel
+            ? <Link to={`/?step=${weakestStep.name}`}><strong>{stepLabel}</strong></Link>
+            : <strong>{weakestStep.name}</strong>}{' '}
           ({weakestStep.percent}%). Watch for it in every topic.
         </p>
       )}
@@ -142,7 +145,14 @@ function PlanItem({ item }: { item: StudyPlanItem }) {
         {item.focusAreas.length > 0 && (
           <p>
             Weakest areas:{' '}
-            {item.focusAreas.map((area) => `${area.name} (${formatScore(area.correct)} of ${area.answered} correct)`).join(', ')}
+            {item.focusAreas.map((area, i) => (
+              <Fragment key={area.name}>
+                {i > 0 && ', '}
+                <Link to={`/?${new URLSearchParams({ topic: item.topic, subtopic: area.name, count: String(item.questionCount) })}`}>
+                  {area.name} ({formatScore(area.correct)} of {area.answered} correct)
+                </Link>
+              </Fragment>
+            ))}
           </p>
         )}
       </div>

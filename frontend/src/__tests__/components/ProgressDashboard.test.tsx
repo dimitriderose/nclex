@@ -131,6 +131,35 @@ describe('ProgressDashboard', () => {
     expect(texts('.ncjmm-count')).toEqual(['3/4', '0/0'])
   })
 
+  it('links each topic and step to practice', async () => {
+    await renderProgress(makeProgress({
+      topics: [{ topic: 'Management of Care', correct: 9, total: 10 }, { topic: 'Old Topic', correct: 1, total: 2 }],
+    }))
+    expect(screen.getByRole('link', { name: 'Practice Management of Care' }))
+      .toHaveAttribute('href', '/?topic=Management+of+Care')
+    expect(screen.queryByRole('link', { name: 'Practice Old Topic' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Practice Recognize Cues' }))
+      .toHaveAttribute('href', '/?step=recognize_cues')
+  })
+
+  it('points out the weakest step with enough answers', async () => {
+    await renderProgress(makeProgress({
+      ncjmmSteps: [
+        { step: 'recognize_cues', correct: 0, total: 9 },
+        { step: 'analyze_cues', correct: 7, total: 10 },
+        { step: 'prioritize_hypotheses', correct: 41, total: 100 },
+      ],
+    }))
+    expect(texts('.focus-callout')).toEqual(['Focus area: Prioritize Hypotheses (41%) Practice this step'])
+    expect(screen.getByRole('link', { name: 'Practice this step' }))
+      .toHaveAttribute('href', '/?step=prioritize_hypotheses')
+  })
+
+  it('has no focus area when every step with enough answers is at 80% or more', async () => {
+    await renderProgress(makeProgress({ ncjmmSteps: [{ step: 'analyze_cues', correct: 8, total: 10 }] }))
+    expect(texts('.focus-callout')).toEqual([])
+  })
+
   it('charts the daily activity', async () => {
     await renderProgress(makeProgress())
     expect(screen.getByTitle('2026-12-22: 7 questions')).toBeInTheDocument()

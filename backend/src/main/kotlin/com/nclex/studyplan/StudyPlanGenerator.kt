@@ -1,6 +1,7 @@
 package com.nclex.studyplan
 
 import com.nclex.question.QuestionGenerationService
+import com.nclex.question.subtopicKey
 import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.practiceTopicName
@@ -171,7 +172,7 @@ class StudyPlanGenerator {
 
     private fun weakAreas(answers: List<FocusAnswer>): List<Accuracy> =
         answers
-            .groupBy { areaKey(it.area) }
+            .groupBy { subtopicKey(it.area) }
             .values
             // Newest first, so this is the latest answers.
             .map { inArea -> recentAreaAccuracy(inArea.take(RECENT_FOCUS_ANSWERS)) }
@@ -181,9 +182,6 @@ class StudyPlanGenerator {
 
     private fun recentAreaAccuracy(recent: List<FocusAnswer>) =
         Accuracy(recent.first().area, recent.count { it.correct }.toDouble(), recent.size)
-
-    /** "Beta-Blockers" and "beta blockers" are the same area. */
-    private fun areaKey(area: String) = area.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
     private fun topicCount(minutes: Int) = when {
         minutes <= 15 -> 2

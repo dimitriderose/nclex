@@ -7,13 +7,8 @@ import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
-import type { GeneratedQuestion, QuestionType } from '../types/content'
-
-const TOPICS = [
-  'Pharmacological Therapies', 'Management of Care', 'Safety and Infection Control',
-  'Physiological Adaptation', 'Reduction of Risk Potential', 'Basic Care and Comfort',
-  'Health Promotion and Maintenance', 'Psychosocial Integrity',
-]
+import { ANY_TOPIC, NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content'
+import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content'
 
 const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: 'mc', label: 'Multiple Choice' },
@@ -46,18 +41,65 @@ const QUEUE_REPLENISH_THRESHOLD = 2
 const MAX_EXCLUDE_IDS = 500
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+interface Selection {
+  topic: string
+  questionType: PracticeType
+  subtopic?: string
+  ncjmmStep?: NCJMMStep
+}
+
+const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
+
+// With a sub-topic or step the bank is usually thin, so each question may have to be written,
+// against an hourly limit. Those are only prefetched once the student has asked for one.
+const isNarrow = (s: Selection) => Boolean(s.subtopic || s.ncjmmStep)
+
+/** What a link asked to practise, as it came from the address bar. */
+export interface PracticeFilter {
+  topic?: string
+  subtopic?: string
+  step?: string
+}
+
+function initialChoice({ topic, subtopic, step }: PracticeFilter) {
+  const ncjmmStep: NCJMMStep | '' = NCJMM_STEPS.find((s) => s.key === step)?.key ?? ''
+  if (topic && PRACTICE_TOPICS.includes(topic)) return { topic, subtopic: subtopic ?? '', ncjmmStep }
+  return { topic: topic === ANY_TOPIC || ncjmmStep ? ANY_TOPIC : PRACTICE_TOPICS[0], subtopic: '', ncjmmStep }
+}
+
+/** The sub-topic names of a topic; empty while loading and when they can't be loaded. */
+function useSubtopics(topic: string): string[] {
+  const [loaded, setLoaded] = useState<{ topic: string; names: string[] }>({ topic: '', names: [] })
+
+  useEffect(() => {
+    if (topic === ANY_TOPIC) return
+    let stale = false
+    questionService.getSubtopics(topic).then(
+      (names) => { if (!stale) setLoaded({ topic, names }) },
+      () => {},
+    )
+    return () => { stale = true }
+  }, [topic])
+
+  return loaded.topic === topic ? loaded.names : []
+}
+
 interface PracticePageProps {
   /** Set when practice was started from the study plan. */
   planned?: { topic: string; count: number }
+  filter?: PracticeFilter
   initialType?: PracticeType
   greetingName?: string
 }
 
-export function PracticePage({ planned, initialType = 'mc', greetingName }: PracticePageProps) {
+export function PracticePage({ planned, filter, initialType = 'mc', greetingName }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
+  const [initial] = useState(() => initialChoice({ ...filter, topic: filter?.topic ?? planned?.topic }))
+  const [selectedTopic, setSelectedTopic] = useState(initial.topic)
+  const [selectedSubtopic, setSelectedSubtopic] = useState(initial.subtopic)
+  const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
   const [selectedType, setSelectedType] = useState<PracticeType>(initialType)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
@@ -71,14 +113,29 @@ export function PracticePage({ planned, initialType = 'mc', greetingName }: Prac
   // read synchronously when serving "Next Question", and queue contents alone shouldn't
   // trigger re-renders (only `question`/`loading`/`error` need to).
   const queueRef = useRef<GeneratedQuestion[]>([])
-  const replenishingRef = useRef(false)
-  // Guards against a stale async batch (from a topic/type the user has since changed away
+  // The fill in flight, if any. A fill for an earlier selection no longer holds it.
+  const fillingRef = useRef<symbol | null>(null)
+  // Guards against a stale async batch (from a selection the user has since changed away
   // from) landing in the queue after the fact.
   const queueKeyRef = useRef('')
+  // The question request the student is waiting for. One for an earlier selection no longer holds it.
+  const requestRef = useRef<symbol | null>(null)
   // Ids shown this session, oldest first.
   const shownRef = useRef(new Set<string>())
 
-  const queueKey = `${selectedTopic}::${selectedType}`
+  const selection: Selection = {
+    topic: selectedTopic,
+    questionType: selectedType,
+    subtopic: selectedSubtopic || undefined,
+    ncjmmStep: selectedStep || undefined,
+  }
+  const queueKey = keyOf(selection)
+
+  const subtopics = useSubtopics(selectedTopic)
+  // A sub-topic from a link stays selectable even when the list doesn't have it.
+  const subtopicOptions = selectedSubtopic && !subtopics.includes(selectedSubtopic)
+    ? [selectedSubtopic, ...subtopics]
+    : subtopics
 
   const excludeIds = useCallback(() => {
     // Offline questions can have other ids, and one of those would fail the whole request.
@@ -94,18 +151,20 @@ export function PracticePage({ planned, initialType = 'mc', greetingName }: Prac
     setQuestion(next)
   }, [])
 
-  const fillQueue = useCallback(async (topic: string, selection: PracticeType, count: number) => {
+  const fillQueue = useCallback(async (chosen: Selection, count: number) => {
     if (count <= 0) return
     try {
       const batch = await questionService.generateBatch({
-        topics: [topic],
-        questionTypes: batchTypes(selection),
+        topics: [chosen.topic],
+        questionTypes: batchTypes(chosen.questionType),
         count,
         difficulty: 'medium',
+        ncjmmStep: chosen.ncjmmStep,
+        subtopic: chosen.subtopic,
         excludeIds: excludeIds(),
       })
-      // Stale response — the user switched topic/type while this was in flight.
-      if (queueKeyRef.current !== `${topic}::${selection}`) return
+      // Stale response — the user changed the selection while this was in flight.
+      if (queueKeyRef.current !== keyOf(chosen)) return
       // QuestionBankService can return fewer than requested (Claude generation failures
       // are swallowed server-side) — append whatever came back rather than assuming the
       // queue is always fully topped up; the "always have N" guarantee degrades gracefully
@@ -126,18 +185,23 @@ export function PracticePage({ planned, initialType = 'mc', greetingName }: Prac
     }
   }, [excludeIds])
 
-  const replenishIfLow = useCallback((topic: string, selection: PracticeType) => {
-    if (replenishingRef.current) return
+  const startFill = useCallback((chosen: Selection, count: number) => {
+    const fill = Symbol()
+    fillingRef.current = fill
+    fillQueue(chosen, count).finally(() => {
+      if (fillingRef.current === fill) fillingRef.current = null
+    })
+  }, [fillQueue])
+
+  const replenishIfLow = useCallback((chosen: Selection) => {
+    if (fillingRef.current) return
     if (queueRef.current.length > QUEUE_REPLENISH_THRESHOLD) return
 
     const needed = QUEUE_TARGET - queueRef.current.length
     if (needed <= 0) return
 
-    replenishingRef.current = true
-    fillQueue(topic, selection, needed).finally(() => {
-      replenishingRef.current = false
-    })
-  }, [fillQueue])
+    startFill(chosen, needed)
+  }, [startFill])
 
   const generateQuestion = useCallback(async () => {
     setError('')
@@ -146,44 +210,59 @@ export function PracticePage({ planned, initialType = 'mc', greetingName }: Prac
     const queued = queueRef.current.shift()
     if (queued) {
       show(queued)
-      replenishIfLow(selectedTopic, selectedType)
+      replenishIfLow(selection)
       return
     }
 
+    const request = Symbol()
+    requestRef.current = request
     setLoading(true)
     setQuestion(null)
 
     try {
       const q = await questionService.generate({
-        topic: selectedTopic,
-        questionType: selectedType === 'mixed' ? QUESTION_TYPES[randomTypeIndex()].value : selectedType,
+        topic: selection.topic,
+        questionType: selection.questionType === 'mixed' ? QUESTION_TYPES[randomTypeIndex()].value : selection.questionType,
         difficulty: 'medium',
+        ncjmmStep: selection.ncjmmStep,
+        subtopic: selection.subtopic,
         excludeIds: excludeIds(),
       })
+      if (requestRef.current !== request) return
       show(q)
+      if (isNarrow(selection)) replenishIfLow(selection)
     } catch {
+      if (requestRef.current !== request) return
       // Try offline bank
-      const offlineQ = offlineBank.getRandomQuestion(selectedTopic, [...shownRef.current])
+      const offlineQ = offlineBank.getRandomQuestion(selection.topic, [...shownRef.current], {
+        ncjmmStep: selection.ncjmmStep,
+        subtopic: selection.subtopic,
+      })
       if (offlineQ) {
         show(offlineQ)
       } else {
-        setError('Could not generate a question. Check your connection or try a different topic.')
+        setError(isNarrow(selection)
+          ? 'Could not find a question for this sub-topic or step. Check your connection, or choose all sub-topics or all steps.'
+          : 'Could not generate a question. Check your connection or try a different topic.')
       }
     } finally {
-      setLoading(false)
+      if (requestRef.current === request) setLoading(false)
     }
-  }, [selectedTopic, selectedType, replenishIfLow, excludeIds, show])
+    // selection is rebuilt on every render; queueKey changes exactly when it does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueKey, replenishIfLow, excludeIds, show])
 
-  // On topic/type selection, (re)fill the queue from scratch for the new combination —
-  // discard whatever was queued for the previous selection (it no longer matches) and
-  // prefetch a fresh batch so the first "Next Question" for this combo is instant too.
+  // On a new selection, discard what was queued for the previous one (it no longer matches)
+  // and, unless it is a narrow one, prefetch so the first "Next Question" is instant too.
   useEffect(() => {
     queueKeyRef.current = queueKey
     queueRef.current = []
-    replenishingRef.current = true
-    fillQueue(selectedTopic, selectedType, QUEUE_TARGET).finally(() => {
-      replenishingRef.current = false
-    })
+    fillingRef.current = null
+    setLoading(false)
+    setError('')
+    if (!isNarrow(selection)) startFill(selection, QUEUE_TARGET)
+    // A question that arrives after the student left must not start a fill.
+    return () => { requestRef.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey])
 
@@ -257,10 +336,31 @@ export function PracticePage({ planned, initialType = 'mc', greetingName }: Prac
       {greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
 
       <div className="practice-controls">
-        <select value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
-          {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
+        <select
+          aria-label="Topic"
+          value={selectedTopic}
+          onChange={(e) => { setSelectedTopic(e.target.value); setSelectedSubtopic('') }}
+        >
+          {[...PRACTICE_TOPICS, ANY_TOPIC].map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
+        <select
+          aria-label="Sub-topic"
+          value={selectedSubtopic}
+          onChange={(e) => setSelectedSubtopic(e.target.value)}
+          disabled={selectedTopic === ANY_TOPIC}
+        >
+          <option value="">All sub-topics</option>
+          {subtopicOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select
+          aria-label="Clinical judgment step"
+          value={selectedStep}
+          onChange={(e) => setSelectedStep(e.target.value as NCJMMStep | '')}
+        >
+          <option value="">All steps</option>
+          {NCJMM_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+        <select aria-label="Question type" value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
           {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
         <button onClick={generateQuestion} disabled={loading}>

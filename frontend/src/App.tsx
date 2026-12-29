@@ -352,7 +352,7 @@ function AuthenticatedApp({
 
   // Decided once, as the app opens or the student signs in, so the Practice link still works.
   const [startOnCases, setStartOnCases] = useState(
-    () => user.questionMode === 'NGN' && location.pathname === '/' && !plannedPractice(location.search)
+    () => user.questionMode === 'NGN' && location.pathname === '/' && !practiceLink(location.search).isLink
   )
   useEffect(() => {
     if (location.pathname !== '/') setStartOnCases(false)
@@ -472,23 +472,33 @@ function AuthenticatedApp({
   )
 }
 
-// The study plan opens practice as /?topic=...&count=...
-function plannedPractice(search: string | URLSearchParams) {
+// The study plan and progress page open practice as /?topic=&subtopic=&step=&count=, all optional.
+function practiceLink(search: string | URLSearchParams) {
   const params = new URLSearchParams(search)
-  const topic = params.get('topic')
+  const topic = params.get('topic') ?? undefined
   const count = Number(params.get('count'))
-  return topic && count > 0 ? { topic, count } : undefined
+  const filter = {
+    topic,
+    subtopic: params.get('subtopic') ?? undefined,
+    step: params.get('step') ?? undefined,
+  }
+  return {
+    planned: topic && count > 0 ? { topic, count } : undefined,
+    filter,
+    isLink: Object.values(filter).some(Boolean),
+  }
 }
 
 function PracticeRoute({ user }: { user: AuthUser }) {
   const [params] = useSearchParams()
-  const planned = plannedPractice(params)
-  // Planned practice is always multiple choice, whatever the student's default.
-  const initialType = !planned && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
+  const { planned, filter, isLink } = practiceLink(params)
+  // Practice opened from a link is always multiple choice, whatever the student's default.
+  const initialType = !isLink && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
   return (
     <PracticePage
       key={params.toString()}
       planned={planned}
+      filter={filter}
       initialType={initialType}
       greetingName={user.displayName || emailPrefix(user.email)}
     />

@@ -6,13 +6,15 @@ import { saveLogin } from '../../services/saved-login'
 
 // Mock all page components to avoid deep rendering
 vi.mock('../../pages/PracticePage', () => ({
-  PracticePage: ({ planned, initialType, greetingName }: {
+  PracticePage: ({ planned, filter, initialType, greetingName }: {
     planned?: { topic: string; count: number }
+    filter?: { subtopic?: string; step?: string }
     initialType?: string
     greetingName?: string
   }) => (
     <div data-testid="practice" data-type={initialType} data-name={greetingName}>
       PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}
+      {filter?.subtopic && ` sub-topic ${filter.subtopic}`}{filter?.step && ` step ${filter.step}`}
     </div>
   ),
 }))
@@ -253,6 +255,8 @@ describe('App', () => {
     ['/?topic=Management+of+Care', 'PracticePage'],
     ['/?topic=Management+of+Care&count=abc', 'PracticePage'],
     ['/?count=10', 'PracticePage'],
+    ['/?topic=Management+of+Care&subtopic=Delegation&count=5', 'PracticePage planned 5 Management of Care sub-topic Delegation'],
+    ['/?step=take_action', 'PracticePage step take_action'],
   ])('opens practice for %s', async (url, text) => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
     render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>)
@@ -447,6 +451,12 @@ describe('account settings in the app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Login' }))
 
     expect(await screen.findByText('NGNCasePage')).toBeInTheDocument()
+  })
+
+  it('opens a judgment step link on practice, on multiple choice', async () => {
+    await open('/?step=recognize_cues', { questionMode: 'NGN' })
+    expect(practice()).toHaveTextContent('step recognize_cues')
+    expect(practice()).toHaveAttribute('data-type', 'mc')
   })
 
   it.each(['NGN', 'MIXED'])('opens a study plan link on multiple choice in %s mode', async (questionMode) => {
