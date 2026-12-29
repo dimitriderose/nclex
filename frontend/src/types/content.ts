@@ -30,6 +30,15 @@ export const NCJMM_STEPS: { key: NCJMMStep; label: string; description: string }
   { key: 'evaluate_outcomes', label: 'Evaluate Outcomes', description: 'Compare observed outcomes with expected outcomes' },
 ];
 
+// The eight NCLEX-RN client needs categories practice is split into.
+export const PRACTICE_TOPICS = [
+  'Pharmacological Therapies', 'Management of Care', 'Safety and Infection Control',
+  'Physiological Adaptation', 'Reduction of Risk Potential', 'Basic Care and Comfort',
+  'Health Promotion and Maintenance', 'Psychosocial Integrity',
+];
+
+export const ANY_TOPIC = 'Any topic';
+
 export type QuestionType = 'mc' | 'sata' | 'dosage' | 'pharmacology';
 
 export interface QuestionOption {

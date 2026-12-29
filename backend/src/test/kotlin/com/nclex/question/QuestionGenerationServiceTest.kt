@@ -805,7 +805,7 @@ class QuestionGenerationServiceTest {
             val repository: com.nclex.repository.GeneratedQuestionRepository = mockk()
             val persistence: QuestionBankPersistence = mockk()
             every { repository.findSubtopics(any(), any()) } returns emptyList()
-            every { repository.findUnattemptedForUser(any(), any(), any(), any(), any(), any()) } returns emptyList()
+            every { repository.findUnattemptedForUser(any(), any(), any(), any(), any(), any(), any(), any()) } returns emptyList()
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } answers { firstArg() }
@@ -947,6 +947,93 @@ class QuestionGenerationServiceTest {
             val body = sentBodies.first { kind(it) == "generation" }
             val systemPrompt = body["system"] as String
             assertThat(systemPrompt).contains("Assign the most appropriate")
+        }
+    }
+
+    // ── Focused generation ──────────────────────────────────────────
+
+    @Nested
+    inner class Focus {
+
+        private val reply = """{"stem":"Q","rationale":"R",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+
+        @BeforeEach
+        fun allow() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            mockClaude(reply)
+        }
+
+        private fun generationBody() = sentBodies.toList().single { kind(it) == "generation" }
+
+        private fun userPrompt() = (generationBody()["messages"] as List<*>).single().let { (it as Map<*, *>)["content"] as String }
+
+        private fun generate(topic: String, subtopic: String?, step: String? = null) =
+            service.generateQuestion(topic, "mc", "medium", step, null, "user1", subtopic = subtopic)
+
+        private fun stored(key: String) = ContentCache(
+            contentKey = key, source = key.substringBefore(':'), data = mapOf("text" to "about $key"),
+            expiresAt = Instant.now().plusSeconds(60)
+        )
+
+        private fun cacheHolds(vararg keys: String) {
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } answers {
+                firstArg<List<String>>().filter { it in keys }
+            }
+            every { contentCacheRepository.findByContentKeyIn(any()) } answers { firstArg<List<String>>().map(::stored) }
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+        }
+
+        @Test
+        fun `the prompt requires the sub-topic and the step`() {
+            cacheHolds()
+
+            generate("Physiological Adaptation", "Sepsis", "take_action")
+
+            assertThat(generationBody()["system"] as String)
+                .contains("The question MUST test \"Sepsis\", and subtopic MUST be exactly \"Sepsis\".")
+                .contains("MUST target the 'take_action' NCJMM cognitive step")
+            assertThat(userPrompt()).contains("about: Physiological Adaptation, testing Sepsis")
+        }
+
+        @Test
+        fun `without a sub-topic there is no sub-topic rule`() {
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+
+            generate("topic", null)
+
+            assertThat(generationBody()["system"] as String).doesNotContain("MUST test")
+            assertThat(userPrompt()).contains("about: topic")
+        }
+
+        @Test
+        fun `a drug class is grounded in its own drugs`() {
+            cacheHolds("fda_labels:insulin glargine", "fda_labels:metformin")
+
+            generate("Pharmacological Therapies", "Insulin")
+
+            assertThat(userPrompt()).contains("about fda_labels:insulin glargine").doesNotContain("metformin")
+        }
+
+        @Test
+        fun `a condition named like a drug class is grounded in the condition`() {
+            cacheHolds("medlineplus:Heart Failure", "medlineplus:Sepsis")
+
+            generate("Physiological Adaptation", "Heart Failure")
+
+            assertThat(userPrompt()).contains("about medlineplus:Heart Failure").doesNotContain("Sepsis")
+        }
+
+        @Test
+        fun `a sub-topic with no named subject is searched for, and otherwise gets no source text`() {
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } returns emptyList()
+            every { contentCacheRepository.findByContentKeyIn(any()) } returns emptyList()
+            every { contentCacheRepository.searchByKeyOrSource("Delegation", any()) } returns emptyList()
+
+            generate("Management of Care", "Delegation")
+
+            assertThat(userPrompt()).contains("No additional context available.")
+            verify { contentCacheRepository.searchByKeyOrSource("Delegation", any()) }
         }
     }
 }

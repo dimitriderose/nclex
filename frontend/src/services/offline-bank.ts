@@ -3,7 +3,8 @@
  * Stores 100 pre-generated questions in localStorage for offline use
  */
 
-import type { GeneratedQuestion } from '../types/content';
+import { ANY_TOPIC, PRACTICE_TOPICS } from '../types/content';
+import type { GeneratedQuestion, NCJMMStep } from '../types/content';
 import { questionService } from './question-service';
 
 const BANK_KEY = 'nclex:offline_bank';
@@ -13,19 +14,13 @@ const BANK_SIZE = 100;
 // was previously mismatched at 7 days, leaving the bank stale far longer than playtesters agreed to.
 const BANK_MAX_AGE_DAYS = 1;
 
-// Spread of NCLEX-RN client-needs categories (mirrors PracticePage's TOPICS / the exam
-// simulator's TOPIC_DISTRIBUTION) — populating across all of them keeps the offline bank
-// useful regardless of which topic the user practices while offline.
-const BANK_TOPICS = [
-  'Pharmacological Therapies', 'Management of Care', 'Safety and Infection Control',
-  'Physiological Adaptation', 'Reduction of Risk Potential', 'Basic Care and Comfort',
-  'Health Promotion and Maintenance', 'Psychosocial Integrity',
-];
-
 // The server writes a batch's new questions one after another, two Claude calls each, and nginx
-// gives up on a request after 120s. Small chunks (round-robin across BANK_TOPICS per request)
+// gives up on a request after 120s. Small chunks (round-robin across PRACTICE_TOPICS per request)
 // stay inside that while still reaching ~100 questions total.
 const POPULATE_BATCH_SIZE = 5;
+
+// "Beta-Blockers" and "beta blockers" are the same sub-topic.
+const normalise = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 interface BankMeta {
   generatedAt: string;
@@ -91,13 +86,24 @@ export const offlineBank = {
   },
 
   /**
-   * Get a random question from the offline bank, optionally filtered by topic.
+   * Get a random question from the offline bank, optionally filtered by topic, clinical
+   * judgment step and sub-topic.
    * shownIds (oldest first) are repeated only when nothing else is left.
    */
-  getRandomQuestion(topic?: string, shownIds: string[] = []): GeneratedQuestion | null {
+  getRandomQuestion(
+    topic?: string,
+    shownIds: string[] = [],
+    { ncjmmStep, subtopic }: { ncjmmStep?: NCJMMStep; subtopic?: string } = {},
+  ): GeneratedQuestion | null {
     let bank = this.getBank();
-    if (topic) {
+    if (topic && topic !== ANY_TOPIC) {
       bank = bank.filter((q) => q.topic.toLowerCase().includes(topic.toLowerCase()));
+    }
+    if (ncjmmStep) {
+      bank = bank.filter((q) => q.ncjmmStep === ncjmmStep);
+    }
+    if (subtopic) {
+      bank = bank.filter((q) => normalise(q.subtopic ?? '') === normalise(subtopic));
     }
     if (bank.length === 0) return null;
     const shown = new Set(shownIds);
@@ -127,7 +133,7 @@ export const offlineBank = {
    * (see useOnlineStatus's session-end trigger).
    *
    * Requests are chunked at POPULATE_BATCH_SIZE and
-   * round-robin across BANK_TOPICS so every category gets representation. Failures on
+   * round-robin across PRACTICE_TOPICS so every category gets representation. Failures on
    * individual chunks are swallowed (best-effort) — a partially-filled bank from whatever
    * succeeded is still more useful offline than none, and shouldRegenerateBank() will
    * retry on the next session if the result lands below BANK_SIZE * 0.5.
@@ -140,8 +146,8 @@ export const offlineBank = {
     while (remaining > 0) {
       const count = Math.min(POPULATE_BATCH_SIZE, remaining);
       const topics = Array.from(
-        { length: Math.min(count, BANK_TOPICS.length) },
-        (_, i) => BANK_TOPICS[(topicOffset + i) % BANK_TOPICS.length]
+        { length: Math.min(count, PRACTICE_TOPICS.length) },
+        (_, i) => PRACTICE_TOPICS[(topicOffset + i) % PRACTICE_TOPICS.length]
       );
       topicOffset += topics.length;
 
