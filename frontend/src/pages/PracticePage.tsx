@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
-import type { AnswerResult } from '../components/QuestionCard'
+import type { AnswerResult, QuestionCardHandle } from '../components/QuestionCard'
+import { QuestionVoice } from '../components/QuestionVoice'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
@@ -43,6 +44,10 @@ export function PracticePage({ planned }: PracticePageProps) {
   const [selectedTopic, setSelectedTopic] = useState(planned && TOPICS.includes(planned.topic) ? planned.topic : TOPICS[0])
   const [selectedType, setSelectedType] = useState<QuestionType>('mc')
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
+  const [result, setResult] = useState<AnswerResult | null>(null)
+  // Counts questions shown: the same one can come up again, and must start unanswered.
+  const [showing, setShowing] = useState(0)
+  const cardRef = useRef<QuestionCardHandle>(null)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
   const [progress] = useState(() => plannedProgress(`${location.key}:${planned?.topic}:${planned?.count}`))
@@ -75,6 +80,8 @@ export function PracticePage({ planned }: PracticePageProps) {
     shownRef.current.add(next.id)
     queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
     setQuestion(next)
+    setResult(null)
+    setShowing((n) => n + 1)
   }, [])
 
   const fillQueue = useCallback(async (topic: string, questionType: QuestionType, count: number) => {
@@ -171,6 +178,7 @@ export function PracticePage({ planned }: PracticePageProps) {
   }, [queueKey])
 
   const handleAnswer = useCallback(async (result: AnswerResult) => {
+    setResult(result)
     setQuestionsAnswered((prev) => prev + 1)
 
     const historyEntry = {
@@ -255,9 +263,10 @@ export function PracticePage({ planned }: PracticePageProps) {
       {question && (
         <>
           <QuestionCard
-            key={question.id}
+            key={showing}
             question={question}
             onAnswer={handleAnswer}
+            voiceRef={cardRef}
           />
           <div className="practice-next">
             <button onClick={generateQuestion} disabled={loading}>
@@ -266,6 +275,14 @@ export function PracticePage({ planned }: PracticePageProps) {
           </div>
         </>
       )}
+
+      <QuestionVoice
+        question={question}
+        questionKey={String(showing)}
+        result={result}
+        card={cardRef}
+        onNext={() => { if (!loading) generateQuestion() }}
+      />
 
       {!question && !loading && !error && (
         <div className="practice-empty">

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useImperativeHandle, useRef, useState } from 'react';
+import type { Ref } from 'react';
 import type { GeneratedQuestion, NCJMMStep } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
@@ -12,6 +13,20 @@ interface QuestionCardProps {
   onAnswer: (result: AnswerResult) => void;
   showRationale?: boolean;
   allowFlag?: boolean;
+  /** Lets Voice answer the card. */
+  voiceRef?: Ref<QuestionCardHandle>;
+}
+
+export interface QuestionCardHandle {
+  select: (ids: string[]) => void;
+  setDosage: (value: string) => void;
+  selection: () => string[];
+  /** Goes up each time the student taps an option or types a dose. */
+  taps: () => number;
+  /** Submits as missed, whatever is chosen. */
+  giveUp: () => void;
+  /** False if nothing is chosen. */
+  submit: () => boolean;
 }
 
 export interface AnswerResult {
@@ -22,20 +37,24 @@ export interface AnswerResult {
   ncjmmStep: NCJMMStep;
   topic: string;
   timeTaken: number;
+  dosageAnswer?: string;
+  gaveUp?: boolean;
 }
 
-export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag }: QuestionCardProps) {
+export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, voiceRef }: QuestionCardProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [showRationale, setShowRationale] = useState(forceShowRationale ?? false);
   const [startTime] = useState(Date.now());
+  const taps = useRef(0);
 
   const isSATA = question.type === 'sata';
   const isDosage = question.type === 'dosage';
 
   function handleOptionClick(optionId: string) {
     if (submitted) return;
+    taps.current++;
 
     if (isSATA) {
       setSelectedIds((prev) =>
@@ -46,12 +65,22 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     }
   }
 
-  function handleSubmit() {
-    if (submitted) return;
+  function finish(outcome: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
     setSubmitted(true);
     setShowRationale(true);
 
-    const timeTaken = Math.round((Date.now() - startTime) / 1000);
+    onAnswer({
+      questionId: question.id,
+      ...outcome,
+      ncjmmStep: question.ncjmmStep,
+      topic: question.topic,
+      timeTaken: Math.round((Date.now() - startTime) / 1000),
+    });
+  }
+
+  function handleSubmit() {
+    if (submitted) return;
+
     let correct = false;
     let score = 0;
 
@@ -71,16 +100,34 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       score = correct ? 1 : 0;
     }
 
-    onAnswer({
-      questionId: question.id,
-      correct,
-      score,
-      selectedIds,
-      ncjmmStep: question.ncjmmStep,
-      topic: question.topic,
-      timeTaken,
-    });
+    finish({ correct, score, selectedIds, ...(isDosage && { dosageAnswer }) });
   }
+
+  const hasAnswer = isDosage ? !!dosageAnswer : selectedIds.length > 0;
+
+  useImperativeHandle(voiceRef, () => ({
+    select(ids) {
+      if (submitted) return;
+      const known = ids.filter((id) => question.options.some((o) => o.id === id));
+      setSelectedIds(isSATA ? known : known.slice(0, 1));
+    },
+    setDosage(value) {
+      if (!submitted) setDosageAnswer(value);
+    },
+    selection: () => selectedIds,
+    taps: () => taps.current,
+    giveUp() {
+      if (submitted) return;
+      setSelectedIds([]);
+      setDosageAnswer('');
+      finish({ correct: false, score: 0, selectedIds: [], gaveUp: true });
+    },
+    submit() {
+      if (submitted || !hasAnswer) return false;
+      handleSubmit();
+      return true;
+    },
+  }));
 
   function getOptionClass(optionId: string): string {
     const base = 'question-option';
@@ -147,7 +194,10 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
               type="number"
               step="any"
               value={dosageAnswer}
-              onChange={(e) => setDosageAnswer(e.target.value)}
+              onChange={(e) => {
+                taps.current++;
+                setDosageAnswer(e.target.value);
+              }}
               disabled={submitted}
               placeholder="Enter your answer"
               className="dosage-field"
@@ -167,7 +217,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
         <button
           className="submit-btn"
           onClick={handleSubmit}
-          disabled={isDosage ? !dosageAnswer : selectedIds.length === 0}
+          disabled={!hasAnswer}
         >
           Submit Answer
         </button>

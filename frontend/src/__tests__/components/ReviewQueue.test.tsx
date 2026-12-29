@@ -84,6 +84,21 @@ describe('ReviewQueue', () => {
     vi.clearAllMocks()
   })
 
+  it('offers Voice for questions, and turns hands-free off when the tab is hidden', async () => {
+    vi.mocked(api.getFlags).mockResolvedValue([])
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('v1')])
+    render(<ReviewQueue />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Voice' }))
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByText('Mock Answer'))
+    expect(screen.getByRole('button', { name: 'Read explanation' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Flashcards/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /Questions/ }))
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
   it('shows loading state initially', () => {
     vi.mocked(api.getFlags).mockReturnValue(new Promise(() => {})) // never resolves
     render(<ReviewQueue />)
