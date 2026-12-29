@@ -5,7 +5,6 @@ import type {
   FlagCategory,
   StudentFlagCategory,
   ClaudeMessage,
-  ContentCache,
   ReadingPosition,
   BookmarkDTO,
   BookmarkSyncItem,
@@ -354,25 +353,6 @@ export const api = {
     const res = await authedFetch('/claude/chat', {
       method: 'POST',
       body: JSON.stringify({ messages }),
-    })
-    return res.json()
-  },
-
-  // Content cache
-  async getCachedContent(key: string): Promise<ContentCache> {
-    const res = await authedFetch(`/cache?key=${encodeURIComponent(key)}`)
-    return res.json()
-  },
-
-  async setCachedContent(data: {
-    contentKey: string
-    source: string
-    data: Record<string, unknown>
-    ttlDays?: number
-  }): Promise<ContentCache> {
-    const res = await authedFetch('/cache', {
-      method: 'PUT',
-      body: JSON.stringify(data),
     })
     return res.json()
   },

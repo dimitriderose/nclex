@@ -207,13 +207,13 @@ class AdminController(
         @RequestParam(required = false) source: String?,
         principal: Principal
     ): ResponseEntity<Map<String, String>> {
-        adminService.triggerCacheRefresh(source)
+        val status = adminService.triggerCacheRefresh(source)
         auditLogger.log(
             eventType = "ADMIN_CACHE_REFRESH",
             actorId = UUID.fromString(principal.name),
             metadata = mapOf("source" to (source ?: "all"))
         )
-        return ResponseEntity.ok(mapOf("status" to "refresh_triggered"))
+        return ResponseEntity.ok(mapOf("status" to status))
     }
 
     // ── KPIs ─────────────────────────────────────────────────────────

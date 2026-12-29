@@ -1,8 +1,10 @@
 package com.nclex.admin
 
+import com.nclex.exception.ValidationException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
+import com.nclex.scheduled.ContentCacheRefreshService
 import com.nclex.repository.*
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
@@ -30,6 +32,8 @@ class AdminServiceTest {
     private val ngnResultRepository: NgnResultRepository = mockk()
     private val reportedQuestionService: ReportedQuestionService = mockk()
 
+    private val refreshService: ContentCacheRefreshService = mockk()
+
     private lateinit var service: AdminService
 
     @BeforeEach
@@ -42,6 +46,7 @@ class AdminServiceTest {
             questionReportRepository,
             flaggedQuestionRepository,
             refreshTokenRepository,
+            refreshService,
             questionAttemptRepository,
             ngnResultRepository,
             reportedQuestionService
@@ -550,15 +555,43 @@ class AdminServiceTest {
     inner class TriggerCacheRefresh {
 
         @Test
-        fun `with null source logs all`() {
-            service.triggerCacheRefresh(null)
-            // Just verify it doesn't throw - covers the source ?: "all" branch
+        fun `starts the refresh when none is running`() {
+            every { refreshService.reserve() } returns true
+            every { refreshService.refreshReserved(any()) } just Runs
+
+            assertThat(service.triggerCacheRefresh(null)).isEqualTo("refresh_triggered")
+            assertThat(service.triggerCacheRefresh("fda_labels")).isEqualTo("refresh_triggered")
+
+            verify { refreshService.refreshReserved(null) }
+            verify { refreshService.refreshReserved("fda_labels") }
         }
 
         @Test
-        fun `with specific source logs that source`() {
-            service.triggerCacheRefresh("fda_labels")
-            // Covers the non-null source branch
+        fun `says so when one is already running`() {
+            every { refreshService.reserve() } returns false
+
+            assertThat(service.triggerCacheRefresh("rxnorm")).isEqualTo("already_running")
+
+            verify(exactly = 0) { refreshService.refreshReserved(any()) }
+        }
+
+        @Test
+        fun `releases the claim if the refresh cannot be started`() {
+            every { refreshService.reserve() } returns true
+            every { refreshService.refreshReserved(any()) } throws IllegalStateException("no thread")
+            every { refreshService.release() } just Runs
+
+            assertThatThrownBy { service.triggerCacheRefresh(null) }.hasMessage("no thread")
+
+            verify { refreshService.release() }
+        }
+
+        @Test
+        fun `an unknown source starts nothing`() {
+            assertThatThrownBy { service.triggerCacheRefresh("everything") }
+                .isInstanceOf(ValidationException::class.java)
+
+            verify(exactly = 0) { refreshService.reserve() }
         }
     }
 
@@ -693,7 +726,8 @@ class AdminServiceTest {
         @Test
         fun `maps source stats correctly`() {
             val now = Instant.now()
-            every { contentCacheRepository.findDistinctSources() } returns listOf("fda_labels", "rxnorm")
+            every { contentCacheRepository.getSourceStats("medlineplus", any()) } returns
+                mapOf("total" to 0L, "expired" to null, "lastUpdated" to null, "oldest" to null, "newest" to null)
             every { contentCacheRepository.getSourceStats("fda_labels", any()) } returns mapOf(
                 "total" to 10L,
                 "expired" to 2L,
@@ -711,12 +745,14 @@ class AdminServiceTest {
 
             val result = service.getContentCacheStatus()
 
-            assertThat(result).hasSize(2)
+            assertThat(result).hasSize(3)
             assertThat(result[0].source).isEqualTo("fda_labels")
             assertThat(result[0].entryCount).isEqualTo(10L)
             assertThat(result[0].expiredCount).isEqualTo(2L)
-            assertThat(result[1].source).isEqualTo("rxnorm")
-            assertThat(result[1].lastIndexedAt).isNull()
+            assertThat(result[1].source).isEqualTo("medlineplus")
+            assertThat(result[1].expiredCount).isZero()
+            assertThat(result[2].source).isEqualTo("rxnorm")
+            assertThat(result[2].lastIndexedAt).isNull()
         }
     }
 
