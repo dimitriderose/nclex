@@ -28,11 +28,13 @@ fun practiceTopicName(topic: String): String =
 
 /**
  * Case studies are filed under a condition, not a Client Needs category. This gives the
- * category a case topic counts toward.
+ * category a case topic counts toward, for a result that did not come with one.
  */
 fun caseTopicName(topic: String): String = when (topic.lowercase()) {
     "maternal health" -> "Health Promotion and Maintenance"
     "postoperative care" -> "Reduction of Risk Potential"
+    "alcohol withdrawal" -> "Psychosocial Integrity"
+    "tuberculosis" -> "Safety and Infection Control"
     else -> "Physiological Adaptation"
 }
 
@@ -65,7 +67,8 @@ class StudentAnswersLoader(
         val examAnswers = questionAttemptRepository.findExamWithQuestion(stats.userId)
             .map { AnsweredQuestion(practiceTopicName(it.topic), credit(it.correct), it.attemptedAt, it.ncjmmStep) }
         val caseAnswers = ngnResultRepository.findByUserId(stats.userId).map {
-            AnsweredQuestion(caseTopicName(it.topic), it.score.toDouble() / it.maxScore, it.answeredAt, it.ncjmmStep)
+            val topic = it.category?.let(::practiceTopicName) ?: caseTopicName(it.topic)
+            AnsweredQuestion(topic, it.score.toDouble() / it.maxScore, it.answeredAt, it.ncjmmStep)
         }
         return StudentAnswers(stats.history.mapNotNull(::toAnswer) + examAnswers + caseAnswers, attempts)
     }

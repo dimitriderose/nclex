@@ -1,0 +1,337 @@
+{
+  "id": "gi-bleed-case-1",
+  "title": "Black Stools and Lightheadedness",
+  "topic": "GI Bleed",
+  "source": "StatPearls; MSD Manual; Lippincott NursingCenter; Open RN Nursing Advanced Skills; OpenStax Medical-Surgical Nursing",
+  "references": [
+    {
+      "title": "StatPearls (NCBI Bookshelf)",
+      "section": "Upper Gastrointestinal Bleeding",
+      "url": "https://ncbi.nlm.nih.gov/books/NBK470300",
+      "supports": "NSAIDs and H. pylori as the main causes of peptic ulcer, melena, BUN to creatinine ratio above 30, two large-bore IV catheters, transfusion below 7 g/dL, rebleeding in 10% to 20% after endoscopic treatment (q1-q4, q6)"
+    },
+    {
+      "title": "Lippincott NursingCenter Pocket Card, February 2026",
+      "section": "Management of Upper GI Bleeding",
+      "url": "https://assets.contenthub.wolterskluwer.com/api/public/content/3113122-pdf-of-upper-gi-bleed-pocket-card-february-2026-3b0b235f41",
+      "supports": "Nothing by mouth, isotonic fluids, transfusion below 7 g/dL, endoscopy within 24 hours, barium studies contraindicated, repeat hemoglobin checks, signs of instability (q4, q6)"
+    },
+    {
+      "title": "OpenStax Medical-Surgical Nursing",
+      "section": "23.2 Hypovolemic Shock",
+      "url": "https://openstax.org/books/medical-surgical-nursing/pages/23-2-hypovolemic-shock",
+      "supports": "Cool clammy skin, falling blood pressure and rising pulse, large-bore IV access, crystalloid fluids (q1-q4)"
+    },
+    {
+      "title": "MSD Manual Professional Edition",
+      "section": "Overview of Gastrointestinal Bleeding",
+      "url": "https://www.msdmanuals.com/professional/gastrointestinal-disorders/gi-bleeding/overview-of-gi-bleeding",
+      "supports": "Black stool lasting several days after bleeding stops, coffee-ground vomit, fast pulse, low blood pressure and pallor with major blood loss, fresh blood on the stool surface with hemorrhoids (q1-q3, q6)"
+    },
+    {
+      "title": "Open RN Nursing Advanced Skills",
+      "section": "3.3 Applying the Nursing Process (blood products)",
+      "url": "https://wtcs.pressbooks.pub/nursingadvancedskills/chapter/3-3-applying-the-nursing-process/",
+      "supports": "Check with a second qualified person, normal saline only, staying for at least the first 15 minutes (q5)"
+    },
+    {
+      "title": "OpenStax Fundamentals of Nursing",
+      "section": "Appendix A, Adult Lab Values",
+      "url": "https://openstax.org/books/fundamentals-nursing/pages/a-adult-lab-values",
+      "supports": "INR range (chart, q1)"
+    },
+    {
+      "title": "American Board of Internal Medicine (ABIM)",
+      "section": "Laboratory Reference Ranges",
+      "url": "https://www.abim.org/Media/bfijryql/laboratory-reference-ranges.pdf",
+      "supports": "Hemoglobin, platelet, BUN and creatinine ranges (chart, q1, q2)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 58-year-old client is brought to the emergency department at 1300 by a neighbor after nearly fainting at home. You are the nurse assigned to the client.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "58-year-old woman with osteoarthritis of both knees.\nHas taken naproxen twice a day for 4 months, often without food.\nNo heart, liver or kidney disease. Does not drink alcohol.\nNo known allergies."
+    },
+    {
+      "id": "2",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "1300: Reports 2 days of black, sticky, foul-smelling stools and burning upper abdominal pain, 4/10. Vomited material like coffee grounds once this morning. Feels lightheaded when standing. Skin pale, cool and clammy. Alert and oriented, anxious. Abdomen soft."
+    },
+    {
+      "id": "3",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "1300: T 36.8°C (98.2°F), HR 118/min, RR 20/min, BP 92/58 mm Hg, SpO2 97% on room air"
+    },
+    {
+      "id": "4",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "1320:\nHemoglobin 6.7 g/dL (12-16); was 13.4 g/dL 6 months ago\nPlatelets 240,000/mm³ (150,000-450,000)\nINR 1.0 (0.8-1.2)\nBUN 40 mg/dL (8-20)\nCreatinine 0.9 mg/dL (0.5-1.1)"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_table",
+      "prompt": "Highlight the findings that require immediate follow-up.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "1300 to 1320"
+        ],
+        "rows": [
+          [
+            "Temperature",
+            "36.8°C (98.2°F)"
+          ],
+          [
+            "Heart rate",
+            "118/min"
+          ],
+          [
+            "Blood pressure",
+            "92/58 mm Hg"
+          ],
+          [
+            "Oxygen saturation",
+            "97% on room air"
+          ],
+          [
+            "Skin",
+            "Pale, cool and clammy"
+          ],
+          [
+            "Stool",
+            "Black, sticky and foul-smelling"
+          ],
+          [
+            "Abdomen",
+            "Soft"
+          ],
+          [
+            "Hemoglobin",
+            "6.7 g/dL"
+          ],
+          [
+            "Platelets",
+            "240,000/mm³"
+          ],
+          [
+            "INR",
+            "1.0"
+          ]
+        ],
+        "correctHighlights": [
+          "118/min",
+          "92/58 mm Hg",
+          "Pale, cool and clammy",
+          "Black, sticky and foul-smelling",
+          "6.7 g/dL"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "Black, sticky stool is digested blood. A fast pulse, low blood pressure and cool, clammy skin show that blood loss is affecting circulation, and hemoglobin has halved in 6 months. The temperature, oxygen saturation, soft abdomen, platelets and INR are within expected limits.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 5
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each finding, select what it mainly tells the nurse.",
+      "data": {
+        "rows": [
+          "BUN more than 30 times the creatinine",
+          "Heart rate of 118/min",
+          "Vomit that looks like coffee grounds",
+          "Lightheadedness when standing",
+          "Cool, clammy skin",
+          "Black, sticky stool"
+        ],
+        "columns": [
+          "Bleeding is likely in the upper GI tract",
+          "Circulating blood volume is low"
+        ],
+        "correctSelections": {
+          "BUN more than 30 times the creatinine": "Bleeding is likely in the upper GI tract",
+          "Heart rate of 118/min": "Circulating blood volume is low",
+          "Vomit that looks like coffee grounds": "Bleeding is likely in the upper GI tract",
+          "Lightheadedness when standing": "Circulating blood volume is low",
+          "Cool, clammy skin": "Circulating blood volume is low",
+          "Black, sticky stool": "Bleeding is likely in the upper GI tract"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Blood that is digested in the stomach and bowel turns black, looks like coffee grounds when vomited, and raises BUN out of proportion to creatinine. All three point to a source high in the GI tract. A fast pulse, lightheadedness on standing and cool, clammy skin show the body is struggling to make up for lost volume.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority problem.",
+      "data": {
+        "text": "The client's priority problem is [BLANK1], most likely from [BLANK2]. The client's use of [BLANK3] is an important risk factor.",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "acute pain",
+              "hypovolemic shock",
+              "dehydration from a stomach virus"
+            ],
+            "correct": "hypovolemic shock"
+          },
+          "BLANK2": {
+            "options": [
+              "a bleeding peptic ulcer",
+              "hemorrhoids",
+              "appendicitis"
+            ],
+            "correct": "a bleeding peptic ulcer"
+          },
+          "BLANK3": {
+            "options": [
+              "knee braces",
+              "low-dose vitamins",
+              "naproxen"
+            ],
+            "correct": "naproxen"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Low blood pressure, a fast pulse and cool skin with heavy blood loss indicate hypovolemic shock, which takes priority over pain. Naproxen is an NSAID, and NSAIDs are one of the two most common causes of peptic ulcers. Black stools and coffee-ground vomit do not fit hemorrhoids or appendicitis.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 3
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each intervention, select whether the nurse should include it in the plan of care now.",
+      "data": {
+        "rows": [
+          "Insert two large-bore IV catheters",
+          "Give naproxen for the abdominal pain",
+          "Give an isotonic IV fluid as ordered",
+          "Keep the client from eating and drinking",
+          "Encourage oral fluids to replace volume",
+          "Send blood for type and crossmatch",
+          "Prepare the client for a barium swallow",
+          "Prepare the client for an upper endoscopy"
+        ],
+        "columns": [
+          "Include",
+          "Do not include"
+        ],
+        "correctSelections": {
+          "Insert two large-bore IV catheters": "Include",
+          "Give naproxen for the abdominal pain": "Do not include",
+          "Give an isotonic IV fluid as ordered": "Include",
+          "Keep the client from eating and drinking": "Include",
+          "Encourage oral fluids to replace volume": "Do not include",
+          "Send blood for type and crossmatch": "Include",
+          "Prepare the client for a barium swallow": "Do not include",
+          "Prepare the client for an upper endoscopy": "Include"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Two large IV lines allow fast fluid and blood replacement, and crossmatching is needed because hemoglobin is below 7 g/dL. Upper endoscopy is the first choice for finding and treating the source and is done within 24 hours, so the client takes nothing by mouth. Barium studies are contraindicated. Naproxen can cause peptic ulcers, so it is not given.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 8
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "A unit of packed red blood cells is ordered. Complete the nursing actions.",
+      "data": {
+        "text": "Before starting, the nurse checks the unit and the client's identity [BLANK1]. The only IV solution run with the blood is [BLANK2]. Once the transfusion starts, the nurse [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "alone at the nurses' station",
+              "by asking the neighbor",
+              "with a second qualified staff member"
+            ],
+            "correct": "with a second qualified staff member"
+          },
+          "BLANK2": {
+            "options": [
+              "0.9% sodium chloride",
+              "5% dextrose in water",
+              "lactated Ringer's solution"
+            ],
+            "correct": "0.9% sodium chloride"
+          },
+          "BLANK3": {
+            "options": [
+              "returns when the unit is finished",
+              "stays with the client for at least the first 15 minutes",
+              "checks on the client after 1 hour"
+            ],
+            "correct": "stays with the client for at least the first 15 minutes"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Two qualified people check that the unit matches the order, the client and the blood type. Dextrose and lactated Ringer's are not compatible with blood. Most reactions occur in the first 15 minutes, so the nurse stays, and stops the transfusion at once if a reaction appears.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "An ulcer was treated by endoscopy at 1600, after 2 units of packed red blood cells. Review the reassessments.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "1700",
+            "data": {
+              "BP": "114/70 mm Hg",
+              "HR": "90/min",
+              "Hemoglobin": "8.6 g/dL",
+              "Skin": "Warm and dry",
+              "Bleeding": "None seen"
+            }
+          },
+          {
+            "time": "2000",
+            "data": {
+              "BP": "112/68 mm Hg",
+              "HR": "94/min",
+              "Hemoglobin": "8.4 g/dL",
+              "Skin": "Warm and dry",
+              "Bleeding": "Small black stool"
+            }
+          },
+          {
+            "time": "2300",
+            "data": {
+              "BP": "90/54 mm Hg",
+              "HR": "124/min",
+              "Hemoglobin": "6.9 g/dL",
+              "Skin": "Cool and clammy",
+              "Bleeding": "Vomits bright red blood"
+            }
+          }
+        ],
+        "question": "How should the nurse interpret the findings at 2300?",
+        "options": [
+          "Old blood is passing as expected; continue routine checks",
+          "The client is anxious; offer reassurance and dim the lights",
+          "The client is probably bleeding again; get help and notify the provider now",
+          "The client has received too much fluid; slow the IV"
+        ],
+        "correct": "The client is probably bleeding again; get help and notify the provider now"
+      },
+      "correctAnswer": null,
+      "rationale": "Black stool can continue for several days after bleeding stops, which fits the 2000 findings. By 2300 the client is vomiting fresh blood, the blood pressure and hemoglobin have dropped and the pulse has jumped, which together mean new bleeding. Up to 1 in 5 ulcers rebleed after endoscopic treatment, and this client needs urgent care.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}

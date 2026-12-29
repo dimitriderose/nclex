@@ -1,0 +1,260 @@
+{
+  "id": "tuberculosis-case-1",
+  "title": "A Cough That Will Not Go Away",
+  "topic": "Tuberculosis",
+  "source": "Centers for Disease Control and Prevention (CDC)",
+  "references": [
+    {
+      "title": "CDC, Clinical Symptoms of Tuberculosis",
+      "section": "Symptoms of pulmonary TB disease",
+      "url": "https://www.cdc.gov/tb/hcp/clinical-signs-and-symptoms/index.html",
+      "supports": "Cough lasting 3 weeks or longer and coughing up blood (q1)"
+    },
+    {
+      "title": "CDC, About Tuberculosis",
+      "section": "Overview; symptoms; how it spreads",
+      "url": "https://www.cdc.gov/tb/about/index.html",
+      "supports": "Fever, night sweats and weight loss, spread through the air, inactive infection has no symptoms and cannot spread (q1, q3, q4)"
+    },
+    {
+      "title": "CDC, Questions and Answers About Tuberculosis",
+      "section": "How TB is spread",
+      "url": "https://www.cdc.gov/tb/media/Question_Answers_About_TB_English.pdf",
+      "supports": "Not spread by handshakes, toilet seats, or shared dishes and utensils (q3)"
+    },
+    {
+      "title": "CDC, Clinical and Laboratory Diagnosis for Tuberculosis",
+      "section": "Medical history, chest radiograph, bacteriologic examination, reporting",
+      "url": "https://www.cdc.gov/tb/hcp/testing-diagnosis/clinical-and-laboratory-diagnosis.html",
+      "supports": "Diabetes as a risk factor, what each test can and cannot show, culture as the gold standard, three sputum specimens 8 to 24 hours apart with one in the early morning, prompt reporting of presumed cases (q1-q5)"
+    },
+    {
+      "title": "CDC, Guidelines for Preventing the Transmission of Mycobacterium tuberculosis in Health-Care Settings, 2005 (MMWR 54, RR-17)",
+      "section": "Airborne infection isolation rooms; respiratory protection",
+      "url": "https://www.cdc.gov/mmwr/preview/mmwrhtml/rr5417a1.htm",
+      "supports": "Single room with negative pressure and the door closed, N95 or higher for staff, surgical mask on the client outside the room, sputum collection in the isolation room (q3-q5)"
+    },
+    {
+      "title": "CDC, Treatment for Drug-Susceptible Tuberculosis Disease",
+      "section": "Regimens, directly observed therapy, adverse events",
+      "url": "https://www.cdc.gov/tb/hcp/treatment/tuberculosis-disease.html",
+      "supports": "Four-drug treatment, directly observed therapy, finishing treatment, liver and vision warning signs, orange body fluids and contact lens staining (q6)"
+    },
+    {
+      "title": "Virginia Department of Health, Overview of TB Treatment Regimens and Side Effects",
+      "section": "Side effects by drug",
+      "url": "https://www.vdh.virginia.gov/content/uploads/sites/175/Overview-of-TB-treatment-regimens-and-side-effects.pdf",
+      "supports": "Ethambutol and vision, liver injury from isoniazid and pyrazinamide, rifampin and contact lenses (q6)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 39-year-old client comes to a community hospital's walk-in clinic at 0900 because of a cough that has lasted 5 weeks. You are the clinic nurse doing the first assessment.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "39-year-old with type 2 diabetes, treated with metformin.\nShared a bedroom for several months last year with a cousin who was later treated for pulmonary tuberculosis. Was never tested.\nWears soft contact lenses.\nNo known allergies."
+    },
+    {
+      "id": "2",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "0900: Cough for 5 weeks, now bringing up blood-streaked sputum. Wakes at night with soaked sheets. Has lost 6 kg (13 lb) in 2 months without trying. Speaks in full sentences. No chest pain. Alert and oriented.\n0905: Surgical mask placed on the client. Moved out of the waiting area to a private room."
+    },
+    {
+      "id": "3",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "0905: T 38.2°C (100.8°F), HR 92/min, RR 18/min, BP 124/76 mm Hg, SpO2 96% on room air"
+    },
+    {
+      "id": "4",
+      "label": "Diagnostic Results",
+      "type": "diagnostic_results",
+      "content": "0950: Chest X-ray shows a cavity in the upper part of the right lung.\n1000: Provider suspects active pulmonary tuberculosis. Client to be admitted. Sputum testing ordered."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_text",
+      "prompt": "Highlight the findings that raise concern for tuberculosis.",
+      "data": {
+        "text": "Client has had a cough for 5 weeks. Sputum is streaked with blood. Blood pressure is 124/76 mm Hg. Client wakes at night with soaked sheets. Client speaks in full sentences. Client has lost 6 kg in 2 months without trying. Temperature is 38.2°C (100.8°F). Oxygen saturation is 96% on room air. Client shared a bedroom with a cousin later treated for tuberculosis. Client has no known allergies.",
+        "correctHighlights": [
+          "Client has had a cough for 5 weeks",
+          "Sputum is streaked with blood",
+          "Client wakes at night with soaked sheets",
+          "Client has lost 6 kg in 2 months without trying",
+          "Temperature is 38.2°C (100.8°F)",
+          "Client shared a bedroom with a cousin later treated for tuberculosis"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "A long-lasting cough, blood in the sputum, night sweats, fever and unplanned weight loss are typical symptoms of pulmonary tuberculosis, and close contact with a person who had it is a major clue. The blood pressure, oxygen saturation and easy speech show the client is stable for now, but do not rule tuberculosis out.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each possible result, select what it would mean for this client.",
+      "data": {
+        "rows": [
+          "Chest X-ray showing a cavity in the lung",
+          "Sputum culture growing Mycobacterium tuberculosis",
+          "Positive tuberculosis blood test",
+          "Acid-fast bacilli seen on a sputum smear"
+        ],
+        "columns": [
+          "Supports tuberculosis but does not confirm it",
+          "Confirms tuberculosis disease"
+        ],
+        "correctSelections": {
+          "Chest X-ray showing a cavity in the lung": "Supports tuberculosis but does not confirm it",
+          "Sputum culture growing Mycobacterium tuberculosis": "Confirms tuberculosis disease",
+          "Positive tuberculosis blood test": "Supports tuberculosis but does not confirm it",
+          "Acid-fast bacilli seen on a sputum smear": "Supports tuberculosis but does not confirm it"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Culture is the gold standard for confirming tuberculosis disease. A cavity can have other causes. A positive blood test shows infection but cannot tell inactive infection from active disease. Acid-fast bacilli on a smear may be a different mycobacterium.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 4
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority problem.",
+      "data": {
+        "text": "The nurse suspects [BLANK1]. The most urgent concern for others in the building is spread through [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "inactive (latent) tuberculosis infection",
+              "seasonal allergies",
+              "active pulmonary tuberculosis"
+            ],
+            "correct": "active pulmonary tuberculosis"
+          },
+          "BLANK2": {
+            "options": [
+              "shared dishes and utensils",
+              "the air, where the germs can stay for hours",
+              "handshakes",
+              "toilet seats"
+            ],
+            "correct": "the air, where the germs can stay for hours"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Symptoms together with a lung cavity point to active disease. People with inactive infection have no symptoms and cannot spread it. Tuberculosis spreads through the air when a person with active disease coughs or speaks, so airborne precautions start on suspicion.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "The client is being admitted. For each action, select whether it is indicated.",
+      "data": {
+        "rows": [
+          "Place the client in a single room with negative pressure",
+          "Wear a surgical mask when entering the room",
+          "Keep the door closed except to enter or leave",
+          "Wear a fit-tested N95 respirator in the room",
+          "Wait for the culture result before reporting to the health department",
+          "Ask about people who have had close contact with the client",
+          "Prop the door open so that staff can hear the client cough"
+        ],
+        "columns": [
+          "Indicated",
+          "Not indicated"
+        ],
+        "correctSelections": {
+          "Place the client in a single room with negative pressure": "Indicated",
+          "Wear a surgical mask when entering the room": "Not indicated",
+          "Keep the door closed except to enter or leave": "Indicated",
+          "Wear a fit-tested N95 respirator in the room": "Indicated",
+          "Wait for the culture result before reporting to the health department": "Not indicated",
+          "Ask about people who have had close contact with the client": "Indicated",
+          "Prop the door open so that staff can hear the client cough": "Not indicated"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Airborne precautions need a negative pressure room with the door closed. A surgical mask is for the client; staff entering the room wear at least an N95 respirator. Suspected cases are reported promptly, without waiting for the culture. People who spend time with the client every day are the most likely to have been infected, so the nurse asks about them.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 7
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the plan for collecting sputum and moving the client.",
+      "data": {
+        "text": "The nurse plans to collect at least three sputum specimens, [BLANK1] apart, with at least one collected [BLANK2]. When the client must leave the room for a test, the client wears [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "8 to 24 hours",
+              "10 to 15 minutes",
+              "1 week"
+            ],
+            "correct": "8 to 24 hours"
+          },
+          "BLANK2": {
+            "options": [
+              "right after a meal",
+              "early in the morning",
+              "after an antiseptic mouthwash"
+            ],
+            "correct": "early in the morning"
+          },
+          "BLANK3": {
+            "options": [
+              "no mask if the trip is short",
+              "a face shield only",
+              "a surgical mask"
+            ],
+            "correct": "a surgical mask"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Three specimens 8 to 24 hours apart with at least one from the early morning are recommended. Specimens are collected in the isolation room. The client wears a surgical mask whenever a trip outside the room cannot be avoided.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "matrix_multiple_choice",
+      "prompt": "Tuberculosis is confirmed and the client starts isoniazid, rifampin, pyrazinamide and ethambutol. Before discharge, the nurse checks what the client has learned. Classify each statement.",
+      "data": {
+        "rows": [
+          "\"My urine may turn orange, and that is harmless.\"",
+          "\"I can stop the pills once my cough is gone.\"",
+          "\"I will stop the pills and get care right away if my urine turns dark brown or my skin turns yellow.\"",
+          "\"My soft contact lenses will not be affected.\"",
+          "\"A health worker may watch me take my doses.\"",
+          "\"I will report any blurred vision.\""
+        ],
+        "columns": [
+          "Shows understanding",
+          "Needs more teaching"
+        ],
+        "correctSelections": {
+          "\"My urine may turn orange, and that is harmless.\"": "Shows understanding",
+          "\"I can stop the pills once my cough is gone.\"": "Needs more teaching",
+          "\"I will stop the pills and get care right away if my urine turns dark brown or my skin turns yellow.\"": "Shows understanding",
+          "\"My soft contact lenses will not be affected.\"": "Needs more teaching",
+          "\"A health worker may watch me take my doses.\"": "Shows understanding",
+          "\"I will report any blurred vision.\"": "Shows understanding"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Rifampin turns body fluids orange and can permanently stain soft contact lenses. Dark urine and yellow skin are warning signs of liver injury and need care right away. Ethambutol can affect vision. Treatment lasts months, well after symptoms improve, and stopping early risks relapse and drug resistance. Directly observed therapy is standard and helps people finish.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 6
+    }
+  ]
+}

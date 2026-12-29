@@ -27,7 +27,10 @@ class PullReportedQuestionsMigrationTest {
     private fun builtInCases() = NGNCaseStudyService(
         mockk(), mockk(), mockk(), mockk(), NGNCaseLibrary(),
         mockk { every { findCaseIds() } returns emptyList() }, "", "", ""
-    ).getAvailableTemplates()
+    ).getAvailableTemplates().filterNot { it.topic in addedSince }
+
+    /** Cases that did not exist when the migration was written. */
+    private val addedSince = setOf("Alcohol Withdrawal", "Tuberculosis", "GI Bleed", "Preeclampsia")
 
     @Test
     fun `V19 pulls the questions whose reports were marked fixed`() {

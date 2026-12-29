@@ -1,0 +1,313 @@
+{
+  "id": "alcohol-withdrawal-case-1",
+  "title": "Restless the Morning After Ankle Surgery",
+  "topic": "Alcohol Withdrawal",
+  "source": "ASAM Clinical Practice Guideline on Alcohol Withdrawal Management; Open RN-based nursing text (Texas State University)",
+  "references": [
+    {
+      "title": "The ASAM Clinical Practice Guideline on Alcohol Withdrawal Management (2020)",
+      "section": "Recommendations II.5, V.1, V.3, V.5, V.7, V.9, V.13, V.16, V.37, VI.9, VI.12, VI.13",
+      "url": "https://www.asam.org/docs/default-source/quality-science/the_asam_clinical_practice_guideline_on_alcohol-1.pdf",
+      "supports": "A past withdrawal seizure as a risk factor, benzodiazepines first line for severe withdrawal and delirium and to prevent seizures, magnesium for low levels, restraints only to prevent injury, CIWA-Ar not used once a client is delirious, thiamine to prevent Wernicke encephalopathy, quiet and evenly lit room, reassessment every 1-4 hours, watching for oversedation and respiratory depression, beta-blockers not used to prevent or treat withdrawal seizures (q3-q6)"
+    },
+    {
+      "title": "Nursing text, Texas State University Pressbooks",
+      "section": "1.3 Withdrawal Management and Detoxification",
+      "url": "https://pressbooks.txst.edu/nursingcph/chapter/1-3-withdrawal-management-and-detoxification/",
+      "supports": "Mild symptoms from 6 to 36 hours, hallucinations at 12 to 48 hours, seizures at 6 to 48 hours, delirium tremens at 48 to 96 hours, fall risk, electrolyte replacement, Wernicke encephalopathy signs (q1-q5)"
+    },
+    {
+      "title": "Mulkey MA, Olson DM. Delirium Tremens in the Older Adult. J Neurosci Nurs 2020",
+      "section": "Assessment and management",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8152179",
+      "supports": "Quiet, well-lit environment, restraints rarely used because they may prolong symptoms, parenteral thiamine, low potassium and magnesium (q1, q4, q5)"
+    },
+    {
+      "title": "American Board of Internal Medicine (ABIM)",
+      "section": "Laboratory Reference Ranges",
+      "url": "https://www.abim.org/Media/bfijryql/laboratory-reference-ranges.pdf",
+      "supports": "Potassium, magnesium, glucose and white cell ranges (chart, q1, q3)"
+    }
+  ],
+  "clinicallyReviewed": false,
+  "scenario": "A 46-year-old client had surgery yesterday morning for a broken ankle after a fall at home. It is now 0800 on the day after surgery, and you are the nurse on the orthopedic unit starting the day shift.",
+  "tabs": [
+    {
+      "id": "1",
+      "label": "History",
+      "type": "history",
+      "content": "46-year-old, admitted the evening before surgery.\nDrinks 8 to 10 beers every day. Last drink was about 44 hours ago.\nHad a seizure 3 years ago after stopping alcohol suddenly.\nNo known liver disease. No known allergies."
+    },
+    {
+      "id": "2",
+      "label": "Nurses Notes",
+      "type": "nurses_notes",
+      "content": "Yesterday 2000: Alert and oriented. Slight hand tremor. Says, \"I can't sleep and I feel on edge.\" Pain 3/10.\nToday 0800: Restless, picking at the sheets. Marked tremor with arms at rest. Gown damp with sweat. Says there are insects crawling on the wall. Knows own name but not the place or date. Pain 3/10. Surgical dressing dry and intact. Toes warm with brisk capillary refill."
+    },
+    {
+      "id": "3",
+      "label": "Vital Signs",
+      "type": "vital_signs",
+      "content": "Yesterday 2000: T 37.0°C (98.6°F), HR 92/min, RR 18/min, BP 138/84 mm Hg, SpO2 98% on room air\nToday 0800: T 38.1°C (100.6°F), HR 122/min, RR 22/min, BP 172/100 mm Hg, SpO2 97% on room air"
+    },
+    {
+      "id": "4",
+      "label": "Lab Results",
+      "type": "lab_results",
+      "content": "Potassium 3.2 mEq/L (3.5-5.0)\nMagnesium 1.4 mg/dL (1.6-2.6)\nGlucose 92 mg/dL (70-99)\nWBC 8,200/mm³ (4,000-11,000)"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "type": "highlight_table",
+      "prompt": "Highlight the 0800 findings that require immediate follow-up.",
+      "data": {
+        "columns": [
+          "Assessment",
+          "0800"
+        ],
+        "rows": [
+          [
+            "Heart rate",
+            "122/min"
+          ],
+          [
+            "Oxygen saturation",
+            "97% on room air"
+          ],
+          [
+            "Blood pressure",
+            "172/100 mm Hg"
+          ],
+          [
+            "Pain",
+            "3/10"
+          ],
+          [
+            "Hands",
+            "Marked tremor at rest"
+          ],
+          [
+            "Surgical dressing",
+            "Dry and intact"
+          ],
+          [
+            "Perception",
+            "Sees insects on the wall"
+          ],
+          [
+            "Orientation",
+            "Does not know the place or date"
+          ],
+          [
+            "Toes on the injured side",
+            "Warm with brisk capillary refill"
+          ],
+          [
+            "Magnesium",
+            "1.4 mg/dL"
+          ]
+        ],
+        "correctHighlights": [
+          "122/min",
+          "172/100 mm Hg",
+          "Marked tremor at rest",
+          "Sees insects on the wall",
+          "Does not know the place or date",
+          "1.4 mg/dL"
+        ]
+      },
+      "correctAnswer": null,
+      "rationale": "The fast pulse, high blood pressure, tremor, visual hallucination and new disorientation are a marked change from last evening. Long-term heavy drinking depletes magnesium, and low levels are treated during withdrawal. Oxygen saturation, pain, the dressing and circulation to the foot are as expected after this surgery.",
+      "ncjmmStep": "recognize_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q2",
+      "type": "matrix_multiple_choice",
+      "prompt": "Classify each finding by what it tells the nurse about alcohol withdrawal.",
+      "data": {
+        "rows": [
+          "Trouble sleeping",
+          "Seizure",
+          "Anxiety",
+          "Slight hand tremor",
+          "Seeing things that are not there",
+          "New confusion with fever and a very fast pulse"
+        ],
+        "columns": [
+          "Can occur in mild withdrawal",
+          "Points to severe or complicated withdrawal"
+        ],
+        "correctSelections": {
+          "Trouble sleeping": "Can occur in mild withdrawal",
+          "Seizure": "Points to severe or complicated withdrawal",
+          "Anxiety": "Can occur in mild withdrawal",
+          "Slight hand tremor": "Can occur in mild withdrawal",
+          "Seeing things that are not there": "Points to severe or complicated withdrawal",
+          "New confusion with fever and a very fast pulse": "Points to severe or complicated withdrawal"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Insomnia, anxiety and a fine tremor are early signs that can stay mild and settle within a day or two. Hallucinations, seizures, and confusion with fever and a racing pulse mean withdrawal has become dangerous. This client had the early signs last evening and has moved on to the serious ones.",
+      "ncjmmStep": "analyze_cues",
+      "maxScore": 6
+    },
+    {
+      "id": "q3",
+      "type": "drop_down_cloze",
+      "prompt": "Complete the sentence about the client's priority problem.",
+      "data": {
+        "text": "The client's findings are most consistent with [BLANK1]. Without prompt treatment, the client is at greatest risk for [BLANK2].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "an infected surgical wound",
+              "severe alcohol withdrawal with delirium",
+              "uncontrolled surgical pain",
+              "an anxiety disorder"
+            ],
+            "correct": "severe alcohol withdrawal with delirium"
+          },
+          "BLANK2": {
+            "options": [
+              "long-term insomnia",
+              "weight loss",
+              "seizures and cardiovascular collapse"
+            ],
+            "correct": "seizures and cardiovascular collapse"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Heavy daily drinking, a last drink about 44 hours ago, tremor, sweating, hallucinations and disorientation fit severe withdrawal with delirium. Pain is only 3/10, and the dressing and white cell count do not suggest a wound infection. A past withdrawal seizure adds to the concern, and untreated delirium tremens can be fatal.",
+      "ncjmmStep": "prioritize_hypotheses",
+      "maxScore": 2
+    },
+    {
+      "id": "q4",
+      "type": "matrix_multiple_choice",
+      "prompt": "For each action, select whether it is indicated in the plan of care now.",
+      "data": {
+        "rows": [
+          "Request an order for a benzodiazepine and closer monitoring",
+          "Give a beta-blocker in place of a benzodiazepine to prevent seizures",
+          "Start seizure and fall precautions",
+          "Keep the room quiet and evenly lit",
+          "Apply wrist restraints before trying other measures",
+          "Request orders to replace magnesium and potassium",
+          "Turn off the lights and leave the client undisturbed until noon",
+          "Request an order for thiamine"
+        ],
+        "columns": [
+          "Indicated",
+          "Not indicated"
+        ],
+        "correctSelections": {
+          "Request an order for a benzodiazepine and closer monitoring": "Indicated",
+          "Give a beta-blocker in place of a benzodiazepine to prevent seizures": "Not indicated",
+          "Start seizure and fall precautions": "Indicated",
+          "Keep the room quiet and evenly lit": "Indicated",
+          "Apply wrist restraints before trying other measures": "Not indicated",
+          "Request orders to replace magnesium and potassium": "Indicated",
+          "Turn off the lights and leave the client undisturbed until noon": "Not indicated",
+          "Request an order for thiamine": "Indicated"
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Benzodiazepines are the first-line treatment and lower the risk of seizures, which beta-blockers do not. Thiamine and electrolyte replacement treat common deficits. A quiet, evenly lit room is recommended in severe withdrawal. Restraints are used only when needed to prevent injury, not as a first step. A client with severe withdrawal needs frequent reassessment, not hours alone in the dark.",
+      "ncjmmStep": "generate_solutions",
+      "maxScore": 8
+    },
+    {
+      "id": "q5",
+      "type": "drop_down_cloze",
+      "prompt": "The provider orders IV lorazepam and IV thiamine. Complete the nursing actions.",
+      "data": {
+        "text": "The nurse gives [BLANK1] promptly to control the withdrawal. After each dose, the nurse checks the client's [BLANK2]. The nurse explains to the family that thiamine is given to prevent [BLANK3].",
+        "blanks": {
+          "BLANK1": {
+            "options": [
+              "lorazepam",
+              "an extra dose of opioid",
+              "a sleeping pill brought from home"
+            ],
+            "correct": "lorazepam"
+          },
+          "BLANK2": {
+            "options": [
+              "wound drainage and appetite",
+              "hearing and vision",
+              "level of sedation and respirations"
+            ],
+            "correct": "level of sedation and respirations"
+          },
+          "BLANK3": {
+            "options": [
+              "liver failure",
+              "a brain disorder called Wernicke encephalopathy",
+              "alcohol cravings"
+            ],
+            "correct": "a brain disorder called Wernicke encephalopathy"
+          }
+        }
+      },
+      "correctAnswer": null,
+      "rationale": "Lorazepam treats the cause of the agitation and lowers seizure risk, but it can also cause oversedation and slow breathing, so sedation and respirations are checked after each dose. Thiamine prevents Wernicke encephalopathy, which causes confusion, abnormal eye movements and an unsteady gait.",
+      "ncjmmStep": "take_action",
+      "maxScore": 3
+    },
+    {
+      "id": "q6",
+      "type": "trend",
+      "prompt": "The client has received lorazepam, thiamine, magnesium and potassium as ordered since 0830. Review the reassessments.",
+      "data": {
+        "timepoints": [
+          {
+            "time": "0800",
+            "data": {
+              "Tremor": "Marked at rest",
+              "HR": "122/min",
+              "BP": "172/100 mm Hg",
+              "RR": "22/min",
+              "Mental status": "Restless, disoriented, sees insects"
+            }
+          },
+          {
+            "time": "1200",
+            "data": {
+              "Tremor": "Moderate",
+              "HR": "104/min",
+              "BP": "152/90 mm Hg",
+              "RR": "18/min",
+              "Mental status": "Calmer, knows the place"
+            }
+          },
+          {
+            "time": "1600",
+            "data": {
+              "Tremor": "Slight",
+              "HR": "90/min",
+              "BP": "138/84 mm Hg",
+              "RR": "16/min",
+              "Mental status": "Sleepy but wakes easily to voice, oriented"
+            }
+          }
+        ],
+        "question": "How should the nurse interpret the findings at 1600?",
+        "options": [
+          "The client is oversedated; prepare to support breathing",
+          "The withdrawal is getting worse; request a transfer to intensive care",
+          "The withdrawal is over; stop the withdrawal checks",
+          "The withdrawal is responding to treatment; continue regular reassessment"
+        ],
+        "correct": "The withdrawal is responding to treatment; continue regular reassessment"
+      },
+      "correctAnswer": null,
+      "rationale": "The lighter tremor, falling pulse and blood pressure and the return of orientation show that treatment is working. Waking easily with a respiratory rate of 16/min is not oversedation. Moderate to severe withdrawal can last up to 6 days, so assessments continue.",
+      "ncjmmStep": "evaluate_outcomes",
+      "maxScore": 1
+    }
+  ]
+}

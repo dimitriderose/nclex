@@ -264,6 +264,23 @@ describe('offline-bank', () => {
     })
   })
 
+  describe('getRandomQuestion for a sub-topic or step', () => {
+    beforeEach(() => offlineBank.setBank([
+      makeQuestion({ id: 'q1', topic: 'Management of Care', subtopic: 'Beta-Blockers', ncjmmStep: 'take_action' }),
+      makeQuestion({ id: 'q2', topic: 'Psychosocial Integrity', ncjmmStep: 'analyze_cues' }),
+    ]))
+
+    it('matches any topic, the step, and the sub-topic ignoring case and punctuation', () => {
+      expect(offlineBank.getRandomQuestion('Any topic', [], { ncjmmStep: 'analyze_cues' })!.id).toBe('q2')
+      expect(offlineBank.getRandomQuestion('Management of Care', [], { subtopic: 'beta blockers' })!.id).toBe('q1')
+    })
+
+    it('returns nothing rather than a question that does not match', () => {
+      expect(offlineBank.getRandomQuestion('Any topic', [], { ncjmmStep: 'evaluate_outcomes' })).toBeNull()
+      expect(offlineBank.getRandomQuestion('Psychosocial Integrity', [], { subtopic: 'Beta-Blockers' })).toBeNull()
+    })
+  })
+
   describe('getRandomQuestion with ids already shown', () => {
     const store = (...ids: string[]) =>
       localStorage.setItem('nclex:offline_bank', JSON.stringify(ids.map((id) => makeQuestion({ id }))))

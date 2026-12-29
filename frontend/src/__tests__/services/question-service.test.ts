@@ -140,6 +140,23 @@ describe('question-service', () => {
     })
   })
 
+  describe('focused practice', () => {
+    it('sends the step and sub-topic with a batch', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse([]))
+
+      await questionService.generateBatch({ topics: ['pharm'], ncjmmStep: 'take_action', subtopic: 'Insulin' })
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ ncjmmStep: 'take_action', subtopic: 'Insulin' })
+    })
+
+    it('loads the sub-topics of a topic', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse(['Insulin']))
+
+      expect(await questionService.getSubtopics('Management of Care')).toEqual(['Insulin'])
+      expect(mockFetch.mock.calls[0][0]).toBe('/api/questions/subtopics?topic=Management+of+Care')
+    })
+  })
+
   // ---- scoreSATA ----
   describe('scoreSATA', () => {
     const options = [

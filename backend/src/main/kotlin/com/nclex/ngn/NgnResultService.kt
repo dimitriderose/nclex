@@ -4,6 +4,7 @@ import com.nclex.model.NgnResult
 import com.nclex.question.QuestionGenerationService
 import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.ReadinessUpdater
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -30,7 +31,8 @@ class NgnResultService(
         score: Int,
         maxScore: Int,
         answeredAt: Instant,
-        now: Instant = Instant.now()
+        now: Instant = Instant.now(),
+        category: String? = null
     ) {
         // Held until commit, so a copy sent at the same time waits and then sees this one.
         userStatsRepository.findByUserIdForUpdate(userId)
@@ -45,7 +47,9 @@ class NgnResultService(
                 ncjmmStep = ncjmmStep?.let(::stepOrNull),
                 score = score,
                 maxScore = maxScore,
-                answeredAt = minOf(answeredAt, now)
+                answeredAt = minOf(answeredAt, now),
+                // Dropped rather than refused: the result matters more than where it is filed.
+                category = category?.takeIf { it in ReadinessScoreService.NCLEX_WEIGHTS }
             )
         )
         readinessUpdater.recordExam(userId)

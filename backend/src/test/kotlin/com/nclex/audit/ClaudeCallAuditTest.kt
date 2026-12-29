@@ -40,7 +40,9 @@ class ClaudeCallAuditTest {
         private val claude = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
                 exchange.requestBody.readBytes()
-                val body = """{"content": [{"type": "text", "text": "{}"}]}""".toByteArray()
+                // The smallest case that is accepted, so that its safety review follows.
+                val body = """{"content": [{"type": "text", "text": "{\"tabs\": [{}], \"questions\": [{\"data\": {}}]}"}]}"""
+                    .toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.use { it.write(body) }

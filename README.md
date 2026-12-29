@@ -7,7 +7,7 @@ An AI-powered study tool for the NCLEX-RN nursing licensure exam. Built with Kot
 NCLEX Trainer generates practice questions tailored to the 2026 NCLEX-RN test plan, tracks your readiness, and adapts to your weak areas.
 
 - **Adaptive question generation** — Claude AI creates clinically accurate questions across all 8 NCLEX client needs categories
-- **Next Generation NCLEX (NGN) case studies** — Practice the clinical judgment scenarios that make up a growing portion of the exam
+- **Next Generation NCLEX (NGN) case studies** — Practice the clinical judgment scenarios that make up a growing portion of the exam, on 40+ listed topics or one you type yourself
 - **CAT exam simulation** — 85–150 question timed exam that mirrors the real computerized adaptive testing algorithm
 - **Readiness score** — Weighted by the official NCLEX-RN test plan percentages so you know where you stand
 - **Spaced repetition** — Missed questions come back at optimal intervals

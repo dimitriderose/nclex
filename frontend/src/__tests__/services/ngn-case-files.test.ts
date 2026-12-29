@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { parseNGNQuestion, scoreNGNQuestion, conditionSlot, parameterSlot, HIGHLIGHT_SLOT, TREND_SLOT } from '../../services/ngn-scoring'
 import type { NGNAnswers, ParsedNGNQuestion } from '../../services/ngn-scoring'
 import type { NGNCaseQuestion } from '../../types/content'
-import pageSource from '../../pages/NGNCasePage.tsx?raw'
+import { NGN_TOPICS } from '../../services/ngn-topics'
 
 interface CaseFile {
   topic: string
@@ -16,10 +16,6 @@ const cases = Object.entries(
     import: 'default',
   })
 ).map(([path, file]) => ({ name: path.split('/').pop()!, file }))
-
-const pageTopics = [
-  ...pageSource.match(/const NGN_TOPICS = \[([^\]]*)\]/)![1].matchAll(/'([^']+)'/g),
-].map((match) => match[1])
 
 function keyedAnswers(question: ParsedNGNQuestion): NGNAnswers {
   switch (question.kind) {
@@ -49,12 +45,14 @@ function keyedAnswers(question: ParsedNGNQuestion): NGNAnswers {
 const bare = (text: string) => text.replace(/[.,;!?]$/, '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 describe('built-in NGN case files', () => {
-  it('cover every topic on the page that has no case in Kotlin', () => {
+  it('are all for topics on the page', () => {
     const inKotlin = ['Heart Failure', 'Diabetic Ketoacidosis']
-    expect(pageTopics).toEqual(expect.arrayContaining(inKotlin))
-    expect(cases.map((c) => c.file.topic).sort()).toEqual(
-      pageTopics.filter((t) => !inKotlin.includes(t)).sort()
-    )
+    expect(NGN_TOPICS).toEqual(expect.arrayContaining([...inKotlin, ...cases.map((c) => c.file.topic)]))
+  })
+
+  it('are offered among at least 40 topics', () => {
+    expect(new Set(NGN_TOPICS).size).toBe(NGN_TOPICS.length)
+    expect(NGN_TOPICS.length).toBeGreaterThanOrEqual(40)
   })
 
   describe.each(cases)('$name', ({ file }) => {
