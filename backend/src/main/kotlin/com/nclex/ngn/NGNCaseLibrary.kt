@@ -44,8 +44,10 @@ private data class CaseReference(
 @Component
 class NGNCaseLibrary {
     val cases: List<CaseTemplate> =
-        listOf("pneumonia", "sepsis", "stroke", "postoperative-care", "maternal-health", "pediatric-assessment")
-            .map(::load)
+        listOf(
+            "pneumonia", "sepsis", "stroke", "postoperative-care", "maternal-health", "pediatric-assessment",
+            "alcohol-withdrawal", "tuberculosis", "gi-bleed", "preeclampsia"
+        ).map(::load)
 
     private fun load(name: String): CaseTemplate {
         val path = "/ngn-cases/$name.json"

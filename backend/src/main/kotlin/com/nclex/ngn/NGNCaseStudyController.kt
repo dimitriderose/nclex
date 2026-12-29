@@ -4,6 +4,7 @@ import com.nclex.question.DIFFICULTY_MESSAGE
 import com.nclex.question.DIFFICULTY_PATTERN
 import com.nclex.question.TOPIC_LENGTH_MESSAGE
 import com.nclex.question.TOPIC_MAX_LENGTH
+import com.nclex.stats.caseTopicName
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
@@ -68,7 +69,9 @@ data class CaseStudyResponse(
     val topic: String,
     val source: String,
     val safetyValidated: Boolean,
-    val createdAt: String
+    val createdAt: String,
+    /** The NCLEX Client Needs category that results for this case count toward. */
+    val category: String = caseTopicName(topic)
 )
 
 data class CaseTabDTO(
