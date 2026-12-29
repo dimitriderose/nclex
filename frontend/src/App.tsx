@@ -391,13 +391,18 @@ function AuthenticatedApp({
   )
 }
 
-// The study plan opens practice as /?topic=...&count=...
+// The study plan and progress page open practice as /?topic=&subtopic=&step=&count=, all optional.
 function PracticeRoute() {
   const [params] = useSearchParams()
   const topic = params.get('topic')
   const count = Number(params.get('count'))
   const planned = topic && count > 0 ? { topic, count } : undefined
-  return <PracticePage key={params.toString()} planned={planned} />
+  const filter = {
+    topic: topic ?? undefined,
+    subtopic: params.get('subtopic') ?? undefined,
+    step: params.get('step') ?? undefined,
+  }
+  return <PracticePage key={params.toString()} planned={planned} filter={filter} />
 }
 
 function LoginPage({ onLogin, sessionEnded }: { onLogin: (user: AuthUser) => void; sessionEnded: boolean }) {

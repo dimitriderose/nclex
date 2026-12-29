@@ -47,16 +47,18 @@ class QuestionGenerationController(
         val userId = extractUserId(request)
         val difficulty = body.difficulty ?: "medium"
         val excludeIds = body.excludeIds.orEmpty().filterNotNull()
+        val focus = QuestionFocus(body.ncjmmStep, body.subtopic)
         val question = questionBankService.getQuestions(
             topic = body.topic,
             questionType = body.questionType,
             difficulty = difficulty,
             userId = userId,
             count = 1,
-            excludeIds = excludeIds
+            excludeIds = excludeIds,
+            focus = focus
         ).firstOrNull()
             ?: excludeIds.lastOrNull()?.let {
-                questionBankService.findRepeatQuestion(body.topic, body.questionType, difficulty, userId, it)
+                questionBankService.findRepeatQuestion(body.topic, body.questionType, difficulty, userId, it, focus)
             }
             ?: throw ExternalServiceException("Could not generate a question. Please try again.")
         return ResponseEntity.ok(question)
@@ -80,6 +82,9 @@ class QuestionGenerationController(
         val deadline = Instant.now().plus(QuestionBankService.REQUEST_TIME_BUDGET)
 
         val excludeIds = body.excludeIds.orEmpty().filterNotNull()
+        val focus = QuestionFocus(body.ncjmmStep, body.subtopic)
+        // Refuses an unknown sub-topic before any topic has had questions written for it.
+        body.subtopic?.let { name -> body.topics.distinct().forEach { questionBankService.knownSubtopic(it, name) } }
         val questions = mutableListOf<GeneratedQuestionResponse>()
         var i = 0
         while (i < effectiveCount) {
@@ -103,13 +108,24 @@ class QuestionGenerationController(
                     userId = userId,
                     count = groupSize,
                     deadline = deadline,
-                    excludeIds = excludeIds + questions.map { UUID.fromString(it.id) }
+                    excludeIds = excludeIds + questions.map { UUID.fromString(it.id) },
+                    focus = focus
                 )
             )
             i += groupSize
         }
 
         return ResponseEntity.ok(questions)
+    }
+
+    /** The sub-topics a student can choose under [topic]; empty for anything but a practice category. */
+    @GetMapping("/subtopics")
+    fun subtopics(
+        @RequestParam(defaultValue = "") topic: String,
+        request: HttpServletRequest
+    ): ResponseEntity<List<String>> {
+        extractUserId(request)
+        return ResponseEntity.ok(questionBankService.subtopicChoices(topic))
     }
 
     /**
@@ -184,6 +200,16 @@ private const val EXCLUDE_IDS_MESSAGE = "excludeIds must have at most $MAX_EXCLU
 
 private const val QUESTION_TYPE_MESSAGE = "questionType must be one of mc, sata, dosage, pharmacology"
 
+private const val NCJMM_STEP_MESSAGE =
+    "ncjmmStep must be one of recognize_cues, analyze_cues, prioritize_hypotheses, generate_solutions, " +
+        "take_action, evaluate_outcomes"
+
+private const val SUBTOPIC_MAX_LENGTH = 100
+private const val SUBTOPIC_LENGTH_MESSAGE = "subtopic must be at most $SUBTOPIC_MAX_LENGTH characters"
+private const val SUBTOPIC_ANY_TOPIC_MESSAGE = "choose a topic to practise a sub-topic"
+
+private fun isStepKnown(step: String?) = step == null || step in QuestionGenerationService.NCJMM_STEPS
+
 data class GenerateRequest(
     @field:NotBlank
     @field:Size(max = TOPIC_MAX_LENGTH, message = TOPIC_LENGTH_MESSAGE)
@@ -191,17 +217,27 @@ data class GenerateRequest(
     val questionType: String = "mc",
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium",
-    // Unused, but kept so existing clients' requests still parse.
     val ncjmmStep: String? = null,
+    // Unused, but kept so existing clients' requests still parse.
     val context: Map<String, Any>? = null,
     // Questions already shown, oldest first. They are not served again unless nothing else is
     // left, and the last one, just shown, never is. A JSON null can reach the list or its elements.
     @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
-    val excludeIds: List<UUID?>? = emptyList()
+    val excludeIds: List<UUID?>? = emptyList(),
+    @field:Size(max = SUBTOPIC_MAX_LENGTH, message = SUBTOPIC_LENGTH_MESSAGE)
+    val subtopic: String? = null
 ) {
     @get:AssertTrue(message = QUESTION_TYPE_MESSAGE)
     val isQuestionTypeKnown: Boolean
         get() = questionType in QuestionGenerationService.QUESTION_TYPES
+
+    @get:AssertTrue(message = NCJMM_STEP_MESSAGE)
+    val isNcjmmStepKnown: Boolean
+        get() = isStepKnown(ncjmmStep)
+
+    @get:AssertTrue(message = SUBTOPIC_ANY_TOPIC_MESSAGE)
+    val isSubtopicWithinATopic: Boolean
+        get() = subtopic == null || topic != QuestionBankService.ANY_TOPIC
 }
 
 data class BatchGenerateRequest(
@@ -215,8 +251,19 @@ data class BatchGenerateRequest(
     @field:Pattern(regexp = DIFFICULTY_PATTERN, message = DIFFICULTY_MESSAGE)
     val difficulty: String? = "medium",
     @field:Size(max = MAX_EXCLUDE_IDS, message = EXCLUDE_IDS_MESSAGE)
-    val excludeIds: List<UUID?>? = emptyList()
+    val excludeIds: List<UUID?>? = emptyList(),
+    val ncjmmStep: String? = null,
+    @field:Size(max = SUBTOPIC_MAX_LENGTH, message = SUBTOPIC_LENGTH_MESSAGE)
+    val subtopic: String? = null
 ) {
+    @get:AssertTrue(message = NCJMM_STEP_MESSAGE)
+    val isNcjmmStepKnown: Boolean
+        get() = isStepKnown(ncjmmStep)
+
+    @get:AssertTrue(message = SUBTOPIC_ANY_TOPIC_MESSAGE)
+    val isSubtopicWithinATopic: Boolean
+        get() = subtopic == null || QuestionBankService.ANY_TOPIC !in topics
+
     // Checked here because Kotlin drops annotations on list elements by default.
     // A JSON null can reach these lists despite their type.
     @get:AssertTrue(message = "each topic must be non-blank and at most $TOPIC_MAX_LENGTH characters")

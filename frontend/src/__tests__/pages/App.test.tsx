@@ -5,8 +5,14 @@ import App from '../../App'
 
 // Mock all page components to avoid deep rendering
 vi.mock('../../pages/PracticePage', () => ({
-  PracticePage: ({ planned }: { planned?: { topic: string; count: number } }) => (
-    <div>PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}</div>
+  PracticePage: ({ planned, filter }: {
+    planned?: { topic: string; count: number }
+    filter?: { subtopic?: string; step?: string }
+  }) => (
+    <div>
+      PracticePage{planned && ` planned ${planned.count} ${planned.topic}`}
+      {filter?.subtopic && ` sub-topic ${filter.subtopic}`}{filter?.step && ` step ${filter.step}`}
+    </div>
   ),
 }))
 vi.mock('../../pages/StudyPlanPage', () => ({ StudyPlanPage: () => <div>StudyPlanPage</div> }))
@@ -242,6 +248,8 @@ describe('App', () => {
     ['/?topic=Management+of+Care', 'PracticePage'],
     ['/?topic=Management+of+Care&count=abc', 'PracticePage'],
     ['/?count=10', 'PracticePage'],
+    ['/?topic=Management+of+Care&subtopic=Delegation&count=5', 'PracticePage planned 5 Management of Care sub-topic Delegation'],
+    ['/?step=take_action', 'PracticePage step take_action'],
   ])('opens practice for %s', async (url, text) => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
     render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>)

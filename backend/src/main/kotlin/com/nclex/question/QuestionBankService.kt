@@ -1,12 +1,16 @@
 package com.nclex.question
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.exception.ValidationException
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
+import com.nclex.stats.ReadinessScoreService
+import com.nclex.stats.practiceTopicName
 import com.nclex.stats.topicNames
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -15,6 +19,13 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+
+/** What a student narrowed practice to. Null means no restriction. */
+data class QuestionFocus(val ncjmmStep: String? = null, val subtopic: String? = null) {
+    fun matches(question: GeneratedQuestionResponse): Boolean =
+        (ncjmmStep == null || question.ncjmmStep == ncjmmStep) &&
+            (subtopic == null || question.subtopic?.let(::subtopicKey) == subtopicKey(subtopic))
+}
 
 /**
  * Orchestration layer in front of [QuestionGenerationService] (Architect-corrected service
@@ -60,6 +71,14 @@ class QuestionBankService(
         // converging on "the same handful of questions" — see plan's "Quality/freshness".
         const val MAX_BANK_FRACTION = 0.7
 
+        /** Asks for questions from any of the practice categories. Never stored as a topic. */
+        const val ANY_TOPIC = "Any topic"
+
+        private val CATEGORIES = ReadinessScoreService.NCLEX_WEIGHTS.keys.map(::practiceTopicName)
+
+        /** Only this exact name is widened: the client counts plan progress by exact topic. */
+        private fun topicsFor(topic: String) = if (topic == ANY_TOPIC) CATEGORIES else listOf(topic)
+
         /** How many existing sub-topic names the generator is offered for reuse. */
         private const val MAX_KNOWN_SUBTOPICS = 40
         private const val MAX_SUBTOPIC_LENGTH = 100
@@ -73,6 +92,7 @@ class QuestionBankService(
      * (mirrors generateBatch's per-item error swallowing) — callers must handle a short list.
      * Claude calls are cut off at [deadline], and no generation starts too close to it;
      * bank rows are served regardless. No question in [excludeIds] is returned.
+     * Every question returned matches [focus]. Throws [ValidationException] for an unknown sub-topic.
      */
     fun getQuestions(
         topic: String,
@@ -81,8 +101,10 @@ class QuestionBankService(
         userId: UUID,
         count: Int,
         deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET),
-        excludeIds: List<UUID> = emptyList()
+        excludeIds: List<UUID> = emptyList(),
+        focus: QuestionFocus = QuestionFocus()
     ): List<GeneratedQuestionResponse> {
+        val known = withKnownSubtopic(topic, focus)
         val effectiveCount = count.coerceAtLeast(1)
         // ceil (not truncating toInt) so small/single-question requests aren't crushed to zero —
         // e.g. count=1 -> ceil(0.7)=1 (bank-first still applies to the single-question flow,
@@ -91,9 +113,7 @@ class QuestionBankService(
         val maxFromBank = kotlin.math.ceil(effectiveCount * MAX_BANK_FRACTION).toInt().coerceAtMost(effectiveCount)
 
         val bankRows = if (maxFromBank > 0) {
-            generatedQuestionRepository.findUnattemptedForUser(
-                topic, questionType, difficulty, userId, maxFromBank, excludeIds.toTypedArray()
-            )
+            findInBank(topic, questionType, difficulty, userId, maxFromBank, excludeIds, known)
         } else {
             emptyList()
         }
@@ -103,15 +123,61 @@ class QuestionBankService(
         }
 
         val results = mutableListOf<GeneratedQuestionResponse>()
-        results.addAll(bankRows.map { it.toResponse() })
+        results.addAll(bankRows.map { it.toResponse(known) })
 
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
             val taken = excludeIds.toSet() + bankRows.map { it.id }
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken))
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken, known))
         }
 
         return results
+    }
+
+    /**
+     * The stored spelling of the sub-topic [name] asks for under [topic]. The generator is given only
+     * names found here, since what it writes goes into a bank that all students share.
+     */
+    fun knownSubtopic(topic: String, name: String): String {
+        val key = subtopicKey(name)
+        val known = SubtopicCatalogue.namesFor(topic).asSequence() +
+            generatedQuestionRepository.findSubtopics(topicNames(topic), Pageable.unpaged()).asSequence()
+        return known.firstOrNull { key.isNotEmpty() && subtopicKey(it) == key }
+            ?: throw ValidationException("That sub-topic is not available for this topic.")
+    }
+
+    /** The names a student can choose from under [topic], alphabetically. */
+    fun subtopicChoices(topic: String): List<String> {
+        if (practiceTopicName(topic) !in CATEGORIES) return emptyList()
+        val inBank = generatedQuestionRepository
+            .findServableSubtopics(topicNames(topic), PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
+        return mergeNames(SubtopicCatalogue.namesFor(topic), inBank).sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+
+    /** One name for each sub-topic; the first spelling wins. */
+    private fun mergeNames(first: Collection<String>, then: Collection<String>): List<String> =
+        (first + then).filter { subtopicKey(it).isNotEmpty() }.distinctBy(::subtopicKey)
+
+    private fun withKnownSubtopic(topic: String, focus: QuestionFocus) =
+        focus.copy(subtopic = focus.subtopic?.let { knownSubtopic(topic, it) })
+
+    private fun findInBank(
+        topic: String,
+        questionType: String,
+        difficulty: String,
+        userId: UUID,
+        limit: Int,
+        excludeIds: List<UUID>,
+        focus: QuestionFocus
+    ): List<GeneratedQuestion> = generatedQuestionRepository.findUnattemptedForUser(
+        topicsFor(topic), questionType, difficulty, userId, limit, excludeIds.toTypedArray(),
+        focus.ncjmmStep, focus.subtopic?.let(::subtopicKey)
+    )
+
+    /** A row matched on [focus] may spell the sub-topic differently; it is shown as asked for. */
+    private fun GeneratedQuestion.toResponse(focus: QuestionFocus): GeneratedQuestionResponse {
+        val response = toResponse()
+        return if (focus.subtopic == null) response else response.copy(subtopic = focus.subtopic)
     }
 
     /**
@@ -140,13 +206,14 @@ class QuestionBankService(
         questionType: String,
         difficulty: String,
         userId: UUID,
-        lastShownId: UUID
+        lastShownId: UUID,
+        focus: QuestionFocus = QuestionFocus()
     ): GeneratedQuestionResponse? {
-        val row = generatedQuestionRepository.findUnattemptedForUser(
-            topic, questionType, difficulty, userId, 1, arrayOf(lastShownId)
-        ).firstOrNull() ?: return null
+        val known = withKnownSubtopic(topic, focus)
+        val row = findInBank(topic, questionType, difficulty, userId, 1, listOf(lastShownId), known)
+            .firstOrNull() ?: return null
         persistence.bumpUsage(listOf(row.id))
-        return row.toResponse()
+        return row.toResponse(known)
     }
 
     /**
@@ -154,6 +221,10 @@ class QuestionBankService(
      * then persists each one individually through [persistence]. Per-item failures (generation
      * or persistence) are logged and skipped, mirroring QuestionGenerationService.generateBatch's
      * "swallow and continue" behavior so one bad item doesn't sink the whole request.
+     *
+     * A question that turns out not to match [focus] is saved all the same, as it has been checked
+     * and paid for, but is not returned. Each item gets at most one replacement, whether the first
+     * question was rejected or didn't match.
      */
     private fun generateAndPersist(
         topic: String,
@@ -162,45 +233,77 @@ class QuestionBankService(
         userId: UUID,
         shortfall: Int,
         deadline: Instant,
-        taken: Set<UUID>
+        taken: Set<UUID>,
+        focus: QuestionFocus
     ): List<GeneratedQuestionResponse> {
         fun outOfTime() = Duration.between(clock.instant(), deadline) < MIN_TIME_TO_GENERATE
         val generated = mutableListOf<GeneratedQuestionResponse>()
-        // Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy",
-        // which would split a student's results between the two.
-        val knownSubtopics = generatedQuestionRepository
-            .findSubtopics(topicNames(topic), PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
-            .toMutableSet()
+        val namesByTopic = mutableMapOf<String, MutableList<String>>()
 
         for (i in 0 until shortfall) {
             if (outOfTime()) break
+            val category = topicsFor(topic).random()
             try {
+                val knownNames = namesByTopic.getOrPut(category) { bankSubtopics(category) }
+
                 fun generate() = questionGenerationService.generateQuestion(
-                    topic = topic,
+                    topic = category,
                     questionType = questionType,
                     difficulty = difficulty,
-                    ncjmmStep = null,
-                    context = knownSubtopics.takeIf { it.isNotEmpty() }?.let { mapOf("existingSubtopics" to it.toList()) },
+                    ncjmmStep = focus.ncjmmStep,
+                    // With a sub-topic asked for, there is no name left to choose.
+                    context = if (focus.subtopic == null) namingContext(category, knownNames) else null,
                     userId = userId.toString(),
-                    deadline = deadline
+                    deadline = deadline,
+                    subtopic = focus.subtopic
                 )
-                // A rejected question gets one replacement; other failures don't.
-                val response = try {
-                    generate()
-                } catch (e: AnswerCheckFailedException) {
-                    if (outOfTime()) throw e
-                    generate()
+
+                fun save(response: GeneratedQuestionResponse): GeneratedQuestionResponse {
+                    val used = taken + generated.map { UUID.fromString(it.id) }
+                    val name = cleanSubtopic(response)
+                    val asked = focus.subtopic?.takeIf { name != null && subtopicKey(name) == subtopicKey(it) }
+                    val saved = persistGenerated(response.copy(subtopic = asked ?: name), userId, used)
+                    saved.subtopic?.takeUnless { it in knownNames }?.let { knownNames.add(it) }
+                    return saved
                 }
-                val used = taken + generated.map { UUID.fromString(it.id) }
-                generated.add(persistGenerated(response.copy(subtopic = cleanSubtopic(response)), userId, used))
-                generated.last().subtopic?.let { knownSubtopics.add(it) }
+
+                var replaced = false
+                var question: GeneratedQuestionResponse? = null
+                while (question == null) {
+                    try {
+                        val saved = save(generate())
+                        if (focus.matches(saved)) {
+                            question = if (focus.subtopic == null) saved else saved.copy(subtopic = focus.subtopic)
+                        } else if (replaced || outOfTime()) {
+                            break
+                        }
+                    } catch (e: AnswerCheckFailedException) {
+                        if (replaced || outOfTime()) throw e
+                    }
+                    replaced = true
+                }
+                question?.let { generated.add(it) }
             } catch (e: Exception) {
-                logger.warn("Failed to generate/persist bank question $i for topic='$topic': ${e.message}")
+                logger.warn("Failed to generate/persist bank question $i for topic='$category': ${e.message}")
             }
         }
 
         return generated
     }
+
+    private fun bankSubtopics(topic: String): MutableList<String> =
+        generatedQuestionRepository
+            .findSubtopics(topicNames(topic), PageRequest.of(0, MAX_KNOWN_SUBTOPICS))
+            .toMutableList()
+
+    /**
+     * Reusing names keeps "Beta-blockers" from also turning up as "Beta blocker therapy", which would
+     * split a student's results between the two. The catalogue's names are the ones students can choose.
+     */
+    private fun namingContext(topic: String, bankNames: List<String>): Map<String, Any>? =
+        mergeNames(bankNames, SubtopicCatalogue.namesFor(topic))
+            .takeIf { it.isNotEmpty() }
+            ?.let { mapOf("existingSubtopics" to it) }
 
     /** Null when the generator gave no sub-topic, or only repeated the category. */
     private fun cleanSubtopic(response: GeneratedQuestionResponse): String? =

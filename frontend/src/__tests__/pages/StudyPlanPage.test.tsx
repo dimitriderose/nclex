@@ -95,6 +95,19 @@ describe('StudyPlanPage', () => {
       .toHaveAttribute('href', '/?topic=Management+of+Care&count=10')
   })
 
+  it('links each weakest area to practice for that sub-topic', async () => {
+    await renderPlan({
+      items: [makeItem({ focusAreas: [
+        { name: 'Delegation', correct: 1, answered: 5, percent: 20 },
+        { name: 'Triage', correct: 2, answered: 5, percent: 40 },
+      ] })],
+    })
+
+    expect(screen.getByRole('link', { name: 'Delegation (1 of 5 correct)' }))
+      .toHaveAttribute('href', '/?topic=Management+of+Care&subtopic=Delegation&count=10')
+    expect(screen.getByRole('link', { name: 'Triage (2 of 5 correct)' })).toBeInTheDocument()
+  })
+
   it.each([
     [{ examStatus: 'UPCOMING', daysToExam: 1 }, '1 day to your NCLEX'],
     [{ examStatus: 'TODAY', daysToExam: 0 }, 'Your NCLEX is today. Good luck!'],
@@ -118,7 +131,8 @@ describe('StudyPlanPage', () => {
 
   it('names the weakest clinical judgment step', async () => {
     await renderPlan({ weakestStep: { name: 'prioritize_hypotheses', correct: 4, answered: 10, percent: 40 } })
-    expect(screen.getByText('Prioritize Hypotheses')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Prioritize Hypotheses' }))
+      .toHaveAttribute('href', '/?step=prioritize_hypotheses')
   })
 
   it('saves the preferences and shows the new plan', async () => {

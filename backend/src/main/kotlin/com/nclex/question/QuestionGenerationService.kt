@@ -10,6 +10,7 @@ import com.nclex.exception.RateLimitException
 import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.findUnexpiredBySubject
+import com.nclex.stats.practiceTopicName
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -74,18 +75,20 @@ class QuestionGenerationService(
         ncjmmStep: String?,
         context: Map<String, Any>?,
         userId: String,
-        deadline: Instant? = null
+        deadline: Instant? = null,
+        /** A sub-topic the question must test. It goes into the prompt, so never pass a user's own text. */
+        subtopic: String? = null
     ): GeneratedQuestionResponse {
         if (!rateLimitService.tryConsumeClaude(userId)) {
             throw RateLimitException("Rate limit exceeded for question generation")
         }
 
         // Gather content context from ContentDB
-        val contentContext = gatherContentContext(topic, questionType, context)
+        val contentContext = gatherContentContext(topic, questionType, context, subtopic)
 
         // Build the generation prompt
-        val systemPrompt = buildGenerationSystemPrompt(questionType, difficulty, ncjmmStep)
-        val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty)
+        val systemPrompt = buildGenerationSystemPrompt(questionType, difficulty, ncjmmStep, subtopic)
+        val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty, subtopic)
 
         // Step 1: Generate question with NCJMM tag
         val rawResponse = callClaude(systemPrompt, userPrompt, "medium", deadline)
@@ -212,7 +215,12 @@ class QuestionGenerationService(
         }
     }
 
-    private fun gatherContentContext(topic: String, questionType: String, extraContext: Map<String, Any>?): String {
+    private fun gatherContentContext(
+        topic: String,
+        questionType: String,
+        extraContext: Map<String, Any>?,
+        subtopic: String?
+    ): String {
         val parts = mutableListOf<String>()
 
         // A Client Needs category names no stored page, so it is grounded in subjects picked from the
@@ -220,13 +228,10 @@ class QuestionGenerationService(
         // calls for one topic are not all fed the same excerpts and drift toward the same scenario.
         try {
             val subjects = ContentCatalogue.subjectsFor(topic, questionType)
-            if (subjects != null) {
-                parts.addAll(catalogueContent(subjects))
-            } else {
-                val cached = contentCacheRepository.searchByKeyOrSource(topic, Instant.now())
-                for (entry in cached.shuffled().take(MAX_CONTENT_PARTS)) {
-                    parts.add(excerpt(entry))
-                }
+            when {
+                subtopic != null -> parts.addAll(subtopicContent(topic, subtopic))
+                subjects != null -> parts.addAll(catalogueContent(subjects))
+                else -> parts.addAll(searchedContent(topic))
             }
         } catch (e: Exception) {
             logger.debug("Content cache search failed: ${e.message}")
@@ -239,6 +244,26 @@ class QuestionGenerationService(
 
         return if (parts.isNotEmpty()) parts.joinToString("\n\n") else "No additional context available."
     }
+
+    /** Only text on [subtopic] itself: none is better than text on another subject. */
+    private fun subtopicContent(topic: String, subtopic: String): List<String> {
+        // Some drug classes share a name with a condition, such as "Heart Failure".
+        val classDrugs = if (practiceTopicName(topic) == SubtopicCatalogue.PHARMACOLOGY) {
+            SubtopicCatalogue.drugsIn(subtopic)
+        } else {
+            emptyList()
+        }
+        // "insulin glargine" is in the class that lists "insulin".
+        val inClass = ContentCatalogue.DRUGS.filter { ContentCatalogue.subjectsNamedIn(it, classDrugs).isNotEmpty() }
+        val subjects = (inClass + ContentCatalogue.subjectsNamedIn(subtopic)).distinct()
+        return catalogueContent(subjects).ifEmpty { searchedContent(subtopic) }
+    }
+
+    private fun searchedContent(query: String): List<String> =
+        contentCacheRepository.searchByKeyOrSource(query, Instant.now())
+            .shuffled()
+            .take(MAX_CONTENT_PARTS)
+            .map(::excerpt)
 
     /** One part for each of up to three random [subjects] that have something stored. */
     private fun catalogueContent(subjects: List<String>): List<String> =
@@ -274,11 +299,21 @@ class QuestionGenerationService(
     //     that must never be satisfied at their expense (e.g., never invent an implausible
     //     drug/dose combination just to be "different"). NCJMM tag correctness is independently
     //     validated downstream via validateNCJMMTag — untouched here.
-    private fun buildGenerationSystemPrompt(questionType: String, difficulty: String, ncjmmStep: String?): String {
+    private fun buildGenerationSystemPrompt(
+        questionType: String,
+        difficulty: String,
+        ncjmmStep: String?,
+        subtopic: String?
+    ): String {
         val stepInstruction = if (ncjmmStep != null) {
             "The question MUST target the '$ncjmmStep' NCJMM cognitive step."
         } else {
             "Assign the most appropriate NCJMM cognitive step."
+        }
+        val subtopicRule = if (subtopic != null) {
+            """10. The question MUST test "$subtopic", and subtopic MUST be exactly "$subtopic"."""
+        } else {
+            ""
         }
 
         return """
@@ -316,6 +351,7 @@ class QuestionGenerationService(
                "Beta-blockers", "Hypokalemia" or "Delegation". Never repeat the topic itself. When the
                additional context lists existingSubtopics and one of them fits, copy its name exactly;
                otherwise use a new name. The list is for naming only, not for choosing what to ask.
+            $subtopicRule
 
             Respond in JSON format:
             {
@@ -335,10 +371,12 @@ class QuestionGenerationService(
         topic: String,
         contentContext: String,
         questionType: String,
-        difficulty: String
+        difficulty: String,
+        subtopic: String?
     ): String {
+        val about = if (subtopic != null) "$topic, testing $subtopic" else topic
         return """
-            Generate a $difficulty $questionType NCLEX question about: $topic
+            Generate a $difficulty $questionType NCLEX question about: $about
 
             Available source content:
             $contentContext

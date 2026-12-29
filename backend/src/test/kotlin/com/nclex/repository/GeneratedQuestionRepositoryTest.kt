@@ -2,6 +2,7 @@ package com.nclex.repository
 
 import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
+import com.nclex.question.subtopicKey
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -11,6 +12,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -144,7 +146,7 @@ class GeneratedQuestionRepositoryTest {
         attempt(userB, attemptedByUserB.id)
         entityManager.entityManager.flush()
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
+        val result = generatedQuestionRepository.findUnattemptedForUser(listOf("Pharmacology"), "mc", "medium", userA, 10, emptyArray(), null, null)
 
         val ids = result.map { it.id }
         assertThat(ids).contains(attemptedByUserB.id, untouched.id)
@@ -157,7 +159,7 @@ class GeneratedQuestionRepositoryTest {
         val low = question(usageCount = 0)
         val mid = question(usageCount = 2)
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
+        val result = generatedQuestionRepository.findUnattemptedForUser(listOf("Pharmacology"), "mc", "medium", userA, 10, emptyArray(), null, null)
 
         val ids = result.map { it.id }
         assertThat(ids).containsExactly(low.id, mid.id, high.id)
@@ -170,7 +172,7 @@ class GeneratedQuestionRepositoryTest {
         question(topic = "Pharmacology", questionType = "sata", difficulty = "medium")
         question(topic = "Pharmacology", questionType = "mc", difficulty = "hard")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
+        val result = generatedQuestionRepository.findUnattemptedForUser(listOf("Pharmacology"), "mc", "medium", userA, 10, emptyArray(), null, null)
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(matching.id)
     }
@@ -179,7 +181,7 @@ class GeneratedQuestionRepositoryTest {
     fun `a saved hard question is found again by a hard lookup`() {
         val hard = question(difficulty = "hard")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "hard", userA, 10, emptyArray())
+        val result = generatedQuestionRepository.findUnattemptedForUser(listOf("Pharmacology"), "mc", "hard", userA, 10, emptyArray(), null, null)
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(hard.id)
     }
@@ -258,7 +260,7 @@ class GeneratedQuestionRepositoryTest {
         val third = question()
 
         fun find(vararg excluded: UUID) = generatedQuestionRepository
-            .findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, arrayOf(*excluded))
+            .findUnattemptedForUser(listOf("Pharmacology"), "mc", "medium", userA, 10, arrayOf(*excluded), null, null)
             .map { it.id }
 
         assertThat(find()).containsExactlyInAnyOrder(first.id, second.id, third.id)
@@ -298,7 +300,7 @@ class GeneratedQuestionRepositoryTest {
         question(answerCheck = "unchecked")
         question(answerCheck = "failed")
 
-        val result = generatedQuestionRepository.findUnattemptedForUser("Pharmacology", "mc", "medium", userA, 10, emptyArray())
+        val result = generatedQuestionRepository.findUnattemptedForUser(listOf("Pharmacology"), "mc", "medium", userA, 10, emptyArray(), null, null)
 
         assertThat(result).extracting<UUID> { it.id }.containsExactly(passed.id)
     }
@@ -371,6 +373,92 @@ class GeneratedQuestionRepositoryTest {
         assertThat(failed.answerCheck).isEqualTo("failed")
         assertThat(failed.answerCheckReason).isEqualTo("wrong key")
         assertThat(failed.answerCheckedAt).isNotNull
+    }
+
+    // ── findUnattemptedForUser: focus and several topics ─────────────
+
+    private fun focused(
+        stepWanted: String? = null,
+        subtopicWanted: String? = null,
+        topics: List<String> = listOf("Pharmacology")
+    ) = generatedQuestionRepository
+        .findUnattemptedForUser(topics, "mc", "medium", userA, 100, emptyArray(), stepWanted, subtopicWanted?.let(::subtopicKey))
+        .map { it.id }
+
+    private fun tagged(
+        subtopic: String? = null,
+        step: String? = "recognize_cues",
+        topic: String = "Pharmacology",
+        pulledAt: Instant? = null,
+        answerCheck: String = "passed"
+    ): UUID {
+        val row = entityManager.entityManager.merge(
+            question(topic = topic, answerCheck = answerCheck)
+                .copy(subtopic = subtopic, ncjmmStep = step, pulledAt = pulledAt)
+        )
+        entityManager.entityManager.flush()
+        return row.id
+    }
+
+    @Test
+    fun `narrows by step and by sub-topic, alone or together`() {
+        val both = tagged(subtopic = "Insulin", step = "take_action")
+        val stepOnly = tagged(subtopic = "Diuretics", step = "take_action")
+        val subtopicOnly = tagged(subtopic = "Insulin", step = "analyze_cues")
+        val neither = tagged(subtopic = null, step = null)
+
+        assertThat(focused()).containsExactlyInAnyOrder(both, stepOnly, subtopicOnly, neither)
+        assertThat(focused(stepWanted = "take_action")).containsExactlyInAnyOrder(both, stepOnly)
+        assertThat(focused(subtopicWanted = "Insulin")).containsExactlyInAnyOrder(both, subtopicOnly)
+        assertThat(focused("take_action", "Insulin")).containsExactly(both)
+    }
+
+    @Test
+    fun `spellings of a sub-topic that share a key are one sub-topic, in SQL as in Kotlin`() {
+        val spellings = listOf("Beta-Blockers", "beta blockers", "  BETA -- Blockers. ", "Beta_Blockers")
+        val ids = spellings.map { tagged(subtopic = it) }
+        tagged(subtopic = "Betablockers")
+
+        assertThat(spellings.map(::subtopicKey).distinct()).containsExactly("beta blockers")
+        assertThat(focused(subtopicWanted = "Beta-blockers")).containsExactlyInAnyOrderElementsOf(ids)
+
+        for (name in listOf("C. diff Infections", "Alzheimer's and Parkinson's", "Sjögren syndrome", "Type 2 (T2DM)")) {
+            val id = tagged(subtopic = name)
+            assertThat(focused(subtopicWanted = name)).containsExactly(id)
+        }
+    }
+
+    @Test
+    fun `takes rows from any of several topics, still leaving out unusable ones`() {
+        val first = tagged(subtopic = "Falls", topic = "Safety and Infection Control")
+        val second = tagged(subtopic = "Falls", topic = "Basic Care and Comfort")
+        tagged(subtopic = "Falls", topic = "Management of Care")
+        tagged(subtopic = "Falls", topic = "Basic Care and Comfort", pulledAt = Instant.now())
+        tagged(subtopic = "Falls", topic = "Basic Care and Comfort", answerCheck = "unchecked")
+        attempt(userA, tagged(subtopic = "Falls", topic = "Basic Care and Comfort"))
+
+        val topics = listOf("Safety and Infection Control", "Basic Care and Comfort")
+
+        assertThat(focused("recognize_cues", "Falls", topics)).containsExactlyInAnyOrder(first, second)
+    }
+
+    @Test
+    fun `findServableSubtopics leaves out names with no question that can be served`() {
+        tagged(subtopic = "Insulin")
+        tagged(subtopic = "Pulled", pulledAt = Instant.now())
+        tagged(subtopic = "Unchecked", answerCheck = "unchecked")
+
+        assertThat(generatedQuestionRepository.findServableSubtopics(listOf("Pharmacology"), PageRequest.of(0, 10)))
+            .containsExactly("Insulin")
+    }
+
+    @Test
+    fun `findSubtopics can list every name`() {
+        tagged(subtopic = "Insulin")
+        tagged(subtopic = "Diuretics")
+
+        assertThat(generatedQuestionRepository.findSubtopics(listOf("Pharmacology"), Pageable.unpaged()))
+            .containsExactlyInAnyOrder("Insulin", "Diuretics")
     }
 
     // ── findSubtopics ────────────────────────────────────────────────

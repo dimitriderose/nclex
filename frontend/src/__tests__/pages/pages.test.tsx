@@ -61,6 +61,7 @@ vi.mock('../../services/question-service', () => ({
   questionService: {
     generate: vi.fn(),
     generateBatch: vi.fn().mockResolvedValue([]),
+    getSubtopics: vi.fn().mockResolvedValue([]),
     recordAttempt: vi.fn().mockResolvedValue(undefined),
     scoreSATA: vi.fn(),
     scoreDosage: vi.fn(),
@@ -139,6 +140,8 @@ describe('PracticePage', () => {
     vi.mocked(questionService.generate).mockReset()
     vi.mocked(questionService.generateBatch).mockReset().mockResolvedValue([])
     vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
+    // Never settles, so that tests which don't wait for it get no late state update.
+    vi.mocked(questionService.getSubtopics).mockReset().mockReturnValue(new Promise(() => {}))
   })
 
   it('renders practice controls', () => {
@@ -277,7 +280,7 @@ describe('PracticePage', () => {
 
   it('changes question type selection', () => {
     render(<PracticePage />, { wrapper: MemoryRouter })
-    const typeSelect = screen.getAllByRole('combobox')[1]
+    const typeSelect = screen.getByRole('combobox', { name: 'Question type' })
     fireEvent.change(typeSelect, { target: { value: 'sata' } })
     expect(typeSelect).toHaveValue('sata')
   })
@@ -577,7 +580,7 @@ describe('PracticePage', () => {
       expect(vi.mocked(questionService.generateBatch).mock.calls.length).toBeGreaterThan(callsBeforeChange)
 
       const callsBeforeTypeChange = vi.mocked(questionService.generateBatch).mock.calls.length
-      const typeSelect = screen.getAllByRole('combobox')[1]
+      const typeSelect = screen.getByRole('combobox', { name: 'Question type' })
       fireEvent.change(typeSelect, { target: { value: 'sata' } })
 
       await waitFor(() => {
@@ -796,7 +799,7 @@ describe('PracticePage', () => {
       await click('Next Question')
       await click('Next Question')
 
-      expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'])
+      expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'], {})
     })
   })
 
@@ -846,7 +849,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('New Question'))
 
       await waitFor(() => {
-        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies', [])
+        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies', [], {})
       })
       await waitFor(() => {
         expect(screen.getByText('Offline fallback question')).toBeInTheDocument()
@@ -942,5 +945,175 @@ describe('PracticePage', () => {
 
       expect(screen.queryByText(/Could not generate a question/)).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('PracticePage focused practice', () => {
+  const select = (name: string) => screen.getByRole('combobox', { name })
+  const choose = (name: string, value: string) => act(async () => {
+    fireEvent.change(select(name), { target: { value } })
+  })
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+  const options = (name: string) => [...select(name).querySelectorAll('option')].map((o) => o.textContent)
+  const renderPage = (props: Parameters<typeof PracticePage>[0] = {}) =>
+    act(async () => { render(<PracticePage {...props} />, { wrapper: MemoryRouter }) })
+
+  async function mocks() {
+    const { questionService } = await import('../../services/question-service')
+    const { offlineBank } = await import('../../services/offline-bank')
+    return {
+      batch: vi.mocked(questionService.generateBatch),
+      single: vi.mocked(questionService.generate),
+      names: vi.mocked(questionService.getSubtopics),
+      offline: vi.mocked(offlineBank.getRandomQuestion),
+    }
+  }
+
+  beforeEach(async () => {
+    const { batch, single, names, offline } = await mocks()
+    batch.mockReset().mockResolvedValue([])
+    single.mockReset().mockImplementation(async () => makeQuestion())
+    names.mockReset().mockResolvedValue(['Anticoagulants and Antiplatelets', 'Beta-Blockers'])
+    offline.mockReset().mockReturnValue(null)
+  })
+
+  it('lists the sub-topics of the chosen topic and resets the choice when the topic changes', async () => {
+    const { names } = await mocks()
+    await renderPage()
+    expect(names).toHaveBeenLastCalledWith('Pharmacological Therapies')
+    expect(options('Sub-topic')).toEqual(['All sub-topics', 'Anticoagulants and Antiplatelets', 'Beta-Blockers'])
+
+    await choose('Sub-topic', 'Beta-Blockers')
+    names.mockResolvedValue(['Delegation'])
+    await choose('Topic', 'Management of Care')
+
+    expect(select('Sub-topic')).toHaveValue('')
+    expect(options('Sub-topic')).toEqual(['All sub-topics', 'Delegation'])
+  })
+
+  it('has no sub-topics for Any topic, or when the names cannot be loaded', async () => {
+    const { names } = await mocks()
+    names.mockRejectedValue(new Error('offline'))
+    await renderPage()
+    expect(options('Sub-topic')).toEqual(['All sub-topics'])
+    expect(select('Sub-topic')).toBeEnabled()
+
+    names.mockClear()
+    await choose('Topic', 'Any topic')
+    expect(select('Sub-topic')).toBeDisabled()
+    expect(names).not.toHaveBeenCalled()
+  })
+
+  it('ignores names that arrive for an earlier topic', async () => {
+    const { names } = await mocks()
+    let arrive!: (value: string[]) => void
+    names.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+    names.mockResolvedValue(['Delegation'])
+    await renderPage()
+    await choose('Topic', 'Management of Care')
+    await act(async () => arrive(['Beta-Blockers']))
+
+    expect(options('Sub-topic')).toEqual(['All sub-topics', 'Delegation'])
+  })
+
+  it('keeps a linked sub-topic that is missing from the list', async () => {
+    await renderPage({ filter: { topic: 'Pharmacological Therapies', subtopic: 'Insulin' } })
+
+    expect(select('Sub-topic')).toHaveValue('Insulin')
+    expect(options('Sub-topic')).toContain('Insulin')
+  })
+
+  it.each([
+    [{ step: 'take_action' }, 'Any topic', '', 'take_action'],
+    [{ topic: 'Nope', step: 'nope' }, 'Pharmacological Therapies', '', ''],
+    [{ topic: 'Nope', subtopic: 'Insulin' }, 'Pharmacological Therapies', '', ''],
+    [{ topic: 'Any topic', subtopic: 'Insulin' }, 'Any topic', '', ''],
+    [{ topic: 'Management of Care', step: 'analyze_cues' }, 'Management of Care', '', 'analyze_cues'],
+  ])('opens the link %o', async (filter, topic, subtopic, step) => {
+    await renderPage({ filter })
+
+    expect(select('Topic')).toHaveValue(topic)
+    expect(select('Sub-topic')).toHaveValue(subtopic)
+    expect(select('Clinical judgment step')).toHaveValue(step)
+  })
+
+  it('keeps the study plan banner when a sub-topic is chosen', async () => {
+    await renderPage({
+      planned: { topic: 'Management of Care', count: 3 },
+      filter: { topic: 'Management of Care', subtopic: 'Delegation' },
+    })
+
+    expect(screen.getByText('Study plan: 0 of 3 Management of Care questions')).toBeInTheDocument()
+  })
+
+  it('prefetches a chosen sub-topic only after its first question is served', async () => {
+    const { batch, single } = await mocks()
+    await renderPage()
+    batch.mockClear()
+
+    await choose('Sub-topic', 'Beta-Blockers')
+    await choose('Clinical judgment step', 'take_action')
+    expect(batch).not.toHaveBeenCalled()
+
+    await click('New Question')
+    const chosen = { subtopic: 'Beta-Blockers', ncjmmStep: 'take_action' }
+    expect(single).toHaveBeenLastCalledWith(expect.objectContaining(chosen))
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch).toHaveBeenLastCalledWith(expect.objectContaining({ ...chosen, count: 5 }))
+  })
+
+  it('never shows a question queued for an earlier step', async () => {
+    const { batch, single } = await mocks()
+    batch.mockResolvedValueOnce([makeQuestion({ stem: 'Queued for all steps' })])
+    single.mockResolvedValue(makeQuestion({ stem: 'Take action question' }))
+    await renderPage()
+
+    await choose('Clinical judgment step', 'take_action')
+    await click('New Question')
+
+    expect(screen.getByText('Take action question')).toBeInTheDocument()
+    expect(screen.queryByText('Queued for all steps')).not.toBeInTheDocument()
+  })
+
+  it('does not fill for a choice that was changed while its question was loading', async () => {
+    const { batch, single } = await mocks()
+    let answer!: (question: GeneratedQuestion) => void
+    single.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    await renderPage({ filter: { step: 'take_action' } })
+    await click('New Question')
+
+    await choose('Clinical judgment step', 'analyze_cues')
+    await act(async () => answer(makeQuestion()))
+
+    expect(batch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the newer fill locked when an older one finishes', async () => {
+    const { batch } = await mocks()
+    let finishOld!: (questions: GeneratedQuestion[]) => void
+    batch.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
+    batch.mockReturnValue(new Promise(() => {}))
+    await renderPage()
+    await choose('Topic', 'Management of Care')
+    await act(async () => finishOld([]))
+
+    // The new fill is still in flight, so an empty queue must not start another.
+    batch.mockClear()
+    await choose('Sub-topic', 'Beta-Blockers')
+    await click('New Question')
+    await click('Next Question')
+    expect(batch).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the offline bank for the choice, and suggests widening it when there is nothing', async () => {
+    const { single, offline } = await mocks()
+    single.mockRejectedValue(new Error('offline'))
+    await renderPage({ filter: { topic: 'Pharmacological Therapies', subtopic: 'Insulin', step: 'take_action' } })
+
+    await click('New Question')
+
+    expect(offline).toHaveBeenLastCalledWith(
+      'Pharmacological Therapies', [], { subtopic: 'Insulin', ncjmmStep: 'take_action' })
+    expect(screen.getByText(/choose all sub-topics or all steps/)).toBeInTheDocument()
   })
 })
