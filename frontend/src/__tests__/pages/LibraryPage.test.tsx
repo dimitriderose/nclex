@@ -173,8 +173,8 @@ describe('LibraryPage search', () => {
     expect(box()).toHaveValue('dig ')
     expect(status()).toBe('1 section found')
     expect(screen.getByRole('search')).toBeInTheDocument()
-    // The books stay below.
-    expect(document.querySelectorAll('.library-card')).toHaveLength(6)
+    // The results take the books' place.
+    expect(document.querySelectorAll('.library-card')).toHaveLength(0)
   })
 
   it('shows each result with its matches marked, as a link to the section', async () => {
@@ -268,6 +268,22 @@ describe('LibraryPage search', () => {
     expect(url()).toBe('')
     expect(status()).toBe('')
     expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull()
+    expect(document.querySelectorAll('.library-card')).toHaveLength(6)
+  })
+
+  it('empties the box with its clear button and returns to the books', async () => {
+    renderAt()
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(box()).toHaveAttribute('placeholder', 'Search all six books')
+    type('digoxin')
+    await wait()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    await wait()
+
+    expect(box()).toHaveValue('')
+    expect(box()).toHaveFocus()
+    expect(url()).toBe('')
     expect(document.querySelectorAll('.library-card')).toHaveLength(6)
   })
 

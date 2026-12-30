@@ -1,0 +1,248 @@
+/* Stays on screen while the list scrolls under it. */
+.labs-search {
+  position: sticky;
+  top: var(--nav-height);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  padding: 8px 0;
+  background: #f8fafc;
+}
+
+.labs-search > svg {
+  position: absolute;
+  left: 15px;
+  color: #52607a;
+  pointer-events: none;
+}
+
+.labs-search input {
+  width: 100%;
+  height: 48px;
+  padding: 0 48px 0 45px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  background: #fff;
+  font: inherit;
+  /* Smaller text makes iOS zoom in on focus. */
+  font-size: 16px;
+}
+
+/* The page's own button clears it. */
+.labs-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.labs-search button {
+  position: absolute;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: #52607a;
+  cursor: pointer;
+}
+
+.labs-search button:focus-visible {
+  outline: 3px solid #1d4ed8;
+}
+
+.labs-count {
+  margin: 4px 0 12px;
+  color: #52607a;
+  font-weight: 600;
+}
+
+.labs-empty {
+  padding: 16px 0;
+  color: #1e293b;
+  text-align: center;
+}
+
+.labs-table {
+  width: 100%;
+  border: 1px solid #e2e8f0;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.labs-table th,
+.labs-table td {
+  padding: 10px 16px;
+  text-align: left;
+}
+
+.labs-table tbody th,
+.labs-table tbody td {
+  border-top: 1px solid #e2e8f0;
+}
+
+.labs-table thead th {
+  background: #f6f8fc;
+  color: #475569;
+  font-size: 14px;
+}
+
+.labs-table thead th:first-child {
+  border-top-left-radius: 15px;
+}
+
+.labs-table thead th:last-child {
+  border-top-right-radius: 15px;
+}
+
+.labs-table .lab-normal strong {
+  font-weight: 400;
+}
+
+.lab-normal strong span {
+  display: block;
+}
+
+.lab-chip {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 99px;
+  background: #fdeeec;
+  color: #8f2015;
+  white-space: nowrap;
+}
+
+.labs-table .lab-none,
+.labs-table .lab-other {
+  color: #52607a;
+  font-size: 14px;
+}
+
+.labs-table .lab-other {
+  width: 40%;
+}
+
+/* The column headers say these. */
+@media (min-width: 701px) {
+  /* The count sits beside the box. */
+  .labs-search {
+    width: 380px;
+  }
+
+  .labs-search + .labs-count:not(.labs-empty) {
+    margin: -44px 0 20px 396px;
+    line-height: 24px;
+  }
+
+  .labs-table th,
+  .labs-table .lab-critical {
+    white-space: nowrap;
+  }
+
+  .lab-inline-label,
+  .lab-chip-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Phones: a card for each test. */
+@media (max-width: 700px) {
+  .labs-search {
+    margin: 0 calc(-1 * var(--page-gutter));
+    padding: 8px var(--page-gutter);
+  }
+
+  .labs-search > svg {
+    left: calc(var(--page-gutter) + 15px);
+  }
+
+  .labs-search button {
+    right: calc(var(--page-gutter) + 2px);
+  }
+
+  .labs-table,
+  .labs-table tbody {
+    display: block;
+    border: none;
+    background: none;
+  }
+
+  .labs-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .labs-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 14px 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    background: #fff;
+  }
+
+  .labs-table tbody th,
+  .labs-table tbody td {
+    padding: 0;
+    border: none;
+  }
+
+  .labs-table tbody th {
+    font-size: 17px;
+  }
+
+  .labs-table .lab-normal {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+  }
+
+  .lab-normal .lab-inline-label {
+    color: #52607a;
+    font-size: 14px;
+  }
+
+  .labs-table .lab-normal strong {
+    font-weight: 700;
+  }
+
+  /* "Normal Male ..." on one line, the female range under it. */
+  .lab-normal strong span:first-child {
+    display: inline;
+  }
+
+  /* Ends the first line, so that the critical values start their own. */
+  .labs-table tr::after {
+    content: '';
+    order: 1;
+    flex-basis: 100%;
+    margin-top: -8px;
+  }
+
+  .lab-critical {
+    order: 2;
+  }
+
+  .labs-table .lab-none,
+  .labs-table .lab-other:empty {
+    display: none;
+  }
+
+  .labs-table .lab-other {
+    order: 3;
+    width: 100%;
+  }
+}

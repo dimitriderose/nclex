@@ -99,12 +99,14 @@ describe('view as student', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Question' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Study Plan' }))
-    const link = await screen.findByRole('link', { name: 'Start practice: Safety and Infection Control' })
+    const link = await screen.findByRole('link', { name: 'Start: Safety and Infection Control' })
     expect(fireEvent.click(link)).toBe(false)
     fireEvent.doubleClick(link)
     fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true }))
     expect(screen.getByTestId('where')).toHaveTextContent('/admin/view/stu')
-    fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!)
+    // The form for the exam date stays shut, so there is nothing to send.
+    expect(fireEvent.click(screen.getByRole('button', { name: 'Set date' }))).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Progress' }))
     expect(await screen.findByText(/No study data yet/)).toBeInTheDocument()

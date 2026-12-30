@@ -1,0 +1,112 @@
+/* LibraryPage.css holds older styles for these cards, hence the two classes. */
+
+.library-page .library-grid {
+  gap: 14px;
+}
+
+.library-page .library-card {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.library-card > div:first-child {
+  min-width: 0;
+}
+
+.library-card h2 {
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+.textbook-download {
+  position: relative;
+  display: inline-block;
+}
+
+.textbook-download > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border: none;
+  background: none;
+  color: #475569;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textbook-download ul {
+  position: absolute;
+  top: 100%;
+  left: -6px;
+  z-index: 4;
+  width: 190px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 16px 44px #0f172a33;
+  list-style: none;
+}
+
+.textbook-download a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  color: #1e293b;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.textbook-download a:hover {
+  background: #f1f5f9;
+}
+
+.textbook-download a svg {
+  color: #52607a;
+}
+
+.textbook-read {
+  flex: none;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1.5px solid #c3d2f7;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textbook-read:focus-visible,
+.textbook-download > button:focus-visible,
+.textbook-download a:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
+.textbook-credit {
+  margin-top: 18px;
+  color: #52607a;
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  .library-page .library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

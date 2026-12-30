@@ -5,6 +5,7 @@ import { ChapterReader } from '../components/ChapterReader'
 import { PlaceHeader } from '../components/PlaceHeader'
 import { ContentReader } from '../components/ContentReader'
 import { LibrarySearch } from '../components/LibrarySearch'
+import { TextbookList } from '../components/TextbookList'
 import { OPENRN_BOOKS, type BookInfo } from '../data/books'
 import { CHAPTER_HREF, chapterUrl } from '../services/textbook'
 import '../styles/LibraryPage.css'
@@ -54,46 +55,9 @@ export function LibraryPage() {
     <>
       <PlaceHeader place="study" />
       <div className="library-page">
-        <div className="library-header">
-          <p className="library-subtitle">
-            Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
-          </p>
-        </div>
-
-        <LibrarySearch />
-
-        <div className="library-grid">
-          {OPENRN_BOOKS.map((book) => (
-            <div key={book.key} className="library-card">
-              <div className="library-card-body">
-                <h3 className="library-card-title">{book.title}</h3>
-                <span className="library-card-source">{book.source}</span>
-              </div>
-              <div className="library-card-actions">
-                <button
-                  className="btn btn-primary"
-                  onClick={() => setActiveBook(book)}
-                >
-                  Read
-                </button>
-                <a
-                  className="btn btn-secondary"
-                  href={`/books/epubs/${book.epubFile}`}
-                  download={book.epubFile}
-                >
-                  EPUB
-                </a>
-                <a
-                  className="btn btn-secondary"
-                  href={`/books/pdfs/${book.pdfFile}`}
-                  download={book.pdfFile}
-                >
-                  PDF
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
+        <LibrarySearch>
+          <TextbookList onRead={setActiveBook} />
+        </LibrarySearch>
       </div>
     </>
   )
