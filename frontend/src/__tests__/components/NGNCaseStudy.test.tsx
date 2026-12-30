@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render as rtlRender, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render as rtlRender, screen, fireEvent, within, act } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { NGNCaseStudyComponent } from '../../components/NGNCaseStudy'
@@ -95,18 +95,18 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.getByText('NGN Case Study')).toBeInTheDocument()
   })
 
-  it('shows safety validated badge when safetyValidated is true', () => {
-    const cs = makeCaseStudy({ safetyValidated: true })
-    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
+  it('does not claim a case is safe when its check passed, and shows no warning', () => {
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy({ safetyValidated: true })} onAnswer={onAnswer} />)
 
-    expect(screen.getByTitle('Safety validated')).toBeInTheDocument()
+    expect(screen.queryByText(/\bSafe\b/)).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Safety validated')).not.toBeInTheDocument()
+    expect(screen.queryByText(/not been safety-validated/)).not.toBeInTheDocument()
   })
 
-  it('does not show safety badge when safetyValidated is false', () => {
-    const cs = makeCaseStudy({ safetyValidated: false })
-    render(<NGNCaseStudyComponent caseStudy={cs} onAnswer={onAnswer} />)
+  it('warns when the case did not pass the safety check', () => {
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy({ safetyValidated: false })} onAnswer={onAnswer} />)
 
-    expect(screen.queryByText('\u2713 Safe')).not.toBeInTheDocument()
+    expect(screen.getByText(/not been safety-validated/)).toBeInTheDocument()
   })
 
   it('shows first tab content by default', () => {
@@ -285,7 +285,7 @@ describe('NGNCaseStudyComponent', () => {
   it('bow-tie records links and scores a right answer', () => {
     renderQuestion('bow_tie', bowTie)
     choose('Condition for Give furosemide', 'Fluid overload')
-    choose('Parameter for Give furosemide', 'Weight')
+    choose('Monitor for Give furosemide', 'Weight')
     // A cleared link must not count against the student
     choose('Condition for Give antibiotics', 'Pneumonia')
     choose('Condition for Give antibiotics', '')
@@ -295,7 +295,7 @@ describe('NGNCaseStudyComponent', () => {
   it('bow-tie gives one point for a half-right link', () => {
     renderQuestion('bow_tie', bowTie)
     choose('Condition for Give furosemide', 'Fluid overload')
-    choose('Parameter for Give furosemide', 'Temperature')
+    choose('Monitor for Give furosemide', 'Temperature')
     submitAndExpect(1, 2)
   })
 
@@ -571,6 +571,125 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
     submit.mockRestore()
+  })
+
+  describe('chart and question views', () => {
+    const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed')
+    const view = () => document.querySelector('.ngn-case-study')?.getAttribute('data-view')
+
+    beforeEach(() => {
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('starts on the patient chart and switches both ways, keeping answers and the chart tab', () => {
+      render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />)
+      expect(view()).toBe('chart')
+      expect(pressed('Patient chart')).toBe('true')
+      expect(pressed('Question')).toBe('false')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Vital Signs' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Question' }))
+      expect(view()).toBe('question')
+      expect(pressed('Question')).toBe('true')
+      pickAnswer()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Patient chart' }))
+      expect(view()).toBe('chart')
+      expect(pressed('Vital Signs')).toBe('true')
+      expect(screen.getAllByRole('radio')[0]).toBeChecked()
+    })
+
+    it('returns to where each view was scrolled to', () => {
+      render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />)
+      const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(240)
+      fireEvent.click(screen.getByRole('button', { name: 'Question' }))
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0)
+      scrollY.mockReturnValue(500)
+      fireEvent.click(screen.getByRole('button', { name: 'Patient chart' }))
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 240)
+    })
+
+    it('goes to the question from the end of the chart and moves focus there', () => {
+      render(<NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Go to question' }))
+      expect(view()).toBe('question')
+      expect(screen.getByText('Question 1 of 1')).toHaveFocus()
+    })
+
+    it('opens later questions on the question, then focuses the results', () => {
+      const matrix = makeCaseStudy().questions[0]
+      render(<NGNCaseStudyComponent caseStudy={makeCaseStudy({ questions: [matrix, { ...matrix, id: 'q2' }] })} onAnswer={onAnswer} />)
+      pickAnswer()
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+      expect(view()).toBe('question')
+      expect(screen.getByText('Question 2 of 2')).toHaveFocus()
+      pickAnswer()
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+      expect(screen.getByRole('heading', { name: /Results/ })).toHaveFocus()
+    })
+
+    it('marks the page while questions are being answered, and not on the results', () => {
+      const { unmount } = rtlRender(
+        <NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />,
+        { wrapper: MemoryRouter },
+      )
+      const root = document.documentElement
+      expect(root).toHaveClass('case-in-progress')
+      pickAnswer()
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+      expect(root).not.toHaveClass('case-in-progress')
+      unmount()
+    })
+
+    it('unmarks the page when a case is left halfway', () => {
+      const { unmount } = rtlRender(
+        <NGNCaseStudyComponent caseStudy={makeCaseStudy()} onAnswer={onAnswer} />,
+        { wrapper: MemoryRouter },
+      )
+      unmount()
+      expect(document.documentElement).not.toHaveClass('case-in-progress')
+    })
+  })
+
+  it('bow-tie shows each action as a heading with labelled choices, and repeats a pick in full', () => {
+    renderQuestion('bow_tie', bowTie)
+    const card = screen.getByRole('group', { name: 'Give furosemide' })
+    expect(within(card).getByRole('heading', { name: 'Give furosemide' })).toBeInTheDocument()
+    expect(within(card).getByText('Condition', { selector: '.bowtie-label' })).toBeInTheDocument()
+    expect(within(card).getByText('Monitor', { selector: '.bowtie-label' })).toBeInTheDocument()
+    choose('Condition for Give furosemide', 'Fluid overload')
+    expect(within(card).getByText('Fluid overload', { selector: '.bowtie-picked' })).toBeInTheDocument()
+  })
+
+  describe('a table too wide for the screen', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    function stubWidths(scrollWidth: number) {
+      vi.stubGlobal('ResizeObserver', class {
+        callback: () => void
+        constructor(callback: () => void) { this.callback = callback }
+        observe(box: Element) {
+          Object.defineProperty(box, 'scrollWidth', { value: scrollWidth, configurable: true })
+          Object.defineProperty(box, 'clientWidth', { value: 300, configurable: true })
+          act(() => this.callback())
+        }
+        disconnect() {}
+      })
+    }
+
+    it('says it can be swiped and can be reached by keyboard', () => {
+      stubWidths(500)
+      renderQuestion('trend', trend)
+      expect(screen.getByText('Swipe the table to see more')).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Findings over time' })).toHaveAttribute('tabindex', '0')
+    })
+
+    it('says nothing when the table fits', () => {
+      stubWidths(300)
+      renderQuestion('trend', trend)
+      expect(screen.queryByText('Swipe the table to see more')).not.toBeInTheDocument()
+    })
   })
 })
 

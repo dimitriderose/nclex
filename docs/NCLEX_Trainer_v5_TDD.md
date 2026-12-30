@@ -216,6 +216,10 @@ Topics that are not suitable for a nursing case are refused with a 400. Built-in
 
 The results name the clinical judgment step with the lowest share of points and link to practice on that step. Ties are all named. Nothing is named if fewer than two steps were scored or all came out level.
 
+### 7.3 Screen layout
+
+At 640px and narrower, a sticky switch shows either the patient chart or the question; the first question opens on the chart and later ones on the question. Wider screens show both. Both stay mounted and CSS hides one, so picks and the chart tab survive switching. On phones, bow-tie actions and matrix rows are cards, and Submit sticks to the bottom. A trend or highlight table too wide for the screen says it can be swiped. While questions are being answered `<html>` has the class `case-in-progress`, for anything that should step out of the way. A case that failed its safety review shows a warning; one that passed carries no badge, because the review is not a nurse's.
+
 ## 8. Student progress
 
 Scores that depend on answers are computed on the server, never accepted from the browser.
