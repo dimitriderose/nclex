@@ -75,6 +75,11 @@
   cursor: pointer;
 }
 
+.study-plan-exam-line button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .changing .study-plan-exam {
   padding: 8px 18px 18px;
   border: 1px solid #e2e8f0;

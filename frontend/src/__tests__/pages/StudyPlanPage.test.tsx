@@ -202,6 +202,20 @@ describe('StudyPlanPage', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ examDate: null, dailyStudyMinutes: 30 }))
   })
 
+  it('keeps the form open while saving, so a failure is seen', async () => {
+    await renderPlan()
+    let fail: (error: Error) => void = () => {}
+    mockUpdate.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+
+    openForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    fail(new Error('Server is down'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server is down')
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+  })
+
   it('shows why saving failed and keeps the plan', async () => {
     await renderPlan()
     mockUpdate.mockRejectedValue(new Error("Exam date can't be in the past"))

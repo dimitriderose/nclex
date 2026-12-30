@@ -25,7 +25,13 @@ export function StudyPlanPage() {
   const [loadError, setLoadError] = useState('')
   const [changing, setChanging] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
+
+  // The focus goes back once the button is no longer disabled.
+  useEffect(() => {
+    if (saved) toggle.current?.focus()
+  }, [saved])
 
   useEffect(() => {
     api.getStudyPlan()
@@ -47,8 +53,8 @@ export function StudyPlanPage() {
   function handleSaved(next: StudyPlan) {
     setPlan(next)
     setChanging(false)
+    setSaving(false)
     setSaved(true)
-    toggle.current?.focus()
   }
 
   const dated = plan.examStatus === 'UPCOMING' || plan.examStatus === 'TODAY'
@@ -69,12 +75,14 @@ export function StudyPlanPage() {
               ref={toggle}
               type="button"
               aria-expanded={changing}
+              // Closing mid-save would lose a failure's message with the form.
+              disabled={saving}
               onClick={() => { setChanging(!changing); setSaved(false) }}
             >
               {changing ? 'Close' : dated ? 'Change' : 'Set date'}
             </button>
           </div>
-          {changing && <PreferencesForm plan={plan} onSaved={handleSaved} />}
+          {changing && <PreferencesForm plan={plan} onSaved={handleSaved} onSaving={setSaving} />}
           <span className="sr-only" role="status">{saved ? 'Saved' : ''}</span>
         </section>
         <TodaysPlan plan={plan} />
@@ -83,7 +91,11 @@ export function StudyPlanPage() {
   )
 }
 
-export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (plan: StudyPlan) => void }) {
+export function PreferencesForm({ plan, onSaved, onSaving }: {
+  plan: StudyPlan
+  onSaved: (plan: StudyPlan) => void
+  onSaving?: (saving: boolean) => void
+}) {
   const [examDate, setExamDate] = useState(plan.examDate ?? '')
   const [minutes, setMinutes] = useState(plan.dailyStudyMinutes)
   const [saving, setSaving] = useState(false)
@@ -93,6 +105,7 @@ export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
+    onSaving?.(true)
     setError('')
     setSaved(false)
     try {
@@ -102,6 +115,7 @@ export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (
       setError(errorMessage(err, 'Could not save your study preferences.'))
     } finally {
       setSaving(false)
+      onSaving?.(false)
     }
   }
 

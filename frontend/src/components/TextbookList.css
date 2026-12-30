@@ -1,7 +1,4 @@
-/* LibraryPage.css holds the search's styles and older ones for these cards, hence the two classes. */
-.library-page:has(.library-grid) {
-  max-width: 960px;
-}
+/* LibraryPage.css holds older styles for these cards, hence the two classes. */
 
 .library-page .library-grid {
   gap: 14px;

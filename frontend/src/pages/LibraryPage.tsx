@@ -55,8 +55,9 @@ export function LibraryPage() {
     <>
       <PlaceHeader place="study" />
       <div className="library-page">
-        <LibrarySearch />
-        <TextbookList onRead={setActiveBook} />
+        <LibrarySearch>
+          <TextbookList onRead={setActiveBook} />
+        </LibrarySearch>
       </div>
     </>
   )
