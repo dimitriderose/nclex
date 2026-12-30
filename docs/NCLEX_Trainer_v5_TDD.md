@@ -122,7 +122,7 @@ PostgreSQL is the record for everything a student does. The browser copies are c
 }
 ```
 
-The app tries to download this file in the background after first login, checks it against `VITE_BUNDLED_CONTENT_SHA256`, and stores the chapters in IndexedDB. **The file is not in the repository or the frontend image, and no screen or prompt uses the text.** Without it the app carries on normally. The Library (section 11) uses the EPUB files, and questions use the text in section 4.4.
+The app tries to download this file in the background after first login, checks it against `VITE_BUNDLED_CONTENT_SHA256`, and stores the chapters in IndexedDB. **The file is not in the repository or the frontend image, and no screen or prompt uses the text.** Without it the app carries on normally. The Library (section 11) uses the EPUB files, and questions and Voice use the text in section 4.4.
 
 ### 4.2 Bundled study modules
 
@@ -153,7 +153,7 @@ The backend carries the text of the 678 numbered sections and scenarios of the s
 2. A known sub-topic, health topic or case study topic uses the hand-made map in `textbook/topics.json`. An empty list there means the books don't cover it, and nothing is offered. A new sub-topic needs an entry; a test checks this.
 3. Anything else is a text search (BM25). It returns nothing unless enough of the words are found.
 
-The same service supplies the passages for question and case study prompts (section 6). Only this bundled text is quoted, because the questions go into the shared bank.
+The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
 ## 5. App startup
 
@@ -356,7 +356,13 @@ Speech recognition and speech output run in the browser. `POST /api/voice/ask` s
 
 **Struggling.** A student is treated as finding a topic hard after three or more misses in it today that make up at least 40% of the day's answers in it, two or more "Confused" flags in it, or under half right of at least four answers. Before the question is answered this only makes the hints more direct. It never reveals the answer, unlike the PRD. Afterwards the explanation goes step by step.
 
-**Sources and suggestions.** Claude ends a reply with tags such as `[[source:S1]]` or `[[video:SimpleNursing|heart failure]]`. `VoiceReply.kt` removes them, keeps only sources, channels and categories it knows, and builds every link itself: practice on a category, or a YouTube search. Suggestions are never sent or shown while a question is unanswered.
+**Sources and suggestions.** Voice's prompt carries numbered sources: the stored government text, then up to two passages from the OpenRN textbooks, labeled with book and section. Asked what the textbook says, Claude quotes it briefly and names both, or says no passage covers it. Before a question is answered, it gives only general background and does not quote a passage that settles the question.
+
+- Before a question is answered, content and textbooks are searched only with the student's own words, never the stem, options, topic or sub-topic. Once it is answered, the search adds the stem, and one textbook passage is chosen for the question, using its topic and sub-topic, and one for the student's words. The sub-topic is sent only with the submitted answer.
+- Words that name no subject, such as "what are its side effects" or "what am I weak on", are not searched in the textbooks. When the message names no stored drug or topic, the one named in the previous message is searched along with it.
+- When no question is waiting, Claude is also given the titles of a chapter for each of the student's three weakest topics, chosen by today's plan's focus area where there is one.
+
+Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video:SimpleNursing|heart failure]]`. `VoiceReply.kt` removes them, keeps only sources, chapters, channels and categories it offered or knows, and builds every link itself: practice on a category, a textbook chapter, or a YouTube search. A chapter opens beside the conversation. Suggestions are never sent or shown while a question is unanswered.
 
 **Answer length.** Short (2-3 sentences) or Full (5-8), remembered in the browser. With Full, an unanswered question gets background on the topic only.
 
@@ -549,7 +555,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 |---|---|
 | Choice of AI provider through Spring AI | Claude only, called directly |
 | One service hosting both the API and the app files | Separate nginx and backend containers |
-| Textbook text in question and Voice prompts | In question and case study prompts. Voice prompts use FDA, RxNorm and MedlinePlus text only |
+| Textbook text in question and Voice prompts | In question, case study and Voice prompts, as short passages from the matching sections |
 | A written explanation for each answer option | One rationale per question |
 | Unsafe case studies discarded | Flagged only |
 | Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |

@@ -1,5 +1,6 @@
 package com.nclex.voice
 
+import com.nclex.textbook.TextbookChapter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -39,6 +40,22 @@ class VoiceReplyTest {
                 SuggestionKind.VIDEO, "Video: isolation precautions & PPE",
                 "Search \"Level Up RN isolation precautions & PPE NCLEX\" on YouTube",
                 "https://www.youtube.com/results?search_query=Level+Up+RN+isolation+precautions+%26+PPE+NCLEX"
+            )
+        )
+    }
+
+    @Test
+    fun `read tags open only the chapters offered`() {
+        val chapter = TextbookChapter("skills", "Nursing Skills 2e", "4.5 Hand Hygiene", "hands.xhtml")
+        val reply = parseVoiceReply(
+            "Read it. [[read:C1, C1]] [[read:C2]] [[read:https://evil.example]]", emptySet(), mapOf("C1" to chapter)
+        ) { "" }
+
+        assertThat(reply.text).isEqualTo("Read it.")
+        assertThat(reply.suggestions).containsExactly(
+            Suggestion(
+                SuggestionKind.CHAPTER, "Read: 4.5 Hand Hygiene", "OpenRN Nursing Skills 2e",
+                "/library?book=skills&chapter=hands.xhtml", chapter
             )
         )
     }

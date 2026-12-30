@@ -11,6 +11,9 @@ import com.nclex.model.ExamStatus
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.stats.ProgressService
+import com.nclex.textbook.TextbookChapter
+import com.nclex.textbook.TextbookPassage
+import com.nclex.textbook.TextbookService
 import io.mockk.*
 import jakarta.servlet.http.HttpServletRequest
 import org.assertj.core.api.Assertions.assertThat
@@ -38,6 +41,7 @@ class VoiceAssistantControllerTest {
     private val examSessionRepository: ExamSessionRepository = mockk()
     private val httpRequest: HttpServletRequest = mockk()
     private val studentProfile: VoiceStudentProfile = mockk()
+    private val textbookService: TextbookService = mockk()
 
     private lateinit var controller: VoiceAssistantController
     private val userId = UUID.randomUUID()
@@ -50,10 +54,13 @@ class VoiceAssistantControllerTest {
             rateLimitService = rateLimitService,
             examSessionRepository = examSessionRepository,
             studentProfile = studentProfile,
+            textbookService = textbookService,
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
         )
+        every { textbookService.findPassages(any(), any(), any(), any(), any()) } returns emptyList()
+        every { textbookService.findChapters(any(), any(), any(), any()) } returns emptyList()
         every {
             examSessionRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, ExamStatus.IN_PROGRESS)
         } returns null
@@ -448,6 +455,7 @@ class VoiceAssistantControllerTest {
                 rateLimitService = rateLimitService,
                 examSessionRepository = examSessionRepository,
                 studentProfile = studentProfile,
+                textbookService = textbookService,
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"
@@ -1130,7 +1138,7 @@ class VoiceAssistantControllerTest {
             val controller = VoiceAssistantController(
                 webClientBuilder, contentCacheRepository, rateLimitService, examSessionRepository,
                 VoiceStudentProfile(failing, mockk(), mockk(), mockk(), mockk()),
-                "test-key", "https://api.test.com", "test-model"
+                textbookService, "test-key", "https://api.test.com", "test-model"
             )
 
             val response = controller.ask(VoiceRequest("what am I weak on"), httpRequest).body!!
@@ -1138,6 +1146,321 @@ class VoiceAssistantControllerTest {
             assertThat(response.answer).isEqualTo("Claude answer")
             assertThat(response.error).isFalse()
             assertThat(systemPrompt()).contains("Progress unavailable right now")
+        }
+    }
+
+    // ── Textbooks ─────────────────────────────────────────────────
+
+    @Nested
+    inner class Textbooks {
+
+        private val requestBody = slot<Any>()
+        private val digoxin = TextbookChapter("pharmacology", "Nursing Pharmacology", "6.7 Cardiac Glycosides", "ch 6&7.xhtml")
+        private val falls = TextbookChapter("fundamentals", "Nursing Fundamentals 2e", "5.6 Falls", "falls.xhtml")
+        private val question = CurrentQuestion(
+            topic = "Pharmacological Therapies",
+            stem = "Which finding means the nurse holds digoxin?",
+            options = listOf(QuestionChoice("A", "Apical pulse of 52"), QuestionChoice("B", "Potassium of 4"))
+        )
+        private val answered = question.copy(
+            answered = CurrentAnswer(studentAnswer = "B", correct = false, subtopic = "Cardiac glycosides")
+        )
+        private val weak = StudentProfile(
+            "Overall: 2 of 10 right", available = true,
+            weakTopics = listOf(WeakTopic("Pharmacological Therapies", "Cardiac glycosides"), WeakTopic("Basic Care and Comfort"))
+        )
+        private val searched = mutableListOf<String>()
+
+        @BeforeEach
+        fun allowClaude() {
+            mockAuth()
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+            reply("Claude answer")
+        }
+
+        private fun reply(text: String) {
+            mockClaudeCall(text)
+            every { requestBodySpec.bodyValue(capture(requestBody)) } returns requestHeadersSpec
+        }
+
+        private fun systemPrompt() = (requestBody.captured as Map<*, *>)["system"] as String
+
+        private fun ask(text: String, current: CurrentQuestion? = null, previous: String? = null) = controller.ask(
+            VoiceRequest(
+                text, currentQuestion = current,
+                conversationHistory = listOfNotNull(previous?.let { mapOf("role" to "user", "content" to it) })
+            ),
+            httpRequest
+        ).body!!
+
+        /** Finds the digoxin passage for words that mention it, and nothing for any others. */
+        private fun digoxinFound(text: String = "Hold digoxin if the pulse is <60.") {
+            every { textbookService.findPassages(capture(searched), any(), any(), any(), any()) } answers {
+                if ("digoxin" in firstArg<String>()) listOf(TextbookPassage(digoxin, text)) else emptyList()
+            }
+        }
+
+        @Test
+        fun `passages follow the stored entries, escaped and labelled`() {
+            stored(row("fda_labels", "digoxin"))
+            digoxinFound()
+            reply("Hold it. [[source:S1,S2]]")
+
+            val response = ask("what does OpenRN say about digoxin")
+
+            assertThat(systemPrompt()).contains(
+                "[S1] (FDA label: digoxin) info: drug details\n" +
+                    "[S2] (OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides) Hold digoxin if the pulse is &lt;60.",
+                "quote briefly", "name the book and section", "If no passage covers it, say so"
+            )
+            assertThat(response.source)
+                .isEqualTo("FDA label: digoxin; OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+            verify { textbookService.findPassages("what does OpenRN say about digoxin", null, null, 2, 1200) }
+        }
+
+        @Test
+        fun `an unanswered question is searched by the student's words only`() {
+            profileIs(weak)
+            digoxinFound()
+
+            ask("tell me about digoxin", question.copy(answered = null))
+
+            assertThat(searched).containsExactly("tell me about digoxin")
+            verify { textbookService.findPassages("tell me about digoxin", null, null, 2, 1200) }
+            verify(exactly = 0) { textbookService.findChapters(any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `the active flag keeps the question and its sub-topic out of the search`() {
+            digoxinFound()
+
+            controller.ask(
+                VoiceRequest("give me a hint about pulses", isQuestionActive = true, currentQuestion = answered),
+                httpRequest
+            )
+
+            assertThat(searched).containsExactly("give me a hint about pulses")
+            verify { textbookService.findPassages("give me a hint about pulses", null, null, 2, 1200) }
+        }
+
+        @Test
+        fun `an answered question adds its stem, topic and sub-topic to the search`() {
+            digoxinFound()
+
+            ask("why", answered)
+
+            verify {
+                textbookService.findPassages(
+                    "why\nWhich finding means the nurse holds digoxin?",
+                    "Pharmacological Therapies", "Cardiac glycosides", 2, 1200
+                )
+            }
+            assertThat(systemPrompt()).contains("[S1] (OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides)")
+        }
+
+        @Test
+        fun `asked about something else once answered, the student's own words get a passage too`() {
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } returns
+                listOf(TextbookPassage(digoxin, "Digoxin."), TextbookPassage(digoxin.copy(title = "6.8 Other", href = "o.xhtml"), "Other."))
+            every { textbookService.findPassages("how do we prevent falls", null, null, any(), any()) } returns
+                listOf(TextbookPassage(falls, "Falls."))
+
+            ask("how do we prevent falls", answered)
+
+            assertThat(systemPrompt()).contains("6.7 Cardiac Glycosides) Digoxin.", "5.6 Falls) Falls.").doesNotContain("6.8 Other")
+        }
+
+        @Test
+        fun `words that name no subject are searched with the previous message's subject`() {
+            digoxinFound()
+            stored(row("fda_labels", "warfarin"))
+
+            listOf("what are its side effects", "and in children?", "what about the dose").forEach {
+                searched.clear()
+                ask(it, previous = "tell me about digoxin")
+
+                assertThat(searched).describedAs(it).containsExactly("$it\ndigoxin")
+            }
+        }
+
+        @Test
+        fun `a question that names its own subject does not pull in the previous one`() {
+            digoxinFound()
+            stored(row("fda_labels", "warfarin"))
+
+            // Named for the stored content, though the textbooks have nothing
+            ask("tell me about warfarin", previous = "tell me about digoxin")
+            assertThat(systemPrompt()).contains("FDA label: warfarin").doesNotContain("Cardiac Glycosides")
+
+            // Found in the textbooks, though nothing stored is named
+            ask("how does digoxin work in the heart", previous = "tell me about warfarin")
+            assertThat(systemPrompt()).contains("Cardiac Glycosides").doesNotContain("FDA label: warfarin")
+        }
+
+        @Test
+        fun `a follow-up that finds some section still gets the earlier drug's label and passage`() {
+            stored(row("fda_labels", "digoxin"))
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } answers {
+                listOf(if ("digoxin" in firstArg<String>()) TextbookPassage(digoxin, "Digoxin.") else TextbookPassage(falls, "Falls."))
+            }
+
+            ask("what are the signs of toxicity", previous = "tell me about digoxin")
+
+            assertThat(systemPrompt()).contains("[S1] (FDA label: digoxin)", "[S2] (OpenRN Nursing Pharmacology", "[S3] (OpenRN Nursing Fundamentals")
+        }
+
+        @Test
+        fun `when both searches find the same section, the student's own excerpt is kept`() {
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } returns listOf(TextbookPassage(digoxin, "About holding."))
+            every { textbookService.findPassages("tell me about digoxin toxicity", null, null, any(), any()) } returns
+                listOf(TextbookPassage(digoxin, "About toxicity."))
+
+            ask("tell me about digoxin toxicity", answered)
+
+            assertThat(systemPrompt()).contains("About toxicity.").doesNotContain("About holding.")
+        }
+
+        @Test
+        fun `the textbook is quoted only when no question is waiting`() {
+            ask("what does the textbook say about digoxin", question)
+            assertThat(systemPrompt()).contains("don't quote it or repeat its numbers").doesNotContain("quote briefly")
+
+            ask("what does the textbook say about digoxin", answered)
+            assertThat(systemPrompt()).contains("quote briefly").doesNotContain("don't quote it")
+        }
+
+        @Test
+        fun `talk about their own progress is not searched`() {
+            digoxinFound()
+
+            listOf(
+                "what am I weak on", "what should I study today", "what are my weak areas", "which topics should I practice",
+                "what am I struggling with", "how is my progress", "did I miss anything today", "give me a study tip",
+                "what do I need to focus on before test day", "help me make a study plan", "can you hear me",
+                "thank you so much", "what am I weak on in pharmacology"
+            ).forEach { ask(it) }
+
+            assertThat(searched).isEmpty()
+        }
+
+        @Test
+        fun `a failed textbook lookup keeps the stored entries`() {
+            profileIs(weak)
+            stored(row("fda_labels", "warfarin"))
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } throws RuntimeException("broken")
+            every { textbookService.findChapters(any(), any(), any(), any()) } throws RuntimeException("broken")
+
+            val response = ask("tell me about warfarin")
+
+            assertThat(response.answer).isEqualTo("Claude answer")
+            assertThat(systemPrompt()).contains("[S1] (FDA label: warfarin)").doesNotContain("Chapters you can suggest")
+        }
+
+        @Test
+        fun `a failed content cache keeps the passages`() {
+            digoxinFound()
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } throws RuntimeException("DB error")
+
+            ask("tell me about digoxin")
+
+            assertThat(systemPrompt())
+                .contains("[S1] (OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides)")
+                .doesNotContain("Content search unavailable.")
+        }
+
+        private fun chaptersFound() {
+            every {
+                textbookService.findChapters("", "Pharmacological Therapies", "Cardiac glycosides", 1)
+            } returns listOf(digoxin)
+            every { textbookService.findChapters("", "Basic Care and Comfort", null, 1) } returns listOf(falls)
+        }
+
+        @Test
+        fun `chapters for weak topics are listed by title only`() {
+            profileIs(weak)
+            chaptersFound()
+
+            ask("what should I study")
+
+            assertThat(systemPrompt()).contains(
+                "Chapters you can suggest for the student's weakest topics:\n" +
+                    "[C1] 6.7 Cardiac Glycosides, for Pharmacological Therapies\n" +
+                    "[C2] 5.6 Falls, for Basic Care and Comfort",
+                "[[read:<id>]]", "Prefer a chapter over a video", "say it in words"
+            )
+        }
+
+        @Test
+        fun `a focus area that finds no chapter falls back to the topic`() {
+            profileIs(weak)
+            every { textbookService.findChapters("", "Pharmacological Therapies", null, 1) } returns listOf(digoxin)
+
+            ask("what should I study")
+
+            assertThat(systemPrompt()).contains("[C1] 6.7 Cardiac Glycosides, for Pharmacological Therapies")
+        }
+
+        @Test
+        fun `read tags become chapter suggestions, and unknown ids are dropped`() {
+            profileIs(weak)
+            chaptersFound()
+            digoxinFound()
+            stored(row("fda_labels", "digoxin"))
+            // S1 is a stored entry, which has no chapter to open
+            reply("Read these. [[read:S1]] [[read:S2]] [[read:C2]] [[read:C9]]")
+
+            val response = ask("tell me about digoxin")
+
+            assertThat(response.answer).isEqualTo("Read these.")
+            assertThat(response.suggestions).containsExactly(
+                Suggestion(
+                    SuggestionKind.CHAPTER, "Read: 6.7 Cardiac Glycosides", "OpenRN Nursing Pharmacology",
+                    "/library?book=pharmacology&chapter=ch+6%267.xhtml", digoxin
+                ),
+                Suggestion(
+                    SuggestionKind.CHAPTER, "Read: 5.6 Falls", "OpenRN Nursing Fundamentals 2e",
+                    "/library?book=fundamentals&chapter=falls.xhtml", falls
+                )
+            )
+        }
+
+        @Test
+        fun `no chapter is suggested while a question is waiting`() {
+            profileIs(weak)
+            chaptersFound()
+            digoxinFound()
+            reply("Think about the pulse. [[read:S1]] [[read:C1]]")
+
+            val response = ask("tell me about digoxin", question)
+
+            assertThat(response.suggestions).isEmpty()
+            assertThat(systemPrompt()).doesNotContain("[[read", "Chapters you can suggest", "[C1]")
+        }
+
+        @Test
+        fun `a quoted passage that states an answer is still withheld`() {
+            digoxinFound()
+            reply("OpenRN says the correct answer is A. [[source:S1]]")
+
+            assertThat(ask("tell me about digoxin", question).withheld).isTrue()
+        }
+
+        @Test
+        fun `the real textbooks answer a question about digoxin toxicity`() {
+            val controller = VoiceAssistantController(
+                webClientBuilder, contentCacheRepository, rateLimitService, examSessionRepository, studentProfile,
+                TextbookService(), "test-key", "https://api.test.com", "test-model"
+            )
+            profileIs(weak)
+            reply("It can cause nausea. [[source:S1]] [[read:S1]]")
+
+            val response = controller.ask(
+                VoiceRequest("what does OpenRN say about digoxin toxicity?"), httpRequest
+            ).body!!
+
+            assertThat(response.source).isEqualTo("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+            assertThat(response.suggestions.single().url).startsWith("/library?book=pharmacology&chapter=")
+            assertThat(systemPrompt()).containsIgnoringCase("toxicity").contains("[C1] ", "[C2] ")
         }
     }
 

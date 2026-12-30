@@ -9,8 +9,11 @@ import {
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
+import { CHAPTER_HREF } from '../services/textbook';
+import type { TextbookChapter } from '../services/textbook';
 import type { GeneratedQuestion } from '../types/content';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
+import { ChapterDrawer } from './ChapterDrawer';
 import './VoiceAssistant.css';
 
 const SEND_AFTER_MS = 2000;
@@ -41,19 +44,28 @@ interface Suggestion {
   title: string;
   detail: string;
   url: string;
+  /** For CHAPTER only. */
+  chapter?: TextbookChapter;
 }
 
 // One leading slash only; browsers read a backslash as a slash and drop tabs and newlines.
 const IN_APP_PATH = /^\/(?!\/)[^\\\s]*$/;
 
-/** The suggestions safe to link to. An older server sends none. */
+function isChapter(value: unknown): value is TextbookChapter {
+  const { bookKey, bookTitle, title, href } = (value ?? {}) as Partial<Record<keyof TextbookChapter, unknown>>;
+  return typeof bookKey === 'string' && typeof bookTitle === 'string' && typeof title === 'string'
+    && typeof href === 'string' && CHAPTER_HREF.test(href);
+}
+
+/** The suggestions safe to open. An older server sends none. */
 function toSuggestions(value: unknown): Suggestion[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is Suggestion => {
-    const { kind, title, detail, url } = (item ?? {}) as Partial<Record<keyof Suggestion, unknown>>;
+    const { kind, title, detail, url, chapter } = (item ?? {}) as Partial<Record<keyof Suggestion, unknown>>;
     if (typeof title !== 'string' || !title || typeof detail !== 'string' || typeof url !== 'string') return false;
     if (kind === 'VIDEO') return url.startsWith('https://www.youtube.com/');
-    return (kind === 'PRACTICE' || kind === 'CHAPTER') && IN_APP_PATH.test(url);
+    if (kind === 'CHAPTER') return isChapter(chapter);
+    return kind === 'PRACTICE' && IN_APP_PATH.test(url);
   });
 }
 
@@ -105,6 +117,8 @@ export function VoiceAssistant({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [answerLength, setAnswerLength] = useState(savedAnswerLength);
   const answerLengthName = useId();
+  const [reading, setReading] = useState<TextbookChapter | null>(null);
+  const closeReading = useCallback(() => setReading(null), []);
 
   const inPractice = question !== undefined;
   const currentKey = question ? questionKey ?? question.id : null;
@@ -402,6 +416,7 @@ export function VoiceAssistant({
     pendingRef.current = null;
     setMessages([]);
     setIsProcessing(false);
+    setReading(null);
     const { question, active } = latest.current;
     if (handsFreeRef.current && question && active) say(questionToSpeech(question));
   }, [currentKey, closeMic, quiet, clearTranscript, say]);
@@ -429,6 +444,7 @@ export function VoiceAssistant({
     setHandsFree(false);
     closeMic();
     quiet();
+    setReading(null);
   }, [active, closeMic, quiet]);
 
   useEffect(() => {
@@ -567,6 +583,17 @@ export function VoiceAssistant({
                           {body}
                           <span className="suggestion-detail">Opens in a new tab</span>
                         </a>
+                      ) : s.chapter ? (
+                        <button
+                          type="button"
+                          className="voice-suggestion"
+                          onClick={() => {
+                            leave();
+                            setReading(s.chapter!);
+                          }}
+                        >
+                          {body}
+                        </button>
                       ) : (
                         // The state makes Practice start over even when it is already at this address.
                         <Link className="voice-suggestion" to={s.url} state={{ suggestion: true }} onClick={leave}>
@@ -616,6 +643,11 @@ export function VoiceAssistant({
           </button>
         )}
       </div>
+
+      {reading && showSuggestions && (
+        // The key makes it start over at the new chapter.
+        <ChapterDrawer key={`${reading.bookKey}/${reading.href}`} chapter={reading} onClose={closeReading} />
+      )}
     </div>
   );
 }

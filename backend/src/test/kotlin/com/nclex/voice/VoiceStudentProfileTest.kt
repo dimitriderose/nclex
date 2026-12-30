@@ -9,7 +9,12 @@ import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ProgressService
 import com.nclex.stats.StudentAnswers
 import com.nclex.stats.StudentAnswersLoader
+import com.nclex.studyplan.Accuracy
 import com.nclex.studyplan.DrugClassMatcher
+import com.nclex.studyplan.ExamDateStatus
+import com.nclex.studyplan.PlanItem
+import com.nclex.studyplan.PlanLevel
+import com.nclex.studyplan.StudyPlan
 import com.nclex.studyplan.StudyPlanGenerator
 import com.nclex.studyplan.StudyPlanService
 import com.nclex.textbook.sharedTextbooks
@@ -126,6 +131,29 @@ class VoiceStudentProfileTest {
             "Topics to work on, weakest first: Psychosocial Integrity (2 of 10 right); " +
                 "Basic Care and Comfort (5 of 10 right); Physiological Adaptation (6 of 10 right)"
         )
+    }
+
+    @Test
+    fun `weak topics are exposed weakest first, with the plan's focus area`() {
+        val answered = answers("Management of Care", 7, 3) + answers("Psychosocial Integrity", 2, 8) +
+            answers("Basic Care and Comfort", 9, 1)
+
+        assertThat(load(answered).weakTopics.map { it.topic })
+            .containsExactly("Psychosocial Integrity", "Management of Care")
+        assertThat(load().weakTopics).isEmpty()
+
+        val plan: StudyPlanService = mockk()
+        every { plan.getPlan(userId, ZoneOffset.UTC, now) } returns StudyPlan(
+            null, ExamDateStatus.NOT_SET, null, 30, 20, 0, null, true, 15, null,
+            listOf(PlanItem("Psychosocial Integrity", PlanLevel.PRIORITY, 10, 15, 2.0, 10, 20, listOf(Accuracy("Crisis", 1.0, 4))))
+        )
+        load(answered)
+        val focused = VoiceStudentProfile(
+            ProgressService(userStatsRepository, loader), plan, loader, userStatsRepository, flaggedQuestionRepository
+        ).load(userId, ZoneOffset.UTC, now)
+
+        assertThat(focused.weakTopics)
+            .containsExactly(WeakTopic("Psychosocial Integrity", "Crisis"), WeakTopic("Management of Care"))
     }
 
     @Test

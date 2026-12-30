@@ -1,10 +1,18 @@
 package com.nclex.voice
 
+import com.nclex.textbook.TextbookChapter
 import java.net.URLEncoder
 
 enum class SuggestionKind { PRACTICE, VIDEO, CHAPTER }
 
-data class Suggestion(val kind: SuggestionKind, val title: String, val detail: String, val url: String)
+data class Suggestion(
+    val kind: SuggestionKind,
+    val title: String,
+    val detail: String,
+    val url: String,
+    /** Set for [SuggestionKind.CHAPTER] only. */
+    val chapter: TextbookChapter? = null
+)
 
 /** Claude's reply with its tags taken off. [text] is all that is shown or spoken. */
 data class VoiceReply(val text: String, val sourceIds: List<String>, val suggestions: List<Suggestion>)
@@ -27,7 +35,12 @@ private val CONTROL = Regex("""[\p{Cc}\p{Cf}]""")
  * Parses the tags off a reply. Only the ids, channels and categories the server knows are kept,
  * and every URL is built here: Claude never supplies one.
  */
-fun parseVoiceReply(raw: String, sourceIds: Set<String>, practiceDetail: (String) -> String): VoiceReply {
+fun parseVoiceReply(
+    raw: String,
+    sourceIds: Set<String>,
+    chapters: Map<String, TextbookChapter> = emptyMap(),
+    practiceDetail: (String) -> String
+): VoiceReply {
     val sources = mutableListOf<String>()
     val suggestions = mutableListOf<Suggestion>()
     var text = raw
@@ -42,6 +55,7 @@ fun parseVoiceReply(raw: String, sourceIds: Set<String>, practiceDetail: (String
                     suggestions.add(practice(value, practiceDetail(value)))
                 }
                 "video" -> video(value)?.let(suggestions::add)
+                "read" -> value.split(',').mapNotNull { chapters[it.trim()] }.forEach { suggestions.add(read(it)) }
             }
             ""
         }
@@ -53,6 +67,13 @@ fun parseVoiceReply(raw: String, sourceIds: Set<String>, practiceDetail: (String
 
 private fun practice(category: String, detail: String) = Suggestion(
     SuggestionKind.PRACTICE, "Practice $category", detail, "/?topic=${encode(category)}"
+)
+
+private fun read(chapter: TextbookChapter) = Suggestion(
+    SuggestionKind.CHAPTER, "Read: ${chapter.title}", "OpenRN ${chapter.bookTitle}",
+    // The address the frontend's chapterUrl builds
+    "/library?book=${encode(chapter.bookKey)}&chapter=${encode(chapter.href)}",
+    chapter
 )
 
 private fun video(value: String): Suggestion? {

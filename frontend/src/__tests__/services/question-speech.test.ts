@@ -100,12 +100,21 @@ describe('toVoiceQuestion', () => {
     expect(toVoiceQuestion(dosage, null).unit).toBe('mL')
   })
 
+  it('sends the sub-topic only inside the answer', () => {
+    expect(toVoiceQuestion(mc, null)).not.toHaveProperty('subtopic')
+    expect(toVoiceQuestion(mc, result())).not.toHaveProperty('subtopic')
+    expect(toVoiceQuestion(mc, result()).answered?.subtopic).toBe('Cardiac glycosides')
+    const without = toVoiceQuestion({ ...mc, subtopic: undefined }, result())
+    expect(JSON.stringify(without)).not.toContain('subtopic')
+  })
+
   it('adds the answer once submitted', () => {
     expect(toVoiceQuestion(mc, result()).answered).toEqual({
       studentAnswer: 'A. Furosemide.',
       correct: false,
       correctAnswer: 'B. Digoxin.',
       rationale: 'The apical pulse is low',
+      subtopic: 'Cardiac glycosides',
     })
     expect(toVoiceQuestion(dosage, result({ dosageAnswer: '10' })).answered).toMatchObject({
       studentAnswer: '10 mL', correctAnswer: '12.5 mL',
