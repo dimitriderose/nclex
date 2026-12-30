@@ -249,10 +249,25 @@ describe('first sign-in questions', () => {
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
 
     await press('Skip for now')
-    await act(async () => answer(plan()))
+    await act(async () => answer(plan({ dailyStudyMinutes: 60, dailyQuestionGoal: 40 })))
 
     expect(today()).toBeInTheDocument()
     expect(address()).toBe('/')
+    // Today shows what was saved, not the plan from before.
+    expect(screen.getByText(/of 40/)).toBeInTheDocument()
+  })
+
+  it('closes when the student has set an exam date on another device', async () => {
+    await open()
+    expect(welcome()).toBeInTheDocument()
+
+    mockGetPlan.mockResolvedValue(plan({ examStatus: 'UPCOMING', examDate: '2027-02-10', daysToExam: 42 }))
+    fireEvent(document, new Event('visibilitychange'))
+    await settle()
+
+    expect(welcome()).not.toBeInTheDocument()
+    expect(today()).toBeInTheDocument()
+    expect(mockSave).not.toHaveBeenCalled()
   })
 
   it('remembers a skip for that student only, until their data is cleared', async () => {

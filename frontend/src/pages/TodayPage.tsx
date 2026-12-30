@@ -11,10 +11,12 @@ import './TodayPage.css'
 
 export function TodayPage({ greetingName }: { greetingName: string }) {
   const { plan, setPlan, failed, today, due, dueCards } = useTodaySummary(0)
-  // Decided by the first load only, so that a later one neither takes away what is being typed
-  // nor puts the welcome over a page already in use. Null until then.
+  // Decided by the first load, so that a later one doesn't put the welcome over a page already
+  // in use. Null until then.
   const [welcome, setWelcome] = useState<boolean | null>(null)
   if (welcome === null && (plan || failed)) setWelcome(!!plan && !failed && isNewStudent(plan, today))
+  // The questions were answered on another device meanwhile: asking again could overwrite that.
+  if (welcome && (plan?.examDate || plan?.firstAnsweredOn)) setWelcome(false)
   const unavailable = !plan && failed
   const reading = plan?.items[0]?.reading
 

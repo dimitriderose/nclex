@@ -60,9 +60,9 @@ export function WelcomePage({ minutes: initialMinutes, onDone }: {
     try {
       const saved = await api.updateStudyPreferences({ examDate: examDate || null, dailyStudyMinutes: minutes })
       noteWelcomed(student)
-      if (!shown.current) return
       const first = saved.items[0]
-      if (first) navigate(`/?${new URLSearchParams({ topic: first.topic, count: String(first.questionCount) })}`)
+      // After a skip, Today is already up: it takes the saved plan and stays.
+      if (first && shown.current) navigate(`/?${new URLSearchParams({ topic: first.topic, count: String(first.questionCount) })}`)
       else onDone(saved)
     } catch (err) {
       if (!shown.current) return
