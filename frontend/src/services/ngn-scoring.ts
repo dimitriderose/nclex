@@ -351,6 +351,11 @@ export function scoreNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswer
 
 // ── Weakest step ────────────────────────────────────────────────────
 
+/** Generated cases may write "Recognize Cues" for recognize_cues. */
+export function stepKey(step: string): string {
+  return step.trim().toLowerCase().replace(/ /g, '_');
+}
+
 export interface StepScore extends NGNScore {
   step: string;
 }
@@ -363,8 +368,9 @@ export function weakestSteps(
   results: (NGNScore & { scored: boolean; ncjmmStep: string })[],
 ): StepScore[] {
   const totals = new Map<string, StepScore>();
-  for (const { scored, ncjmmStep: step, score, maxScore } of results) {
+  for (const { scored, ncjmmStep, score, maxScore } of results) {
     if (!scored || maxScore <= 0) continue;
+    const step = stepKey(ncjmmStep);
     const total = totals.get(step) ?? { step, score: 0, maxScore: 0 };
     totals.set(step, { step, score: total.score + score, maxScore: total.maxScore + maxScore });
   }

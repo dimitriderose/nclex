@@ -56,8 +56,8 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
     ): List<GeneratedQuestion>
 
     /**
-     * A checked row of a type the exam serves, from [topics], that the user hasn't attempted: [preferredTopics] first, then the
-     * difficulty closest to [difficulty], then least used.
+     * A checked row from [topics], of a type the exam serves, that the user hasn't attempted:
+     * [preferredTopics] first, then the difficulty closest to [difficulty], then least used.
      */
     @Query(
         value = """

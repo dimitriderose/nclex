@@ -1954,12 +1954,12 @@ describe('ExamSimulation', () => {
     it('takes a typed dose greater than zero, then clears it', async () => {
       mockSubmitAnswer.mockResolvedValue(answered({ ...dosage, questionId: 'q2' }))
       await start(dosage)
-      const input = () => screen.getByRole('spinbutton', { name: 'Your answer' })
+      const input = () => screen.getByRole('textbox', { name: 'Your answer' })
 
       expect(input()).toHaveAccessibleDescription('mL')
       expect(document.querySelector('.option-btn')).toBeNull()
       expect(document.body).not.toHaveTextContent(/formula/i)
-      for (const bad of ['', '0', '-2']) {
+      for (const bad of ['', '0', '.', '-2', '5 mL', '0,5']) {
         fireEvent.change(input(), { target: { value: bad } })
         expect(next()).toBeDisabled()
       }
@@ -1967,17 +1967,17 @@ describe('ExamSimulation', () => {
       await submit()
 
       expect(mockSubmitAnswer).toHaveBeenCalledWith('exam-1', 'q1', ['2.5'], expect.any(Number))
-      expect(input()).toHaveValue(null)
+      expect(input()).toHaveValue('')
       expect(next()).toBeDisabled()
     })
 
     it('locks the dose while it is being submitted', async () => {
       mockSubmitAnswer.mockReturnValue(new Promise(() => {}))
       await start(dosage)
-      fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '3' } })
       await submit()
 
-      expect(screen.getByRole('spinbutton')).toBeDisabled()
+      expect(screen.getByRole('textbox')).toBeDisabled()
     })
   })
 

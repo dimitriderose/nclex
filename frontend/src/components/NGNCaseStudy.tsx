@@ -9,6 +9,7 @@ import {
   parameterSlot,
   parseNGNQuestion,
   scoreNGNQuestion,
+  stepKey,
   weakestSteps,
 } from '../services/ngn-scoring';
 import type {
@@ -109,7 +110,7 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
           </div>
           {weakest.length > 0 && <WeakestSteps steps={weakest} />}
           {results.map((r, i) => {
-            const isWeakest = r.scored && weakest.some((w) => w.step === r.ncjmmStep);
+            const isWeakest = r.scored && weakest.some((w) => w.step === stepKey(r.ncjmmStep));
             const { type } = caseStudy.questions[i];
             return (
               <div key={i} className={`summary-question${isWeakest ? ' weakest' : ''}`}>

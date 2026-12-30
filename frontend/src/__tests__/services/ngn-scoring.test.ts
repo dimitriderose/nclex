@@ -345,6 +345,16 @@ describe('weakestSteps', () => {
     ).toEqual([{ step: 'take_action', score: 1, maxScore: 4 }]);
   });
 
+  it('counts differently written names as one step', () => {
+    expect(
+      weakestSteps([
+        result('Recognize Cues', 0, 1),
+        result('recognize_cues', 4, 4),
+        result('take_action', 1, 2),
+      ]),
+    ).toEqual([{ step: 'take_action', score: 1, maxScore: 2 }]);
+  });
+
   it('returns tied steps in clinical judgment order', () => {
     const steps = weakestSteps([
       result('take_action', 1, 2),

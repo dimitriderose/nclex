@@ -47,28 +47,36 @@ class AnswerGradingTest {
 
     @Test
     fun `dosage is right within the tolerance, edges included`() {
-        val question = dosage(2.5, 0.2)
+        val question = dosage(10.0, 0.2)
 
-        for (right in listOf("2.5", " 2.50 ", "2.3", "2.7", "27e-1")) {
+        for (right in listOf("10", " 10.0 ", "9.8", "10.2", "102e-1")) {
             assertThat(question.grade(right)).describedAs(right).isTrue()
         }
-        for (wrong in listOf("2.29", "2.71", "25")) {
+        for (wrong in listOf("9.79", "10.21", "100")) {
             assertThat(question.grade(wrong)).describedAs(wrong).isFalse()
         }
     }
 
     @Test
     fun `a missing or zero tolerance means a tenth`() {
-        for (question in listOf(dosage(0.3), dosage(0.3, 0.0))) {
-            assertThat(question.grade("0.4")).isTrue()
-            assertThat(question.grade("0.2")).isTrue()
-            assertThat(question.grade("0.41")).isFalse()
+        for (question in listOf(dosage(3.0), dosage(3.0, 0.0))) {
+            assertThat(question.grade("3.1")).isTrue()
+            assertThat(question.grade("2.9")).isTrue()
+            assertThat(question.grade("3.11")).isFalse()
+        }
+    }
+
+    @Test
+    fun `no tolerance accepts a dose more than 5 percent off`() {
+        for (question in listOf(dosage(0.3), dosage(0.3, 0.2))) {
+            assertThat(question.grade("0.31")).isTrue()
+            assertThat(question.grade("0.4")).isFalse()
+            assertThat(question.grade("0.2")).isFalse()
         }
     }
 
     @Test
     fun `anything but one positive finite number is wrong, not an error`() {
-        // Zero and below are within the tolerance here, and still wrong.
         val question = dosage(0.05)
 
         for (typed in listOf("0", "-0.01", "abc", "", "0.05mL", "0.05d", "0,05", "NaN", "Infinity", "1e999999")) {

@@ -602,16 +602,18 @@ export function ExamSimulation() {
               <div className="exam-dosage">
                 <label htmlFor="exam-dose">Your answer</label>
                 <div className="exam-dosage-row">
-                  {/* The key drops text the browser holds but never reported, such as "1e". */}
+                  {/* Not type="number", where scrolling the page can change the dose. */}
                   <input
-                    key={currentQuestion.questionId}
                     id="exam-dose"
-                    type="number"
-                    step="any"
+                    type="text"
+                    autoComplete="off"
                     inputMode="decimal"
                     aria-describedby="exam-dose-unit"
                     value={selectedAnswers[0] ?? ''}
-                    onChange={(e) => setSelectedAnswers(e.target.value ? [e.target.value] : [])}
+                    onChange={(e) => {
+                      const typed = e.target.value.trim()
+                      if (/^\d*\.?\d*$/.test(typed)) setSelectedAnswers(typed ? [typed] : [])
+                    }}
                     disabled={loading}
                   />
                   <span id="exam-dose-unit">{currentQuestion.unit}</span>

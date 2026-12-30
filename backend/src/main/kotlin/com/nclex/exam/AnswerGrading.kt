@@ -2,9 +2,11 @@ package com.nclex.exam
 
 import com.nclex.model.GeneratedQuestion
 import kotlin.math.abs
+import kotlin.math.min
 
-// Same default as the frontend's scoreDosage.
+// Same limits as the frontend's scoreDosage. The share keeps a tenth from passing a wrong small dose.
 private const val DEFAULT_DOSAGE_TOLERANCE = 0.1
+private const val MAX_DOSAGE_ERROR = 0.05
 private const val ROUNDING_SLACK = 1e-9
 
 /** All or nothing. [selected] holds option ids, or for a dosage question the one typed number. */
@@ -27,5 +29,5 @@ private fun gradeDosage(calculation: Map<*, *>?, selected: List<String>): Boolea
     if (!typed.isFinite() || typed <= 0) return false
     val tolerance = (calculation["tolerance"] as? Number)?.toDouble()?.takeUnless { it == 0.0 }
         ?: DEFAULT_DOSAGE_TOLERANCE
-    return abs(typed - expected) <= tolerance + ROUNDING_SLACK
+    return abs(typed - expected) <= min(tolerance, MAX_DOSAGE_ERROR * expected) + ROUNDING_SLACK
 }
