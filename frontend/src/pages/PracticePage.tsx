@@ -6,6 +6,7 @@ import { QuestionVoice } from '../components/QuestionVoice'
 import { HomeSummary } from '../components/HomeSummary'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
+import { refreshReviewCopy } from '../services/review-store'
 import { syncQueue } from '../services/sync-queue'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
@@ -109,6 +110,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const [result, setResult] = useState<AnswerResult | null>(null)
   // Counts questions shown: the same one can come up again, and must start unanswered.
   const [showing, setShowing] = useState(0)
+  // The type asked for, when a saved question of another type is shown instead.
+  const [missingType, setMissingType] = useState<string | null>(null)
   const cardRef = useRef<QuestionCardHandle>(null)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
@@ -158,6 +161,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
     setQuestion(next)
     setResult(null)
+    setMissingType(null)
     setShowing((n) => n + 1)
   }, [])
 
@@ -228,6 +232,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     requestRef.current = request
     setLoading(true)
     setQuestion(null)
+    setMissingType(null)
 
     try {
       const q = await questionService.generate({
@@ -244,12 +249,17 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     } catch {
       if (requestRef.current !== request) return
       // Try offline bank
+      const wanted = selection.questionType === 'mixed' ? undefined : selection.questionType
       const offlineQ = offlineBank.getRandomQuestion(selection.topic, [...shownRef.current], {
         ncjmmStep: selection.ncjmmStep,
         subtopic: selection.subtopic,
+        questionType: wanted,
       })
       if (offlineQ) {
         show(offlineQ)
+        if (wanted && offlineQ.type !== wanted) {
+          setMissingType(QUESTION_TYPES.find((t) => t.value === wanted)!.label)
+        }
       } else {
         setError({
           message: isNarrow(selection)
@@ -272,6 +282,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     fillingRef.current = null
     setLoading(false)
     setError(null)
+    setMissingType(null)
     if (!isNarrow(selection)) startFill(selection, QUEUE_TARGET)
     // A question that arrives after the student left must not start a fill.
     return () => { requestRef.current = null }
@@ -307,7 +318,12 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     const dequeue = () => {
       if (queued && !cleared()) syncQueue.remove(queued, student)
     }
-    questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt).then(dequeue, (e) => {
+    const recorded = () => {
+      dequeue()
+      // The server has added a missed question to Review.
+      if (!attempt.correct) refreshReviewCopy()
+    }
+    questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt).then(recorded, (e) => {
       // Refused for good, e.g. the question has no bank id. Otherwise it stays queued.
       const status = (e as { status?: number } | undefined)?.status
       if (status === 400 || status === 404) dequeue()
@@ -390,6 +406,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
 
       {question && (
         <>
+          {missingType && (
+            <p role="status">No more saved {missingType} questions for this topic, so here's another type.</p>
+          )}
           <QuestionCard
             key={showing}
             question={question}

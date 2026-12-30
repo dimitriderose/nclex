@@ -146,6 +146,7 @@ class FlaggedQuestionsController(
      * PATCH /api/flags/{id}/review — persists durable SM-2 spaced-repetition state
      * (Phase 4). Mirrors updateFlag's ownership check: 404s for both a missing flag and
      * a flag owned by a different user (never leak existence via a 403).
+     * A review older than the stored one, sent late, changes nothing.
      */
     @PatchMapping("/{id}/review")
     @Transactional
@@ -159,11 +160,16 @@ class FlaggedQuestionsController(
             .filter { it.userId == userId }
             .orElseThrow { NotFoundException("Flagged question not found") }
 
+        val reviewedAt = body.lastReviewedAt?.let { Instant.parse(it) }
+        if (reviewedAt != null && flag.lastReviewedAt?.let { reviewedAt.isBefore(it) } == true) {
+            return ResponseEntity.ok(flag)
+        }
+
         flag.easinessFactor = body.easinessFactor
         flag.repetitionCount = body.repetitionCount
         flag.intervalDays = body.intervalDays
         flag.nextReviewDate = body.nextReviewDate?.let { Instant.parse(it) }
-        flag.lastReviewedAt = body.lastReviewedAt?.let { Instant.parse(it) }
+        flag.lastReviewedAt = reviewedAt
         flag.updatedAt = Instant.now()
 
         auditLogger.log(

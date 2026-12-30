@@ -1,8 +1,11 @@
 package com.nclex.exam
 
 import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotEmpty
+import jakarta.validation.constraints.Size
 import com.nclex.exception.ExternalServiceException
 import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
@@ -19,13 +22,14 @@ class ExamSimulationController(
 
     /**
      * POST /api/exam/start
-     * Start a new timed exam simulation.
+     * Start a new timed exam simulation. With no body, or no questionCount, it is adaptive.
      */
     @PostMapping("/start")
     fun startExam(
-        @AuthenticationPrincipal userId: UUID
+        @AuthenticationPrincipal userId: UUID,
+        @Valid @RequestBody(required = false) request: StartExamRequest? = null
     ): ResponseEntity<Any> {
-        val session = examSimulationService.startExam(userId)
+        val session = examSimulationService.startExam(userId, request?.questionCount)
         val question = try {
             examSimulationService.getNextQuestion(session)
         } catch (e: Exception) {
@@ -44,7 +48,8 @@ class ExamSimulationController(
             // Read after the question is ready: the clock ran while it was generated.
             "elapsedSeconds" to examSimulationService.elapsedSeconds(session),
             "totalQuestions" to session.totalQuestions,
-            "currentDifficulty" to session.currentDifficulty
+            "currentDifficulty" to session.currentDifficulty,
+            "questionCount" to session.questionCount
         ))
     }
 
@@ -130,11 +135,25 @@ class ExamSimulationController(
     }
 }
 
+private const val QUESTION_COUNT_RANGE =
+    "must be between ${ExamSimulationService.MIN_QUESTIONS} and ${ExamSimulationService.MAX_QUESTIONS}"
+
+data class StartExamRequest(
+    @field:Min(ExamSimulationService.MIN_QUESTIONS.toLong(), message = QUESTION_COUNT_RANGE)
+    @field:Max(ExamSimulationService.MAX_QUESTIONS.toLong(), message = QUESTION_COUNT_RANGE)
+    val questionCount: Int? = null
+)
+
 data class AnswerRequest(
     @field:NotBlank(message = "questionId is required")
     val questionId: String,
-    @field:NotBlank(message = "selectedAnswer is required")
-    val selectedAnswer: String,
+    /** Option ids, or for a dosage question the one typed number. */
+    @field:NotEmpty(message = "selectedAnswers is required")
+    @field:Size(max = 26, message = "selectedAnswers must have at most 26 entries")
+    val selectedAnswers: List<
+        @NotBlank(message = "an answer must not be blank")
+        @Size(max = 100, message = "an answer must be at most 100 characters")
+        String>,
     @field:Min(0, message = "timeSpentSeconds must be >= 0")
     val timeSpentSeconds: Int = 0
 )

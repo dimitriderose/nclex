@@ -6,6 +6,7 @@ import {
   parameterSlot,
   parseNGNQuestion,
   scoreNGNQuestion,
+  weakestSteps,
 } from '../../services/ngn-scoring'
 import type { NGNAnswers } from '../../services/ngn-scoring'
 import type { NGNCaseQuestion, NGNQuestionType } from '../../types/content'
@@ -328,3 +329,59 @@ describe('types without a renderer', () => {
     expect(parse(type, matrixMC)).toBeNull()
   })
 })
+
+describe('weakestSteps', () => {
+  const result = (ncjmmStep: string, score: number, maxScore: number, scored = true) => ({
+    ncjmmStep, score, maxScore, scored,
+  });
+
+  it('adds up each step and picks the lowest share', () => {
+    expect(
+      weakestSteps([
+        result('recognize_cues', 3, 4),
+        result('take_action', 1, 1),
+        result('take_action', 0, 3),
+      ]),
+    ).toEqual([{ step: 'take_action', score: 1, maxScore: 4 }]);
+  });
+
+  it('counts differently written names as one step', () => {
+    expect(
+      weakestSteps([
+        result('Recognize Cues', 0, 1),
+        result('recognize_cues', 4, 4),
+        result('take_action', 1, 2),
+      ]),
+    ).toEqual([{ step: 'take_action', score: 1, maxScore: 2 }]);
+  });
+
+  it('returns tied steps in clinical judgment order', () => {
+    const steps = weakestSteps([
+      result('take_action', 1, 2),
+      result('analyze_cues', 2, 4),
+      result('recognize_cues', 2, 2),
+    ]);
+    expect(steps.map((s) => s.step)).toEqual(['analyze_cues', 'take_action']);
+  });
+
+  it('treats equal fractional shares as tied', () => {
+    const steps = weakestSteps([
+      result('recognize_cues', 0.1, 1),
+      result('recognize_cues', 0.2, 2),
+      result('analyze_cues', 0.3, 3),
+      result('take_action', 1, 1),
+    ]);
+    expect(steps.map((s) => s.step)).toEqual(['recognize_cues', 'analyze_cues']);
+  });
+
+  it.each([
+    ['no results', []],
+    ['one step', [result('recognize_cues', 0, 2), result('recognize_cues', 1, 2)]],
+    ['one scored step', [result('recognize_cues', 0, 2), result('take_action', 0, 2, false)]],
+    ['a step with no points to win', [result('recognize_cues', 0, 2), result('take_action', 0, 0)]],
+    ['level steps', [result('recognize_cues', 1, 2), result('take_action', 2, 4)]],
+    ['nothing lost', [result('recognize_cues', 2, 2), result('take_action', 1, 1)]],
+  ])('is empty for %s', (_name, results) => {
+    expect(weakestSteps(results)).toEqual([]);
+  });
+});

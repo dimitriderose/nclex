@@ -16,6 +16,9 @@ import './ExamSimulation.css'
 
 const MIN_QUESTIONS = 85
 const MAX_QUESTIONS = 150
+const ADAPTIVE_RANGE = `${MIN_QUESTIONS}–${MAX_QUESTIONS}`
+/** Null is adaptive. */
+const LENGTH_CHOICES = [null, 85, 100, 125, 150]
 
 function ncjmmLabel(step: string): string {
   return NCJMM_STEPS.find((s) => s.key === step)?.label || step
@@ -38,6 +41,12 @@ function scoreText(correct: number, answered: number): string {
   return answered > 0 ? `${correct} of ${answered} right` : 'No questions answered'
 }
 
+function hasAnswer(question: ExamQuestion, answers: string[]): boolean {
+  if (question.type !== 'DOSAGE') return answers.length > 0
+  const dose = Number(answers[0])
+  return Number.isFinite(dose) && dose > 0
+}
+
 function isConflict(err: unknown): boolean {
   return err instanceof Error && (err as Error & { status?: number }).status === 409
 }
@@ -57,7 +66,11 @@ export function ExamSimulation() {
   const [phase, setPhase] = useState<'start' | 'exam' | 'results' | 'review' | 'history'>('start')
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [currentQuestion, setCurrentQuestion] = useState<ExamQuestion | null>(null)
-  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null)
+  // Option ids, or the one typed dose.
+  const [selectedAnswers, setSelectedAnswers] = useState<string[]>([])
+  const [lengthChoice, setLengthChoice] = useState<number | null>(null)
+  /** The length of the exam being taken. */
+  const [examLength, setExamLength] = useState<number | null>(null)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
   const [, setCurrentDifficulty] = useState(0.5)
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(300)
@@ -125,7 +138,7 @@ export function ExamSimulation() {
     setLoading(false)
     setError(null)
     setNotice(message)
-    setSelectedAnswer(null)
+    setSelectedAnswers([])
     recheckCurrentExam()
     setPhase('start')
   }, [recheckCurrentExam])
@@ -156,7 +169,7 @@ export function ExamSimulation() {
     setResults(data)
     setError(null)
     setNotice(null)
-    setSelectedAnswer(null)
+    setSelectedAnswers([])
     setPhase('results')
   }, [goToStart])
 
@@ -167,7 +180,9 @@ export function ExamSimulation() {
     difficulty: number
     timeLimitMinutes: number
     elapsedSeconds: number
+    questionCount: number | null
   }) => {
+    setExamLength(exam.questionCount)
     timeUpHandledRef.current = false
     restoreEndFocusRef.current = false
     setConfirmingEnd(false)
@@ -177,7 +192,7 @@ export function ExamSimulation() {
     setCurrentDifficulty(exam.difficulty)
     setTimeLimitMinutes(exam.timeLimitMinutes)
     setElapsedSeconds(exam.elapsedSeconds)
-    setSelectedAnswer(null)
+    setSelectedAnswers([])
     setQuestionStartTime(Date.now())
     setError(null)
     setNotice(null)
@@ -218,6 +233,7 @@ export function ExamSimulation() {
         difficulty: state.currentDifficulty,
         timeLimitMinutes: state.timeLimitMinutes,
         elapsedSeconds: state.elapsedSeconds,
+        questionCount: state.questionCount,
       })
     }
     return state
@@ -257,7 +273,7 @@ export function ExamSimulation() {
     setError(null)
     setNotice(null)
     try {
-      const data: ExamStartResponse = await examApi.startExam()
+      const data: ExamStartResponse = await examApi.startExam(lengthChoice)
       if (request.isStale()) return
       enterExam({
         sessionId: data.sessionId,
@@ -266,6 +282,7 @@ export function ExamSimulation() {
         difficulty: data.currentDifficulty,
         timeLimitMinutes: data.timeLimitMinutes,
         elapsedSeconds: data.elapsedSeconds,
+        questionCount: data.questionCount,
       })
     } catch (err: unknown) {
       if (request.isStale()) return
@@ -302,7 +319,7 @@ export function ExamSimulation() {
   }
 
   const handleAnswer = async () => {
-    if (!sessionId || !currentQuestion || !selectedAnswer) return
+    if (!sessionId || !currentQuestion || !hasAnswer(currentQuestion, selectedAnswers)) return
     const request = beginRequest()
     setError(null)
     setNotice(null)
@@ -311,7 +328,7 @@ export function ExamSimulation() {
       const data = await examApi.submitAnswer(
         sessionId,
         currentQuestion.questionId,
-        selectedAnswer,
+        selectedAnswers,
         timeSpent
       )
       if (request.isStale()) return
@@ -323,7 +340,7 @@ export function ExamSimulation() {
       setQuestionsAnswered(data.questionsAnswered)
       setCurrentDifficulty(data.currentDifficulty)
       setElapsedSeconds(data.elapsedSeconds)
-      setSelectedAnswer(null)
+      setSelectedAnswers([])
       setQuestionStartTime(Date.now())
     } catch (err: unknown) {
       if (request.isStale()) return
@@ -367,6 +384,30 @@ export function ExamSimulation() {
       </button>
     )
 
+    const lengthPicker = (
+      <fieldset className="exam-length" disabled={loading}>
+        <legend>Exam length</legend>
+        <div className="exam-length-options">
+          {LENGTH_CHOICES.map((count) => (
+            <label key={count ?? 'adaptive'} className="exam-length-option">
+              <input
+                type="radio"
+                name="exam-length"
+                checked={lengthChoice === count}
+                onChange={() => setLengthChoice(count)}
+              />
+              {count === null ? `Adaptive (${ADAPTIVE_RANGE})` : `${count} questions`}
+            </label>
+          ))}
+        </div>
+        <p className="exam-length-hint">
+          Adaptive stops on its own, like the real exam. A set length always runs to that number.
+        </p>
+      </fieldset>
+    )
+    // The facts above describe the exam in progress until a new one is being chosen.
+    const shownLength = exam && !exam.expired && !confirmingNew ? exam.questionCount : lengthChoice
+
     let actions
     if (current.status === 'failed') {
       actions = (
@@ -387,6 +428,7 @@ export function ExamSimulation() {
       actions = (
         <>
           {checking && <p className="exam-notice" role="status">Checking for an exam in progress…</p>}
+          {lengthPicker}
           <div className="exam-actions">
             <button className="btn-primary" onClick={handleStart} disabled={loading || checking}>
               {loading ? 'Starting...' : 'Begin Exam'}
@@ -402,6 +444,7 @@ export function ExamSimulation() {
             <h3>Time ran out on your last exam</h3>
             <p>You answered {exam.questionsAnswered} questions.</p>
           </div>
+          {lengthPicker}
           <div className="exam-actions">
             <button className="btn-primary" onClick={() => finish(exam.sessionId)} disabled={loading}>
               See Results
@@ -423,12 +466,20 @@ export function ExamSimulation() {
               {formatDuration(Math.max(0, exam.timeLimitMinutes * 60 - exam.elapsedSeconds))}.
               The clock keeps running while you're away.
             </p>
+            <p>
+              Length:{' '}
+              {exam.questionCount === null
+                ? `adaptive (${ADAPTIVE_RANGE} questions)`
+                : `${exam.questionCount} questions`}
+              .
+            </p>
           </div>
           {confirmingNew ? (
             <div className="exam-confirm" role="group" aria-labelledby="exam-confirm-text">
               <p id="exam-confirm-text">
                 Starting a new exam ends the current one. It can't be resumed.
               </p>
+              {lengthPicker}
               <div className="exam-actions">
                 <button
                   className="btn-secondary"
@@ -473,7 +524,9 @@ export function ExamSimulation() {
           <div className="exam-info">
             <div className="info-item">
               <span className="info-label">Questions</span>
-              <span className="info-value">{MIN_QUESTIONS}–{MAX_QUESTIONS} (CAT)</span>
+              <span className="info-value">
+                {shownLength === null ? `${ADAPTIVE_RANGE} (CAT)` : shownLength}
+              </span>
             </div>
             <div className="info-item">
               <span className="info-label">Time Limit</span>
@@ -485,8 +538,9 @@ export function ExamSimulation() {
             </div>
           </div>
           <p className="exam-description">
-            This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level.
-            The exam runs between {MIN_QUESTIONS} and {MAX_QUESTIONS} questions, depending on your answers.
+            {shownLength === null
+              ? `This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level. The exam runs between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions, depending on your answers.`
+              : `This practice exam has a set length. Questions adapt to your ability level. The exam runs to ${shownLength} questions.`}
           </p>
           {notice && <p className="exam-notice" role="alert">{notice}</p>}
           {error && <p className="exam-error" role="alert">{error}</p>}
@@ -500,7 +554,7 @@ export function ExamSimulation() {
 
   if (phase === 'exam') {
     const remaining = getRemainingTime()
-    const progress = questionsAnswered / MAX_QUESTIONS * 100
+    const progress = questionsAnswered / (examLength ?? MAX_QUESTIONS) * 100
     const isLowTime = remaining < 30 * 60 // less than 30 min
 
     return (
@@ -514,7 +568,7 @@ export function ExamSimulation() {
             <span className="timer-label">remaining</span>
           </div>
           <div className="exam-question-count">
-            Question {questionsAnswered + 1} of {MIN_QUESTIONS}–{MAX_QUESTIONS}
+            Question {questionsAnswered + 1} of {examLength ?? ADAPTIVE_RANGE}
           </div>
           {currentQuestion && (
             <div className="exam-difficulty-badge">
@@ -527,10 +581,12 @@ export function ExamSimulation() {
         <div className="exam-progress">
           <div className="exam-progress-bar" style={{ width: `${Math.min(100, progress)}%` }} />
           <div className="progress-markers">
-            <span className="marker" style={{ left: `${MIN_QUESTIONS / MAX_QUESTIONS * 100}%` }}>
-              {MIN_QUESTIONS}
-            </span>
-            <span className="marker" style={{ left: '100%' }}>{MAX_QUESTIONS}</span>
+            {examLength === null && (
+              <span className="marker" style={{ left: `${MIN_QUESTIONS / MAX_QUESTIONS * 100}%` }}>
+                {MIN_QUESTIONS}
+              </span>
+            )}
+            <span className="marker" style={{ left: '100%' }}>{examLength ?? MAX_QUESTIONS}</span>
           </div>
         </div>
 
@@ -541,18 +597,55 @@ export function ExamSimulation() {
           <div className="exam-question-card">
             <div className="question-topic">{currentQuestion.topic}</div>
             <p className="question-stem">{currentQuestion.stem}</p>
-            <div className="question-options">
-              {currentQuestion.options.map((option) => (
-                <button
-                  key={option.id}
-                  className={`option-btn ${selectedAnswer === option.id ? 'selected' : ''}`}
-                  onClick={() => setSelectedAnswer(option.id)}
-                >
-                  <span className="option-letter">{option.id}</span>
-                  <span className="option-text">{option.text}</span>
-                </button>
-              ))}
-            </div>
+            {currentQuestion.type === 'SATA' && <p className="exam-sata-hint">Select all that apply.</p>}
+            {currentQuestion.type === 'DOSAGE' ? (
+              <div className="exam-dosage">
+                <label htmlFor="exam-dose">Your answer</label>
+                <div className="exam-dosage-row">
+                  {/* Not type="number", where scrolling the page can change the dose. */}
+                  <input
+                    id="exam-dose"
+                    type="text"
+                    autoComplete="off"
+                    inputMode="decimal"
+                    aria-describedby="exam-dose-unit"
+                    value={selectedAnswers[0] ?? ''}
+                    onChange={(e) => {
+                      const typed = e.target.value.trim()
+                      if (/^\d*\.?\d*$/.test(typed)) setSelectedAnswers(typed ? [typed] : [])
+                    }}
+                    disabled={loading}
+                  />
+                  <span id="exam-dose-unit">{currentQuestion.unit}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="question-options">
+                {currentQuestion.options.map((option) => {
+                  const selected = selectedAnswers.includes(option.id)
+                  const sata = currentQuestion.type === 'SATA'
+                  return (
+                    <button
+                      key={option.id}
+                      className={`option-btn ${selected ? 'selected' : ''}`}
+                      aria-pressed={sata ? selected : undefined}
+                      onClick={() =>
+                        setSelectedAnswers((prev) => {
+                          if (!sata) return [option.id]
+                          return prev.includes(option.id)
+                            ? prev.filter((id) => id !== option.id)
+                            : [...prev, option.id]
+                        })
+                      }
+                      disabled={loading}
+                    >
+                      <span className="option-letter">{option.id}</span>
+                      <span className="option-text">{option.text}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         ) : (
           <div className="exam-question-card exam-unloaded">
@@ -602,7 +695,7 @@ export function ExamSimulation() {
               <button
                 className="btn-primary"
                 onClick={handleAnswer}
-                disabled={!selectedAnswer || loading}
+                disabled={!hasAnswer(currentQuestion, selectedAnswers) || loading}
               >
                 {loading ? 'Submitting...' : 'Next'}
               </button>
@@ -640,22 +733,14 @@ export function ExamSimulation() {
             <span className="stat-label">Time Used</span>
           </div>
 
-          {/* Topic Breakdown */}
-          {Object.keys(results.topicBreakdown ?? {}).length > 0 && (
-            <div className="topic-breakdown">
-              <h3>Topic Breakdown</h3>
-              {Object.entries(results.topicBreakdown).map(([topic, data]) => (
-                <div key={topic} className="exam-topic-row">
-                  <span className="exam-topic-name">{topic}</span>
-                  {data.total > 0 ? (
-                    <span className="exam-topic-score">{scoreText(data.correct, data.total)}</span>
-                  ) : (
-                    <span className="exam-topic-score exam-topic-empty">No questions</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          <ScoreBreakdown
+            title="Topic Breakdown"
+            rows={Object.entries(results.topicBreakdown ?? {}).map(([topic, data]) => ({ name: topic, ...data }))}
+          />
+          <ScoreBreakdown
+            title="Clinical Judgment Steps"
+            rows={Object.entries(results.stepBreakdown ?? {}).map(([step, data]) => ({ name: ncjmmLabel(step), ...data }))}
+          />
 
           {error && <p className="exam-error" role="alert">{error}</p>}
 
@@ -765,6 +850,26 @@ export function ExamSimulation() {
   return <div className="exam-container"><p>Loading...</p></div>
 }
 
+/** A results section with one score per row. Hidden when there are none. */
+function ScoreBreakdown({ title, rows }: { title: string; rows: { name: string; correct: number; total: number }[] }) {
+  if (rows.length === 0) return null
+  return (
+    <div className="topic-breakdown">
+      <h3>{title}</h3>
+      {rows.map((row) => (
+        <div key={row.name} className="exam-topic-row">
+          <span className="exam-topic-name">{row.name}</span>
+          {row.total > 0 ? (
+            <span className="exam-topic-score">{scoreText(row.correct, row.total)}</span>
+          ) : (
+            <span className="exam-topic-score exam-topic-empty">No questions</span>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /**
  * One row in the post-exam "Review Answers" screen — ✓/✗ indicator, stem, the user's
  * selected answer vs. the correct answer, rationale (only surfaced for misses, per the
@@ -774,12 +879,24 @@ export function ExamSimulation() {
  */
 function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index: number }) {
   const correctOptionIds = entry.correctAnswer?.correctOptionIds ?? []
-  const findOption = (id: string) => entry.options?.find((o) => o.id === id)
-  const selectedOption = findOption(entry.selectedAnswer)
-  const correctOption = correctOptionIds.length > 0 ? findOption(correctOptionIds[0]) : undefined
+  const chosen = entry.selectedAnswers ?? []
+  const isDosage = entry.type === 'DOSAGE'
+  const calculation = entry.correctAnswer?.calculation
+  /** An option that is no longer there shows as its id. */
+  const optionLine = (id: string) => {
+    const option = entry.options?.find((o) => o.id === id)
+    return option ? `${option.id}. ${option.text}` : id
+  }
+  const dose = (value: string | number) => `${value} ${calculation?.unit ?? ''}`.trim()
+  const chosenLines = isDosage ? chosen.map(dose) : chosen.map(optionLine)
+  const correctLines = isDosage
+    ? calculation ? [dose(calculation.correctAnswer)] : []
+    : correctOptionIds.map(optionLine)
   const withdrawn = entry.notice === 'WITHDRAWN'
   const corrected = entry.notice === 'CORRECTED'
   const explain = !withdrawn && (corrected || !entry.correct)
+  // A dose within tolerance can be right and still differ from the correct one.
+  const showCorrect = explain || (isDosage && !withdrawn)
 
   return (
     <div className={`review-answer-row ${entry.correct ? 'correct' : 'incorrect'}`}>
@@ -799,17 +916,16 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
       <div className="review-answer-comparison">
         <div className="review-answer-line">
           <span className="review-answer-label">Your answer:</span>
-          <span className={`review-answer-value ${entry.correct ? 'correct' : 'incorrect'}`}>
-            {selectedOption ? `${selectedOption.id}. ${selectedOption.text}` : entry.selectedAnswer || '—'}
-          </span>
+          <AnswerLines lines={chosenLines} tone={entry.correct ? 'correct' : 'incorrect'} />
         </div>
-        {explain && (
+        {showCorrect && (
           <div className="review-answer-line">
             <span className="review-answer-label">Correct answer:</span>
-            <span className="review-answer-value correct">
-              {correctOption ? `${correctOption.id}. ${correctOption.text}` : '—'}
-            </span>
+            <AnswerLines lines={correctLines} tone="correct" />
           </div>
+        )}
+        {entry.type === 'SATA' && !entry.correct && !withdrawn && (
+          <p className="review-sata-rule">Every correct option, and no other, had to be chosen.</p>
         )}
       </div>
 
@@ -831,9 +947,19 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
             rationale: entry.rationale,
             topic: entry.topic,
             ncjmmStep: entry.ncjmmStep,
+            type: entry.type?.toLowerCase(),
+            calculation,
           }}
         />
       )}
     </div>
+  )
+}
+
+function AnswerLines({ lines, tone }: { lines: string[]; tone: 'correct' | 'incorrect' }) {
+  return (
+    <span className={`review-answer-value ${tone}`}>
+      {lines.length > 0 ? lines.map((line, i) => <span key={i} className="review-answer-option">{line}</span>) : '—'}
+    </span>
   )
 }

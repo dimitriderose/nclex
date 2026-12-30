@@ -1,6 +1,7 @@
 package com.nclex.question
 
 import com.nclex.exception.ExternalServiceException
+import com.nclex.exception.RateLimitException
 import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
 import com.nclex.repository.GeneratedQuestionRepository
@@ -172,6 +173,28 @@ class QuestionBankServiceTest {
 
     @Nested
     inner class ShortfallGenerationAndPersistence {
+
+        @Test
+        fun `a refused background request stops generating but still serves bank rows`() {
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(bankRow())
+            every { persistence.bumpUsage(any()) } returns Unit
+            every {
+                questionGenerationService.generateQuestion(
+                    any(), any(), any(), any(), any(), any(), any(), any(), background = true
+                )
+            } throws RateLimitException("Rate limit exceeded")
+
+            val result = service.getQuestions("Pharmacology", "mc", "medium", userId, 5, background = true)
+
+            assertThat(result).hasSize(1)
+            verify(exactly = 1) {
+                questionGenerationService.generateQuestion(
+                    any(), any(), any(), any(), any(), any(), any(), any(), background = true
+                )
+            }
+        }
 
         @Test
         fun `generates and persists exactly the gap between bank rows and requested count`() {

@@ -380,6 +380,33 @@ class NGNCaseStudyServiceTest {
         }
     }
 
+    // ── getBuiltInCases ────────────────────────────────────────────
+
+    @Nested
+    inner class GetBuiltInCases {
+
+        @Test
+        fun `serves every built-in case as generate would, without Claude or the rate limit`() {
+            val cases = service.getBuiltInCases()
+
+            assertThat(cases.map { it.id }).containsExactlyElementsOf(service.getAvailableTemplates().map { it.id })
+            val hf = cases.first { it.id == "hf-case-1" }
+            assertThat(hf.topic).isEqualTo("Heart Failure")
+            assertThat(hf.source).isEqualTo("OpenStax Template")
+            assertThat(hf.questions).isNotEmpty
+            assertThat(cases.first { it.topic == "Tuberculosis" }.category).isEqualTo("Safety and Infection Control")
+            verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+            verify(exactly = 0) { webClientBuilder.build() }
+        }
+
+        @Test
+        fun `leaves out a pulled case`() {
+            every { pulledCases.findCaseIds() } returns listOf("dka-case-1")
+
+            assertThat(service.getBuiltInCases().map { it.id }).contains("hf-case-1").doesNotContain("dka-case-1")
+        }
+    }
+
     // ── callClaude edge cases ─────────────────────────────────────────
 
     @Nested

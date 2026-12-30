@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { syncQueue } from '../services/sync-queue';
 import { offlineBank } from '../services/offline-bank';
+import { offlineCases } from '../services/offline-cases';
+import { refreshReviewCopy } from '../services/review-store';
 import { getStudyDataUser, onStudyDataUserChange } from '../services/user-study-data';
 import type { OfflineState } from '../types/content';
 
 export function useOnlineStatus(): OfflineState & {
+  offlineCaseCount: number;
   triggerSync: () => Promise<void>;
 } {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -12,12 +15,16 @@ export function useOnlineStatus(): OfflineState & {
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [offlineBankSize, setOfflineBankSize] = useState(offlineBank.getBankSize());
 
+  const [offlineCaseCount, setOfflineCaseCount] = useState(offlineCases.getCases().length);
+
   const triggerSync = useCallback(async () => {
     const student = getStudyDataUser();
     const result = await syncQueue.flush();
     setQueueLength(syncQueue.getQueueLength());
     if (result.success > 0 && getStudyDataUser() === student) {
       setLastSyncAt(new Date().toISOString());
+      // What was sent may have changed what is due.
+      refreshReviewCopy();
     }
   }, []);
 
@@ -59,6 +66,7 @@ export function useOnlineStatus(): OfflineState & {
   useEffect(() => {
     const maybeRegenerate = () => {
       if (!navigator.onLine) return;
+      refreshReviewCopy();
       offlineBank.maybeRegenerateBank()
         .then((didRegenerate) => {
           if (didRegenerate) {
@@ -88,9 +96,10 @@ export function useOnlineStatus(): OfflineState & {
     const interval = setInterval(() => {
       setQueueLength(syncQueue.getQueueLength());
       setOfflineBankSize(offlineBank.getBankSize());
+      setOfflineCaseCount(offlineCases.getCases().length);
     }, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  return { isOnline, queueLength, lastSyncAt, offlineBankSize, triggerSync };
+  return { isOnline, queueLength, lastSyncAt, offlineBankSize, offlineCaseCount, triggerSync };
 }

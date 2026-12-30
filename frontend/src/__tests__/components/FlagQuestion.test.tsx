@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 
 vi.mock('../../components/FlagQuestion.css', () => ({}))
+vi.mock('../../services/review-store', () => ({ refreshReviewCopy: vi.fn() }))
 vi.mock('../../services/api', () => ({
   api: { getQuestionFlag: vi.fn(), setQuestionFlag: vi.fn(), clearQuestionFlag: vi.fn(), getMe: vi.fn() },
 }))
 
 import { api } from '../../services/api'
 import { FlagQuestion } from '../../components/FlagQuestion'
+import { refreshReviewCopy } from '../../services/review-store'
 import { syncQueue } from '../../services/sync-queue'
 import { clearUserStudyData, setStudyDataUser } from '../../services/user-study-data'
 import type { StudentFlagCategory } from '../../types'
@@ -97,6 +99,16 @@ describe('FlagQuestion', () => {
     expect(api.clearQuestionFlag).toHaveBeenCalledWith('q1')
     expect(pressed()).toEqual([])
     expect(screen.getByRole('status')).toHaveTextContent('Flag removed.')
+  })
+
+  it('refreshes the saved reviews after a change saved online, not after queueing one', async () => {
+    await renderFlag()
+    await click('Guessed')
+    expect(refreshReviewCopy).toHaveBeenCalledTimes(1)
+
+    goOffline()
+    await click('Confused')
+    expect(refreshReviewCopy).toHaveBeenCalledTimes(1)
   })
 
   it('is disabled while saving, and sends one request', async () => {

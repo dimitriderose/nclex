@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 vi.mock('../../components/ReviewQueue.css', () => ({}))
@@ -42,6 +42,7 @@ import { api } from '../../services/api'
 import { spacedRepetitionService } from '../../services/spaced-repetition'
 import { ReviewQueue } from '../../components/ReviewQueue'
 import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
 import type { SM2Data } from '../../types/content'
 import type { FlagCategory } from '../../types'
 
@@ -615,5 +616,92 @@ describe('ReviewQueue flagged questions', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the question")
     expect(screen.getByTestId('question-card')).toBeInTheDocument()
+  })
+})
+
+describe('ReviewQueue offline', () => {
+  const COPY_KEY = 'nclex:review_flags:user:u1'
+  const savedFlag = { id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'WRONG', notes: null, createdAt: '', updatedAt: '' }
+  const save = () =>
+    localStorage.setItem(COPY_KEY, JSON.stringify({ savedAt: '2026-03-04T15:30:00.000Z', flags: [savedFlag] }))
+  const goOffline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    localStorage.clear()
+    setStudyDataUser('u1')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
+  })
+
+  afterEach(() => setStudyDataUser(null))
+
+  it('loads the saved copy without reconciling, and says when it was saved', async () => {
+    save()
+    goOffline()
+
+    render(<ReviewQueue />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /^You're offline\. These reviews were saved on this device .*4.*\. Your grades will sync when you're back online\.$/
+    )
+    expect(spacedRepetitionService.getDueItems).toHaveBeenCalledWith([savedFlag])
+    expect(spacedRepetitionService.reconcileWithBackend).not.toHaveBeenCalled()
+    expect(api.getFlags).not.toHaveBeenCalled()
+  })
+
+  it("says the server couldn't be reached when the browser is online", async () => {
+    save()
+    vi.mocked(api.getFlags).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    render(<ReviewQueue />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/^Couldn't reach the server\. These reviews/)
+  })
+
+  it('says nothing is saved yet when offline without a copy', async () => {
+    goOffline()
+
+    render(<ReviewQueue />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load your reviewsNothing is saved on this device yet. Open Review once while you're online."
+    )
+  })
+
+  async function remove() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove from review' }))
+    fireEvent.click(screen.getByText('Yes'))
+    expect(await screen.findByText('No reviews due today!')).toBeInTheDocument()
+  }
+
+  const expectQueuedRemoval = () => {
+    expect(syncQueue.getQueue().map((i) => [i.type, i.payload.id])).toEqual([['flag_delete', 'f1']])
+    expect(JSON.parse(localStorage.getItem(COPY_KEY)!).flags).toEqual([])
+  }
+
+  it('queues a removal made offline, in place of its unsent review', async () => {
+    save()
+    syncQueue.enqueueFlagReview({ id: 'f1' })
+    goOffline()
+    render(<ReviewQueue />)
+
+    await remove()
+
+    expect(api.deleteFlag).not.toHaveBeenCalled()
+    expectQueuedRemoval()
+  })
+
+  it('queues a removal that could not reach the server', async () => {
+    save()
+    vi.mocked(api.getFlags).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.deleteFlag).mockRejectedValue(Object.assign(new Error('offline'), { status: 503 }))
+    render(<ReviewQueue />)
+
+    await remove()
+
+    expectQueuedRemoval()
   })
 })

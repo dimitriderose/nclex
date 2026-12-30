@@ -81,9 +81,16 @@ class QuestionGenerationService(
         userId: String,
         deadline: Instant? = null,
         /** A sub-topic the question must test. It goes into the prompt, so never pass a user's own text. */
-        subtopic: String? = null
+        subtopic: String? = null,
+        /** Not asked for by the student, so part of their hourly allowance is left unused. */
+        background: Boolean = false
     ): GeneratedQuestionResponse {
-        if (!rateLimitService.tryConsumeClaude(userId)) {
+        val allowed = if (background) {
+            rateLimitService.tryConsumeBackgroundClaude(userId)
+        } else {
+            rateLimitService.tryConsumeClaude(userId)
+        }
+        if (!allowed) {
             throw RateLimitException("Rate limit exceeded for question generation")
         }
 

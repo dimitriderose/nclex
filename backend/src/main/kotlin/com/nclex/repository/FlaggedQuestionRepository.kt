@@ -22,6 +22,8 @@ interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
     fun findByUserIdAndCategory(userId: UUID, category: FlagCategory): List<FlaggedQuestion>
     @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND f.category = :category AND $NOT_PULLED")
     fun findByUserIdAndCategory(userId: UUID, category: FlagCategory, pageable: Pageable): Page<FlaggedQuestion>
+    @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND f.category IN :categories AND $NOT_PULLED")
+    fun findByUserIdAndCategoryIn(userId: UUID, categories: Collection<FlagCategory>): List<FlaggedQuestion>
     fun findByUserIdAndTopic(userId: UUID, topic: String): List<FlaggedQuestion>
     @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND f.topic = :topic AND $NOT_PULLED")
     fun findByUserIdAndTopic(userId: UUID, topic: String, pageable: Pageable): Page<FlaggedQuestion>
