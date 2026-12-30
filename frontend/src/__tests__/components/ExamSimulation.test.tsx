@@ -916,6 +916,24 @@ describe('ExamSimulation', () => {
     expect(heading.parentElement).not.toHaveTextContent(/%|Qs/)
   })
 
+  it('says "No questions" for a topic the exam never reached', async () => {
+    const topicBreakdown = {
+      'Management of Care': { correct: 0, total: 2, accuracy: 0 },
+      'Basic Care and Comfort': { correct: 0, total: 0, accuracy: 0 },
+    }
+    mockStartExam.mockResolvedValue(mockExamStart)
+    mockFinishExam.mockResolvedValue({ ...mockExamStart, status: 'COMPLETED', correctCount: 0, topicBreakdown })
+    render(<ExamSimulation />)
+    await clickBegin()
+    await endExam()
+
+    const empty = await screen.findByText('No questions')
+    expect(empty).toHaveClass('exam-topic-empty')
+    expect(empty.parentElement).toHaveTextContent('Basic Care and Comfort')
+    expect(screen.getByText('0 of 2 right')).not.toHaveClass('exam-topic-empty')
+    expect(screen.queryByText('No questions answered')).not.toBeInTheDocument()
+  })
+
   // ── Review Answers screen ────────────────────────────────────
 
   describe('Review Answers screen', () => {

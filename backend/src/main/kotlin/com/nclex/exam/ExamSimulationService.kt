@@ -641,7 +641,7 @@ class ExamSimulationService(
             "totalQuestions" to session.totalQuestions,
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
-            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown),
+            "topicBreakdown" to inTestPlanOrder(session.topicBreakdown, session.totalQuestions),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -656,12 +656,26 @@ class ExamSimulationService(
         ) + OLD_PAGE_FIELDS
     }
 
-    /** Unknown topics go last. */
-    private fun inTestPlanOrder(breakdown: Map<String, Any>): Map<String, Any> {
-        val order = TOPIC_DISTRIBUTION.keys.withIndex().associate { it.value to it.index }
-        return breakdown.entries
-            .sortedBy { order[it.key] ?: order.size }
-            .associate { it.key to it.value }
+    /** Stored topics, plus those the exam never reached if that can be told. Unknown topics go last. */
+    private fun inTestPlanOrder(breakdown: Map<String, Any>, answered: Int): Map<String, Any> {
+        val stored = breakdown.entries.groupBy({ canonicalTopic(it.key) }, { it.key to it.value })
+        // Some older exams counted answers that never reached the breakdown: a missing topic may not be unreached.
+        val complete = answered > 0 && combinedRow(breakdown.values.toList())["total"] == answered
+        val topics = (TOPIC_DISTRIBUTION.keys + stored.keys).filter { complete || it in stored }
+        return topics.associateWith { topic ->
+            val rows = stored[topic].orEmpty()
+            val only = rows.singleOrNull()
+            if (only != null && only.first == topic) only.second else combinedRow(rows.map { it.second })
+        }
+    }
+
+    /** Adds up the counts of one topic's rows. No rows gives an empty one. */
+    private fun combinedRow(rows: List<Any>): Map<String, Any> {
+        fun sum(field: String) = rows.sumOf { ((it as? Map<*, *>)?.get(field) as? Number)?.toInt() ?: 0 }
+        val correct = sum("correct")
+        val total = sum("total")
+        val accuracy = if (total > 0) correct.toDouble() / total * 100 else 0.0
+        return mapOf("correct" to correct, "total" to total, "accuracy" to accuracy)
     }
 
     /**
