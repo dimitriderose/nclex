@@ -253,7 +253,7 @@ describe('the other pages that call the server directly', () => {
     expired = true
     render(<VoiceAssistant isQuestionActive={false} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Listen/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
 
     expect(await screen.findByText('An infection response.')).toBeInTheDocument()

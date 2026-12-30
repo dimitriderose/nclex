@@ -1,343 +1,536 @@
+/* Voice: the whole page, or a panel beside a question. */
 .voice-assistant {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 20px;
-  max-width: 500px;
   display: flex;
   flex-direction: column;
-  height: 500px;
+  min-height: 0;
+  color: #1e293b;
+}
+
+.voice-page {
+  display: flex;
+  justify-content: center;
+  height: calc(100vh - 56px - var(--tabbar-height, 0px));
+  height: calc(100dvh - 56px - var(--tabbar-height, 0px));
+  min-height: 24rem;
+}
+
+.voice-full {
+  width: 100%;
+  max-width: 560px;
+}
+
+/* The page reaches the edges, so the bar can sit at the bottom. */
+.main-content:has(> .voice-page) {
+  padding: 0;
 }
 
 .voice-header {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.voice-header h3 {
-  margin: 0;
-  font-size: 16px;
-  color: #1e293b;
-}
-
-.hands-free-toggle {
-  font-size: 13px;
-  color: #64748b;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.voice-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.voice-choice {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  color: #64748b;
+  padding: 14px 16px 6px;
 }
 
-.voice-choice label {
-  flex: 1;
-  min-width: 0;
-  display: flex;
+.voice-header h1,
+.voice-header h2 {
+  margin-right: auto;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.voice-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.voice-choice select {
-  flex: 1;
-  min-width: 0;
+  justify-content: center;
+  gap: 8px;
   min-height: 44px;
-  border: 1px solid #3b82f6;
-  border-radius: 8px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 22px;
   background: #fff;
-  color: #1e293b;
-}
-
-.voice-choice button {
-  min-height: 44px;
-  padding: 8px 16px;
-  border: 1px solid #3b82f6;
-  border-radius: 8px;
-  background: #fff;
-  color: #1d4ed8;
+  color: #334155;
+  font: inherit;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.voice-choice button:disabled {
-  opacity: 0.5;
-  cursor: default;
+.voice-hands-free-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: #1d4ed8;
 }
 
-.voice-choice p {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.answer-length {
+.voice-close {
   display: flex;
-  border: 1px solid #3b82f6;
-  border-radius: 8px;
-}
-
-.answer-length label {
-  position: relative;
-  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 22px;
+  background: none;
+  color: #334155;
   cursor: pointer;
-}
-
-/* The radio covers its label, unseen, so it still takes clicks and focus. */
-.answer-length input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.answer-length span {
-  padding: 12px 10px;
-  font-size: 13px;
-  color: #1d4ed8;
-  border-radius: 7px;
-}
-
-.answer-length input:checked + span {
-  background: #1d4ed8;
-  color: #fff;
-}
-
-.answer-length input:focus-visible + span {
-  outline: 3px solid #f59e0b;
-  outline-offset: 2px;
 }
 
 .voice-messages {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
+  padding: 10px 16px;
 }
 
-.voice-empty {
-  text-align: center;
-  color: #94a3b8;
-  font-size: 14px;
-  margin-top: 40px;
+.voice-messages > * {
+  flex-shrink: 0;
 }
 
-.voice-msg {
-  max-width: 85%;
-  padding: 10px 14px;
-  border-radius: 12px;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.voice-msg-user {
-  align-self: flex-end;
-  background: #3b82f6;
-  color: #fff;
-}
-
-.voice-msg-assistant {
-  align-self: flex-start;
-  background: #f1f5f9;
-  color: #1e293b;
-}
-
-.msg-source {
-  font-size: 11px;
-  color: #94a3b8;
-  margin-top: 4px;
-}
-
-.voice-suggestions {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.voice-suggestion {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  background: #fff;
-  border: 1px solid #3b82f6;
-  border-radius: 8px;
-  color: #1e293b;
-  text-decoration: none;
-}
-
-.voice-suggestion:hover {
-  background: #eff6ff;
-}
-
-.voice-suggestion:focus-visible {
-  outline: 3px solid #1d4ed8;
-  outline-offset: 2px;
-}
-
-.suggestion-title {
-  font-weight: 600;
-  color: #1d4ed8;
-}
-
-.suggestion-detail {
-  font-size: 12px;
+.voice-intro {
+  font-size: 16px;
   color: #475569;
 }
 
-.typing {
-  opacity: 0.7;
-  font-style: italic;
-}
-
-.voice-transcript {
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 8px;
-  padding: 8px 12px;
-  margin-bottom: 8px;
-  font-size: 14px;
-  color: #92400e;
-}
-
-.voice-error {
-  color: #dc2626;
-  font-size: 13px;
-  margin-bottom: 8px;
-}
-
-.voice-controls {
+.voice-start {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 22px;
 }
 
-.mic-btn {
-  flex: 1;
-  padding: 12px;
-  border: none;
-  border-radius: 8px;
-  background: #3b82f6;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
+.voice-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.mic-btn.listening {
-  background: #dc2626;
-  animation: pulse 1.5s ease-in-out infinite;
-}
-
-.mic-btn:disabled {
-  background: #94a3b8;
-  cursor: not-allowed;
-}
-
-.send-btn {
-  padding: 12px 20px;
-  border: none;
-  border-radius: 8px;
-  background: #22c55e;
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.stop-speak-btn {
-  padding: 12px 16px;
-  border: none;
-  border-radius: 8px;
-  background: #f59e0b;
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.7; }
-}
-
-.voice-unsupported {
-  padding: 20px;
-  text-align: center;
-  color: #64748b;
-  background: #f8fafc;
-  border-radius: 8px;
-}
-
-.question-voice {
-  margin-top: 16px;
-}
-
-.question-voice-toggle,
-.voice-read button {
-  padding: 8px 16px;
-  border: 1px solid #3b82f6;
-  border-radius: 8px;
+.voice-starters button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 1px solid #cbd5e1;
+  border-radius: 24px;
   background: #fff;
-  color: #1d4ed8;
-  font-weight: 600;
+  color: #1e293b;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
 }
 
-.question-voice .voice-assistant {
-  margin-top: 8px;
-  padding: 16px;
-  height: auto;
-  box-sizing: border-box;
+.voice-assistant svg {
+  flex-shrink: 0;
 }
 
-.question-voice .voice-messages {
-  max-height: 260px;
+.voice-starters svg {
+  color: #64748b;
 }
 
-.voice-read {
+.voice-practice {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px;
+  border: 1px solid #bfdbfe;
+  border-radius: 40px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  text-decoration: none;
 }
 
-.question-voice .voice-header,
-.question-voice .voice-controls {
-  flex-wrap: wrap;
-  gap: 8px;
+.voice-practice > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.voice-practice strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.voice-practice small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #334155;
 }
 
 .voice-msg {
   overflow-wrap: anywhere;
 }
 
-/* A chapter card is a button: made to look like the link cards. */
-button.voice-suggestion {
+.voice-msg-user {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.voice-msg-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.msg-source {
+  font-size: 13px;
+  color: #475569;
+}
+
+.typing {
+  color: #475569;
+  font-style: italic;
+}
+
+.voice-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+}
+
+.voice-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 22px;
+  border: 1px solid #3b82f6;
+  border-radius: 30px;
+  background: #fff;
+  color: #1d4ed8;
   font: inherit;
+  line-height: 1.35;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
+}
+
+.voice-suggestion:hover,
+.voice-starters button:hover {
+  background: #eff6ff;
+}
+
+.suggestion-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.suggestion-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.suggestion-detail {
+  font-size: 13px;
+  color: #475569;
+}
+
+.voice-stop {
+  align-self: flex-start;
+  color: #1e293b;
+}
+
+.voice-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #334155;
+}
+
+.voice-read {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.voice-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 20px;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.voice-talk {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  border: none;
+  border-radius: 28px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice-talk.listening {
+  background: #b91c1c;
+  animation: voice-pulse 1.5s ease-in-out infinite;
+}
+
+.voice-talk:disabled {
+  background: #64748b;
+  cursor: default;
+}
+
+@keyframes voice-pulse {
+  50% { box-shadow: 0 0 0 5px rgba(185, 28, 28, 0.25); }
+}
+
+.voice-type {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.voice-type textarea {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  max-height: 120px;
+  padding: 11px 16px;
+  resize: none;
+  border: 1px solid #94a3b8;
+  border-radius: 23px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  /* Below 16px, iOS zooms the page on focus. */
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.voice-type textarea::placeholder {
+  color: #64748b;
+}
+
+.voice-type button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid #1d4ed8;
+  border-radius: 23px;
+  background: #fff;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+
+.voice-type button:disabled {
+  cursor: default;
+}
+
+.voice-error {
+  font-size: 13px;
+  color: #b91c1c;
+}
+
+.voice-unsupported {
+  font-size: 13px;
+  color: #475569;
+}
+
+.voice-assistant button:focus-visible,
+.voice-assistant a:focus-visible,
+.voice-assistant textarea:focus-visible,
+.voice-assistant input:focus-visible,
+.question-voice-toggle:focus-visible,
+.voice-sheet button:focus-visible,
+.voice-sheet input:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* The textbook takes the rest of a wide screen, and the conversation moves left. */
+@media (min-width: 900px) {
+  body:has(.chapter-drawer) .main-content:has(> .voice-page) {
+    width: min(560px, 44%);
+  }
+
+  body:has(.voice-page) .chapter-drawer {
+    width: calc(100% - min(560px, 44%));
+  }
+}
+
+/* Beside a question. */
+.question-voice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 720px;
+  margin: 0 auto 8px;
+}
+
+.question-voice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #1d4ed8;
+  border-radius: 22px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* A sheet over the lower part, under the textbook's. */
+.voice-panel {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--tabbar-height, 0px);
+  z-index: 80;
+  max-height: 55vh;
+  max-height: 55dvh;
+  overflow-y: auto;
+  border-top: 1px solid #cbd5e1;
+  border-radius: 20px 20px 0 0;
+  background: #f8fafc;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.voice-panel .voice-header {
+  position: relative;
+  gap: 6px;
+  /* Room for the close button, which stays in the corner when the rest wraps. */
+  padding: 10px 60px 4px 12px;
+}
+
+.voice-panel .voice-pill {
+  padding: 0 10px;
+}
+
+.voice-panel .voice-close {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+}
+
+.voice-panel .voice-header h2 {
+  font-size: 17px;
+}
+
+.voice-panel .voice-messages {
+  flex: 1 0 auto;
+  gap: 12px;
+  height: 0;
+  min-height: 112px;
+}
+
+.voice-panel .voice-intro {
+  font-size: 14px;
+}
+
+.voice-panel .voice-bar {
+  gap: 8px;
+  padding: 8px 12px 10px;
+}
+
+.voice-panel .voice-talk {
+  min-height: 48px;
+}
+
+/* So that the whole question can be scrolled above the sheet. */
+body:has(.question-voice:not(.off) .voice-panel) {
+  padding-bottom: 55vh;
+  padding-bottom: 55dvh;
+}
+
+body:has(.question-voice:not(.off) .voice-panel) .practice-next.answered {
+  position: static;
+}
+
+/* Wide screens: beside the question instead. */
+@media (min-width: 1100px) {
+  .voice-panel {
+    top: 72px;
+    left: auto;
+    right: 16px;
+    bottom: 16px;
+    width: 368px;
+    max-height: none;
+    border: 1px solid #cbd5e1;
+    border-radius: 20px;
+  }
+
+  body:has(.question-voice:not(.off) .voice-panel) {
+    padding-bottom: 0;
+  }
+
+  body:has(.question-voice:not(.off) .voice-panel):not(:has(.chapter-drawer)) .main-content {
+    padding-right: 400px;
+  }
+}
+
+/* With the textbook open, back into the question's column, where the textbook does not cover it. */
+@media (min-width: 900px) {
+  body:has(.chapter-drawer) .question-voice .voice-panel {
+    position: static;
+    align-self: stretch;
+    width: auto;
+    max-height: 70vh;
+    margin-top: 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 20px;
+  }
+
+  body:has(.chapter-drawer):has(.question-voice .voice-panel) {
+    padding-bottom: 0;
+  }
+}
+
+/* The planned question's top line on phones leaves this corner free for the button. */
+@media (max-width: 640px) {
+  .planned-question .question-voice-toggle {
+    position: fixed;
+    top: 2px;
+    right: 4px;
+    z-index: 6;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+
+  .planned-question .question-voice {
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-talk.listening {
+    animation: none;
+  }
 }

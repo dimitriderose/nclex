@@ -613,6 +613,7 @@ function PracticeRoute({ user }: { user: AuthUser }) {
       filter={filter}
       initialType={initialType}
       greetingName={user.displayName || emailPrefix(user.email)}
+      handsFree={!!location.state?.handsFree}
     />
   )
 }

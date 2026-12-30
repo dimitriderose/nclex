@@ -19,6 +19,8 @@ vi.mock('../../hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: (...args: any[]) => mockUseSpeechRecognition(...args),
   speak: vi.fn(),
   stopSpeaking: vi.fn(),
+  unlockDeviceVoice: vi.fn(),
+  applyVoiceChange: vi.fn(),
 }))
 
 describe('VoiceAssistant', () => {
@@ -28,27 +30,29 @@ describe('VoiceAssistant', () => {
 
   it('renders voice assistant header', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    expect(screen.getByText('NCLEX Voice Assistant')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Voice' })).toBeInTheDocument()
   })
 
   it('shows empty state message', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    expect(screen.getByText(/tap the mic/i)).toBeInTheDocument()
+    expect(screen.getByText(/start with one of these/i)).toBeInTheDocument()
   })
 
   it('renders mic button', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    const btn = screen.getByRole('button', { name: /listen/i })
+    const btn = screen.getByRole('button', { name: 'Tap to talk' })
     expect(btn).toBeInTheDocument()
   })
 
   it('renders hands-free toggle', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
     expect(screen.getByText('Hands-free')).toBeInTheDocument()
   })
 
   it('renders checkbox for hands-free', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
     const checkbox = screen.getByRole('checkbox')
     expect(checkbox).toBeInTheDocument()
     expect(checkbox).not.toBeChecked()
@@ -93,8 +97,8 @@ describe('VoiceAssistant - with transcript', () => {
     })
 
     render(<VoiceAssistant isQuestionActive={true} />)
-    expect(screen.getByText('What is metformin?')).toBeInTheDocument()
-    expect(screen.getByText('Send')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Type a question' })).toHaveValue('What is metformin?')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   })
 })
 
@@ -112,7 +116,7 @@ describe('VoiceAssistant - listening state', () => {
     })
 
     render(<VoiceAssistant isQuestionActive={false} />)
-    expect(screen.getByRole('button', { name: /stop/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop listening' })).toBeInTheDocument()
   })
 })
 
@@ -157,7 +161,7 @@ describe('VoiceAssistant - handleSend flow', () => {
     const onResponse = vi.fn()
     render(<VoiceAssistant isQuestionActive={true} onResponse={onResponse} />)
 
-    const sendBtn = screen.getByText('Send')
+    const sendBtn = screen.getByRole('button', { name: 'Send' })
     await act(async () => {
       fireEvent.click(sendBtn)
     })
@@ -181,7 +185,7 @@ describe('VoiceAssistant - handleSend flow', () => {
       resetTranscript: vi.fn(),
     })
     render(<VoiceAssistant isQuestionActive={false} />)
-    fireEvent.click(screen.getByText('Send'))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(/encountered an error/)).toBeInTheDocument()
   })
 
@@ -201,7 +205,7 @@ describe('VoiceAssistant - handleSend flow', () => {
 
     render(<VoiceAssistant isQuestionActive={false} />)
 
-    const sendBtn = screen.getByText('Send')
+    const sendBtn = screen.getByRole('button', { name: 'Send' })
     await act(async () => {
       fireEvent.click(sendBtn)
     })
@@ -228,7 +232,7 @@ describe('VoiceAssistant - handleSend flow', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
 
     // The Send button appears because transcript is truthy (whitespace)
-    const sendBtn = screen.getByText('Send')
+    const sendBtn = screen.getByRole('button', { name: 'Send' })
     await act(async () => {
       fireEvent.click(sendBtn)
     })
@@ -249,6 +253,7 @@ describe('VoiceAssistant - handleSend flow', () => {
     })
 
     render(<VoiceAssistant isQuestionActive={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
     const checkbox = screen.getByRole('checkbox')
     fireEvent.click(checkbox)
     expect(checkbox).toBeChecked()
