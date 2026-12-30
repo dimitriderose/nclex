@@ -412,7 +412,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 
 **Off topic.** Claude decides, and answers with a fixed sentence.
 
-**Natural voice.** Voice speaks by default with Kokoro-82M, run by the speech service (`speech/`), so the text goes to this app's own server only. It is free and open source (no GPL code is bundled; see `speech/THIRD_PARTY_NOTICES.md`). Running it in the browser was too slow (0.7 times real time on one thread) and a 92 MB download.
+**Natural voice.** Voice speaks by default with Kokoro-82M, run by the speech service (`speech/`), so the text goes to this app's own server only. It is free and open source (no GPL code is bundled; see `speech/THIRD_PARTY_NOTICES.md`). Running it in the browser was too slow (0.7 times real time on one thread) and a 92 MB download. The service turns off the Microsoft telemetry that ONNX Runtime otherwise sends by default.
 
 - Voice settings lists Natural voices first (Heart, the default, then Bella, Emma and Michael: Heart and Bella are American women, Emma a British woman, Michael an American man). "Voices on this device" opens the browser's voices, those on the device and then online ones; it is open already when one of them is chosen or there are no natural voices. A student who picks a browser voice keeps it, and no natural voice is used offline.
 - Emma is given British pronunciations, which the service loads just after it is ready (about 70 MB). The corrections for drug names are kept in both alphabets.
