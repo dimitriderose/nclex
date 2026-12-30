@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChapterReader } from '../components/ChapterReader'
 import { ContentReader } from '../components/ContentReader'
+import { LibrarySearch } from '../components/LibrarySearch'
 import { OPENRN_BOOKS, type BookInfo } from '../data/books'
 import { CHAPTER_HREF, chapterUrl } from '../services/textbook'
 import '../styles/LibraryPage.css'
@@ -14,6 +15,9 @@ export function LibraryPage() {
   const linkedBook = OPENRN_BOOKS.find((book) => book.key === params.get('book'))
   const href = params.get('chapter') ?? ''
   const linked = linkedBook && CHAPTER_HREF.test(href) ? linkedBook : null
+  // The search a linked section was opened from, which leaving it returns to.
+  const search = params.get('q') ?? ''
+  const library = search ? `/library?${new URLSearchParams({ q: search })}` : '/library'
 
   if (linked && params.get('whole') !== '1') {
     return (
@@ -21,8 +25,9 @@ export function LibraryPage() {
         <ChapterReader
           bookKey={linked.key}
           href={href}
-          onOpen={(next) => navigate(chapterUrl({ bookKey: linked.key, href: next }))}
-          action={<Link className="chapter-back" to="/library">Back to Library</Link>}
+          onOpen={(next) => navigate(chapterUrl({ bookKey: linked.key, href: next, search }))}
+          search={search}
+          action={<Link className="chapter-back" to={library}>Back to Library</Link>}
         />
       </div>
     )
@@ -38,7 +43,7 @@ export function LibraryPage() {
         bookTitle={reading.title}
         contentKey={`openrn:${reading.key}`}
         initialChapter={linked ? href : undefined}
-        onClose={() => (linked ? navigate('/library') : setActiveBook(null))}
+        onClose={() => (linked ? navigate(library) : setActiveBook(null))}
       />
     )
   }
@@ -51,6 +56,8 @@ export function LibraryPage() {
           Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
         </p>
       </div>
+
+      <LibrarySearch />
 
       <div className="library-grid">
         {OPENRN_BOOKS.map((book) => (

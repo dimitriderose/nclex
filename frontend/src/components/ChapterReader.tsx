@@ -66,9 +66,11 @@ interface ChapterReaderProps {
   onOpen: (href: string) => void
   /** A control at the end of the header line. */
   action?: ReactNode
+  /** The Library search the section was opened from, kept in the link to the whole book. */
+  search?: string
 }
 
-export function ChapterReader({ bookKey, href, title, onOpen, action }: ChapterReaderProps) {
+export function ChapterReader({ bookKey, href, title, onOpen, action, search }: ChapterReaderProps) {
   const prefs = useReaderPreferences()
   const book = OPENRN_BOOKS.find((b) => b.key === bookKey)
   const base = `/books/chapters/${bookKey}/`
@@ -165,7 +167,7 @@ export function ChapterReader({ bookKey, href, title, onOpen, action }: ChapterR
         {url && (
           <footer className="chapter-footer">
             <span>OpenRN (CC BY 4.0)</span>
-            <Link to={`${chapterUrl({ bookKey, href })}&whole=1`}>Open the whole book here</Link>
+            <Link to={`${chapterUrl({ bookKey, href, search })}&whole=1`}>Open the whole book here</Link>
           </footer>
         )}
       </div>

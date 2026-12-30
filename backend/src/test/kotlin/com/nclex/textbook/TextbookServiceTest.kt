@@ -233,6 +233,53 @@ class TextbookServiceTest {
         assertThat(SubtopicCatalogue.catalogueDrugsIn("Insulin")).contains("insulin glargine", "insulin lispro")
     }
 
+    private fun searched(query: String) = service.search(query).map { "${it.bookKey} ${it.title.substringBefore(' ')}" }
+
+    @Test
+    fun `search finds a section by a half-typed last word, title matches first`() {
+        assertThat(searched("digoxin")).first().isEqualTo("pharmacology 6.7")
+        assertThat(searched("digox")).isEqualTo(searched("digoxin"))
+        assertThat(searched("cardiac glyco")).first().isEqualTo("pharmacology 6.7")
+
+        val pressure = service.search("blood pressure")
+        assertThat(pressure).hasSize(20)
+        assertThat(pressure.first().title).containsIgnoringCase("blood pressure")
+    }
+
+    @Test
+    fun `search needs every word, in any of its forms`() {
+        assertThat(service.search("digoxin zzzz")).isEmpty()
+        assertThat(service.search("zzzz")).isEmpty()
+        assertThat(service.search("?!")).isEmpty()
+        // Only the last word may be half typed, and only from three letters.
+        assertThat(service.search("digox toxicity")).isEmpty()
+        assertThat(service.search("toxicity di")).hasSizeLessThan(service.search("toxicity dig").size)
+        assertThat(searched("arrhythmias")).isEqualTo(searched("dysrhythmia"))
+        // While an ending is being typed.
+        assertThat(searched("bleedin")).isNotEmpty
+    }
+
+    @Test
+    fun `search counts the words the other index leaves out`() {
+        assertThat(service.search("care plan")).isNotEmpty
+        assertThat(service.search("patient")).hasSize(20)
+        assertThat(service.search("vitamin k")).isNotEmpty.allSatisfy { assertThat(it.matches).isNotEmpty }
+        assertThat(service.search("the")).hasSize(20)
+    }
+
+    @Test
+    fun `a snippet is plain text around the match, cut between words`() {
+        val results = service.search("digoxin toxicity")
+        assertThat(results).isNotEmpty.allSatisfy {
+            assertThat(it.snippet.length).isBetween(80, 162)
+            assertThat(it.snippet).doesNotContain("\n")
+            assertThat(it.matches).isNotEmpty.allSatisfy { word -> assertThat(it.snippet).contains(word) }
+        }
+        val first = results.first()
+        assertThat(first.snippet).containsIgnoringCase("digoxin")
+        assertThat(first.matches.map { it.lowercase() }).isSubsetOf("digoxin", "toxicity")
+    }
+
     private companion object {
         val service = sharedTextbooks
     }
