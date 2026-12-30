@@ -93,7 +93,7 @@ describe('opening the app without the server', () => {
     await start()
 
     expect(signedIn()).toBe(true)
-    expect(screen.getByText('user@test.com')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account: user@test.com' })).toBeInTheDocument()
   })
 
   it('uses it at once when the browser is offline', async () => {
@@ -197,7 +197,7 @@ describe('opening the app without the server', () => {
   ])('takes the server\'s values from %s', async (_name, confirm) => {
     await confirm()
 
-    expect(screen.getByText('Fresh')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account: Fresh' })).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject({ displayName: 'Fresh' })
   })
 
@@ -228,7 +228,8 @@ describe('opening the app without the server', () => {
   it('ignores a late answer after a logout', async () => {
     mockApi.logout.mockResolvedValue({})
     const late = await startSlow()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Logout' })) })
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log out' })) })
 
     await late.answer(me)
 
@@ -333,7 +334,8 @@ describe('opening the app without the server', () => {
     mockApi.logout.mockRejectedValue(new TypeError('offline'))
     await start()
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Logout' })) })
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log out' })) })
 
     expect(loginShown()).toBe(true)
     expect(localStorage.getItem(KEY)).toBeNull()

@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Routes, Route, Navigate, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { api } from './services/api'
 import { contentSetup } from './services/content-setup'
@@ -23,9 +23,12 @@ import { isSignedInAs, syncQueue } from './services/sync-queue'
 import { emailPrefix, initialPracticeType } from './services/form-helpers'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
-import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
+import { OfflineBanner } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { useIsPlaceHeld } from './hooks/usePlaceHold'
+import { NavBar } from './components/NavBar'
+import { AskFirst } from './components/AskFirst'
+import { useHeldPlace, type PlaceHold } from './hooks/usePlaceHold'
+import { useLeaveGuard } from './hooks/useLeaveGuard'
 import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
 import { LoginPage } from './pages/LoginPage'
 import { PracticePage } from './pages/PracticePage'
@@ -377,16 +380,8 @@ function AuthenticatedApp({
   setupDone: boolean
 }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const isAdmin = user.role === 'ADMIN'
-  // A case study or exam is under way, so a stray tap on the app's name must not leave it.
-  const placeHeld = useIsPlaceHeld()
-  // Small screens only: the stylesheet shows the links in the bar on wide ones.
-  const [menuOpen, setMenuOpen] = useState(false)
-  const navRef = useRef<HTMLElement>(null)
-  const toggleRef = useRef<HTMLButtonElement>(null)
-  const moreRef = useRef<HTMLButtonElement>(null)
-  // The button that opened the menu, to give focus back to.
-  const openerRef = useRef<HTMLButtonElement | null>(null)
 
   // Decided once, as the app opens or the student signs in, so the Practice link still works.
   const [startOnCases, setStartOnCases] = useState(
@@ -396,122 +391,41 @@ function AuthenticatedApp({
     if (location.pathname !== '/') setStartOnCases(false)
   }, [location.pathname])
 
-  // The key changes on Back, and on a link to the current page too.
-  useEffect(() => { setMenuOpen(false) }, [location.key])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setMenuOpen(false)
-      openerRef.current?.focus()
-    }
-    // Not click: iOS sends none to the document for a tap on plain content.
-    const onPointerDown = (e: Event) => {
-      if (!navRef.current?.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [menuOpen])
-
-  const toggleMenu = (opener: HTMLButtonElement | null) => {
-    openerRef.current = opener
-    setMenuOpen(!menuOpen)
-  }
-
   // "/" with a practice link is Practice, not Today.
   const current = location.pathname === '/' && practiceLink(location.search).isLink ? '/practice' : location.pathname
-  const isActive = (path: string) => current === path || (path !== '/' && current.startsWith(path))
-  const linkClass = (base: string, path: string) => `${base}${isActive(path) ? ' active' : ''}`
-  const isTab = (path: string) => TABS.some((tab) => tab.path === path)
 
-  const navItems = [
-    { path: '/', label: 'Today' },
-    { path: '/practice', label: 'Practice' },
-    { path: '/plan', label: 'Study Plan' },
-    { path: '/ngn', label: 'NGN Cases' },
-    { path: '/review', label: 'Review' },
-    { path: '/progress', label: 'Progress' },
-    { path: '/voice', label: 'Voice' },
-    { path: '/exam', label: 'Exam' },
-    { path: '/library', label: 'Library' },
-    { path: '/guides', label: 'Guides' },
-    ...(isAdmin ? [{ path: '/admin', label: 'Admin' }] : []),
-  ]
-  // The page is one that only the menu links to.
-  const inMore = [...navItems.map((item) => item.path), '/settings'].some((path) => !isTab(path) && isActive(path))
+  // A case study or exam is under way, so leaving it asks first.
+  const held = useHeldPlace()
+  const [asking, setAsking] = useState<LeaveFor | null>(null)
+  const leave = useLeaveGuard(held !== null, (steps) => setAsking({ steps }))
+  // Goes up on leaving, so that the exam and case pages start afresh.
+  const [left, setLeft] = useState(0)
+
+  useEffect(() => {
+    // Phones keep the start screen's scroll position otherwise.
+    if (held) document.documentElement.scrollTop = 0
+    else setAsking(null)
+  }, [held])
+
+  const confirmLeave = (to: LeaveFor) => {
+    setAsking(null)
+    const start = held === 'exam-in-progress' ? '/exam' : '/ngn'
+    leave(() => {
+      setLeft((n) => n + 1)
+      if (to === 'today') navigate('/')
+      else if (to === 'start') navigate(start, { replace: true })
+      // Back. With nothing to go back to in the app, Today.
+      else if ((window.history.state?.idx ?? 0) + to.steps >= 0) window.history.go(to.steps)
+      else navigate('/', { replace: true })
+    })
+  }
 
   return (
     <>
-      <nav
-        ref={navRef}
-        className={`main-nav${menuOpen ? ' open' : ''}`}
-        onBlur={(e) => {
-          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false)
-        }}
-      >
-        {placeHeld ? (
-          <div className="nav-brand">NCLEX Trainer v5</div>
-        ) : (
-          <Link to="/" className="nav-brand" aria-label="NCLEX Trainer v5, home">NCLEX Trainer v5</Link>
-        )}
-        <SyncStatusIndicator />
-        <button
-          ref={toggleRef}
-          type="button"
-          className="nav-toggle"
-          aria-expanded={menuOpen}
-          aria-controls="nav-menu"
-          onClick={() => toggleMenu(toggleRef.current)}
-        >
-          Menu
-        </button>
-        <div id="nav-menu" className="nav-menu">
-          <div className="nav-links">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={linkClass(isTab(item.path) ? 'nav-link in-tabs' : 'nav-link', item.path)}
-                aria-current={isActive(item.path) ? 'page' : undefined}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
-          <div className="nav-right">
-            <span className="nav-email" title={user.email}>{user.displayName || user.email}</span>
-            <Link to="/settings" className={`nav-link${location.pathname === '/settings' ? ' active' : ''}`}>
-              Settings
-            </Link>
-            <button className="nav-logout" onClick={onLogout}>Logout</button>
-          </div>
-        </div>
-        {/* Phones only, where it stands in for the Menu button. Inside the nav, so that the menu stays open for presses here. */}
-        <div className="tab-bar">
-          {TABS.map(({ path, label, icon }) => (
-            <Link key={path} to={path} className={linkClass('tab', path)} aria-current={isActive(path) ? 'page' : undefined}>
-              <TabIcon path={icon} />
-              {label}
-            </Link>
-          ))}
-          <button
-            ref={moreRef}
-            type="button"
-            className={inMore ? 'tab active' : 'tab'}
-            aria-expanded={menuOpen}
-            aria-controls="nav-menu"
-            onClick={() => toggleMenu(moreRef.current)}
-          >
-            <TabIcon path="M5 7h14M5 12h14M5 17h14" />
-            More
-          </button>
-        </div>
-      </nav>
+      <NavBar user={user} current={current} held={held} onAsk={setAsking} onLogout={onLogout} />
+      {held && asking !== null && (
+        <AskFirst {...LEAVE_WORDS[held]} onStay={() => setAsking(null)} onLeave={() => confirmLeave(asking)} />
+      )}
 
       {/* Setup progress overlay */}
       {setupProgress && !setupDone && (
@@ -534,11 +448,11 @@ function AuthenticatedApp({
           <Route path="/" element={startOnCases ? <Navigate to="/ngn" replace /> : <HomeRoute user={user} />} />
           <Route path="/practice" element={<PracticeRoute user={user} />} />
           <Route path="/plan" element={<StudyPlanPage />} />
-          <Route path="/ngn" element={<NGNCasePage />} />
+          <Route path="/ngn" element={<NGNCasePage key={left} />} />
           <Route path="/review" element={<ReviewPage />} />
           <Route path="/progress" element={<ProgressPage />} />
           <Route path="/voice" element={<VoicePage />} />
-          <Route path="/exam" element={<ExamPage />} />
+          <Route path="/exam" element={<ExamPage key={left} />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/guides" element={<GuidesPage />} />
           <Route path="/guides/:guideId" element={<GuidePage />} />
@@ -551,19 +465,12 @@ function AuthenticatedApp({
   )
 }
 
-const TABS = [
-  { path: '/', label: 'Today', icon: 'M3 11l9-7 9 7v9H3z' },
-  { path: '/practice', label: 'Practice', icon: 'M5 4h14v16H5zM8 9h8M8 13h8' },
-  { path: '/review', label: 'Review', icon: 'M4 12a8 8 0 1 0 3-6M4 4v4h4' },
-  { path: '/progress', label: 'Progress', icon: 'M5 20V11M12 20V5M19 20v-6' },
-]
+/** Where a student who leaves an exam or case is heading; `steps` is from the Back button. */
+type LeaveFor = 'today' | 'start' | { steps: number }
 
-function TabIcon({ path }: { path: string }) {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <path d={path} />
-    </svg>
-  )
+const LEAVE_WORDS: Record<PlaceHold, { title: string; body: string }> = {
+  'exam-in-progress': { title: 'Leave the exam?', body: 'Your answers are saved, but the clock keeps running.' },
+  'case-in-progress': { title: 'Leave this case study?', body: 'Your answers in it will be lost.' },
 }
 
 /** Today, unless the address asks to practise something. */
@@ -604,7 +511,6 @@ function PracticeRoute({ user }: { user: AuthUser }) {
       planned={planned}
       filter={filter}
       initialType={initialType}
-      greetingName={user.displayName || emailPrefix(user.email)}
       handsFree={!!location.state?.handsFree}
     />
   )

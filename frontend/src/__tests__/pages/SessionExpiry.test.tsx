@@ -86,7 +86,8 @@ describe('an expired login in the app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await screen.findByText('TodayPage')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     expire()
     await request()
     expect(screen.getByLabelText('Email')).toBeInTheDocument()
@@ -229,7 +230,7 @@ describe('the other pages that call the server directly', () => {
       return new HttpResponse(null)
     }))
     expired = true
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Case Study' }))
 

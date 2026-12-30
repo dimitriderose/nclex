@@ -18,9 +18,10 @@ vi.mock('../../components/VoiceAssistant', () => ({
   ),
 }))
 vi.mock('../../components/QuestionCard', () => ({
-  QuestionCard: ({ question, onAnswer }: { question: { id: string; stem: string }; onAnswer?: (result: any) => void }) => (
+  QuestionCard: ({ question, onAnswer, onSkip }: { question: { id: string; stem: string }; onAnswer?: (result: any) => void; onSkip?: () => void }) => (
     <div>
       QuestionCard
+      {onSkip && <button onClick={onSkip}>Skip</button>}
       <div>{question.stem}</div>
       <button onClick={() => onAnswer?.({
         questionId: question.id,
@@ -118,7 +119,7 @@ function makeQuestion(overrides: Partial<GeneratedQuestion> = {}): GeneratedQues
 
 describe('ExamPage', () => {
   it('renders ExamSimulation component', () => {
-    render(<ExamPage />)
+    render(<ExamPage />, { wrapper: MemoryRouter })
     expect(screen.getByText('ExamSimulation')).toBeInTheDocument()
   })
 })
@@ -139,7 +140,7 @@ describe('ReviewPage', () => {
 
 describe('VoicePage', () => {
   it('renders VoiceAssistant with isQuestionActive=false', () => {
-    render(<VoicePage />)
+    render(<VoicePage />, { wrapper: MemoryRouter })
     expect(screen.getByText(/VoiceAssistant active=false/)).toBeInTheDocument()
   })
 })
@@ -157,7 +158,7 @@ describe('PracticePage', () => {
   it('renders practice controls', () => {
     render(<PracticePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('New Question')).toBeInTheDocument()
-    expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
   })
 
   it('renders topic and question type selects', () => {
@@ -168,7 +169,7 @@ describe('PracticePage', () => {
 
   it('shows answered count', () => {
     render(<PracticePage />, { wrapper: MemoryRouter })
-    expect(screen.getByText('0 answered this session')).toBeInTheDocument()
+    expect(screen.queryByText(/answered this session/)).not.toBeInTheDocument()
   })
 
   it('shows loading state while generating a question with an empty queue', async () => {
@@ -186,7 +187,7 @@ describe('PracticePage', () => {
     const btn = screen.getByText('New Question')
     fireEvent.click(btn)
 
-    expect(screen.getByText('Generating...')).toBeInTheDocument()
+    expect(screen.getByText('Loading your question...')).toBeInTheDocument()
   })
 
   it('serves a question instantly from a pre-populated queue', async () => {
@@ -211,7 +212,7 @@ describe('PracticePage', () => {
       expect(screen.getByText('Queued question one')).toBeInTheDocument()
     })
 
-    expect(screen.queryByText('Generating...')).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
     expect(questionService.generate).not.toHaveBeenCalled()
   })
 
@@ -295,9 +296,21 @@ describe('PracticePage', () => {
     expect(typeSelect).toHaveValue('sata')
   })
 
-  it('greets the student by name', () => {
-    render(<PracticePage greetingName="Sam" />, { wrapper: MemoryRouter })
-    expect(screen.getByRole('heading', { name: 'Hi, Sam' })).toBeInTheDocument()
+  it('gives an open question the screen, with a way back to the choices', async () => {
+    const { questionService } = await import('../../services/question-service')
+    vi.mocked(questionService.generate).mockResolvedValue(makeQuestion({ stem: 'Open one' }))
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    expect(screen.getByRole('heading', { name: 'Practice' })).toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getByText('New Question')) })
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Practice pages' })).not.toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Questions' })) })
+    expect(screen.queryByText('Open one')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toHaveFocus()
+    expect(screen.getByRole('navigation', { name: 'Practice pages' })).toBeInTheDocument()
+    expect(screen.getAllByRole('combobox')).toHaveLength(4)
   })
 
   it('asks for all four types in a mixed batch, and one of them for a single question', async () => {
@@ -357,7 +370,8 @@ describe('PracticePage', () => {
         correct: true,
       }))
     })
-    expect(screen.getByText('1 answered this session')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Questions', { selector: '.back-link' }))
+      expect(screen.getByText('1 answered this session')).toBeInTheDocument()
   })
 
   it('enqueues to syncQueue when api.appendHistory fails', async () => {
@@ -409,23 +423,6 @@ describe('PracticePage', () => {
     setStudyDataUser(null)
   })
 
-  it('updates the daily goal once an answer is saved', async () => {
-    const { questionService } = await import('../../services/question-service')
-    const { api } = await import('../../services/api')
-    vi.mocked(questionService.generate).mockImplementation(async () => makeQuestion())
-    let answeredToday = 23
-    vi.mocked(api.appendHistory).mockImplementation(async () => { answeredToday++; return undefined as any })
-    vi.mocked(api.getStudyPlan).mockImplementation(async () => ({ examStatus: 'NOT_SET', answeredToday, dailyQuestionGoal: 30 }) as any)
-
-    render(<PracticePage />, { wrapper: MemoryRouter })
-    expect(await screen.findByText('23 of 30 questions today')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'New Question' }))
-    fireEvent.click(await screen.findByText('SubmitAnswer'))
-
-    expect(await screen.findByText('24 of 30 questions today')).toBeInTheDocument()
-    expect(api.appendHistory).toHaveBeenLastCalledWith(expect.objectContaining({ questionType: 'sata' }))
-    vi.mocked(api.getStudyPlan).mockImplementation(() => new Promise(() => {}))
-  })
 
   describe('recording the attempt', () => {
     async function mocks() {
@@ -705,7 +702,7 @@ describe('PracticePage', () => {
       // The stale question must NOT be served — the spinner should show because the
       // (new-topic) queue is empty and generate() hangs.
       await waitFor(() => {
-        expect(screen.getByText('Generating...')).toBeInTheDocument()
+        expect(screen.getByText('Loading your question...')).toBeInTheDocument()
       })
       expect(screen.queryByText('Stale question')).not.toBeInTheDocument()
     })
@@ -754,7 +751,7 @@ describe('PracticePage', () => {
         excludeIds: undefined,
         savedOnly: true,
       })
-      expect(screen.queryByText('Generating...')).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
 
       resolveReplenish([])
     })
@@ -773,8 +770,6 @@ describe('PracticePage', () => {
       }
     }
     const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
-    // Waits out the pause after a change of filter.
-    const autoLoad = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
     const renderPage = () => act(async () => { render(<PracticePage />, { wrapper: MemoryRouter }) })
     const changeTopic = (value: string) => act(async () => {
       fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value } })
@@ -792,9 +787,10 @@ describe('PracticePage', () => {
       expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2), uuid(3), uuid(4)])
 
       // The shown ids are kept across topics.
+      await click('Questions')
       await changeTopic('Management of Care')
       expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
-      await autoLoad()
+      await click('New Question')
       expect(single.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
     })
 
@@ -1164,28 +1160,28 @@ describe('PracticePage focused practice', () => {
     expect(screen.queryByText('Queued for all steps')).not.toBeInTheDocument()
   })
 
-  it('drops the question, and the error, of a choice that was changed while loading', async () => {
+  it('drops the question, and the error, of one the student went back from while loading', async () => {
     const { batch, single } = await mocks()
     let answer!: (question: GeneratedQuestion) => void
     single.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
     await renderPage({ filter: { step: 'take_action' } })
     await click('New Question')
 
-    await choose('Clinical judgment step', 'analyze_cues')
-    await act(async () => answer(makeQuestion({ stem: 'For the old step' })))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Questions' })) })
+    await act(async () => answer(makeQuestion({ stem: 'For the old request' })))
 
-    expect(screen.queryByText('For the old step')).not.toBeInTheDocument()
+    expect(screen.queryByText('For the old request')).not.toBeInTheDocument()
     // The dropped question started no writing.
     expect(batch.mock.calls.every(([options]) => options.savedOnly)).toBe(true)
 
     let fail!: (reason: Error) => void
     single.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
-    // The matching question is asked for by itself.
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
-    await choose('Clinical judgment step', 'take_action')
+    await click('New Question')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Questions' })) })
     await act(async () => fail(new Error('down')))
 
     expect(screen.queryByText(/Could not find a question/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
   })
 
   it('keeps the newer fill locked when an older one finishes', async () => {
@@ -1200,7 +1196,7 @@ describe('PracticePage focused practice', () => {
     // The new fill is still in flight, so an empty queue waits for it and starts no other.
     batch.mockClear()
     await click('New Question')
-    expect(screen.getByRole('button', { name: 'Generating...' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your question...')
     expect(batch).not.toHaveBeenCalled()
     expect(single).not.toHaveBeenCalled()
   })
@@ -1232,9 +1228,6 @@ describe('PracticePage saved questions and reviews', () => {
   }
 
   const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
-  const choose = (name: string, value: string) => act(async () => {
-    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
-  })
   const note = "No more saved Select All That Apply questions for this topic, so here's another type."
 
   it('says when a saved question of another type is shown, until the next question or selection', async () => {
@@ -1252,7 +1245,7 @@ describe('PracticePage saved questions and reviews', () => {
     offline.mockReturnValue(makeQuestion({ type: 'mc' }))
     await click('Skip')
     expect(screen.getByText(note)).toBeInTheDocument()
-    await choose('Question type', 'dosage')
+    await click('Questions')
     expect(screen.queryByText(note)).not.toBeInTheDocument()
   })
 
@@ -1335,12 +1328,12 @@ describe('PracticePage fetching ahead', () => {
     const { requests, writing, single } = await setup()
     await requests[0].arrive([])
     await click('New Question')
-    expect(screen.getByRole('button', { name: 'Generating...' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your question...')
 
     await writing()[0].arrive([stem('Written')])
 
     expect(screen.getByText('Written')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
+    expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
     expect(single).not.toHaveBeenCalled()
   })
 
@@ -1470,15 +1463,15 @@ describe('PracticePage fetching ahead', () => {
     expect(screen.getByText('For the new topic')).toBeInTheDocument()
   })
 
-  it('releases a waiting student when the selection changes', async () => {
+  it('releases a waiting student who goes back', async () => {
     const { requests, writing, single } = await setup()
     await requests[0].arrive([])
     await click('New Question')
 
-    await choose('Topic', 'Management of Care')
-    await writing()[0].arrive([stem('For the old topic')])
+    await click('Questions')
+    await writing()[0].arrive([stem('For later')])
 
-    expect(screen.queryByText('For the old topic')).not.toBeInTheDocument()
+    expect(screen.queryByText('For later')).not.toBeInTheDocument()
     expect(single).not.toHaveBeenCalled()
   })
 

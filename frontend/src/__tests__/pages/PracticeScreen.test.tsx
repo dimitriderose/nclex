@@ -109,13 +109,12 @@ describe('PracticePage screen', () => {
   })
 
   it('asks for the first planned question by itself, once even in StrictMode', async () => {
-    render(<StrictMode><MemoryRouter><PracticePage planned={planned} greetingName="Sam" /></MemoryRouter></StrictMode>)
+    render(<StrictMode><MemoryRouter><PracticePage planned={planned} /></MemoryRouter></StrictMode>)
     await settle()
 
     expect(screen.getByText('Which drug?')).toBeInTheDocument()
     expect(questionService.generate).toHaveBeenCalledTimes(1)
     expect(scroll).not.toHaveBeenCalled()
-    expect(screen.queryByRole('heading', { name: 'Hi, Sam' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(page()).toHaveClass('planned-question')
     expect(screen.getByRole('link', { name: 'Stop and go back to Today' })).toHaveAttribute('href', '/')
@@ -209,24 +208,26 @@ describe('PracticePage after a change of filter', () => {
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
   })
 
+  // The choices stay with an open question only when it came from the study plan.
   async function open() {
-    const view = render(<PracticePage />, { wrapper: MemoryRouter })
+    const view = render(<PracticePage planned={{ topic: 'Pharmacological Therapies', count: 30 }} />, { wrapper: MemoryRouter })
     await pause(10)
+    await press('Change topic')
     return view
   }
 
-  it('keeps the prompt when nothing has been asked for', async () => {
-    await open()
+  it('asks for nothing when nothing has been asked for', async () => {
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    await pause(10)
     await choose('Topic', 'Psychosocial Integrity')
     await pause(1000)
 
-    expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
     expect(questionService.generate).not.toHaveBeenCalled()
   })
 
   it('removes the question at once, asks once after a pause, and leaves the page and focus alone', async () => {
     await open()
-    await press('New Question')
     scrolled.mockClear()
 
     const topic = screen.getByRole('combobox', { name: 'Topic' })
@@ -253,7 +254,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('ends with a matching question after a quick change back', async () => {
     await open()
-    await press('New Question')
 
     await choose('Topic', 'Psychosocial Integrity')
     await choose('Topic', 'Pharmacological Therapies')
@@ -265,7 +265,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('uses a saved question that arrived during the pause', async () => {
     await open()
-    await press('New Question')
     vi.mocked(questionService.generateBatch).mockResolvedValueOnce([
       { ...question('00000000-0000-4000-8000-000000000099'), stem: 'A saved one' },
     ])
@@ -282,7 +281,6 @@ describe('PracticePage after a change of filter', () => {
     vi.mocked(questionService.generate).mockRejectedValueOnce(new Error('down'))
     vi.spyOn(offlineBank, 'getRandomQuestion').mockReturnValue(null)
     await open()
-    await press('New Question')
     expect(screen.getByText(/Could not generate a question/)).toBeInTheDocument()
 
     await choose('Topic', 'Psychosocial Integrity')
@@ -300,7 +298,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('writes only the one question for a narrow selection until the student asks for more', async () => {
     await open()
-    await press('New Question')
     await choose('Clinical judgment step', 'take_action')
     vi.mocked(questionService.generate).mockClear()
     vi.mocked(questionService.generateBatch).mockClear()
@@ -317,7 +314,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('starts writing ahead for a narrow selection once the student answers', async () => {
     await open()
-    await press('New Question')
     await choose('Clinical judgment step', 'take_action')
     await pause(500)
     vi.mocked(questionService.generateBatch).mockClear()
@@ -332,7 +328,6 @@ describe('PracticePage after a change of filter', () => {
   it('writes one question for each sub-topic the student passes through', async () => {
     vi.mocked(questionService.getSubtopics).mockResolvedValue(['Delegation', 'Triage'])
     await open()
-    await press('New Question')
     await choose('Sub-topic', 'Delegation')
     vi.mocked(questionService.generate).mockClear()
     vi.mocked(questionService.generateBatch).mockClear()
@@ -345,7 +340,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('writes nothing ahead when a narrow selection gets its question from the saved ones', async () => {
     await open()
-    await press('New Question')
     vi.mocked(questionService.generate).mockClear()
     let arrive!: (batch: GeneratedQuestion[]) => void
     vi.mocked(questionService.generateBatch).mockClear().mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
@@ -362,7 +356,6 @@ describe('PracticePage after a change of filter', () => {
 
   it('asks for nothing once the student has left', async () => {
     const view = await open()
-    await press('New Question')
     await choose('Topic', 'Psychosocial Integrity')
     view.unmount()
     await pause(1000)
