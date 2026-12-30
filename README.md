@@ -4,16 +4,33 @@ An AI-powered study tool for the NCLEX-RN nursing licensure exam. Built with Kot
 
 ## What It Does
 
-NCLEX Trainer generates practice questions tailored to the 2026 NCLEX-RN test plan, tracks your practice, and adapts to your weak areas.
+NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks your practice, and points you at your weak areas.
 
-- **Adaptive question generation** — Claude AI creates clinically accurate questions across all 8 NCLEX client needs categories
-- **Next Generation NCLEX (NGN) case studies** — Practice the clinical judgment scenarios that make up a growing portion of the exam, on 40+ listed topics or one you type yourself
-- **CAT exam simulation** — 85–150 question timed exam that mirrors the real computerized adaptive testing algorithm
-- **Progress tracking** — See how many questions you got right and which topics to work on
-- **Spaced repetition** — Missed questions come back at optimal intervals
-- **Drug reference** — Integrated FDA labels, MedlinePlus, and RxNorm data for pharmacology review
-- **Offline mode** — Study without internet; syncs when you reconnect
-- **Voice assistant** — Hands-free question practice
+**Practice**
+
+- **Question practice**: multiple choice, select all that apply, dosage calculation and pharmacology across all 8 Client Needs categories. Narrow it to a sub-topic or a clinical judgment step
+- **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Twelve built-in cases stand in if a new one can't be written
+- **Exam simulation**: a timed, adaptive exam of 85 to 150 questions that you can leave and resume. Results show how many you got right, overall and by topic
+- **Voice assistant**: hands-free practice, and spoken help with the question on screen
+
+**Review**
+
+- **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule
+- **Study plan**: what to work on today, based on your answers, your exam date and your daily study time
+- **Progress**: how many questions you got right and which topics to work on
+
+**Reference**
+
+- **Study guides**: 14 guides, including drugs, labs, formulas and test strategies
+- **Library**: six OpenRN nursing textbooks to read in the app or download
+
+**Everything else**
+
+- **Offline mode**: up to 100 saved questions to practice without internet; your answers sync when you reconnect
+- **Passkeys**: sign in with a fingerprint, face or device PIN
+- **Admin dashboard**: users, reported questions, source content and usage
+
+Claude writes the questions, using FDA drug labels, RxNorm and MedlinePlus text. Before a practice question is used, Claude solves it again without seeing the marked answer, and the question is dropped if the two disagree. Students can report anything that looks wrong. No nurse has reviewed the content, so check it against your textbook or instructor.
 
 ## Who It's For
 
@@ -25,30 +42,56 @@ NCLEX Trainer generates practice questions tailored to the 2026 NCLEX-RN test pl
 
 | Layer | Technology |
 |-------|------------|
-| Backend | Kotlin, Spring Boot 3.3, PostgreSQL, Flyway |
-| Frontend | React 18, TypeScript, Vite |
-| AI | Claude API (Anthropic) |
-| Auth | JWT + HTTP-only cookies |
+| Backend | Kotlin 1.9, Spring Boot 3.3, Java 17, Flyway |
+| Database | PostgreSQL 16 |
+| Frontend | React 18, TypeScript, Vite, nginx |
+| AI | Claude API (Anthropic): Sonnet 5.6, and Haiku 5.5 for flashcards |
+| Auth | JWT in HTTP-only cookies, passkeys (WebAuthn) |
 | Deployment | Docker, Railway |
+
+See the [Technical Design Document](docs/NCLEX_Trainer_v5_TDD.md) for how it fits together.
 
 ## Quick Start
 
 ### Prerequisites
 
 - Docker and Docker Compose
+- [Git LFS](https://git-lfs.com), which holds the Library's textbooks (a large download)
 - A Claude API key from [console.anthropic.com](https://console.anthropic.com)
 
 ### Run locally
 
 ```bash
+git lfs install
 git clone https://github.com/dimitriderose/nclex.git
 cd nclex
 cp .env.example .env
-# Edit .env and add your CLAUDE_API_KEY
+# Edit .env: set CLAUDE_API_KEY, JWT_SECRET and the database password
 docker compose up --build
 ```
 
 Open [http://localhost:3000](http://localhost:3000) to start studying.
+
+### Make yourself an admin
+
+Register in the app, then run this with your email and sign in again:
+
+```bash
+docker compose exec postgres psql -U nclex -d nclex \
+  -c "UPDATE users SET role = 'ADMIN', token_version = token_version + 1 WHERE email = 'you@example.com';"
+```
+
+### Run the tests
+
+```bash
+# Backend (Java 17; Docker must be running)
+cd backend && ./gradlew test jacocoTestCoverageVerification
+
+# Frontend (Node 20)
+cd frontend && npm ci && npm run lint && npm run build && npm run test:coverage
+```
+
+Both need at least 90% coverage to pass in CI.
 
 ### Deploy Your Own
 
@@ -58,30 +101,34 @@ See [DEPLOY.md](DEPLOY.md) for step-by-step Railway deployment instructions.
 
 ```
 nclex/
-├── backend/           # Kotlin/Spring Boot API
-│   ├── src/main/kotlin/com/nclex/
-│   │   ├── admin/     # Admin dashboard
-│   │   ├── audit/     # Audit logging
-│   │   ├── exam/      # CAT exam simulation
-│   │   ├── health/    # Health checks
-│   │   ├── model/     # JPA entities
-│   │   ├── ngn/       # NGN case studies
-│   │   ├── question/  # Question generation
-│   │   ├── scheduled/ # Cron jobs
-│   │   ├── stats/     # Readiness scoring
-│   │   └── repository/
-│   ├── Dockerfile
-│   └── build.gradle.kts
-├── frontend/          # React/TypeScript SPA
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   └── types/
-│   ├── Dockerfile
-│   └── nginx.conf
-├── docs/              # PRD, security assessment, test strategy
+├── backend/                 # Kotlin/Spring Boot API
+│   └── src/main/
+│       ├── kotlin/com/nclex/
+│       │   ├── account/ auth/ passkey/      # Accounts, login, passkeys
+│       │   ├── question/ ngn/ exam/         # Questions, case studies, exams
+│       │   ├── voice/ flashcard/            # Voice assistant, flashcards
+│       │   ├── flags/ stats/ studyplan/     # Review Queue, progress, study plan
+│       │   ├── reading/ annotations/        # Library positions, highlights, bookmarks
+│       │   ├── content/                     # FDA, RxNorm and MedlinePlus text
+│       │   ├── admin/ audit/ health/        # Dashboard, audit log, health check
+│       │   ├── claude/ email/               # Outside services
+│       │   ├── config/ exception/ scheduled/
+│       │   └── model/ repository/           # Database entities and queries
+│       └── resources/
+│           ├── db/migration/                # Flyway migrations
+│           └── ngn-cases/                   # Built-in case studies
+├── frontend/                # React/TypeScript app, served by nginx
+│   └── src/
+│       ├── pages/ components/ hooks/ styles/
+│       ├── services/        # API calls, offline mode, sync
+│       ├── reader/          # Textbook reader
+│       ├── data/            # Study guide content
+│       └── types/
+├── docs/                    # Product requirements, technical design, textbooks
+├── scripts/                 # Content preparation
+├── .github/workflows/       # CI
 ├── docker-compose.yml
+├── railway.toml
 ├── DEPLOY.md
 └── .env.example
 ```
