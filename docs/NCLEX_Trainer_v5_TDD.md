@@ -331,6 +331,14 @@ Speech recognition and speech output run in the browser. `POST /api/voice/ask` s
 
 **Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time.
 
+**The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
+
+**Struggling.** A student is treated as finding a topic hard after three or more misses in it today that make up at least 40% of the day's answers in it, two or more "Confused" flags in it, or under half right of at least four answers. Before the question is answered this only makes the hints more direct. It never reveals the answer, unlike the PRD. Afterwards the explanation goes step by step.
+
+**Sources and suggestions.** Claude ends a reply with tags such as `[[source:S1]]` or `[[video:SimpleNursing|heart failure]]`. `VoiceReply.kt` removes them, keeps only sources, channels and categories it knows, and builds every link itself: practice on a category, or a YouTube search. Suggestions are never sent or shown while a question is unanswered.
+
+**Answer length.** Short (2-3 sentences) or Full (5-8), remembered in the browser. With Full, an unanswered question gets background on the topic only.
+
 **Off topic.** Claude decides, and answers with a fixed sentence.
 
 ## 11. Library and reader
@@ -514,7 +522,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | Textbook text in question and Voice prompts | Prompts use FDA, RxNorm and MedlinePlus text only |
 | A written explanation for each answer option | One rationale per question |
 | Unsafe case studies discarded | Flagged only |
-| Voice coaching from the student's progress, struggle detection, suggested reading and videos | Not built |
+| Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |
 | Reader opening beside a question, and showing outside websites | A full-page reader for the six library books |
 | Admin viewing the app as a student, and setting temporary passwords | Not built |
 | Audit log archive and textbook reminder emails | Not built |
