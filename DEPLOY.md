@@ -58,7 +58,7 @@ Optionally, choose which Claude models are used. Leave these unset to get the de
 
 Any `CLAUDE_MODEL*` value already set on Railway overrides these defaults. `claude-sonnet-4-20250514` was retired on 2026-06-15, so remove or update variables that still name it.
 
-**Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content Cache tab, to fill it straight away and replace anything stored before. A full refresh covers 274 drugs, takes roughly 10 minutes and uses about 300 of openFDA's 1,000 free requests a day.
+**Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content tab, to fill it straight away and replace anything stored before. A full refresh covers 274 drugs, takes roughly 10 minutes and uses about 300 of openFDA's 1,000 free requests a day.
 
 Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
 

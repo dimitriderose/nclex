@@ -1,14 +1,14 @@
 # NCLEX Trainer v5: Technical Design Document
 
-**Version:** 5.0
+**Version:** 5.1
 **Date:** December 2026
-**Status:** Describes the app as built, checked against `main` at commit 4dde752 (pull request 60)
+**Status:** Describes the app as built, checked against `main` at commit 1536db7 (pull request 87)
 
 ---
 
 ## About this document
 
-This is the architecture of NCLEX Trainer as the code stands today. Versions 1.0 to 4.2 (March 2026) were a specification written before the app was built, and much of it was built differently or not at all. That text has been replaced. It is still in git history:
+This is the architecture and technical design of NCLEX Trainer as the code stands today. There is no separate architecture document. Versions 1.0 to 4.2 (March 2026) were a specification written before the app was built, and much of it was built differently or not at all. That text has been replaced. It is still in git history:
 
 ```bash
 git show 4dde752:docs/NCLEX_Trainer_v5_TDD.md
@@ -16,7 +16,7 @@ git show 4dde752:docs/NCLEX_Trainer_v5_TDD.md
 
 [Section 14](#14-original-design-compared-with-the-app) lists the main differences. Section numbers that the code and other documents refer to have been kept, so some numbers are skipped.
 
-Change this document in the same pull request as the code it describes. What the product should do is in the [PRD](NCLEX_Trainer_v5_PRD.md); where the two disagree, this one says what the app does.
+Change this document in the same pull request as the code it describes. What the product should do, and why, is in the [PRD](NCLEX_Trainer_v5_PRD.md).
 
 ---
 
@@ -31,7 +31,7 @@ Change this document in the same pull request as the code it describes. What the
 | Source content | openFDA, RxNorm and MedlinePlus text, refreshed nightly into the database |
 | Textbooks | Six OpenRN books as EPUB and PDF, served by the frontend container |
 | Login | Email and password, or a passkey; JWT in an HttpOnly cookie |
-| Speech | The browser's Web Speech API |
+| Speech | Listening: the browser's Web Speech API. Speaking: Kokoro-82M in an optional service of its own, or the device's voices |
 | Email | Optional: Resend or SMTP |
 
 The browser never talks to Claude or to the government APIs. API keys stay on the backend.
@@ -85,6 +85,38 @@ nginx and the backend are separate containers. nginx serves the built app and th
 
 **One backend instance only.** Rate limits and passkey challenges are held in memory. Running two instances would give each student two sets of limits and make some passkey sign-ins fail.
 
+### How a practice question reaches the student
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as Backend
+  participant D as PostgreSQL
+  participant C as Claude
+  B->>A: Ask for saved questions
+  A->>D: Checked questions this student hasn't answered
+  D-->>A: Some, or none
+  A-->>B: Saved questions
+  opt Too few were saved
+    B->>A: Ask for one more
+    A->>D: Government text on the topic
+    Note over A: Adds textbook passages held in memory
+    A->>C: Write a question from this text
+    C-->>A: Question
+    par
+      A->>C: Check the clinical judgment step
+    and
+      A->>C: Solve it, without the marked answer
+    end
+    A->>D: Save it if the answers agree
+    A-->>B: New question
+  end
+  B->>A: Student's answer
+  A->>D: Store the attempt and update progress
+```
+
+Section 6 has the rules and limits.
+
 ### Screens
 
 | Route | Screen |
@@ -101,6 +133,7 @@ nginx and the backend are separate containers. nginx serves the built app and th
 | `/guides`, `/guides/:guideId` | Study guides |
 | `/settings` | Profile, password, passkeys, study preferences, account deletion |
 | `/admin` | Admin dashboard (admins only) |
+| `/admin/view/:userId` | The app as one student sees it, read-only (admins only) |
 | `/login`, `/forgot-password`, `/reset-password`, `/cancel-deletion` | Signed-out pages |
 
 ## 3. Data kept in the browser
@@ -150,7 +183,7 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 | `rxnorm` | `rxnav.nlm.nih.gov` | The same drugs, less those marked `noClass` | 180 days |
 | `medlineplus` | `wsearch.nlm.nih.gov` | 50 health topics | 30 days |
 
-- The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content Cache tab.
+- The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content tab.
 - `ContentCatalogue` lists the subjects. Keys are `source:subject`, for example `fda_labels:warfarin`.
 - Up to three random subjects that fit the category go into each question prompt. Voice uses the subjects named in what the student asked.
 - Students can only read this content through the API. Nothing they send is written to it, because the text reaches prompts for the shared question bank.
@@ -322,7 +355,7 @@ The score is still computed for the Admin page.
 
 | Part | Weight | How |
 |---|---|---|
-| Topic accuracy | 50% | Weighted by the test plan. A topic with under 10 answers is blended with 50% |
+| Topic accuracy | 50% | Weighted by topic (`NCLEX_WEIGHTS`). A topic with under 10 answers is blended with 50% |
 | NCJMM steps | 20% | Weighted accuracy across the six steps |
 | Volume | 15% | Logarithmic, full at 50 questions |
 | Recency | 15% | Falls to zero over 14 days without practice |
@@ -335,7 +368,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - The student picks a length: adaptive, or exactly 85, 100, 125 or 150 questions. It is stored in `exam_sessions.question_count`, null for adaptive. The server accepts any number from 85 to 150.
 - Questions are multiple choice (`mc`), select all that apply (`sata`, about 3 in 10) and, under pharmacology only, dosage calculations (1 in 5). NGN case studies are not part of the exam.
 - `gradeAnswer` marks each question right or wrong on the server. Select all that apply is all or nothing, stricter than practice, which counts 80% as right. A dose may be off by the question's tolerance, but never by more than 5%.
-- Topics are picked by test plan weight and the student's weaker areas. Difficulty moves up after a right answer and down after a wrong one.
+- Topics are picked by weight (`TOPIC_DISTRIBUTION`) and the student's weaker areas. These weights, and the matching `NCLEX_WEIGHTS` in `ReadinessScoreService` that the study plan uses, don't all match the 2026 test plan; the [PRD](NCLEX_Trainer_v5_PRD.md#8-not-built-and-not-yet-proven) compares them. Difficulty moves up after a right answer and down after a wrong one.
 - After 85 questions an adaptive exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions. An exam of a set length runs to that length. Either ends when time runs out.
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
@@ -402,7 +435,7 @@ With a question, hands-free covers the screen: the question and its options, whe
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 
-**Struggling.** A student is treated as finding a topic hard after three or more misses in it today that make up at least 40% of the day's answers in it, two or more "Confused" flags in it, or under half right of at least four answers. Before the question is answered this only makes the hints more direct. It never reveals the answer, unlike the PRD. Afterwards the explanation goes step by step.
+**Struggling.** A student is treated as finding a topic hard after three or more misses in it today that make up at least 40% of the day's answers in it, two or more "Confused" flags in it, or under half right of at least four answers. Before the question is answered this only makes the hints more direct. It never reveals the answer. Afterwards the explanation goes step by step.
 
 **Sources and suggestions.** Voice's prompt carries numbered sources: the stored government text, then up to two passages from the OpenRN textbooks, labeled with book and section. Asked what the textbook says, Claude quotes it briefly and names both, or says no passage covers it. Before a question is answered, it gives only general background and does not quote a passage that settles the question.
 
@@ -616,7 +649,7 @@ GitHub Actions (`.github/workflows/test.yml`) runs on pull requests and on `main
 |---|---|
 | Backend | Tests against a real PostgreSQL (Testcontainers), 90% coverage |
 | Frontend | Lint, type check and build, tests, 90% coverage |
-| Speech service | Tests, without the model |
+| Speech service | Tests without the model, then builds the image with it and has it say a sentence |
 
 A job is skipped when identical files have already passed. The frontend image does not type-check, so a deployment should wait for these checks.
 
@@ -626,7 +659,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 
 | Document | Status |
 |---|---|
-| [PRD](NCLEX_Trainer_v5_PRD.md) | Product requirements. Includes features that are not built |
+| [PRD](NCLEX_Trainer_v5_PRD.md) | What the app should do, with the status of each feature and the decisions behind it |
 | [Test Strategy](NCLEX_Trainer_v5_Test_Strategy.md) | March 2026 plan, only partly carried out |
 | [Error Handling Strategy](NCLEX_Trainer_v5_Error_Handling_Strategy.md) | March 2026 plan. Section 12.7 here is current |
 | [Logging Strategy](NCLEX_Trainer_v5_Logging_Strategy.md) | March 2026 plan. Section 12.8 here is current |
@@ -654,3 +687,4 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 |---|---|---|
 | 1.0 to 4.2 | March 2026 | The design written before the app was built. See git history |
 | 5.0 | December 2026 | Rewritten to describe the app as built |
+| 5.1 | December 2026 | Brought up to pull request 87: how a question is made, speech, admin view and CI corrected |
