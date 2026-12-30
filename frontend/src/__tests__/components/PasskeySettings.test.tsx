@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { browserError, creationOptions, fakeExtension, fakePasskeySupport } from '../../test/mocks/passkeys'
+import { attestationFrom, browserError, creationOptions, fakeExtension, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 const api = vi.hoisted(() => ({
   listPasskeys: vi.fn(),
@@ -100,12 +100,15 @@ describe('PasskeySettings', () => {
     expect(screen.getByText('Sign in with your face, fingerprint or device PIN instead of your password.')).toBeInTheDocument()
     openCreate()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.getByLabelText(PASSWORD)).toHaveFocus()
+    expect(screen.getByRole('group', { name: 'Where to save it' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'This device or your password manager' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'This device or your password manager' })).toHaveFocus()
+    expect(screen.queryByText(/QR code/)).not.toBeInTheDocument()
 
     type(PASSWORD, 'password123')
     click('Continue')
 
-    expect(await screen.findByText('Passkey created.')).toBeInTheDocument()
+    expect(await screen.findByText(`Passkey created: "${deviceLabel()}".`)).toBeInTheDocument()
     expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123', deviceLabel())
     expect(api.registerPasskey).toHaveBeenCalledWith('c1', expect.objectContaining({ id: '-_8' }), deviceLabel())
     // Settings leaves the choice of where to keep it to the student.
@@ -127,7 +130,7 @@ describe('PasskeySettings', () => {
     type(PASSWORD, 'password123')
     click('Continue')
 
-    expect(await screen.findByText('Passkey created.')).toBeInTheDocument()
+    expect(await screen.findByText(/^Passkey created: /)).toBeInTheDocument()
     expect(extension.create).toHaveBeenCalledTimes(1)
     expect(browser.create).toHaveBeenCalledTimes(1)
     focus.mockRestore()
@@ -142,8 +145,8 @@ describe('PasskeySettings', () => {
     type(PASSWORD, 'password123')
     click('Continue')
 
-    await screen.findByText('Passkey created.')
-    expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123', `${deviceLabel()} 2`)
+    await screen.findByText(/^Passkey created: /)
+    expect(api.registerPasskey).toHaveBeenCalledWith('c1', expect.anything(), `${deviceLabel()} 2`)
   })
 
   it('asks for the names again if the list did not load', async () => {
@@ -155,8 +158,8 @@ describe('PasskeySettings', () => {
     type(PASSWORD, 'password123')
     click('Continue')
 
-    await screen.findByText('Passkey created.')
-    expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123', `${deviceLabel()} 2`)
+    await screen.findByText(/^Passkey created: /)
+    expect(api.registerPasskey).toHaveBeenCalledWith('c1', expect.anything(), `${deviceLabel()} 2`)
   })
 
   it('keeps the form and the password after a cancelled prompt, and reports other failures', async () => {
@@ -166,7 +169,7 @@ describe('PasskeySettings', () => {
 
     browser.create.mockRejectedValueOnce(browserError('InvalidStateError'))
     click('Continue')
-    expect(await screen.findByRole('alert')).toHaveTextContent('This device already has a passkey for your account.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That device or password manager already has a passkey for your account.')
 
     browser.create.mockRejectedValueOnce(browserError('NotAllowedError'))
     click('Continue')
@@ -176,6 +179,59 @@ describe('PasskeySettings', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByLabelText(PASSWORD)).toHaveValue('password123')
     expect(api.registerPasskey).not.toHaveBeenCalled()
+  })
+
+  const HELP = "Your browser shows a QR code. Scan it with the phone or tablet's camera. Both need Bluetooth on."
+
+  it('saves one to a phone, and says what it is called', async () => {
+    browser.create.mockResolvedValue(attestationFrom({ attachment: 'cross-platform', transports: ['hybrid'] }))
+    api.registerPasskey.mockImplementation(async (_, __, label) => ({ ...phone, id: 'p3', label }))
+    await renderSettings()
+    openCreate()
+
+    const choice = screen.getByRole('radio', { name: 'A phone or tablet' })
+    fireEvent.click(choice)
+    expect(screen.getByText(HELP)).toBeInTheDocument()
+    expect(choice).toHaveAccessibleDescription(HELP)
+    fireEvent.click(screen.getByRole('radio', { name: 'This device or your password manager' }))
+    expect(screen.queryByText(HELP)).not.toBeInTheDocument()
+    fireEvent.click(choice)
+
+    type(PASSWORD, 'password123')
+    click('Continue')
+
+    expect(await screen.findByText('Passkey created: "Phone".')).toBeInTheDocument()
+    expect(browser.create.mock.calls[0][0].publicKey.authenticatorSelection).toEqual({ authenticatorAttachment: 'cross-platform' })
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+  })
+
+  it('keeps the form open when the QR code is cancelled or the phone has one already', async () => {
+    await renderSettings()
+    openCreate()
+    fireEvent.click(screen.getByRole('radio', { name: 'A phone or tablet' }))
+    type(PASSWORD, 'password123')
+
+    browser.create.mockRejectedValueOnce(browserError('InvalidStateError'))
+    click('Continue')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That device or password manager already has a passkey for your account.')
+
+    browser.create.mockRejectedValueOnce(browserError('NotAllowedError'))
+    click('Continue')
+    expect(await screen.findByRole('status')).toHaveTextContent('No passkey was created.')
+    expect(screen.getByRole('radio', { name: 'A phone or tablet' })).toBeChecked()
+    expect(screen.getByLabelText(PASSWORD)).toHaveValue('password123')
+  })
+
+  it.each([
+    ['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'],
+    ['Android tablet', 'Mozilla/5.0 (Linux; Android 14)'],
+  ])('calls the second choice another device on an %s', async (_, userAgent) => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    await renderSettings()
+    openCreate()
+
+    expect(screen.getByRole('radio', { name: 'Another phone or tablet' })).toBeInTheDocument()
+    agent.mockRestore()
   })
 
   it('renames a passkey', async () => {

@@ -271,6 +271,8 @@ export interface PasskeyCreationOptions
   challenge: string
   user: { id: string; name: string; displayName: string }
   excludeCredentials?: { type: 'public-key'; id: string }[]
+  // Newer than some TypeScript DOM types.
+  hints?: string[]
 }
 
 export interface PasskeyRequestOptions extends Omit<PublicKeyCredentialRequestOptions, 'challenge' | 'allowCredentials'> {

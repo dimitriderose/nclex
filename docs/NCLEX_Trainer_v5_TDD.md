@@ -515,7 +515,8 @@ In the app:
 
 - **Signing in.** Where the browser can, the email box suggests the student's passkey (conditional mediation). This takes a challenge when the page opens and a fresh one every 25 minutes while it is visible. The "Sign in with a passkey" button is always in the same place.
 - **The offer.** After a password sign-in, only on a device with a built-in authenticator, and the passkey is created on that device.
-- **Names** are chosen from the kind of device, numbered if the account already has one. Students can rename them.
+- **Phones and tablets.** Settings asks where to save a new passkey. "A phone or tablet" asks the browser for its QR code (`cross-platform`, hint `hybrid`), going past any password manager extension. The computer and the phone both need Bluetooth on. A passkey used from another device does not count as one on this device, so the offer can still be made here.
+- **Names** say where the passkey was saved, as far as the browser tells: the password manager, "iPhone or iPad", "Android phone", "Phone", "Security key", or else the kind of device. They are numbered if the account already has one. Students can rename them.
 - **Deleting.** The app calls `signalUnknownCredential`, where the browser has it, so the device stops offering the passkey. It does the same when a sign-in is refused with `UnknownPasskeyException` (401), which is returned only when the credential id is not stored at all. Every other refusal has one general message.
 - **Password manager extensions.** A password manager's extension takes each passkey request first. If it is cancelled or fails there, for whatever reason, the app asks the browser's own function (`CredentialsContainer.prototype`), so that the device's own passkeys (Windows Hello, Touch ID and the like) can still be picked. Extensions that also replace that function can't be passed. Cancelling the browser's prompt does not ask again.
 

@@ -539,7 +539,8 @@ All user-specific data persists in Railway PostgreSQL and syncs across devices v
 - List all registered passkeys with label and last used date
 - Create a passkey (asks for the password, then triggers the WebAuthn registration ceremony)
 - Delete a passkey (with confirmation; every account keeps its password). The device is told to stop offering it, where the browser can
-- Labels: chosen automatically from the kind of device ("iPhone", "Windows PC") — student can rename
+- A passkey can be saved on this device or on a phone or tablet (by QR code)
+- Labels: chosen automatically from where the passkey was saved ("Windows PC", "Bitwarden", "Android phone") — student can rename
 
 - No OAuth for v5 — add Google/GitHub login in v6
 
@@ -1171,7 +1172,7 @@ A dedicated `/settings` route accessible from the home screen header. Sections:
 - List of all registered passkeys: device label, last used date, registered date
 - "Create a passkey" button — asks for the password, then triggers WebAuthn registration ceremony
 - Per-passkey delete button — confirmation dialog. Every account has a password, so the last passkey can be deleted
-- Device labels are chosen on registration (iPhone, Mac, etc.) but student can rename
+- Labels are chosen on registration from where the passkey was saved (iPhone, Mac, Bitwarden, etc.) but student can rename
 
 **Study Preferences**
 - Exam date — used by Study Plan Generator; shows countdown on home screen

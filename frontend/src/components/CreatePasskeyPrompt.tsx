@@ -4,10 +4,10 @@ import {
   createPasskeyProblem,
   dismissPasskeyPrompt,
   isPasskeyCancelled,
-  newPasskeyLabel,
   PASSKEY_ALREADY_HERE,
   PASSKEY_INTRO,
   PASSKEY_NOT_CREATED,
+  takenNames,
 } from '../services/passkeys'
 import { AuthError } from './AuthError'
 import { AuthLayout } from './AuthLayout'
@@ -22,8 +22,8 @@ export function CreatePasskeyPrompt({ password, onPasswordUsed, onDone }: {
   const [creating, setCreating] = useState(false)
   const [cancelled, setCancelled] = useState(false)
   const [error, setError] = useState('')
-  // Asked early: Safari opens its passkey sheet only shortly after the tap.
-  const [label] = useState(newPasskeyLabel)
+  // Asked early, so that saving the passkey need not wait for the names in use.
+  const [taken] = useState(takenNames)
   // "Not now" stays usable while creating, so the student is never stuck here.
   const gone = useRef(false)
   // Closed with the offer: they have just declined it.
@@ -55,7 +55,7 @@ export function CreatePasskeyPrompt({ password, onPasswordUsed, onDone }: {
     setCancelled(false)
     setError('')
     try {
-      await createPasskey(password, await label, { thisDeviceOnly: true, signal: request.signal })
+      await createPasskey(password, taken, { thisDeviceOnly: true, signal: request.signal })
       showResult('created')
     } catch (err) {
       // Trying again could only fail the same way.

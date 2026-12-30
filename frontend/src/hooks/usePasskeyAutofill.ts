@@ -57,10 +57,10 @@ function offerPasskeys(onPicked: (signIn: () => Promise<void>) => void): () => v
       if (current.signal.aborted) return
       const get = getCredential(ceremony.publicKey, { mediation: 'conditional', signal: current.signal })
       lastRequest = get.catch(() => {})
-      const credential = await get
+      const answer = await get
       if (current.signal.aborted) return
       dispose()
-      onPicked(() => finishPasskeySignIn(ceremony, credential))
+      onPicked(() => finishPasskeySignIn(ceremony, answer))
     } catch {
       // The student has asked for nothing yet, so there is nothing to tell them.
     }

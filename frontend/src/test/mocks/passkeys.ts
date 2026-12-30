@@ -9,6 +9,17 @@ export const attestation = {
   response: { clientDataJSON: bytes(1), attestationObject: bytes(2) },
 }
 
+/** A new passkey that says where it was saved, as far as the browser tells. */
+export function attestationFrom({ attachment, transports, aaguid }: { attachment?: string; transports?: string[]; aaguid?: string }) {
+  const data = new Uint8Array(aaguid ? 55 : 37)
+  aaguid?.replace(/-/g, '').match(/../g)!.forEach((pair, i) => { data[37 + i] = parseInt(pair, 16) })
+  return {
+    ...attestation,
+    authenticatorAttachment: attachment,
+    response: { ...attestation.response, getTransports: () => transports ?? [], getAuthenticatorData: () => data.buffer },
+  }
+}
+
 export const assertion = {
   type: 'public-key',
   rawId: bytes(251, 255),

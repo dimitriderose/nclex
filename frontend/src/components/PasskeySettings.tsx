@@ -5,14 +5,14 @@ import { errorMessage } from '../services/form-helpers'
 import {
   createPasskey,
   createPasskeyProblem,
+  deviceLabel,
   forgetPasskeyOnDevice,
   forgetPasskeyUse,
   isPasskeyCancelled,
   isPasskeySupported,
-  newPasskeyLabel,
   PASSKEY_INTRO,
   PASSKEY_NOT_CREATED,
-  unusedLabel,
+  takenNames,
 } from '../services/passkeys'
 import {
   FormActions,
@@ -181,7 +181,8 @@ function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
   passkeys: Passkey[] | null
   onCreated: (passkey: Passkey) => void
 }) {
-  const [saved, setSaved] = useState(false)
+  // The new passkey's name, which says where it was saved.
+  const [saved, setSaved] = useState('')
   const button = useRef<HTMLButtonElement>(null)
   useReturnFocus(rows, 'createPasskey', button)
 
@@ -195,7 +196,7 @@ function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
           passkeys={passkeys}
           onCreated={(created) => {
             onCreated(created)
-            setSaved(true)
+            setSaved(created.label)
             rows.close('createPasskey')
           }}
           cancel={() => rows.close('createPasskey')}
@@ -212,7 +213,7 @@ function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
         ref={button}
         disabled={rows.busy}
         onClick={() => {
-          setSaved(false)
+          setSaved('')
           rows.show('createPasskey')
         }}
       >
@@ -221,7 +222,7 @@ function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
         </svg>
         Create a passkey
       </button>
-      {saved && <SavedNote>Passkey created.</SavedNote>}
+      {saved && <SavedNote>Passkey created: "{saved}".</SavedNote>}
     </div>
   )
 }
@@ -235,6 +236,7 @@ function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
 }) {
   const [password, setPassword] = useState('')
   const [cancelled, setCancelled] = useState(false)
+  const [onPhone, setOnPhone] = useState(false)
   const { saving, error, save } = useSave(rows, createPasskeyProblem)
   // Closes the prompt if the student leaves Settings.
   const prompt = useRef<AbortController>()
@@ -245,9 +247,8 @@ function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
     setCancelled(false)
     const { signal } = (prompt.current = new AbortController())
     save(async () => {
-      const label = passkeys ? unusedLabel(passkeys) : await newPasskeyLabel()
       try {
-        onCreated(await createPasskey(password, label, { signal }))
+        onCreated(await createPasskey(password, passkeys ?? takenNames(), { onPhone, signal }))
       } catch (err) {
         if (!isPasskeyCancelled(err)) throw err
         setCancelled(true)
@@ -259,6 +260,7 @@ function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
     <form className="set-form" onSubmit={handleSubmit}>
       {/* Tells password managers which account the password belongs to. */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
+      <PlaceChoice onPhone={onPhone} onChange={setOnPhone} />
       <label className="acct-field">
         Password, to confirm it's you
         <input
@@ -267,13 +269,45 @@ function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          autoFocus
         />
       </label>
       {cancelled && <p className="auth-note" role="status">{PASSKEY_NOT_CREATED}</p>}
       {error && <p className="acct-error" role="alert">{error}</p>}
       <FormActions submit={saving ? 'Creating...' : 'Continue'} saving={saving} onCancel={cancel} />
     </form>
+  )
+}
+
+function PlaceChoice({ onPhone, onChange }: { onPhone: boolean; onChange: (onPhone: boolean) => void }) {
+  const another = /^(iPhone|iPad|Android)/.test(deviceLabel())
+
+  return (
+    <fieldset className="set-choices">
+      <legend>Where to save it</legend>
+      <label className="set-radio">
+        {/* The first field, so focus starts here rather than skipping past the choice. */}
+        <input type="radio" name="passkey-place" checked={!onPhone} onChange={() => onChange(false)} autoFocus />
+        This device or your password manager
+      </label>
+      <label className="set-radio">
+        <input
+          type="radio"
+          name="passkey-place"
+          checked={onPhone}
+          onChange={() => onChange(true)}
+          aria-describedby={onPhone ? 'passkey-phone-help' : undefined}
+        />
+        {another ? 'Another phone or tablet' : 'A phone or tablet'}
+      </label>
+      {/* Stays on the page, so that screen readers announce the help when it appears. */}
+      <div aria-live="polite">
+        {onPhone && (
+          <p className="acct-help" id="passkey-phone-help">
+            Your browser shows a QR code. Scan it with the phone or tablet's camera. Both need Bluetooth on.
+          </p>
+        )}
+      </div>
+    </fieldset>
   )
 }
 

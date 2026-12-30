@@ -131,6 +131,17 @@
   gap: 8px;
 }
 
+.set-choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.set-choices legend {
+  padding: 0;
+  font-weight: 500;
+}
+
 .set-radio {
   display: flex;
   align-items: center;
