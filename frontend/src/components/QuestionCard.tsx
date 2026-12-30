@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
@@ -14,6 +14,8 @@ interface QuestionCardProps {
   onAnswer: (result: AnswerResult) => void;
   showRationale?: boolean;
   allowFlag?: boolean;
+  /** Asked after a miss: what to say about the question being saved, where it is. */
+  missNote?: (question: GeneratedQuestion) => string | undefined;
   /** Lets Voice answer the card. */
   voiceRef?: Ref<QuestionCardHandle>;
 }
@@ -43,16 +45,44 @@ export interface AnswerResult {
   gaveUp?: boolean;
 }
 
-export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, voiceRef }: QuestionCardProps) {
+interface Outcome {
+  correct: boolean;
+  /** Counted as correct, but a select-all with a wrong or missed option. */
+  partial?: boolean;
+  gaveUp?: boolean;
+  note?: string;
+}
+
+/** "1 right, 1 wrong, 2 missed." for a select-all that isn't perfect; empty otherwise. */
+function sataCounts(options: GeneratedQuestion['options'], selectedIds: string[]): string {
+  const picked = options.filter((o) => selectedIds.includes(o.id));
+  const right = picked.filter((o) => o.isCorrect).length;
+  const wrong = picked.length - right;
+  const missed = options.filter((o) => o.isCorrect).length - right;
+  if (!wrong && !missed) return '';
+  const parts = [[right, 'right'], [wrong, 'wrong'], [missed, 'missed']].filter(([n]) => n);
+  return `${parts.map(([n, word]) => `${n} ${word}`).join(', ')}.`;
+}
+
+export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, voiceRef }: QuestionCardProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [showRationale, setShowRationale] = useState(forceShowRationale ?? false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const submitted = outcome !== null;
+  const showRationale = submitted || forceShowRationale;
+  const resultRef = useRef<HTMLDivElement>(null);
   const [startTime] = useState(Date.now());
   const taps = useRef(0);
 
   const isSATA = question.type === 'sata';
   const isDosage = question.type === 'dosage';
+
+  // Brings the result into view; "nearest" leaves the page alone when it already is.
+  useEffect(() => {
+    if (!submitted) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    resultRef.current?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  }, [submitted]);
 
   function handleOptionClick(optionId: string) {
     if (submitted) return;
@@ -67,13 +97,17 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     }
   }
 
-  function finish(outcome: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
-    setSubmitted(true);
-    setShowRationale(true);
+  function finish(answer: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
+    setOutcome({
+      correct: answer.correct,
+      partial: answer.correct && isSATA && sataCounts(question.options, answer.selectedIds) !== '',
+      gaveUp: answer.gaveUp,
+      note: answer.correct ? undefined : missNote?.(question),
+    });
 
     onAnswer({
       questionId: question.id,
-      ...outcome,
+      ...answer,
       ncjmmStep: question.ncjmmStep,
       topic: question.topic,
       questionType: question.type,
@@ -132,30 +166,31 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     },
   }));
 
-  function getOptionClass(optionId: string): string {
-    const base = 'question-option';
-    const isSelected = selectedIds.includes(optionId);
-    const option = question.options.find((o) => o.id === optionId);
-
-    if (!submitted) {
-      return `${base}${isSelected ? ' selected' : ''}`;
-    }
-
-    if (option?.isCorrect) return `${base} correct`;
-    if (isSelected && !option?.isCorrect) return `${base} incorrect`;
-    return base;
+  /** The colour and words for an option, once answered. */
+  function mark(option: GeneratedQuestion['options'][number]): { state: string; label?: string } {
+    const picked = selectedIds.includes(option.id);
+    if (!submitted) return { state: picked ? 'selected' : '' };
+    if (picked) return option.isCorrect ? { state: 'correct', label: 'You picked' } : { state: 'incorrect', label: 'Wrong pick' };
+    if (!option.isCorrect) return { state: '' };
+    return isSATA && !outcome.gaveUp ? { state: 'missed', label: 'You missed' } : { state: 'correct', label: 'Right answer' };
   }
 
   const ncjmmLabel = NCJMM_STEPS.find((s) => s.key === question.ncjmmStep)?.label || question.ncjmmStep;
+  const detail = [
+    outcome?.gaveUp ? 'You gave up on this one.' : isSATA && submitted ? sataCounts(question.options, selectedIds) : '',
+    outcome?.note,
+  ].filter(Boolean).join(' ');
 
   return (
     <div className="question-card">
-      {/* Header badges */}
-      <div className="question-header">
-        <span className="badge badge-type">{question.type.toUpperCase()}</span>
-        <span className="badge badge-difficulty">{question.difficulty}</span>
-        <span className="badge badge-ncjmm">{ncjmmLabel}</span>
-        {question.ncjmmValidated && <span className="badge badge-validated" title="NCJMM tag validated">{'\u2713'}</span>}
+      {/* Always present, so that screen readers hear the result arrive. */}
+      <div
+        ref={resultRef}
+        role="status"
+        className={outcome ? `question-result ${outcome.partial ? 'partial' : outcome.correct ? 'right' : 'wrong'}` : undefined}
+      >
+        {outcome && <p className="question-result-title">{outcome.partial ? 'Partially correct' : outcome.correct ? 'Correct' : 'Not quite'}</p>}
+        {detail && <p>{detail}</p>}
       </div>
 
       {/* Topic. The sub-topic can give the answer away, so it waits until after. */}
@@ -164,25 +199,27 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       {/* Question stem */}
       <div className="question-stem">
         <p>{question.stem}</p>
-        {isSATA && <p className="sata-instruction"><em>Select all that apply.</em></p>}
+        {isSATA && <p className="sata-instruction">Select all that apply.</p>}
       </div>
 
       {/* Options */}
       {!isDosage && (
         <div className="question-options">
-          {question.options.map((option) => (
-            <button
-              key={option.id}
-              className={getOptionClass(option.id)}
-              onClick={() => handleOptionClick(option.id)}
-              disabled={submitted}
-            >
-              <span className="option-letter">{option.id}</span>
-              <span className="option-text">{option.text}</span>
-              {submitted && option.isCorrect && <span className="option-check">{'\u2713'}</span>}
-              {submitted && selectedIds.includes(option.id) && !option.isCorrect && <span className="option-x">{'\u2717'}</span>}
-            </button>
-          ))}
+          {question.options.map((option) => {
+            const { state, label } = mark(option);
+            return (
+              <button
+                key={option.id}
+                className={`question-option${state ? ` ${state}` : ''}`}
+                onClick={() => handleOptionClick(option.id)}
+                disabled={submitted}
+              >
+                <span className="option-letter">{option.id}</span>
+                <span className="option-text">{option.text}</span>
+                {label && <span className="option-mark">{label}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -217,29 +254,32 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
 
       {/* Submit button */}
       {!submitted && (
-        <button
-          className="submit-btn"
-          onClick={handleSubmit}
-          disabled={!hasAnswer}
-        >
-          Submit Answer
-        </button>
+        <div className="question-submit">
+          <button
+            className="submit-btn"
+            onClick={handleSubmit}
+            disabled={!hasAnswer}
+          >
+            Submit Answer
+          </button>
+        </div>
+      )}
+
+      {/* The section name can give the answer away, even where the rationale is forced open. */}
+      {submitted && (
+        <ReadChapterButton
+          topic={question.topic}
+          subtopic={question.subtopic}
+          text={`${question.stem}\n${question.rationale}`}
+          source={question.source}
+        />
       )}
 
       {/* Rationale */}
       {showRationale && (
         <div className="rationale">
-          <h4>Rationale</h4>
+          <h4>Why</h4>
           <p>{question.rationale}</p>
-          {/* The section name can give the answer away, even where the rationale is forced open. */}
-          {submitted && (
-            <ReadChapterButton
-              topic={question.topic}
-              subtopic={question.subtopic}
-              text={`${question.stem}\n${question.rationale}`}
-              source={question.source}
-            />
-          )}
           <AddFlashcardButton topic={question.topic} rationale={question.rationale} stem={question.stem} source={question.source} />
         </div>
       )}
@@ -251,6 +291,16 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
             Source: {question.source}
             {question.sourceKey !== question.topic ? ` (${question.sourceKey})` : ''}
           </span>
+        </div>
+      )}
+
+      {/* Badges wait, so that nothing comes before the question. */}
+      {submitted && (
+        <div className="question-badges">
+          <span className="badge badge-type">{question.type.toUpperCase()}</span>
+          <span className="badge badge-difficulty">{question.difficulty}</span>
+          <span className="badge badge-ncjmm">{ncjmmLabel}</span>
+          {question.ncjmmValidated && <span className="badge badge-validated" title="NCJMM tag validated">{'\u2713'}</span>}
         </div>
       )}
 

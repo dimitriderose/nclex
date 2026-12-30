@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../pages/NGNCasePage', () => ({ NGNCasePage: () => <div>NGNCasePage</div> }))
 vi.mock('../../pages/ReviewPage', () => ({ ReviewPage: () => <div>ReviewPage</div> }))
 vi.mock('../../pages/ProgressPage', () => ({ ProgressPage: () => <div>ProgressPage</div> }))

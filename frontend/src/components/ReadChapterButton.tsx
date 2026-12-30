@@ -40,8 +40,13 @@ export function ReadChapterButton({ topic, subtopic, text, source }: ReadChapter
     <>
       {online && (
         <button type="button" className="read-chapter" aria-expanded={open} onClick={() => setOpen(true)}>
-          <span>📖 Read: {chapter.title}</span>
-          <small>{chapter.bookTitle}</small>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14" />
+          </svg>
+          <span className="read-chapter-text">
+            <span>Read: {chapter.title}</span>
+            <small>{chapter.bookTitle}</small>
+          </span>
         </button>
       )}
       {open && <ChapterDrawer chapter={chapter} onClose={close} />}

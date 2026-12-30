@@ -1,0 +1,86 @@
+import { useEffect, useState } from 'react'
+import { answersSaved } from '../services/answer-saves'
+import { api } from '../services/api'
+import { logger } from '../services/logger'
+import { isViewingStudent } from '../services/session'
+import { spacedRepetitionService } from '../services/spaced-repetition'
+import { syncQueue } from '../services/sync-queue'
+import { getStudyDataUser } from '../services/user-study-data'
+import type { StudyPlan } from '../types'
+
+/** Today's practice answers that the server does not have yet. */
+const queuedToday = () => {
+  // The queue is the admin's own while they view a student.
+  if (isViewingStudent()) return 0
+  const today = new Date().toDateString()
+  return syncQueue
+    .getQueue()
+    .filter((item) => item.type === 'history_append' && new Date(String(item.payload.timestamp)).toDateString() === today)
+    .length
+}
+
+/**
+ * The study plan, today's answered count and what is due for review.
+ * `saves` goes up each time an answer on the page is saved, or queued for later.
+ */
+export function useTodaySummary(saves: number) {
+  const [plan, setPlan] = useState<StudyPlan | null>(null)
+  // The latest request for the plan failed. An earlier plan is kept.
+  const [failed, setFailed] = useState(false)
+  const [queued, setQueued] = useState(0)
+  const [due, setDue] = useState(0)
+  const [dueCards, setDueCards] = useState(0)
+  // Goes up when the student comes back to the page or online, which may be on another day.
+  const [returns, setReturns] = useState(0)
+
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') setReturns((n) => n + 1) }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('online', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('online', onReturn)
+    }
+  }, [])
+
+  useEffect(() => {
+    let stale = false
+    async function load() {
+      // Signing in and coming online also start a sync, right after this effect or event.
+      await new Promise((resolve) => setTimeout(resolve))
+      await answersSaved()
+      // Its answers stay in the queue until it ends, so counting before that could count them twice.
+      await syncQueue.settled(getStudyDataUser()).catch(() => {})
+      if (stale) return
+      const unsent = queuedToday()
+      try {
+        const latest = await api.getStudyPlan()
+        if (stale) return
+        setPlan(latest)
+        setFailed(false)
+      } catch (err) {
+        logger.warn('Failed to load the study plan', { error: String(err) })
+        if (!stale) setFailed(true)
+      }
+      if (!stale) setQueued(unsent)
+    }
+    load()
+    return () => { stale = true }
+  }, [saves, returns])
+
+  useEffect(() => {
+    let stale = false
+    api.getFlags()
+      .then((flags) => {
+        if (stale) return
+        setDue(spacedRepetitionService.getDueCount(flags))
+        setDueCards(spacedRepetitionService.getDueCount(flags.filter((f) => f.category === 'FLASHCARD')))
+      })
+      .catch((err) => logger.warn('Failed to load flagged questions', { error: String(err) }))
+    return () => { stale = true }
+  }, [returns])
+
+  const today = plan ? plan.answeredToday + queued : 0
+
+  return { plan, failed, today, due, dueCards }
+}

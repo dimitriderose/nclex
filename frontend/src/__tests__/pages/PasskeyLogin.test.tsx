@@ -6,6 +6,7 @@ import { endSession } from '../../services/session'
 import { browserError, creationOptions, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({ OfflineBanner: () => null, SyncStatusIndicator: () => null }))
 vi.mock('../../services/content-setup', () => ({ contentSetup: { needsSetup: () => false, runFullSetup: vi.fn() } }))
 
@@ -51,7 +52,7 @@ function logInWithPassword() {
 }
 
 const passkeyButton = () => screen.getByRole('button', { name: 'Sign in with passkey' })
-const inApp = () => screen.findByText('PracticePage')
+const inApp = () => screen.findByText('TodayPage')
 const PROMPT = 'Add a passkey for faster login?'
 
 describe('passkey button', () => {

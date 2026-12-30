@@ -509,14 +509,16 @@ describe('PracticePage', () => {
       sessionStorage.clear()
     })
 
+    const openFilters = () => fireEvent.click(screen.getByRole('button', { name: 'Change topic' }))
+
     it('preselects the planned topic and counts its answers up to the target', async () => {
       render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
 
+      openFilters()
       expect(screen.getAllByRole('combobox')[0]).toHaveValue('Management of Care')
       expect(screen.getByText('Study plan: 0 of 2 Management of Care questions')).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute('href', '/plan')
 
-      fireEvent.click(screen.getByText('New Question'))
       await screen.findByText('QuestionCard')
       fireEvent.click(screen.getByText('SubmitAnswer')) // a different topic
       fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
@@ -533,14 +535,14 @@ describe('PracticePage', () => {
       vi.mocked(api.appendHistory).mockReturnValue(new Promise((resolve) => { save = resolve }))
       render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
 
-      fireEvent.click(screen.getByText('New Question'))
       await screen.findByText('QuestionCard')
       fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
+      openFilters()
       expect(screen.getByText('1 answered this session')).toBeInTheDocument()
-      expect(screen.getByText(/0 of 2/)).toBeInTheDocument()
+      expect(screen.getByText(/Study plan: 0 of 2/)).toBeInTheDocument()
 
       save(undefined)
-      expect(await screen.findByText(/1 of 2/)).toBeInTheDocument()
+      expect(await screen.findByText(/Study plan: 1 of 2/)).toBeInTheDocument()
     })
 
     function renderAt(key: string, props = planned) {
@@ -550,7 +552,6 @@ describe('PracticePage', () => {
     }
 
     async function answerOnePlanned() {
-      fireEvent.click(screen.getByText('New Question'))
       await screen.findByText('QuestionCard')
       fireEvent.click(screen.getByText('SubmitPlannedAnswer'))
     }
@@ -558,11 +559,11 @@ describe('PracticePage', () => {
     it('keeps the count across a reload or Back to the same history entry', async () => {
       const first = renderAt('entry1')
       await answerOnePlanned()
-      await screen.findByText(/1 of 2/)
+      await screen.findByText(/Study plan: 1 of 2/)
       first.unmount()
 
       renderAt('entry1')
-      expect(screen.getByText(/1 of 2/)).toBeInTheDocument()
+      expect(screen.getByText(/Study plan: 1 of 2/)).toBeInTheDocument()
       await answerOnePlanned()
       expect(await screen.findByText(/Done: 2/)).toBeInTheDocument()
     })
@@ -573,7 +574,7 @@ describe('PracticePage', () => {
     ])('starts at zero for %s', async (_name, key, props) => {
       const first = renderAt('entry1')
       await answerOnePlanned()
-      await screen.findByText(/1 of 2/)
+      await screen.findByText(/Study plan: 1 of 2/)
       first.unmount()
 
       renderAt(key, props)
@@ -590,17 +591,19 @@ describe('PracticePage', () => {
 
       await act(async () => save(undefined))
       renderAt('entry1')
-      expect(screen.getByText(/1 of 2/)).toBeInTheDocument()
+      expect(screen.getByText(/Study plan: 1 of 2/)).toBeInTheDocument()
     })
 
     it('hides the plan progress when the student switches topic', () => {
       render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
+      openFilters()
       fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'Psychosocial Integrity' } })
       expect(screen.queryByText(/Study plan:/)).not.toBeInTheDocument()
     })
 
     it('ignores a topic it does not know', () => {
       render(<MemoryRouter><PracticePage planned={{ topic: 'Nope', count: 5 }} /></MemoryRouter>)
+      openFilters()
       expect(screen.getAllByRole('combobox')[0]).toHaveValue('Pharmacological Therapies')
       expect(screen.queryByText(/Study plan:/)).not.toBeInTheDocument()
     })
@@ -727,12 +730,12 @@ describe('PracticePage', () => {
       await waitFor(() => {
         expect(screen.getByText('Seed question one')).toBeInTheDocument()
       })
-      fireEvent.click(screen.getByText('Next Question'))
+      fireEvent.click(screen.getByText('Skip'))
       expect(screen.getByText('Seed question two')).toBeInTheDocument()
       expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
 
       // Down to 2, which triggers replenishment.
-      fireEvent.click(screen.getByText('Next Question'))
+      fireEvent.click(screen.getByText('Skip'))
       expect(screen.getByText('Seed question three')).toBeInTheDocument()
 
       // The replenish call fires for the gap (QUEUE_TARGET(5) - remaining(2) = 3) without blocking the UI —
@@ -779,14 +782,14 @@ describe('PracticePage', () => {
       await renderPage()
 
       await click('New Question')
-      await click('Next Question')
-      await click('Next Question')
+      await click('Skip')
+      await click('Skip')
       expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2), uuid(3), uuid(4)])
 
       // The shown ids are kept across topics.
       await changeTopic('Management of Care')
       expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
-      await click('Next Question')
+      await click('Skip')
       expect(single.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
     })
 
@@ -795,7 +798,7 @@ describe('PracticePage', () => {
       batch.mockResolvedValueOnce(Array.from({ length: 505 }, (_, i) => q(i + 1))).mockResolvedValue([])
       await renderPage()
       await click('New Question')
-      for (let i = 1; i < 503; i++) await click('Next Question')
+      for (let i = 1; i < 503; i++) await click('Skip')
 
       // 503 shown and 2 still queued, when the queue was last refilled.
       const sent = batch.mock.lastCall![0].excludeIds!
@@ -812,12 +815,12 @@ describe('PracticePage', () => {
       await renderPage()
 
       const seen: string[] = []
-      for (const button of ['New Question', 'Next Question', 'Next Question']) {
+      for (const button of ['New Question', 'Skip', 'Skip']) {
         await click(button)
         seen.push(screen.getByText(/^Stem /).textContent!)
       }
       expect(seen).toEqual(['Stem 1', 'Stem 2', 'Stem 3'])
-      await click('Next Question')
+      await click('Skip')
       expect(single).toHaveBeenCalledTimes(1)
     })
 
@@ -835,7 +838,7 @@ describe('PracticePage', () => {
       await click('New Question')
       await act(async () => arrive([q(1), q(2)]))
       await act(async () => answer(q(1)))
-      await click('Next Question')
+      await click('Skip')
 
       expect(screen.getByText('Stem 2')).toBeInTheDocument()
       onLine.mockRestore()
@@ -852,7 +855,7 @@ describe('PracticePage', () => {
 
       await click('New Question')
       await act(async () => arrive([q(1), q(2)]))
-      await click('Next Question')
+      await click('Skip')
 
       expect(screen.getByText('Stem 2')).toBeInTheDocument()
     })
@@ -870,9 +873,9 @@ describe('PracticePage', () => {
       await renderPage()
 
       await click('New Question')
-      await click('Next Question')
-      await click('Next Question')
-      await click('Next Question')
+      await click('Skip')
+      await click('Skip')
+      await click('Skip')
 
       expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'], { questionType: 'mc' })
     })
@@ -1238,11 +1241,11 @@ describe('PracticePage saved questions and reviews', () => {
     expect(screen.getByRole('status')).toHaveTextContent(note)
 
     offline.mockReturnValue(makeQuestion({ type: 'sata' }))
-    await click('Next Question')
+    await click('Skip')
     expect(screen.queryByText(note)).not.toBeInTheDocument()
 
     offline.mockReturnValue(makeQuestion({ type: 'mc' }))
-    await click('Next Question')
+    await click('Skip')
     expect(screen.getByText(note)).toBeInTheDocument()
     await choose('Question type', 'dosage')
     expect(screen.queryByText(note)).not.toBeInTheDocument()
@@ -1346,7 +1349,7 @@ describe('PracticePage fetching ahead', () => {
     expect(screen.getByText('From the single call')).toBeInTheDocument()
 
     await writing()[1].arrive([stem('Written')])
-    await click('Next Question')
+    await click('Skip')
     expect(screen.getByText('Written')).toBeInTheDocument()
   })
 

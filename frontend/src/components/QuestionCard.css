@@ -9,11 +9,50 @@
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
-.question-card .question-header {
+.question-card .question-result {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: #1e293b;
+  /* Room for the sticky nav when scrolled to. */
+  scroll-margin-top: 72px;
+}
+
+.question-card .question-result.right {
+  background: #f0fdf4;
+}
+
+.question-card .question-result.wrong {
+  background: #fef2f2;
+}
+
+.question-card .question-result.partial {
+  background: #fffbeb;
+}
+
+.question-card .question-result.partial .question-result-title {
+  color: #92400e;
+}
+
+.question-card .question-result-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.question-card .question-result.right .question-result-title {
+  color: #166534;
+}
+
+.question-card .question-result.wrong .question-result-title {
+  color: #991b1b;
+}
+
+.question-card .question-badges {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-top: 12px;
 }
 
 .question-card .badge {
@@ -27,12 +66,12 @@
 
 .question-card .badge-type {
   background: #e8f4fd;
-  color: #1976d2;
+  color: #1565c0;
 }
 
 .question-card .badge-difficulty {
   background: #fef3e2;
-  color: #e65100;
+  color: #9a3412;
 }
 
 .question-card .badge-ncjmm {
@@ -87,8 +126,11 @@
   border-radius: 8px;
   background: #fff;
   cursor: pointer;
+  min-height: 44px;
+  font-family: inherit;
   text-align: left;
   font-size: 15px;
+  color: #1e293b;
   transition: all 0.15s;
 }
 
@@ -98,18 +140,23 @@
 }
 
 .question-card .question-option.selected {
-  border-color: #3b82f6;
+  border-color: #2563eb;
   background: #eff6ff;
 }
 
 .question-card .question-option.correct {
-  border-color: #22c55e;
+  border-color: #15803d;
   background: #f0fdf4;
 }
 
 .question-card .question-option.incorrect {
-  border-color: #ef4444;
+  border-color: #b91c1c;
   background: #fef2f2;
+}
+
+.question-card .question-option.missed {
+  border: 2px dashed #15803d;
+  background: #fff;
 }
 
 .question-card .question-option:disabled {
@@ -132,18 +179,18 @@
 
 .question-card .option-text {
   flex: 1;
+  min-width: 0;
 }
 
-.question-card .option-check {
-  color: #22c55e;
-  font-size: 18px;
-  font-weight: 700;
+.question-card .option-mark {
+  font-size: 13px;
+  font-weight: 600;
+  color: #166534;
+  white-space: nowrap;
 }
 
-.question-card .option-x {
-  color: #ef4444;
-  font-size: 18px;
-  font-weight: 700;
+.question-card .incorrect .option-mark {
+  color: #991b1b;
 }
 
 .question-card .dosage-input {
@@ -180,11 +227,11 @@
 
 .question-card .dosage-unit {
   font-size: 14px;
-  color: #64748b;
+  color: #52607a;
 }
 
 .question-card .dosage-correct {
-  color: #22c55e;
+  color: #166534;
   font-weight: 600;
   margin-top: 8px;
 }
@@ -194,7 +241,7 @@
   padding: 12px;
   border: none;
   border-radius: 8px;
-  background: #3b82f6;
+  background: #2563eb;
   color: #fff;
   font-size: 16px;
   font-weight: 600;
@@ -203,7 +250,7 @@
 }
 
 .question-card .submit-btn:hover:not(:disabled) {
-  background: #2563eb;
+  background: #1d4ed8;
 }
 
 .question-card .submit-btn:disabled {
@@ -211,25 +258,37 @@
   cursor: not-allowed;
 }
 
+.question-card .read-chapter {
+  width: 100%;
+  margin: 0;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 10px;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 15px;
+}
+
+.question-card .read-chapter small {
+  color: #1e3a8a;
+  font-size: 13px;
+}
+
 .question-card .rationale {
-  margin-top: 20px;
-  padding: 16px;
-  background: #f8fafc;
-  border-radius: 8px;
-  border-left: 4px solid #3b82f6;
+  margin-top: 16px;
 }
 
 .question-card .rationale h4 {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   color: #1e293b;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .question-card .rationale > p {
   margin: 0;
-  color: #475569;
+  color: #334155;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .question-card .source-attribution {
@@ -243,5 +302,22 @@
   background: #f1f5f9;
   border-radius: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: #52607a;
+}
+
+@media (max-width: 640px) {
+  .question-card {
+    padding: 16px;
+  }
+
+  /* Stays at the foot of the screen, above the tab bar, while the card is on screen. */
+  .question-card .question-submit {
+    position: sticky;
+    bottom: var(--tabbar-height, 0px);
+    z-index: 2;
+    margin: 0 -16px;
+    padding: 12px 16px;
+    border-top: 1px solid #e2e8f0;
+    background: #fff;
+  }
 }

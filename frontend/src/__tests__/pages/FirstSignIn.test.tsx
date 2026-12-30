@@ -7,6 +7,7 @@ import { indexedDBStore } from '../../services/indexeddb-store'
 import { localStorageManager } from '../../services/localstorage-manager'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => null,
   SyncStatusIndicator: () => null,

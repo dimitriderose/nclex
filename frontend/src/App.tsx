@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { api, ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
 import { logger } from './services/logger'
@@ -34,6 +34,7 @@ import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
 import { PracticePage } from './pages/PracticePage'
+import { TodayPage } from './pages/TodayPage'
 import { StudyPlanPage } from './pages/StudyPlanPage'
 import { NGNCasePage } from './pages/NGNCasePage'
 import { ReviewPage } from './pages/ReviewPage'
@@ -99,8 +100,9 @@ function App() {
     setUnconfirmed(false)
   }, [])
 
-  // Only while signed in, so a late 401 after a logout says nothing.
-  useEffect(() => {
+  // Only while signed in, so a late 401 after a logout says nothing. A layout effect, as a
+  // session that ends between the first paint and a plain effect would go unnoticed.
+  useLayoutEffect(() => {
     if (!user) return
     const unsubscribe = onSessionEnded(() => {
       clearSavedLogin(user.userId)
@@ -387,6 +389,9 @@ function AuthenticatedApp({
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  // The button that opened the menu, to give focus back to.
+  const openerRef = useRef<HTMLButtonElement | null>(null)
 
   // Decided once, as the app opens or the student signs in, so the Practice link still works.
   const [startOnCases, setStartOnCases] = useState(
@@ -404,7 +409,7 @@ function AuthenticatedApp({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       setMenuOpen(false)
-      toggleRef.current?.focus()
+      openerRef.current?.focus()
     }
     // Not click: iOS sends none to the document for a tap on plain content.
     const onPointerDown = (e: Event) => {
@@ -418,8 +423,19 @@ function AuthenticatedApp({
     }
   }, [menuOpen])
 
+  const toggleMenu = (opener: HTMLButtonElement | null) => {
+    openerRef.current = opener
+    setMenuOpen(!menuOpen)
+  }
+
+  // "/" with a practice link is Practice, not Today.
+  const current = location.pathname === '/' && practiceLink(location.search).isLink ? '/practice' : location.pathname
+  const isActive = (path: string) => current === path || (path !== '/' && current.startsWith(path))
+  const linkClass = (base: string, path: string) => `${base}${isActive(path) ? ' active' : ''}`
+
   const navItems = [
-    { path: '/', label: 'Practice' },
+    { path: '/', label: 'Today' },
+    { path: '/practice', label: 'Practice' },
     { path: '/plan', label: 'Study Plan' },
     { path: '/ngn', label: 'NGN Cases' },
     { path: '/review', label: 'Review' },
@@ -448,7 +464,7 @@ function AuthenticatedApp({
           className="nav-toggle"
           aria-expanded={menuOpen}
           aria-controls="nav-menu"
-          onClick={() => setMenuOpen(!menuOpen)}
+          onClick={() => toggleMenu(toggleRef.current)}
         >
           Menu
         </button>
@@ -458,7 +474,8 @@ function AuthenticatedApp({
               <Link
                 key={item.path}
                 to={item.path}
-                className={`nav-link${location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path)) ? ' active' : ''}`}
+                className={linkClass('nav-link', item.path)}
+                aria-current={isActive(item.path) ? 'page' : undefined}
               >
                 {item.label}
               </Link>
@@ -471,6 +488,26 @@ function AuthenticatedApp({
             </Link>
             <button className="nav-logout" onClick={onLogout}>Logout</button>
           </div>
+        </div>
+        {/* Phones only. Inside the nav, so that the menu stays open for presses here. */}
+        <div className="tab-bar">
+          {TABS.map(({ path, label, icon }) => (
+            <Link key={path} to={path} className={linkClass('tab', path)} aria-current={isActive(path) ? 'page' : undefined}>
+              <TabIcon path={icon} />
+              {label}
+            </Link>
+          ))}
+          <button
+            ref={moreRef}
+            type="button"
+            className="tab"
+            aria-expanded={menuOpen}
+            aria-controls="nav-menu"
+            onClick={() => toggleMenu(moreRef.current)}
+          >
+            <TabIcon path="M5 7h14M5 12h14M5 17h14" />
+            More
+          </button>
         </div>
       </nav>
 
@@ -492,7 +529,8 @@ function AuthenticatedApp({
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={startOnCases ? <Navigate to="/ngn" replace /> : <PracticeRoute user={user} />} />
+          <Route path="/" element={startOnCases ? <Navigate to="/ngn" replace /> : <HomeRoute user={user} />} />
+          <Route path="/practice" element={<PracticeRoute user={user} />} />
           <Route path="/plan" element={<StudyPlanPage />} />
           <Route path="/ngn" element={<NGNCasePage />} />
           <Route path="/review" element={<ReviewPage />} />
@@ -509,6 +547,28 @@ function AuthenticatedApp({
       </main>
     </>
   )
+}
+
+const TABS = [
+  { path: '/', label: 'Today', icon: 'M3 11l9-7 9 7v9H3z' },
+  { path: '/practice', label: 'Practice', icon: 'M5 4h14v16H5zM8 9h8M8 13h8' },
+  { path: '/review', label: 'Review', icon: 'M4 12a8 8 0 1 0 3-6M4 4v4h4' },
+  { path: '/progress', label: 'Progress', icon: 'M5 20V11M12 20V5M19 20v-6' },
+]
+
+function TabIcon({ path }: { path: string }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  )
+}
+
+/** Today, unless the address asks to practise something. */
+function HomeRoute({ user }: { user: AuthUser }) {
+  const [params] = useSearchParams()
+  if (practiceLink(params).isLink) return <PracticeRoute user={user} />
+  return <TodayPage greetingName={user.displayName || emailPrefix(user.email)} />
 }
 
 // The study plan and progress page open practice as /?topic=&subtopic=&step=&count=, all optional.

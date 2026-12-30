@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import App from '../../App'
 import { saveLogin } from '../../services/saved-login'
@@ -17,6 +17,9 @@ vi.mock('../../pages/PracticePage', () => ({
       {filter?.subtopic && ` sub-topic ${filter.subtopic}`}{filter?.step && ` step ${filter.step}`}
     </div>
   ),
+}))
+vi.mock('../../pages/TodayPage', () => ({
+  TodayPage: ({ greetingName }: { greetingName: string }) => <div data-testid="today" data-name={greetingName}>TodayPage</div>,
 }))
 vi.mock('../../pages/StudyPlanPage', () => ({ StudyPlanPage: () => <div>StudyPlanPage</div> }))
 vi.mock('../../pages/NGNCasePage', () => ({ NGNCasePage: () => <div>NGNCasePage</div> }))
@@ -62,6 +65,9 @@ vi.mock('../../services/content-setup', () => ({
   },
 }))
 
+// The links in the bar and menu. The phone tab bar repeats some of them.
+const menu = () => within(document.getElementById('nav-menu')!)
+
 describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -88,7 +94,7 @@ describe('App', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
       expect(screen.getByText('test@test.com')).toBeInTheDocument()
-      expect(screen.getByText('Practice')).toBeInTheDocument()
+      expect(menu().getByText('Practice')).toBeInTheDocument()
     })
   })
 
@@ -228,7 +234,7 @@ describe('App', () => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
     render(<MemoryRouter><App /></MemoryRouter>)
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Study Plan' }))
+    fireEvent.click(await waitFor(() => menu().getByRole('link', { name: 'Study Plan' })))
 
     expect(screen.getByText('StudyPlanPage')).toBeInTheDocument()
   })
@@ -237,7 +243,7 @@ describe('App', () => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'test@test.com', role: 'USER', userId: '123' })
     render(<MemoryRouter><App /></MemoryRouter>)
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Guides' }))
+    fireEvent.click(await waitFor(() => menu().getByRole('link', { name: 'Guides' })))
 
     expect(screen.getByText('GuidesPage')).toBeInTheDocument()
   })
@@ -247,14 +253,16 @@ describe('App', () => {
     render(<MemoryRouter initialEntries={['/guides/labs']}><App /></MemoryRouter>)
 
     expect(await screen.findByText('GuidePage')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Guides' })).toHaveClass('active')
+    expect(menu().getByRole('link', { name: 'Guides' })).toHaveClass('active')
   })
 
   it.each([
     ['/?topic=Management+of+Care&count=10', 'PracticePage planned 10 Management of Care'],
     ['/?topic=Management+of+Care', 'PracticePage'],
     ['/?topic=Management+of+Care&count=abc', 'PracticePage'],
-    ['/?count=10', 'PracticePage'],
+    ['/?count=10', 'TodayPage'],
+    ['/', 'TodayPage'],
+    ['/practice', 'PracticePage'],
     ['/?topic=Management+of+Care&subtopic=Delegation&count=5', 'PracticePage planned 5 Management of Care sub-topic Delegation'],
     ['/?step=take_action', 'PracticePage step take_action'],
   ])('opens practice for %s', async (url, text) => {
@@ -289,19 +297,48 @@ describe('App', () => {
 
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByText('Practice')).toBeInTheDocument()
+      expect(menu().getByText('Practice')).toBeInTheDocument()
     })
     expect(screen.queryByText('Admin')).toBeNull()
   })
 
-  it('shows active class on current nav link', async () => {
+  it.each([
+    ['/', 'Today'],
+    ['/practice', 'Practice'],
+    ['/?topic=Management+of+Care&count=10', 'Practice'],
+    ['/?step=take_action', 'Practice'],
+    ['/review', 'Review'],
+    ['/progress', 'Progress'],
+  ])('marks the current page at %s, in the bar and the tabs', async (url, name) => {
     mockGetMe.mockResolvedValue({ authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' })
 
-    render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
-    await waitFor(() => {
-      const practiceLink = screen.getByText('Practice')
-      expect(practiceLink.className).toContain('active')
-    })
+    render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Logout' })
+
+    for (const link of screen.getAllByRole('link', { name })) expect(link).toHaveClass('active')
+    expect(menu().getAllByRole('link').filter((l) => l.classList.contains('active'))).toHaveLength(1)
+    expect(document.querySelectorAll('.tab-bar .active')).toHaveLength(1)
+  })
+
+  it('offers Today, Practice, Review, Progress and More as tabs', async () => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' })
+    render(<MemoryRouter><App /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Logout' })
+    const tabs = within(document.querySelector<HTMLElement>('.tab-bar')!)
+    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Today', '/'], ['Practice', '/practice'], ['Review', '/review'], ['Progress', '/progress'],
+    ])
+
+    const more = tabs.getByRole('button', { name: 'More' })
+    fireEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(more).toHaveFocus()
+
+    fireEvent.click(tabs.getByRole('link', { name: 'Review' }))
+    expect(screen.getByText('ReviewPage')).toBeInTheDocument()
   })
 
   // The stylesheet isn't applied here, so these read the button's state, not what is visible.
@@ -319,7 +356,7 @@ describe('App', () => {
     it('controls the panel with the links, and closes on a second press', async () => {
       const toggle = await openMenu()
       const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-      expect(panel).toContainElement(screen.getByRole('link', { name: 'Settings' }))
+      expect(panel).toContainElement(menu().getByRole('link', { name: 'Settings' }))
 
       fireEvent.click(toggle)
 
@@ -329,14 +366,14 @@ describe('App', () => {
     it.each(['Study Plan', 'Practice', 'Settings'])('closes on choosing %s', async (name) => {
       const toggle = await openMenu()
 
-      fireEvent.click(screen.getByRole('link', { name }))
+      fireEvent.click(menu().getByRole('link', { name }))
 
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
     })
 
     it('closes on Escape and returns focus to the button', async () => {
       const toggle = await openMenu()
-      screen.getByRole('link', { name: 'Review' }).focus()
+      menu().getByRole('link', { name: 'Review' }).focus()
 
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
 
@@ -349,7 +386,7 @@ describe('App', () => {
 
       fireEvent.pointerDown(screen.getByText('user@test.com'))
       expect(toggle).toHaveAttribute('aria-expanded', 'true')
-      fireEvent.pointerDown(screen.getByText('PracticePage'))
+      fireEvent.pointerDown(screen.getByText('TodayPage'))
 
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
     })
@@ -357,7 +394,7 @@ describe('App', () => {
     it('closes when focus moves out of the nav, not within it', async () => {
       const toggle = await openMenu()
 
-      fireEvent.blur(toggle, { relatedTarget: screen.getByRole('link', { name: 'Review' }) })
+      fireEvent.blur(toggle, { relatedTarget: menu().getByRole('link', { name: 'Review' }) })
       expect(toggle).toHaveAttribute('aria-expanded', 'true')
       fireEvent.blur(screen.getByRole('button', { name: 'Logout' }), { relatedTarget: document.body })
 
@@ -376,7 +413,7 @@ describe('App', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Back' }))
 
-      expect(screen.getByText('PracticePage')).toBeInTheDocument()
+      expect(screen.getByText('TodayPage')).toBeInTheDocument()
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
     })
 
@@ -414,14 +451,15 @@ describe('account settings in the app', () => {
     await screen.findByRole('button', { name: 'Logout' })
   }
   const practice = () => screen.getByTestId('practice')
-  const clickPractice = () => fireEvent.click(screen.getByRole('link', { name: 'Practice' }))
+  const clickPractice = () => fireEvent.click(menu().getByRole('link', { name: 'Practice' }))
+  const today = () => screen.getByTestId('today')
 
   it.each([
     [undefined, 'mc'],
     ['MC', 'mc'],
     ['MIXED', 'mixed'],
   ])('opens practice for the mode %s on %s, greeting by the email prefix', async (questionMode, type) => {
-    await open('/', { questionMode })
+    await open('/practice', { questionMode })
     expect(practice()).toHaveAttribute('data-type', type)
     expect(practice()).toHaveAttribute('data-name', 'pat')
     expect(screen.getByTitle('pat@test.com')).toHaveTextContent('pat@test.com')
@@ -430,6 +468,8 @@ describe('account settings in the app', () => {
   it('shows the display name, with the email as its title', async () => {
     await open('/', { displayName: 'Pat Q' })
     expect(screen.getByTitle('pat@test.com')).toHaveTextContent('Pat Q')
+    expect(today()).toHaveAttribute('data-name', 'Pat Q')
+    clickPractice()
     expect(practice()).toHaveAttribute('data-name', 'Pat Q')
   })
 
@@ -497,7 +537,7 @@ describe('account settings in the app', () => {
       await act(async () => answer({ ...me, displayName: null, questionMode: 'MC', role: 'ADMIN' }))
 
       // The answer was applied, apart from what has changed since.
-      expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
+      expect(menu().getByRole('link', { name: 'Admin' })).toBeInTheDocument()
       expect(screen.getByTitle('pat@test.com')).toHaveTextContent('Sam')
       expect(JSON.parse(localStorage.getItem('nclex:saved_login')!)).toMatchObject({
         displayName: 'Sam', questionMode: 'NGN', role: 'ADMIN',
@@ -508,7 +548,7 @@ describe('account settings in the app', () => {
   })
 
   it('takes over what another tab saved, without saving it back or signing out', async () => {
-    await open('/')
+    await open('/practice')
     const otherTabSaves = (login: object | null) => {
       if (login) localStorage.setItem('nclex:saved_login', JSON.stringify({ ...me, confirmedAt: new Date().toISOString(), ...login }))
       else localStorage.removeItem('nclex:saved_login')

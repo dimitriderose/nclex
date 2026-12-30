@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { createRef } from 'react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { QuestionCard } from '../../components/QuestionCard'
+import type { QuestionCardHandle } from '../../components/QuestionCard'
 import type { GeneratedQuestion } from '../../types/content'
 
 // Mock the question-service module
@@ -116,8 +118,15 @@ describe('QuestionCard', () => {
     expect(screen.getByText('120-140 bpm')).toBeInTheDocument()
   })
 
+  const answer = () => {
+    fireEvent.click(screen.getByText('60-100 bpm'))
+    fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
+  }
+
   it('renders header badges (type, difficulty, NCJMM)', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
+    expect(screen.queryByText('MC')).not.toBeInTheDocument()
+    answer()
     expect(screen.getByText('MC')).toBeInTheDocument()
     expect(screen.getByText('easy')).toBeInTheDocument()
     expect(screen.getByText('Recognize Cues')).toBeInTheDocument()
@@ -125,11 +134,14 @@ describe('QuestionCard', () => {
 
   it('renders validated badge when ncjmmValidated is true', () => {
     render(<QuestionCard question={makeMCQuestion({ ncjmmValidated: true })} onAnswer={onAnswer} />)
+    expect(screen.queryByTitle('NCJMM tag validated')).not.toBeInTheDocument()
+    answer()
     expect(screen.getByTitle('NCJMM tag validated')).toBeInTheDocument()
   })
 
   it('does not render validated badge when ncjmmValidated is false', () => {
     render(<QuestionCard question={makeMCQuestion({ ncjmmValidated: false })} onAnswer={onAnswer} />)
+    answer()
     expect(screen.queryByTitle('NCJMM tag validated')).not.toBeInTheDocument()
   })
 
@@ -426,26 +438,24 @@ describe('QuestionCard', () => {
 
   // ── Correct/incorrect visual feedback ────────────────────────
 
-  it('shows check mark on correct options after submit', () => {
+  it('labels a right pick after submit', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByText('60-100 bpm'))
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
     const correctBtn = screen.getByText('60-100 bpm').closest('button')!
-    const checkSpan = correctBtn.querySelector('.option-check')
-    expect(checkSpan).toBeInTheDocument()
+    expect(correctBtn).toHaveTextContent('You picked')
   })
 
-  it('shows X mark on incorrectly selected options after submit', () => {
+  it('labels a wrong pick after submit', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByText('40-60 bpm'))
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
     const incorrectBtn = screen.getByText('40-60 bpm').closest('button')!
-    const xSpan = incorrectBtn.querySelector('.option-x')
-    expect(xSpan).toBeInTheDocument()
+    expect(incorrectBtn).toHaveTextContent('Wrong pick')
   })
 
   it('does not change selection after submission', () => {
@@ -490,5 +500,113 @@ describe('QuestionCard textbook link', () => {
       source: 'Saunders',
       limit: 1,
     })
+  })
+})
+
+describe('QuestionCard result', () => {
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+  const result = (container: HTMLElement) => container.querySelector('.question-result')!
+  const option = (text: string) => screen.getByText(text).closest('button')!
+
+  beforeEach(() => {
+    vi.mocked(questionService.scoreMC).mockReturnValue(true)
+    vi.mocked(questionService.scoreSATA).mockReturnValue(1)
+    vi.mocked(questionService.scoreDosage).mockReturnValue(true)
+  })
+
+  it('says Correct for a right single choice, without a note', () => {
+    const missNote = vi.fn()
+    const { container } = render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} missNote={missNote} />)
+    expect(result(container)).toBeNull()
+    fireEvent.click(screen.getByText('60-100 bpm'))
+    submit()
+
+    expect(result(container)).toHaveTextContent(/^Correct$/)
+    expect(result(container)).toHaveAttribute('role', 'status')
+    expect(option('60-100 bpm')).toHaveTextContent('You picked')
+    expect(option('40-60 bpm').querySelector('.option-mark')).toBeNull()
+    expect(missNote).not.toHaveBeenCalled()
+  })
+
+  it('says Not quite, marks both options and adds the note', () => {
+    vi.mocked(questionService.scoreMC).mockReturnValue(false)
+    const { container } = render(
+      <QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} missNote={() => 'Saved to Review.'} />,
+    )
+    fireEvent.click(screen.getByText('40-60 bpm'))
+    submit()
+
+    expect(result(container).textContent).toBe('Not quiteSaved to Review.')
+    expect(option('40-60 bpm')).toHaveTextContent('Wrong pick')
+    expect(option('60-100 bpm')).toHaveTextContent('Right answer')
+    expect(option('60-100 bpm')).toHaveClass('correct')
+  })
+
+  it.each([
+    [['Dry mucous membranes', 'Hypertension'], 0.25, 'Not quite1 right, 1 wrong, 2 missed.'],
+    [['Dry mucous membranes', 'Decreased urine output'], 0.8, 'Partially correct2 right, 1 missed.'],
+    [['Hypertension'], 0, 'Not quite1 wrong, 3 missed.'],
+    [['Dry mucous membranes', 'Decreased urine output', 'Tachycardia'], 1, 'Correct'],
+  ])('counts a select-all pick of %o', (picks, score, text) => {
+    vi.mocked(questionService.scoreSATA).mockReturnValue(score)
+    const { container } = render(<QuestionCard question={makeSATAQuestion()} onAnswer={vi.fn()} />)
+    picks.forEach((pick) => fireEvent.click(screen.getByText(pick)))
+    submit()
+
+    expect(result(container).textContent).toBe(text)
+  })
+
+  it('tells a missed select-all option from a picked one', () => {
+    vi.mocked(questionService.scoreSATA).mockReturnValue(0.25)
+    render(<QuestionCard question={makeSATAQuestion()} onAnswer={vi.fn()} />)
+    fireEvent.click(screen.getByText('Dry mucous membranes'))
+    submit()
+
+    expect(option('Tachycardia')).toHaveTextContent('You missed')
+    expect(option('Tachycardia')).toHaveClass('missed')
+    expect(option('Hypertension').querySelector('.option-mark')).toBeNull()
+  })
+
+  it('says when the student gave up, marking nothing as picked', () => {
+    const ref = createRef<QuestionCardHandle>()
+    const { container } = render(<QuestionCard question={makeSATAQuestion()} onAnswer={vi.fn()} voiceRef={ref} />)
+    fireEvent.click(screen.getByText('Hypertension'))
+    act(() => ref.current!.giveUp())
+
+    expect(result(container).textContent).toBe('Not quiteYou gave up on this one.')
+    expect(option('Tachycardia')).toHaveTextContent('Right answer')
+    expect(screen.queryByText(/You picked|Wrong pick|You missed/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [true, 'Correct'],
+    [false, 'Not quite'],
+  ])('says whether a dosage is right: %s', (right, text) => {
+    vi.mocked(questionService.scoreDosage).mockReturnValue(right)
+    const { container } = render(<QuestionCard question={makeDosageQuestion()} onAnswer={vi.fn()} />)
+    fireEvent.change(screen.getByPlaceholderText(/enter your answer/i), { target: { value: '25' } })
+    submit()
+
+    expect(result(container)).toHaveTextContent(text)
+  })
+
+  it('scrolls to the result, smoothly unless less motion is asked for', () => {
+    const scroll = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scroll
+    const answer = () => {
+      const view = render(<QuestionCard question={makeMCQuestion()} onAnswer={vi.fn()} />)
+      fireEvent.click(screen.getByText('60-100 bpm'))
+      submit()
+      view.unmount()
+    }
+
+    answer()
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'smooth' })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    answer()
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'auto' })
+
+    vi.unstubAllGlobals()
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
   })
 })

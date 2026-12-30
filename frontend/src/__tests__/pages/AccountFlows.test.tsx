@@ -6,6 +6,7 @@ import { syncQueue } from '../../services/sync-queue'
 import { setStudyDataUser } from '../../services/user-study-data'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../services/content-setup', () => ({
   contentSetup: { needsSetup: () => false, runFullSetup: vi.fn() },
 }))
@@ -232,7 +233,7 @@ describe('account flows', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(pendingMessage)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' }))
 
-    expect(await screen.findByText('PracticePage')).toBeInTheDocument()
+    expect(await screen.findByText('TodayPage')).toBeInTheDocument()
     expect(mockApi.cancelDeletion).toHaveBeenCalledWith({ email: 'user@test.com', password: 'password123' })
   })
 
