@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
-import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion } from '../types/content';
+import { useId, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { NCJMM_STEPS } from '../types/content';
+import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion, NGNQuestionType } from '../types/content';
 import {
   HIGHLIGHT_SLOT,
   TREND_SLOT,
@@ -7,6 +9,7 @@ import {
   parameterSlot,
   parseNGNQuestion,
   scoreNGNQuestion,
+  weakestSteps,
 } from '../services/ngn-scoring';
 import type {
   BowTieQuestion,
@@ -16,11 +19,30 @@ import type {
   HighlightTextQuestion,
   MatrixQuestion,
   NGNAnswers,
+  StepScore,
   TrendQuestion,
 } from '../services/ngn-scoring';
+import { formatScore } from '../services/format-score';
 import { AddFlashcardButton } from './AddFlashcardButton';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
+
+const TYPE_LABELS: Record<NGNQuestionType, string> = {
+  matrix_multiple_choice: 'Matrix',
+  matrix_multiple_response: 'Matrix',
+  multiple_response_grouping: 'Grouping',
+  cloze_drop_down: 'Drop-down',
+  drop_down_cloze: 'Drop-down',
+  drop_down_rationale: 'Drop-down',
+  drop_down_table: 'Drop-down table',
+  drag_and_drop_cloze: 'Drag and drop',
+  drag_and_drop_rationale: 'Drag and drop',
+  enhanced_hot_spot: 'Hot spot',
+  highlight_text: 'Highlight text',
+  highlight_table: 'Highlight table',
+  bow_tie: 'Bow-tie',
+  trend: 'Trend',
+};
 
 interface NGNCaseStudyProps {
   caseStudy: CaseStudyType;
@@ -75,6 +97,7 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   if (showSummary) {
     const totalScore = results.reduce((sum, r) => sum + r.score, 0);
     const maxTotal = results.reduce((sum, r) => sum + r.maxScore, 0);
+    const weakest = weakestSteps(results);
     return (
       <div className="ngn-case-study">
         <h2>{caseStudy.title} — Results</h2>
@@ -84,23 +107,30 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
               ? `${totalScore} / ${maxTotal} (${Math.round((totalScore / maxTotal) * 100)}%)`
               : 'No scored questions'}
           </div>
-          {results.map((r, i) => (
-            <div key={i} className="summary-question">
-              <div className="summary-row">
-                <span>Question {i + 1}</span>
-                <span>{r.scored ? `${r.score}/${r.maxScore}` : 'Not scored'}</span>
-                <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
+          {weakest.length > 0 && <WeakestSteps steps={weakest} />}
+          {results.map((r, i) => {
+            const isWeakest = r.scored && weakest.some((w) => w.step === r.ncjmmStep);
+            const { type } = caseStudy.questions[i];
+            return (
+              <div key={i} className={`summary-question${isWeakest ? ' weakest' : ''}`}>
+                <div className="summary-row">
+                  <span>Question {i + 1}</span>
+                  <span className="summary-type">{TYPE_LABELS[type] ?? String(type).replace(/_/g, ' ')}</span>
+                  <span>{r.scored ? `${r.score}/${r.maxScore}` : 'Not scored'}</span>
+                  <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
+                  {isWeakest && <span className="summary-weakest">Weakest step</span>}
+                </div>
+                <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
+                <AddFlashcardButton
+                  topic={caseStudy.topic}
+                  rationale={caseStudy.questions[i].rationale}
+                  stem={caseStudy.questions[i].prompt}
+                  source={caseStudy.source}
+                />
+                <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
               </div>
-              <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
-              <AddFlashcardButton
-                topic={caseStudy.topic}
-                rationale={caseStudy.questions[i].rationale}
-                stem={caseStudy.questions[i].prompt}
-                source={caseStudy.source}
-              />
-              <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
-            </div>
-          ))}
+            );
+          })}
         </div>
         {safetyWarning}
         {onStartAnother && (
@@ -153,6 +183,33 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
         {question && <NGNQuestionRenderer key={currentQuestion} question={question} onComplete={handleQuestionComplete} />}
         {question && <ReportQuestion key={`report-${currentQuestion}`} topic={caseStudy.topic} questionData={reportData(question)} />}
       </div>
+    </div>
+  );
+}
+
+function WeakestSteps({ steps }: { steps: StepScore[] }) {
+  const id = useId();
+  const tied = steps.length > 1;
+  return (
+    <div className="weakest-steps">
+      {tied && <p className="weakest-heading">Weakest steps</p>}
+      <ul>
+        {steps.map(({ step, score, maxScore }) => {
+          const known = NCJMM_STEPS.find((s) => s.key === step);
+          return (
+            <li key={step}>
+              <span id={`${id}-${step}`} className="weakest-name">
+                {tied ? '' : 'Weakest step: '}
+                {known?.label ?? step.replace(/_/g, ' ')} ({formatScore(score)} of {formatScore(maxScore)}{' '}
+                {maxScore === 1 ? 'point' : 'points'})
+              </span>
+              {known && (
+                <Link to={`/?step=${step}`} aria-describedby={`${id}-${step}`}>Practice this step</Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

@@ -277,7 +277,7 @@ class GeneratedQuestionRepositoryTest {
         val nextDoor = question(topic = "B", difficulty = "medium", usageCount = 0)
         val farthest = question(topic = "B", difficulty = "hard", usageCount = 0)
         question(topic = "Elsewhere", difficulty = "easy")
-        question(topic = "A", questionType = "sata", difficulty = "easy")
+        question(topic = "A", questionType = "pharmacology", difficulty = "easy")
         question(topic = "A", difficulty = "easy", answerCheck = "unchecked")
         question(topic = "A", difficulty = "easy", answerCheck = "failed")
         generatedQuestionRepository.saveAndFlush(
@@ -292,6 +292,19 @@ class GeneratedQuestionRepositoryTest {
             attempt(userA, expected.id)
         }
         assertThat(next()).isNull()
+    }
+
+    @Test
+    fun `the fallback serves every type the exam does`() {
+        val rows = listOf("mc", "sata", "dosage").map { question(topic = "A", questionType = it, difficulty = "easy") }
+
+        val served = rows.map {
+            val id = generatedQuestionRepository.findFallbackForUser(listOf("A"), listOf("A"), "easy", userA)!!.id
+            attempt(userA, id)
+            id
+        }
+
+        assertThat(served).containsExactlyInAnyOrderElementsOf(rows.map { it.id })
     }
 
     @Test

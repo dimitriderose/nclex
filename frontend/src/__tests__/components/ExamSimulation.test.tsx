@@ -43,12 +43,13 @@ const mockExamStart = {
       { id: 'C', text: 'Calcium channel blocker' },
       { id: 'D', text: 'Diuretic' },
     ],
-    type: 'mc',
+    type: 'MC',
     maxQuestions: 150,
     minQuestions: 85,
   },
   totalQuestions: 150,
   currentDifficulty: 0.5,
+  questionCount: null,
 }
 
 async function clickBegin() {
@@ -90,9 +91,9 @@ describe('ExamSimulation', () => {
   it('renders start screen with exam info', async () => {
     await renderChecked()
     expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
-    expect(screen.getByText(/85–150/)).toBeInTheDocument()
+    expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
     expect(screen.getByText(/5 hours/)).toBeInTheDocument()
-    expect(screen.getByText(/Adaptive/)).toBeInTheDocument()
+    expect(screen.getByText('Adaptive', { selector: '.info-value' })).toBeInTheDocument()
   })
 
   it('has no report button during the timed exam', async () => {
@@ -228,7 +229,7 @@ describe('ExamSimulation', () => {
           { id: 'A', text: 'Call the physician' },
           { id: 'B', text: 'Assess the patient' },
         ],
-        type: 'mc',
+        type: 'MC',
         maxQuestions: 150,
         minQuestions: 85,
       },
@@ -508,6 +509,7 @@ describe('ExamSimulation', () => {
       currentDifficulty: 0.5,
       elapsedSeconds: 130,
       timeLimitMinutes: 300,
+      questionCount: null,
       nextQuestion: { ...mockExamStart.currentQuestion, questionId: 'q2', stem: 'The reloaded question' },
     }
 
@@ -581,6 +583,7 @@ describe('ExamSimulation', () => {
         timeLimitMinutes: 300,
         startedAt: '2026-01-15T10:00:00Z',
         expired: false,
+        questionCount: null,
       })
       mockGetExamState.mockResolvedValue({ ...state, nextQuestion: null })
       mockFinishExam.mockResolvedValue({ status: 'COMPLETED', totalQuestions: 1, correctCount: 1 })
@@ -760,7 +763,8 @@ describe('ExamSimulation', () => {
       difficultyAnalysis: { initial: 0.5, average: 0.5, final: 0.6, trend: 'increasing' },
       startedAt: STARTED, completedAt: STARTED, examContinues: false, currentDifficulty: 0.6,
       questionReview: [{
-        questionId: 'q1', correct: true, stem: 'Past stem', options: [], selectedAnswer: 'A',
+        questionId: 'q1', correct: true, stem: 'Past stem', options: [], type: 'MC',
+      selectedAnswers: ['A'],
         correctAnswer: { correctOptionIds: ['A'] }, rationale: '', topic: 'T', ncjmmStep: 'take_action',
       }],
     }
@@ -945,7 +949,8 @@ describe('ExamSimulation', () => {
         { id: 'A', text: 'Beta blocker' },
         { id: 'B', text: 'ACE inhibitor' },
       ],
-      selectedAnswer: 'A',
+      type: 'MC',
+      selectedAnswers: ['A'],
       correctAnswer: { correctOptionIds: ['A'] },
       rationale: 'Metoprolol is a beta blocker used to manage hypertension.',
       topic: 'Pharmacology',
@@ -960,7 +965,8 @@ describe('ExamSimulation', () => {
         { id: 'A', text: 'Call the physician' },
         { id: 'B', text: 'Assess the patient' },
       ],
-      selectedAnswer: 'A',
+      type: 'MC',
+      selectedAnswers: ['A'],
       correctAnswer: { correctOptionIds: ['B'] },
       rationale: 'Assessment should precede escalation per the nursing process.',
       topic: 'Safety',
@@ -972,7 +978,8 @@ describe('ExamSimulation', () => {
       correct: false,
       stem: '',
       options: [],
-      selectedAnswer: '',
+      type: '',
+      selectedAnswers: [],
       correctAnswer: {},
       rationale: '',
       topic: '',
@@ -1227,7 +1234,7 @@ describe('ExamSimulation', () => {
       const { questionId, stem, options, correctAnswer, rationale, topic, ncjmmStep } = incorrectEntry
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({
         questionTopic: topic,
-        questionData: { id: questionId, stem, options, correctAnswer, rationale, topic, ncjmmStep },
+        questionData: { id: questionId, stem, options, correctAnswer, rationale, topic, ncjmmStep, type: 'mc' },
       }))
       submit.mockRestore()
     })
@@ -1787,6 +1794,306 @@ describe('ExamSimulation', () => {
       await act(async () => state.resolve(results))
 
       expect(screen.getByText('New exam question')).toBeInTheDocument()
+    })
+  })
+
+  // ── Choosing a length ────────────────────────────────────────
+
+  describe('choosing the exam length', () => {
+    const inProgress = {
+      sessionId: 'exam-1', status: 'IN_PROGRESS', questionsAnswered: 11, timeLimitMinutes: 300,
+      elapsedSeconds: 60, startedAt: '2026-01-15T10:00:00Z', expired: false, questionCount: 100,
+    }
+    const choice = (name: string) => screen.getByRole('radio', { name })
+    const start = (name: string) => act(async () => {
+      fireEvent.click(screen.getByRole('button', { name }))
+    })
+
+    it('defaults to adaptive and offers the set lengths', async () => {
+      await renderChecked()
+
+      const group = screen.getByRole('group', { name: 'Exam length' })
+      expect([...group.querySelectorAll('label')].map((l) => l.textContent)).toEqual([
+        'Adaptive (85–150)', '85 questions', '100 questions', '125 questions', '150 questions',
+      ])
+      expect(choice('Adaptive (85–150)')).toBeChecked()
+      expect(group).toHaveTextContent('A set length always runs to that number.')
+    })
+
+    it('keeps the card true for a set length and starts with it', async () => {
+      mockStartExam.mockResolvedValue({ ...mockExamStart, questionCount: 100 })
+      await renderChecked()
+      fireEvent.click(choice('100 questions'))
+
+      expect(screen.getByText('100')).toHaveClass('info-value')
+      expect(screen.getByText(/The exam runs to 100 questions\./)).toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(/mirrors|depending on your answers|pass|fail/i)
+
+      await start('Begin Exam')
+
+      expect(mockStartExam).toHaveBeenCalledWith(100)
+      expect(screen.getByText('Question 1 of 100')).toBeInTheDocument()
+      expect(screen.getByText('100')).toHaveStyle({ left: '100%' })
+      expect(screen.queryByText('85')).not.toBeInTheDocument()
+      expect(screen.queryByText('150')).not.toBeInTheDocument()
+    })
+
+    it('sends null for an adaptive exam', async () => {
+      mockStartExam.mockResolvedValue(mockExamStart)
+      await renderChecked()
+      await start('Begin Exam')
+
+      expect(mockStartExam).toHaveBeenCalledWith(null)
+    })
+
+    it.each([
+      [100, 'Length: 100 questions.', 'Question 12 of 100'],
+      [null, 'Length: adaptive (85–150 questions).', 'Question 12 of 85–150'],
+    ])('resumes an exam of length %s, even with no question to show', async (questionCount, length, counter) => {
+      mockGetCurrentExam.mockResolvedValue({ ...inProgress, questionCount })
+      mockGetExamState.mockResolvedValue({
+        ...inProgress, questionCount, totalQuestions: 11, nextQuestion: null, currentDifficulty: 0.5,
+      })
+      await renderChecked()
+
+      expect(screen.getByText(length)).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Exam length' })).not.toBeInTheDocument()
+      await start('Resume Exam')
+
+      expect(screen.getByText(counter)).toBeInTheDocument()
+    })
+
+    it('offers the choice when confirming a new exam over one in progress', async () => {
+      mockGetCurrentExam.mockResolvedValue(inProgress)
+      mockStartExam.mockResolvedValue({ ...mockExamStart, questionCount: 125 })
+      await renderChecked()
+      expect(screen.getByText('100')).toHaveClass('info-value')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start a New Exam' }))
+      expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
+      fireEvent.click(choice('125 questions'))
+      await start('End It and Start New')
+
+      expect(mockStartExam).toHaveBeenCalledWith(125)
+    })
+
+    it('offers the choice after an expired exam', async () => {
+      mockGetCurrentExam.mockResolvedValue({ ...inProgress, expired: true })
+      mockStartExam.mockResolvedValue({ ...mockExamStart, questionCount: 85 })
+      await renderChecked()
+
+      fireEvent.click(choice('85 questions'))
+      await start('Start a New Exam')
+
+      expect(mockStartExam).toHaveBeenCalledWith(85)
+    })
+  })
+
+  // ── Question types ───────────────────────────────────────────
+
+  describe('question types', () => {
+    const sata = { ...mockExamStart.currentQuestion, type: 'SATA' }
+    const dosage = { ...mockExamStart.currentQuestion, type: 'DOSAGE', stem: 'How many mL?', options: [], unit: 'mL' }
+    const next = () => screen.getByRole('button', { name: /Next|Submitting/ })
+    const option = (name: RegExp) => screen.getByRole('button', { name })
+    const submit = () => act(async () => {
+      fireEvent.click(next())
+    })
+
+    async function start(question: unknown) {
+      mockStartExam.mockResolvedValue({ ...mockExamStart, currentQuestion: question })
+      await renderChecked()
+      await clickBegin()
+    }
+
+    const answered = (nextQuestion: unknown) => ({
+      questionsAnswered: 1, elapsedSeconds: 10, currentDifficulty: 0.5, examContinues: true, nextQuestion,
+    })
+
+    it('toggles any number of SATA options and submits them all', async () => {
+      mockSubmitAnswer.mockResolvedValue(answered({ ...sata, questionId: 'q2' }))
+      await start(sata)
+
+      expect(screen.getByText('Select all that apply.')).toBeInTheDocument()
+      expect(option(/Beta blocker/)).toHaveAttribute('aria-pressed', 'false')
+      expect(next()).toBeDisabled()
+      for (const name of [/Beta blocker/, /ACE inhibitor/, /Diuretic/, /ACE inhibitor/]) {
+        fireEvent.click(option(name))
+      }
+      expect(option(/Beta blocker/)).toHaveAttribute('aria-pressed', 'true')
+      expect(option(/ACE inhibitor/)).toHaveAttribute('aria-pressed', 'false')
+      await submit()
+
+      expect(mockSubmitAnswer).toHaveBeenCalledWith('exam-1', 'q1', ['A', 'D'], expect.any(Number))
+      expect(option(/Beta blocker/)).toHaveAttribute('aria-pressed', 'false')
+      expect(next()).toBeDisabled()
+    })
+
+    it('keeps one choice for multiple choice', async () => {
+      mockSubmitAnswer.mockResolvedValue(answered(null))
+      await start(mockExamStart.currentQuestion)
+      fireEvent.click(option(/Beta blocker/))
+      fireEvent.click(option(/Diuretic/))
+
+      expect(screen.queryByText('Select all that apply.')).not.toBeInTheDocument()
+      expect(option(/Diuretic/)).not.toHaveAttribute('aria-pressed')
+      await submit()
+
+      expect(mockSubmitAnswer).toHaveBeenCalledWith('exam-1', 'q1', ['D'], expect.any(Number))
+    })
+
+    it('cannot change the answer while it is being submitted', async () => {
+      mockSubmitAnswer.mockReturnValue(new Promise(() => {}))
+      await start(sata)
+      fireEvent.click(option(/Beta blocker/))
+      await submit()
+
+      expect(option(/ACE inhibitor/)).toBeDisabled()
+    })
+
+    it('takes a typed dose greater than zero, then clears it', async () => {
+      mockSubmitAnswer.mockResolvedValue(answered({ ...dosage, questionId: 'q2' }))
+      await start(dosage)
+      const input = () => screen.getByRole('spinbutton', { name: 'Your answer' })
+
+      expect(input()).toHaveAccessibleDescription('mL')
+      expect(document.querySelector('.option-btn')).toBeNull()
+      expect(document.body).not.toHaveTextContent(/formula/i)
+      for (const bad of ['', '0', '-2']) {
+        fireEvent.change(input(), { target: { value: bad } })
+        expect(next()).toBeDisabled()
+      }
+      fireEvent.change(input(), { target: { value: '2.5' } })
+      await submit()
+
+      expect(mockSubmitAnswer).toHaveBeenCalledWith('exam-1', 'q1', ['2.5'], expect.any(Number))
+      expect(input()).toHaveValue(null)
+      expect(next()).toBeDisabled()
+    })
+
+    it('locks the dose while it is being submitted', async () => {
+      mockSubmitAnswer.mockReturnValue(new Promise(() => {}))
+      await start(dosage)
+      fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
+      await submit()
+
+      expect(screen.getByRole('spinbutton')).toBeDisabled()
+    })
+  })
+
+  // ── Clinical judgment steps ──────────────────────────────────
+
+  describe('results by clinical judgment step', () => {
+    async function finishWith(stepBreakdown: unknown) {
+      mockStartExam.mockResolvedValue(mockExamStart)
+      mockFinishExam.mockResolvedValue({
+        status: 'COMPLETED', totalQuestions: 6, correctCount: 2, stepBreakdown,
+        topicBreakdown: { Safety: { correct: 2, total: 6 } },
+      })
+      await renderChecked()
+      await clickBegin()
+      await endExam()
+    }
+
+    it('lists each step with plain counts under the topics', async () => {
+      await finishWith({ recognize_cues: { correct: 2, total: 4 }, take_action: { correct: 0, total: 0 } })
+
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+        'Topic Breakdown', 'Clinical Judgment Steps',
+      ])
+      const section = screen.getByRole('heading', { name: 'Clinical Judgment Steps' }).parentElement!
+      const rows = [...section.children].slice(1)
+      expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+        ['Recognize Cues', '2 of 4 right'],
+        ['Take Action', 'No questions'],
+      ])
+      expect(section).not.toHaveTextContent(/%|pass|fail|weak/i)
+    })
+
+    it.each([[undefined], [{}]])('is hidden when the breakdown is %j', async (stepBreakdown) => {
+      await finishWith(stepBreakdown)
+
+      expect(screen.getByRole('heading', { name: 'Topic Breakdown' })).toBeInTheDocument()
+      expect(screen.queryByText('Clinical Judgment Steps')).not.toBeInTheDocument()
+    })
+  })
+
+  // ── Reviewing SATA and dosage ────────────────────────────────
+
+  describe('reviewing SATA and dosage answers', () => {
+    const base = {
+      questionId: 'q1', correct: false, stem: 'Which apply?', rationale: '', topic: 'T', ncjmmStep: 'take_action',
+    }
+    const sata = {
+      ...base,
+      type: 'SATA',
+      options: [{ id: 'A', text: 'One' }, { id: 'B', text: 'Two' }, { id: 'C', text: 'Three' }],
+      selectedAnswers: ['A', 'Z'],
+      correctAnswer: { correctOptionIds: ['A', 'C'] },
+    }
+    const calculation = { formula: 'D/H x V', correctAnswer: 2.5, unit: 'mL', tolerance: 0.1 }
+    const dosage = {
+      ...base, type: 'DOSAGE', stem: 'How many mL?', options: [],
+      selectedAnswers: ['5'], correctAnswer: { calculation },
+    }
+    const RULE = 'Every correct option, and no other, had to be chosen.'
+
+    async function review(entry: unknown) {
+      mockStartExam.mockResolvedValue(mockExamStart)
+      mockFinishExam.mockResolvedValue({
+        status: 'COMPLETED', totalQuestions: 1, correctCount: 0, questionReview: [entry],
+      })
+      await renderChecked()
+      await clickBegin()
+      await endExam()
+      fireEvent.click(screen.getByRole('button', { name: 'Review Answers' }))
+    }
+
+    const answers = () =>
+      [...document.querySelectorAll('.review-answer-value')].map((value) =>
+        [...value.children].map((line) => line.textContent)
+      )
+
+    it('lists every chosen and correct option of a missed SATA question, with the rule once', async () => {
+      await review(sata)
+
+      expect(answers()).toEqual([['A. One', 'Z'], ['A. One', 'C. Three']])
+      expect(screen.getAllByText(RULE)).toHaveLength(1)
+    })
+
+    it('does not give the rule for a correct SATA question', async () => {
+      await review({ ...sata, correct: true, selectedAnswers: ['A', 'C'] })
+
+      expect(answers()).toEqual([['A. One', 'C. Three']])
+      expect(screen.queryByText(RULE)).not.toBeInTheDocument()
+    })
+
+    it.each([[false, '5'], [true, '2.55']])('shows the typed and correct dose (correct: %s)', async (correct, typed) => {
+      await review({ ...dosage, correct, selectedAnswers: [typed] })
+
+      expect(answers()).toEqual([[`${typed} mL`], ['2.5 mL']])
+      expect(screen.queryByText(RULE)).not.toBeInTheDocument()
+    })
+
+    it('copes with a dosage entry that has lost its calculation', async () => {
+      await review({ ...dosage, selectedAnswers: [], correctAnswer: {} })
+
+      expect([...document.querySelectorAll('.review-answer-value')].map((v) => v.textContent)).toEqual(['—', '—'])
+    })
+
+    it('reports the type and calculation with the question', async () => {
+      const report = vi.spyOn(api, 'submitReport').mockResolvedValue({})
+      await review(dosage)
+      fireEvent.click(screen.getByRole('button', { name: 'Report question' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Wrong rationale' }))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }))
+      })
+
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        questionData: expect.objectContaining({ type: 'dosage', calculation }),
+      }))
+      report.mockRestore()
     })
   })
 })

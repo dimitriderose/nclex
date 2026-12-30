@@ -13,6 +13,7 @@
  *  - Bow-tie: 0/1 for each condition and parameter linked to an indicated
  *    action, -1 for each action linked that is not indicated, never below zero.
  */
+import { NCJMM_STEPS } from '../types/content';
 import type { NGNCaseQuestion } from '../types/content';
 
 export interface MatrixQuestion {
@@ -346,4 +347,35 @@ export function scoreNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswer
     case 'trend':
       return { score: answers[TREND_SLOT]?.[0] === question.correct ? 1 : 0, maxScore: 1 };
   }
+}
+
+// ── Weakest step ────────────────────────────────────────────────────
+
+export interface StepScore extends NGNScore {
+  step: string;
+}
+
+/**
+ * The step or steps with the lowest share of points, in clinical judgment order.
+ * Empty when there is nothing to compare: fewer than two steps scored, or all level.
+ */
+export function weakestSteps(
+  results: (NGNScore & { scored: boolean; ncjmmStep: string })[],
+): StepScore[] {
+  const totals = new Map<string, StepScore>();
+  for (const { scored, ncjmmStep: step, score, maxScore } of results) {
+    if (!scored || maxScore <= 0) continue;
+    const total = totals.get(step) ?? { step, score: 0, maxScore: 0 };
+    totals.set(step, { step, score: total.score + score, maxScore: total.maxScore + maxScore });
+  }
+
+  const steps = [...totals.values()];
+  if (steps.length < 2) return [];
+  const ratio = (s: StepScore) => s.score / s.maxScore;
+  const lowest = Math.min(...steps.map(ratio));
+  // Sums of fractional points can differ in the last bit.
+  const weakest = steps.filter((s) => ratio(s) - lowest < 1e-9);
+  if (weakest.length === steps.length) return [];
+  const order = (s: StepScore) => NCJMM_STEPS.findIndex((info) => info.key === s.step);
+  return weakest.sort((a, b) => order(a) - order(b));
 }
