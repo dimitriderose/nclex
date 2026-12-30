@@ -13,6 +13,12 @@ data class TextbookChapter(val bookKey: String, val bookTitle: String, val title
 
 data class TextbookPassage(val chapter: TextbookChapter, val text: String)
 
+/** How a question's source line names a section; [TextbookService.findCited] reads it back. */
+val TextbookChapter.citation: String get() = "OpenRN $bookTitle, $title"
+
+/** A passage as it goes into a prompt. */
+fun TextbookPassage.asSource(note: String = "") = "[Source: ${chapter.citation}]$note $text"
+
 internal data class ChapterRow(
     val book: String,
     val href: String,
@@ -38,6 +44,10 @@ private const val SUBTOPIC_BOOST = 2.5
 private const val MIN_SCENARIO_CHARS = 500
 private const val MAX_HEADING_CHARS = 70
 
+// The sections of Nursing Skills' math chapter that work a calculation through. The others are on
+// rounding, military time, unit tables and the like.
+private val CALCULATION_REFS = listOf(6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17).map { "skills 5.$it" }
+
 /** Finds the parts of the bundled textbooks that cover a question or sub-topic. */
 @Service
 class TextbookService {
@@ -52,6 +62,10 @@ class TextbookService {
     private val index: TextbookIndex
     private val overviews: Map<String, List<Int>>
     private val subtopics: Map<String, Map<String, List<Int>>>
+    private val subtopicNames: Map<String, List<String>>
+    private val calculations: List<Int>
+
+    internal val chapters: List<TextbookChapter> get() = sections.map { it.chapter }
 
     init {
         val mapper = jacksonObjectMapper()
@@ -78,6 +92,8 @@ class TextbookService {
         subtopics = topics.mapValues { (_, refs) ->
             refs.subtopics.entries.associate { subtopicKey(it.key) to resolve(it.value) }
         }
+        subtopicNames = topics.mapValues { (_, refs) -> refs.subtopics.filterValues { it.isNotEmpty() }.keys.toList() }
+        calculations = CALCULATION_REFS.map(byRef::getValue)
     }
 
     fun findChapters(text: String = "", topic: String? = null, subtopic: String? = null, limit: Int = 3): List<TextbookChapter> =
@@ -106,6 +122,15 @@ class TextbookService {
         // From the start, where the client is introduced.
         return TextbookPassage(scenario.chapter, window(scenario.text.split('\n'), 0, maxChars))
     }
+
+    /** The start of a random section that works a dosage calculation through. */
+    fun calculationExample(maxChars: Int = 1500): TextbookPassage {
+        val section = sections[calculations.random()]
+        return TextbookPassage(section.chapter, window(section.text.split('\n'), 0, maxChars))
+    }
+
+    /** The sub-topics of a category that the books cover. */
+    fun subtopics(topic: String): List<String> = subtopicNames[practiceTopicName(topic)].orEmpty()
 
     fun overview(topic: String): List<TextbookChapter> =
         overviews[practiceTopicName(topic)].orEmpty().map { sections[it].chapter }

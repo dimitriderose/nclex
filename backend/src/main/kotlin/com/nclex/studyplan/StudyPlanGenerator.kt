@@ -5,6 +5,7 @@ import com.nclex.question.subtopicKey
 import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.practiceTopicName
+import com.nclex.textbook.TextbookChapter
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.LocalDate
@@ -35,7 +36,9 @@ data class PlanItem(
     val answered: Int,
     /** Null until there are enough answers for the percentage to mean something. */
     val accuracyPercent: Int?,
-    val focusAreas: List<Accuracy>
+    val focusAreas: List<Accuracy>,
+    /** Filled in by [StudyPlanService]. */
+    val reading: TextbookChapter? = null
 )
 
 data class StudyPlan(

@@ -12,7 +12,7 @@ import java.util.UUID
 
 class TextbookControllerTest {
 
-    private val controller = TextbookController(TextbookService())
+    private val controller = TextbookController(sharedTextbooks)
     private val request: HttpServletRequest = mockk {
         every { getAttribute("userId") } returns UUID.randomUUID()
     }

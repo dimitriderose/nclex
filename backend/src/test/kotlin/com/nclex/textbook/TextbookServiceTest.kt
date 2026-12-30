@@ -182,7 +182,31 @@ class TextbookServiceTest {
         }
     }
 
+    @Test
+    fun `every section is found again from the way a source names it`() {
+        assertThat(service.chapters).allSatisfy {
+            assertThat(it.citation.length).isLessThanOrEqualTo(255)
+            assertThat(service.findCited(it.citation)).isEqualTo(it)
+        }
+    }
+
+    @Test
+    fun `a calculation example is a method section of the math chapter`() {
+        repeat(50) {
+            val example = service.calculationExample()
+            assertThat(example.chapter.bookKey).isEqualTo("skills")
+            assertThat(example.chapter.title).matches("5\\.(6|7|8|9|10|11|12|14|15|16|17) .*")
+            assertThat(example.text.length).isBetween(500, 1500)
+        }
+    }
+
+    @Test
+    fun `lists only the sub-topics the books cover`() {
+        assertThat(service.subtopics("Physiological Adaptation")).contains("Sepsis").doesNotContain("Burns")
+        assertThat(service.subtopics("Not a category")).isEmpty()
+    }
+
     private companion object {
-        val service = TextbookService()
+        val service = sharedTextbooks
     }
 }
