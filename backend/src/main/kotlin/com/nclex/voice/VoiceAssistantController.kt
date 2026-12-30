@@ -255,11 +255,11 @@ class VoiceAssistantController(
             "and [[video:<channel>|<search words>]], where <channel> is exactly one of ${VIDEO_CHANNELS.joinToString(", ")}. " +
             "Whatever you suggest, also say it in words, since the student may only be listening. Never write a web address."
 
-    private fun lengthRule(answerLength: String?, active: Boolean): String = if (answerLength == "full") {
-        "Answer in 5-8 sentences with the reasoning, what the nurse assesses or does first, and the Client Needs category or clinical judgment step it relates to." +
-            if (active) " While the question is unanswered, keep this to the topic in general and never apply it to the options." else ""
-    } else {
-        "Keep responses concise (2-3 sentences for voice) but accurate."
+    private fun lengthRule(answerLength: String?, active: Boolean): String = when {
+        answerLength != "full" -> "Keep responses concise (2-3 sentences for voice) but accurate."
+        // What the nurse does first, or why, is what many questions ask
+        active -> "The student likes fuller answers, so use up to 5-8 sentences for background on the topic in general. Never say what the nurse should do, assess or check first in a case like this one, and never apply the background to the options."
+        else -> "Answer in 5-8 sentences with the reasoning, what the nurse assesses or does first, and the Client Needs category or clinical judgment step it relates to."
     }
 
     private fun containsAnswerRequest(question: String): Boolean {

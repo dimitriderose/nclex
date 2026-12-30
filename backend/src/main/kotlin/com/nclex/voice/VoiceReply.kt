@@ -17,8 +17,8 @@ private const val MAX_QUERY = 80
 // A tag with the space before it. It cannot contain "[[", so an unclosed one can't swallow the text up to a later tag.
 private val TAG = Regex("""[ \t]*\[\[((?:(?!\[\[).)*?)]]""", RegexOption.DOT_MATCHES_ALL)
 
-// Left unclosed at the end of the reply, or closed with one bracket
-private val BROKEN_TAGS = listOf(Regex("""\s*\[\[[^\]]*$"""), Regex("""[ \t]*\[\[[^\]\n]*]?"""))
+// Left unclosed, or closed with one bracket. Stops at the line's end, so the rest of the answer survives.
+private val BROKEN_TAG = Regex("""[ \t]*\[\[[^\]\n]*]?""")
 
 private val WHITESPACE = Regex("""\s+""")
 private val CONTROL = Regex("""[\p{Cc}\p{Cf}]""")
@@ -46,7 +46,7 @@ fun parseVoiceReply(raw: String, sourceIds: Set<String>, practiceDetail: (String
             ""
         }
     }
-    BROKEN_TAGS.forEach { text = text.replace(it, "") }
+    text = text.replace(BROKEN_TAG, "")
 
     return VoiceReply(text.trim(), sources.distinct(), suggestions.distinctBy { it.url }.take(MAX_SUGGESTIONS))
 }

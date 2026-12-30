@@ -32,13 +32,13 @@ class StudentProfile(
     val promptText: String,
     private val available: Boolean,
     private val topics: Map<String, TopicRecord> = emptyMap(),
-    private val missedToday: Map<String, Int> = emptyMap(),
+    private val hardToday: Set<String> = emptySet(),
     private val confusedFlags: Map<String, Int> = emptyMap()
 ) {
     fun strugglingWith(topic: String?): Boolean {
         val name = practiceTopicName(topic ?: return false)
         val record = topics[name]
-        return (missedToday[name] ?: 0) >= 3 ||
+        return name in hardToday ||
             (confusedFlags[name] ?: 0) >= 2 ||
             (record != null && record.total >= 4 && record.correct * 2 < record.total)
     }
@@ -74,6 +74,9 @@ class VoiceStudentProfile(
         const val WEAK_BELOW = 80
         const val MAX_WEAK_TOPICS = 3
 
+        // Practice marks a select-all answer right from this share up
+        const val RIGHT_FROM = 0.8
+
         // A flag reviewed this many times in a row counts as mastered
         const val MASTERED_REPETITIONS = 3
     }
@@ -101,10 +104,10 @@ class VoiceStudentProfile(
         val topics = progress.topics
             .filter { it.topic in PRACTICE_CATEGORIES && it.total > 0 }
             .associate { it.topic to TopicRecord(it.correct, it.total) }
-        val missedToday = answers
-            .filter { it.credit < 1 && it.answeredAt.atZone(zone).toLocalDate() == progress.today }
-            .groupingBy { it.topic }
-            .eachCount()
+        val today = answers
+            .filter { it.answeredAt.atZone(zone).toLocalDate() == progress.today }
+            .groupBy { it.topic }
+        val missedToday = today.mapValues { (_, inTopic) -> inTopic.count { it.credit < RIGHT_FROM } }.filterValues { it > 0 }
 
         val text = listOf(
             summary(progress, plan),
@@ -126,7 +129,8 @@ class VoiceStudentProfile(
             promptText = text,
             available = true,
             topics = topics,
-            missedToday = missedToday,
+            // A few misses in a long session are not a struggle
+            hardToday = missedToday.filter { (topic, missed) -> missed >= 3 && missed * 5 >= today.getValue(topic).size * 2 }.keys,
             confusedFlags = flags.mapValues { (_, inTopic) -> inTopic.count { it.category == FlagCategory.CONFUSED } }
         )
     }

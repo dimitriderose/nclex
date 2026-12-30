@@ -11,7 +11,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 - **Question practice**: multiple choice, select all that apply, dosage calculation and pharmacology across all 8 Client Needs categories. Narrow it to a sub-topic or a clinical judgment step
 - **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Twelve built-in cases stand in if a new one can't be written
 - **Exam simulation**: a timed, adaptive exam of 85 to 150 questions that you can leave and resume. Results show how many you got right, overall and by topic
-- **Voice assistant**: hands-free practice, and spoken help with the question on screen
+- **Voice assistant**: hands-free practice, and spoken help with the question on screen, your weak topics and what to study today
 
 **Review**
 

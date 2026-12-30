@@ -185,10 +185,27 @@ class VoiceStudentProfileTest {
 
     @Test
     fun `struggling after three misses today`() {
-        val missed = answers("Pharmacological Therapies", 7, 3, daysAgo = 0)
+        val missed = answers("Pharmacological Therapies", 4, 3, daysAgo = 0)
 
         assertThat(load(missed).strugglingWith("Pharmacological and Parenteral Therapies")).isTrue()
         assertThat(load(missed.dropLast(1)).strugglingWith("Pharmacological Therapies")).isFalse()
+    }
+
+    @Test
+    fun `a few misses in a long session are not a struggle`() {
+        val answered = answers("Management of Care", 37, 3, daysAgo = 0)
+        assertThat(load(answered).strugglingWith("Management of Care")).isFalse()
+    }
+
+    @Test
+    fun `a case answer that earned most of its marks is not a miss`() {
+        val nearly = List(3) { AnsweredQuestion("Physiological Adaptation", 0.9, now) }
+        val half = AnsweredQuestion("Physiological Adaptation", 0.5, now)
+
+        val profile = load(nearly)
+        assertThat(profile.line("Missed today")).isEqualTo("Missed today: nothing")
+        assertThat(profile.strugglingWith("Physiological Adaptation")).isFalse()
+        assertThat(load(nearly + half).line("Missed today")).isEqualTo("Missed today: Physiological Adaptation 1")
     }
 
     @Test

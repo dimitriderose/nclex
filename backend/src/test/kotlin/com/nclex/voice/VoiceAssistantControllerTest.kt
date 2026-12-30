@@ -1058,11 +1058,13 @@ class VoiceAssistantControllerTest {
             }
 
             ask(length = "full")
-            assertThat(systemPrompt()).contains("5-8 sentences", "clinical judgment step")
+            assertThat(systemPrompt()).contains("5-8 sentences", "clinical judgment step", "assesses or does first")
                 .doesNotContain("2-3 sentences", "never apply it to the options")
 
             ask(current = question, length = "full")
-            assertThat(systemPrompt()).contains("never apply it to the options")
+            assertThat(systemPrompt())
+                .contains("Never say what the nurse should do, assess or check first", "never apply the background to the options")
+                .doesNotContain("assesses or does first")
         }
 
         @Test

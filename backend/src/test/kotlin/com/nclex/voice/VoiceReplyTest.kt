@@ -81,6 +81,7 @@ class VoiceReplyTest {
             "A [[source:S1 B [[source:S2]] C" to "A",
             "Done. [[a [[b]] c]]" to "Done.",
             "Done. [[source:\nS1]]" to "Done.",
+            "Hold it. [[source:S1\nAlso check potassium." to "Hold it.\nAlso check potassium.",
             "[[source:S1]]" to ""
         ).forEach { (raw, shown) ->
             assertThat(parse(raw).text).describedAs(raw).isEqualTo(shown)
