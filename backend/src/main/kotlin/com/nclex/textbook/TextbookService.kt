@@ -21,6 +21,13 @@ data class TextbookSearchResult(
     val matches: List<String>
 )
 
+/** What a search found. [correctedTo] is the query searched for instead, for want of the words [notFound]. */
+data class TextbookSearch(
+    val results: List<TextbookSearchResult>,
+    val correctedTo: String? = null,
+    val notFound: List<String> = emptyList()
+)
+
 data class TextbookPassage(val chapter: TextbookChapter, val text: String)
 
 /** How a question's source line names a section; [TextbookService.findCited] reads it back. */
@@ -117,18 +124,27 @@ class TextbookService {
      * The sections that have every word of [query], for a student typing into a search box. Unlike
      * [findChapters] a passing mention is enough. Those with the words as typed come first, and among
      * them those with the words in their title.
+     *
+     * If the books lack a word, the closest spelling in them is searched for, and the answer says so.
      */
-    fun search(query: String, limit: Int = 20): List<TextbookSearchResult> {
-        val sought = words.parse(query)
-        val found = words.find(sought)
-        if (found.isEmpty()) return emptyList()
+    fun search(query: String, limit: Int = 20): TextbookSearch {
+        var sought = words.parse(query)
+        var found = words.find(sought)
+        var correction: Correction? = null
+        if (found.isEmpty()) {
+            correction = words.correct(query) ?: return TextbookSearch(emptyList())
+            sought = words.parse(correction.query)
+            found = words.find(sought)
+            if (found.isEmpty()) return TextbookSearch(emptyList())
+        }
         // Words like "of" are in too many places to order by or to mark.
         val telling = sought.filter { it.telling }.ifEmpty { sought }
-        return words.rank(found, telling).take(limit).map {
+        val results = words.rank(found, telling).take(limit).map {
             val section = sections[it]
             val (snippet, matches) = snippet(section.text, words.keysIn(it, telling))
             with(section.chapter) { TextbookSearchResult(bookKey, bookTitle, title, href, snippet, matches) }
         }
+        return TextbookSearch(results, correction?.query, correction?.replaced.orEmpty())
     }
 
     fun findPassages(

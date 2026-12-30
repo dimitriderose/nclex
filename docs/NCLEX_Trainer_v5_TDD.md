@@ -167,7 +167,7 @@ The backend carries the text of the 678 numbered sections and scenarios of the s
 
 The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
-The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. It indexes every word separately (about 6 MB), on the first search, and makes no Claude call.
+The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. It indexes every word separately (about 6 MB), on the first search, and makes no Claude call. When nothing is found, a word of five letters or more that the books lack is searched for by its closest spelling in them (`Spelling.kt`), and the page says so with both spellings. There is no correction when two different words are as close, for a real term named in `content-drugs.json` or `textbook/not-typos.txt` or a form of one, or when such a term that the books lack is as close as their closest word.
 
 ## 5. App startup
 

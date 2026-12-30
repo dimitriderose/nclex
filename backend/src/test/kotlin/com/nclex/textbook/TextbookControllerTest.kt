@@ -63,11 +63,20 @@ class TextbookControllerTest {
 
     @Test
     fun `searches with the query trimmed, for a signed-in user only`() {
-        assertThat(controller.search("  digox  ", request).body!!.map { it.title }).contains("6.7 Cardiac Glycosides")
-        assertThat(controller.search("zzzz", request).body).isEmpty()
+        assertThat(controller.search("  digox  ", request).body!!.results.map { it.title }).contains("6.7 Cardiac Glycosides")
+        assertThat(controller.search("zzzz", request).body).isEqualTo(TextbookSearch(emptyList()))
 
         val anonymous: HttpServletRequest = mockk { every { getAttribute("userId") } returns null }
         assertThatThrownBy { controller.search("digoxin", anonymous) }.isInstanceOf(UnauthorizedException::class.java)
+    }
+
+    @Test
+    fun `a misspelt search says what was searched instead`() {
+        val body = controller.search(" Flumazanil ", request).body!!
+
+        assertThat(body.correctedTo).isEqualTo("flumazenil")
+        assertThat(body.notFound).containsExactly("Flumazanil")
+        assertThat(body.results).isNotEmpty
     }
 
     @Test
@@ -77,7 +86,7 @@ class TextbookControllerTest {
                 .isInstanceOf(ValidationException::class.java)
                 .hasMessage("q must be 2 to 100 characters")
         }
-        assertThat(controller.search("iv", request).body).isNotEmpty
-        assertThat(controller.search("a".repeat(100), request).body).isEmpty()
+        assertThat(controller.search("iv", request).body!!.results).isNotEmpty
+        assertThat(controller.search("a".repeat(100), request).body!!.results).isEmpty()
     }
 }
