@@ -26,6 +26,7 @@ vi.mock('../../components/QuestionCard', () => ({
         questionId: question.id,
         topic: 'Test Topic',
         correct: true,
+        questionType: 'sata',
         ncjmmStep: 'recognize_cues',
         score: 1,
         timeTaken: 30,
@@ -72,10 +73,14 @@ vi.mock('../../services/offline-bank', () => ({
   offlineBank: { getRandomQuestion: vi.fn() },
 }))
 vi.mock('../../services/sync-queue', () => ({
-  syncQueue: { enqueue: vi.fn(), remove: vi.fn() },
+  syncQueue: { enqueue: vi.fn(), remove: vi.fn(), getQueue: () => [], settled: async () => {} },
 }))
 vi.mock('../../services/api', () => ({
-  api: { appendHistory: vi.fn() },
+  api: {
+    appendHistory: vi.fn(),
+    getStudyPlan: vi.fn(() => new Promise(() => {})),
+    getFlags: vi.fn(() => new Promise(() => {})),
+  },
 }))
 
 import { ExamPage } from '../../pages/ExamPage'
@@ -397,6 +402,24 @@ describe('PracticePage', () => {
 
     expect(syncQueue.enqueue).not.toHaveBeenCalledWith('history_append', expect.anything(), expect.anything())
     setStudyDataUser(null)
+  })
+
+  it('updates the daily goal once an answer is saved', async () => {
+    const { questionService } = await import('../../services/question-service')
+    const { api } = await import('../../services/api')
+    vi.mocked(questionService.generate).mockImplementation(async () => makeQuestion())
+    let answeredToday = 23
+    vi.mocked(api.appendHistory).mockImplementation(async () => { answeredToday++; return undefined as any })
+    vi.mocked(api.getStudyPlan).mockImplementation(async () => ({ examStatus: 'NOT_SET', answeredToday, dailyQuestionGoal: 30 }) as any)
+
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    expect(await screen.findByText('23 of 30 questions today')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'New Question' }))
+    fireEvent.click(await screen.findByText('SubmitAnswer'))
+
+    expect(await screen.findByText('24 of 30 questions today')).toBeInTheDocument()
+    expect(api.appendHistory).toHaveBeenLastCalledWith(expect.objectContaining({ questionType: 'sata' }))
+    vi.mocked(api.getStudyPlan).mockImplementation(() => new Promise(() => {}))
   })
 
   describe('recording the attempt', () => {

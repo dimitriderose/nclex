@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
 import type { AnswerResult, QuestionCardHandle } from '../components/QuestionCard'
 import { QuestionVoice } from '../components/QuestionVoice'
+import { HomeSummary } from '../components/HomeSummary'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { syncQueue } from '../services/sync-queue'
@@ -104,6 +105,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
   const [selectedType, setSelectedType] = useState<PracticeType>(initialType)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
+  const [saves, setSaves] = useState(0)
   const [result, setResult] = useState<AnswerResult | null>(null)
   // Counts questions shown: the same one can come up again, and must start unanswered.
   const [showing, setShowing] = useState(0)
@@ -285,6 +287,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       correct: result.correct,
       timestamp: new Date().toISOString(),
       ncjmmStep: result.ncjmmStep,
+      questionType: result.questionType,
       score: result.score,
       timeTaken: result.timeTaken,
     }
@@ -323,6 +326,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         queueHistory()
       }
     }
+    setSaves((n) => n + 1)
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
     if (result.topic === planned?.topic) {
       plannedRef.current += 1
@@ -345,6 +349,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       )}
 
       {greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
+
+      <HomeSummary saves={saves} />
 
       <div className="practice-controls">
         <select
