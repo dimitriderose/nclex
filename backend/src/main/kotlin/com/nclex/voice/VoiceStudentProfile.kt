@@ -27,13 +27,18 @@ val PRACTICE_CATEGORIES: List<String> = ReadinessScoreService.NCLEX_WEIGHTS.keys
 
 data class TopicRecord(val correct: Double, val total: Int)
 
+/** A topic to work on, with today's plan's first focus area in it, if it has one. */
+data class WeakTopic(val topic: String, val focus: String? = null)
+
 /** What Voice knows about a student. Plain counts only: never a readiness score or a percentage. */
 class StudentProfile(
     val promptText: String,
     private val available: Boolean,
     private val topics: Map<String, TopicRecord> = emptyMap(),
     private val hardToday: Set<String> = emptySet(),
-    private val confusedFlags: Map<String, Int> = emptyMap()
+    private val confusedFlags: Map<String, Int> = emptyMap(),
+    /** Weakest first. */
+    val weakTopics: List<WeakTopic> = emptyList()
 ) {
     fun strugglingWith(topic: String?): Boolean {
         val name = practiceTopicName(topic ?: return false)
@@ -109,10 +114,13 @@ class VoiceStudentProfile(
             .groupBy { it.topic }
         val missedToday = today.mapValues { (_, inTopic) -> inTopic.count { it.credit < RIGHT_FROM } }.filterValues { it > 0 }
 
+        val weak = weakTopics(topics)
+        val focus = plan.items.associate { practiceTopicName(it.topic) to it.focusAreas.firstOrNull()?.name }
+
         val text = listOf(
             summary(progress, plan),
             categories(topics, answers, progress, zone),
-            weakTopics(topics),
+            weakTopicsLine(topics, weak),
             weakSteps(progress),
             "Missed today: " + PRACTICE_CATEGORIES.filter { it in missedToday }
                 .joinToString("; ") { "$it ${missedToday[it]}" }.ifEmpty { "nothing" },
@@ -128,6 +136,7 @@ class VoiceStudentProfile(
         return StudentProfile(
             promptText = text,
             available = true,
+            weakTopics = weak.map { WeakTopic(it, focus[it]) },
             topics = topics,
             // A few misses in a long session are not a struggle
             hardToday = missedToday.filter { (topic, missed) -> missed >= 3 && missed * 5 >= today.getValue(topic).size * 2 }.keys,
@@ -172,13 +181,18 @@ class VoiceStudentProfile(
     private fun needsWork(correct: Double, total: Int) =
         total >= MIN_ANSWERS && (correct * 100 / total).roundToInt() < WEAK_BELOW
 
-    private fun weakTopics(topics: Map<String, TopicRecord>): String {
-        val weak = topics.entries
-            .filter { needsWork(it.value.correct, it.value.total) }
-            .sortedBy { it.value.correct / it.value.total }
-            .take(MAX_WEAK_TOPICS)
-            .joinToString("; ") { "${it.key} (${count(it.value.correct)} of ${it.value.total} right)" }
-        return "Topics to work on, weakest first: " + weak.ifEmpty {
+    private fun weakTopics(topics: Map<String, TopicRecord>): List<String> = topics.entries
+        .filter { needsWork(it.value.correct, it.value.total) }
+        .sortedBy { it.value.correct / it.value.total }
+        .take(MAX_WEAK_TOPICS)
+        .map { it.key }
+
+    private fun weakTopicsLine(topics: Map<String, TopicRecord>, weak: List<String>): String {
+        val named = weak.joinToString("; ") {
+            val record = topics.getValue(it)
+            "$it (${count(record.correct)} of ${record.total} right)"
+        }
+        return "Topics to work on, weakest first: " + named.ifEmpty {
             // So that Claude doesn't invent a weakness
             if (topics.values.any { it.total >= MIN_ANSWERS }) "none stand out right now"
             else "none can be named, as no topic has $MIN_ANSWERS answers yet"

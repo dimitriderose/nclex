@@ -285,3 +285,10 @@
 .voice-msg {
   overflow-wrap: anywhere;
 }
+
+/* A chapter card is a button: made to look like the link cards. */
+button.voice-suggestion {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

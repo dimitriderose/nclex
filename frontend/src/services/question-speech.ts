@@ -13,6 +13,7 @@ export interface VoiceQuestion {
     correct: boolean
     correctAnswer: string
     rationale: string
+    subtopic?: string
   }
 }
 
@@ -98,6 +99,8 @@ export function toVoiceQuestion(q: GeneratedQuestion, result: AnswerResult | nul
       correct: result.correct,
       correctAnswer: correctAnswerText(q),
       rationale: q.rationale,
+      // It can name the answer, so it goes only with the rest of this.
+      subtopic: q.subtopic,
     }
   }
   return request
