@@ -212,6 +212,10 @@
   overflow-wrap: anywhere;
 }
 
+.library-search-correction {
+  display: block;
+}
+
 .library-search-status:empty {
   margin: 0;
 }

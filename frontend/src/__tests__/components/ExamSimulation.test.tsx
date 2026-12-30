@@ -396,6 +396,20 @@ describe('ExamSimulation', () => {
 
     const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'End Exam' }))
 
+    it('opens the results at the top', async () => {
+      mockFinishExam.mockResolvedValue({
+        sessionId: 'exam-1', status: 'COMPLETED', totalQuestions: 0, correctCount: 0,
+        startedAt: '2026-01-01T00:00:00Z',
+      })
+      await start()
+      document.documentElement.scrollTop = 600
+
+      await endExam()
+
+      expect(screen.getByRole('button', { name: 'Take Another Exam' })).toBeInTheDocument()
+      expect(document.documentElement.scrollTop).toBe(0)
+    })
+
     it('asks first, with focus on the safe choice', async () => {
       const confirm = vi.spyOn(window, 'confirm')
       await start()

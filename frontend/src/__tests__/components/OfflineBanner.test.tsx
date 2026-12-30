@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { OfflineBanner, SyncStatusIndicator } from '../../components/OfflineBanner'
+import { usePlaceHold } from '../../hooks/usePlaceHold'
 
 // Mock the useOnlineStatus hook
 const mockTriggerSync = vi.fn().mockResolvedValue(undefined)
@@ -43,6 +44,22 @@ describe('OfflineBanner', () => {
     render(<OfflineBanner />)
     expect(screen.getByText(/you're offline/i)).toBeInTheDocument()
   })
+
+  it.each(['exam-in-progress', 'case-in-progress'] as const)(
+    'leaves it to the bar to say so while %s',
+    (hold) => {
+      mockHookReturn.isOnline = false
+      function Page({ active }: { active: boolean }) {
+        usePlaceHold(hold, active)
+        return <OfflineBanner />
+      }
+      const view = render(<Page active />)
+      expect(screen.queryByText(/you're offline/i)).not.toBeInTheDocument()
+
+      view.rerender(<Page active={false} />)
+      expect(screen.getByText(/you're offline/i)).toBeInTheDocument()
+    },
+  )
 
   it.each([
     [50, 3, '50 saved questions and 3 case studies'],

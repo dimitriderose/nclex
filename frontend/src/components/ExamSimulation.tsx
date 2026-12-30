@@ -95,6 +95,10 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
+  // The last question is often answered from far down the page.
+  useEffect(() => {
+    if (phase === 'results') document.documentElement.scrollTop = 0
+  }, [phase])
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)

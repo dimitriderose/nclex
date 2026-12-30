@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useHeldPlace } from '../hooks/usePlaceHold';
 import { refreshReviewCopy } from '../services/review-store';
 import './OfflineBanner.css';
 
@@ -8,7 +9,11 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function OfflineBanner() {
   const { isOnline, queueLength, lastSyncAt, offlineBankSize, offlineCaseCount, triggerSync } = useOnlineStatus();
 
+  const held = useHeldPlace();
+
   if (isOnline && queueLength === 0) return null;
+  // During an exam or case the bar already says "Offline".
+  if (!isOnline && held) return null;
 
   return (
     <div className={`offline-banner ${isOnline ? 'syncing' : 'offline'}`}>
