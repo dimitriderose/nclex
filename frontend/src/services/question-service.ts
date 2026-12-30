@@ -43,6 +43,8 @@ export interface BatchGenerateOptions {
   excludeIds?: string[];
   /** Not asked for by the student: the server leaves part of their hourly Claude allowance unused. */
   background?: boolean;
+  /** Only questions already in the bank, possibly none: quick, and no Claude calls. */
+  savedOnly?: boolean;
 }
 
 export const questionService = {
@@ -74,6 +76,7 @@ export const questionService = {
         subtopic: options.subtopic,
         excludeIds: options.excludeIds,
         background: options.background,
+        savedOnly: options.savedOnly,
       }),
     });
     return res.json();

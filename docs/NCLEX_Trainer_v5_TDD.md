@@ -174,6 +174,8 @@ Generated questions are saved in `generated_questions` and shared by all student
 2. Ask Claude for the rest.
 3. If generation fails or time runs short, return what there is.
 
+A batch request with `savedOnly` stops after the first step. It returns only bank questions, up to the number asked for, with no 70% limit and no Claude call, so it may return none. In a mixed request, a type with too few is not made up from the others.
+
 A request has 110 seconds in total, just under nginx's 120-second limit, and at most 20 questions. A SHA-256 hash of topic, type and question text stops the same question being saved twice. No database transaction is held open during a Claude call.
 
 The server accepts only sub-topic names it already knows, because the name goes into a prompt whose result is shared.
@@ -195,7 +197,7 @@ So one new question normally takes three Claude calls. The check covers the answ
 
 ### 6.4 On the practice screen
 
-The browser keeps five questions ready and asks for more when two are left. Wrong answers go into the Review Queue automatically. Every question card can be flagged, reported, turned into a flashcard once answered, or answered by voice.
+The browser keeps five questions ready and asks for more when two are left. It first asks for saved questions, which arrive at once. Any still missing, by type in mixed practice, are then requested one at a time, at most two together, and each can be used as soon as it arrives. A student who asks while one is on its way waits for that one. With a sub-topic or step chosen, only saved questions are fetched until the student asks for a question. Wrong answers go into the Review Queue automatically. Every question card can be flagged, reported, turned into a flashcard once answered, or answered by voice.
 
 ## 7. NGN case studies
 

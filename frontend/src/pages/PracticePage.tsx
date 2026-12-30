@@ -40,6 +40,8 @@ function batchTypes(selection: PracticeType): QuestionType[] {
 // the current question, so the user always has a couple buffered while we fetch more).
 const QUEUE_TARGET = 5
 const QUEUE_REPLENISH_THRESHOLD = 2
+// How many questions may be in the writing at once. Each takes tens of seconds.
+const MAX_WRITING = 2
 
 const MAX_EXCLUDE_IDS = 500
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -54,8 +56,20 @@ interface Selection {
 const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
 
 // With a sub-topic or step the bank is usually thin, so each question may have to be written,
-// against an hourly limit. Those are only prefetched once the student has asked for one.
+// against an hourly limit. Those are only written ahead once the student has asked for one;
+// saved ones are free, and are fetched straight away.
 const isNarrow = (s: Selection) => Boolean(s.subtopic || s.ncjmmStep)
+
+/** One round of fetching ahead, for one selection. */
+interface Fill {
+  chosen: Selection
+  /** Whether questions may be written for it, or only saved ones fetched. */
+  write: boolean
+  /** Set while the student waits: given the next question, or null if there will be none. */
+  waiting?: (next: GeneratedQuestion | null) => void
+  /** Sends more requests if the queue has room. Unset until writing has started. */
+  more?: () => void
+}
 
 /** What a link asked to practise, as it came from the address bar. */
 export interface PracticeFilter {
@@ -124,11 +138,11 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   // read synchronously when serving "Next Question", and queue contents alone shouldn't
   // trigger re-renders (only `question`/`loading`/`error` need to).
   const queueRef = useRef<GeneratedQuestion[]>([])
-  // The fill in flight, if any. A fill for an earlier selection no longer holds it.
-  const fillingRef = useRef<symbol | null>(null)
-  // Guards against a stale async batch (from a selection the user has since changed away
-  // from) landing in the queue after the fact.
-  const queueKeyRef = useRef('')
+  // The fill in flight, if any. A fill for an earlier selection no longer holds it: it sends
+  // nothing more, and what arrives for it is dropped.
+  const fillRef = useRef<Fill | null>(null)
+  // Which type the next written question of a mixed selection has.
+  const turnRef = useRef<number | null>(null)
   // The question request the student is waiting for. One for an earlier selection no longer holds it.
   const requestRef = useRef<symbol | null>(null)
   // Ids shown this session, oldest first.
@@ -165,56 +179,134 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     setShowing((n) => n + 1)
   }, [])
 
-  const fillQueue = useCallback(async (chosen: Selection, count: number) => {
-    if (count <= 0) return
-    try {
-      const batch = await questionService.generateBatch({
+  /** Queues what is new in a batch, giving a waiting student the first. False if nothing was new. */
+  const receive = useCallback((fill: Fill, batch: GeneratedQuestion[]) => {
+    // Checked on arrival: a question may have been shown or queued while this was in flight.
+    const taken = new Set([...shownRef.current, ...queueRef.current.map((q) => q.id)])
+    const fresh = batch.filter((q) => {
+      if (taken.has(q.id)) return false
+      taken.add(q.id)
+      return true
+    })
+    if (fresh.length === 0) return false
+    const { waiting } = fill
+    if (waiting) {
+      fill.waiting = undefined
+      // The student has now had a question of this selection, so more may be written.
+      fill.write = true
+      waiting(fresh.shift()!)
+    }
+    queueRef.current = [...queueRef.current, ...fresh]
+    return true
+  }, [])
+
+  const endFill = useCallback((fill: Fill) => {
+    if (fillRef.current !== fill) return
+    fillRef.current = null
+    fill.waiting?.(null)
+  }, [])
+
+  const runFill = useCallback(async (fill: Fill) => {
+    const { chosen } = fill
+    const ask = (count: number, questionTypes: QuestionType[], exclude: string[] | undefined, savedOnly?: boolean) =>
+      questionService.generateBatch({
         topics: [chosen.topic],
-        questionTypes: batchTypes(chosen.questionType),
+        questionTypes,
         count,
         difficulty: 'medium',
         ncjmmStep: chosen.ncjmmStep,
         subtopic: chosen.subtopic,
-        excludeIds: excludeIds(),
+        excludeIds: exclude,
+        savedOnly,
       })
-      // Stale response — the user changed the selection while this was in flight.
-      if (queueKeyRef.current !== keyOf(chosen)) return
-      // QuestionBankService can return fewer than requested (Claude generation failures
-      // are swallowed server-side) — append whatever came back rather than assuming the
-      // queue is always fully topped up; the "always have N" guarantee degrades gracefully
-      // to "have whatever the bank could produce" instead of silently breaking.
-      // Checked on arrival: a question may have been shown while this was in flight.
-      const taken = new Set([...shownRef.current, ...queueRef.current.map((q) => q.id)])
-      const fresh = batch.filter((q) => {
-        if (taken.has(q.id)) return false
-        taken.add(q.id)
-        return true
-      })
-      if (fresh.length > 0) {
-        queueRef.current = [...queueRef.current, ...fresh]
-      }
-    } catch {
-      // Swallow — the single-question generate()/offline-bank fallback in
-      // generateQuestion() remains the error path when the queue runs dry.
-    }
-  }, [excludeIds])
 
-  const startFill = useCallback((chosen: Selection, count: number) => {
-    const fill = Symbol()
-    fillingRef.current = fill
-    fillQueue(chosen, count).finally(() => {
-      if (fillingRef.current === fill) fillingRef.current = null
-    })
-  }, [fillQueue])
+    // Saved questions first, in one request: they come back at once and cost nothing.
+    const wanted = QUEUE_TARGET - queueRef.current.length
+    // The types a mixed selection should get and the bank didn't have.
+    let owed: QuestionType[] = []
+    if (wanted > 0) {
+      try {
+        const types = batchTypes(chosen.questionType)
+        const saved = await ask(wanted, types, excludeIds(), true)
+        if (fillRef.current !== fill) return
+        owed = Array.from({ length: wanted }, (_, i) => types[i % types.length])
+        for (const { type } of saved) {
+          if (owed.includes(type)) owed.splice(owed.indexOf(type), 1)
+        }
+        receive(fill, saved)
+      } catch {
+        // Offline or a server error: a click has its own request and fallbacks.
+        endFill(fill)
+        return
+      }
+    }
+    if (!fill.write) {
+      endFill(fill)
+      return
+    }
+
+    // Then the rest are written, one request each, so that each can be used as soon as it is ready.
+    const nextType = () => {
+      if (chosen.questionType !== 'mixed') return chosen.questionType
+      const missing = owed.shift()
+      if (missing) return missing
+      turnRef.current ??= randomTypeIndex()
+      return QUESTION_TYPES[turnRef.current++ % QUESTION_TYPES.length].value
+    }
+    let writing = 0
+    // A request that fails or brings nothing stops more being sent until the student takes another
+    // question: no retry loop. A student waiting for this fill then makes their own request.
+    let stopped = false
+    const stop = () => {
+      stopped = true
+      const { waiting } = fill
+      fill.waiting = undefined
+      waiting?.(null)
+    }
+    const more = () => {
+      if (fillRef.current !== fill) return
+      while (!stopped && writing < MAX_WRITING && queueRef.current.length + writing < QUEUE_TARGET) {
+        writing += 1
+        const excluded = excludeIds()
+        ask(1, [nextType()], excluded).then(
+          (batch) => {
+            writing -= 1
+            if (fillRef.current !== fill) return
+            // The other request may have brought the same saved question, which the next one leaves out.
+            const sameAsOther = batch.some((q) => UUID.test(q.id) && !excluded?.includes(q.id))
+            if (!receive(fill, batch) && !sameAsOther) stop()
+            more()
+          },
+          () => {
+            writing -= 1
+            if (fillRef.current !== fill) return
+            stop()
+            more()
+          },
+        )
+      }
+      if (writing === 0) endFill(fill)
+    }
+    fill.more = () => {
+      stopped = false
+      more()
+    }
+    more()
+  }, [excludeIds, receive, endFill])
+
+  // One fill at a time: a running one is only asked whether the queue now has room.
+  const startFill = useCallback((chosen: Selection, write: boolean) => {
+    if (fillRef.current) {
+      fillRef.current.more?.()
+      return
+    }
+    const fill: Fill = { chosen, write }
+    fillRef.current = fill
+    runFill(fill)
+  }, [runFill])
 
   const replenishIfLow = useCallback((chosen: Selection) => {
-    if (fillingRef.current) return
-    if (queueRef.current.length > QUEUE_REPLENISH_THRESHOLD) return
-
-    const needed = QUEUE_TARGET - queueRef.current.length
-    if (needed <= 0) return
-
-    startFill(chosen, needed)
+    if (fillRef.current || queueRef.current.length <= QUEUE_REPLENISH_THRESHOLD) startFill(chosen, true)
   }, [startFill])
 
   const generateQuestion = useCallback(async () => {
@@ -235,6 +327,25 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     setMissingType(null)
 
     try {
+      // A question already on its way is used, not a second one paid for. Offline it may never
+      // come, and the request below fails over to the saved ones at once.
+      const fill = fillRef.current
+      if (fill && navigator.onLine) {
+        const arrived = await new Promise<boolean>((resolve) => {
+          fill.waiting = (next) => {
+            if (next && requestRef.current === request) show(next)
+            resolve(next !== null)
+          }
+          // One left with a single request after a failure sends another.
+          fill.more?.()
+        })
+        if (requestRef.current !== request) return
+        if (arrived) {
+          replenishIfLow(selection)
+          return
+        }
+      }
+
       const q = await questionService.generate({
         topic: selection.topic,
         questionType: selection.questionType === 'mixed' ? QUESTION_TYPES[randomTypeIndex()].value : selection.questionType,
@@ -245,7 +356,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       })
       if (requestRef.current !== request) return
       show(q)
-      if (isNarrow(selection)) replenishIfLow(selection)
+      // So that the next one is ready.
+      startFill(selection, true)
     } catch {
       if (requestRef.current !== request) return
       // Try offline bank
@@ -272,20 +384,24 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     }
     // selection is rebuilt on every render; queueKey changes exactly when it does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queueKey, replenishIfLow, excludeIds, show])
+  }, [queueKey, replenishIfLow, startFill, excludeIds, show])
 
   // On a new selection, discard what was queued for the previous one (it no longer matches)
-  // and, unless it is a narrow one, prefetch so the first "Next Question" is instant too.
+  // and prefetch so the first "New Question" is quick.
   useEffect(() => {
-    queueKeyRef.current = queueKey
     queueRef.current = []
-    fillingRef.current = null
     setLoading(false)
     setError(null)
     setMissingType(null)
-    if (!isNarrow(selection)) startFill(selection, QUEUE_TARGET)
-    // A question that arrives after the student left must not start a fill.
-    return () => { requestRef.current = null }
+    startFill(selection, !isNarrow(selection))
+    // On leaving the selection or the page: a question that arrives afterwards must not be shown
+    // or start a fill, the fill sends nothing more, and a student waiting on it is released.
+    return () => {
+      requestRef.current = null
+      const fill = fillRef.current
+      fillRef.current = null
+      fill?.waiting?.(null)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey])
 

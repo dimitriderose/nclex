@@ -122,6 +122,14 @@ describe('question-service', () => {
       expect(JSON.parse(mockFetch.mock.calls[0][1].body).background).toBe(true)
     })
 
+    it('says when only saved questions are wanted', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse([]))
+
+      await questionService.generateBatch({ topics: ['pharm'], savedOnly: true })
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).savedOnly).toBe(true)
+    })
+
     it('uses provided optional parameters', async () => {
       mockFetch.mockResolvedValue(mockOkResponse([]))
 
