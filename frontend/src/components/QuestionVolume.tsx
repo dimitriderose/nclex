@@ -1,6 +1,7 @@
 import type { Progress } from '../types'
 import { addDays, weekStart } from '../services/dates'
 import { formatScore } from '../services/format-score'
+import { Fold } from './Fold'
 import './QuestionVolume.css'
 
 const TYPE_LABELS = {
@@ -23,10 +24,10 @@ export function QuestionVolume({ progress }: { progress: Progress }) {
   const change = thisWeek - countBetween(addDays(sunday, -7), addDays(today, -7))
   const typed = questionTypes.reduce((sum, t) => sum + t.total, 0)
   const untyped = questionsAnswered - typed
+  const perSession = Math.round(questionsAnswered / sessions)
 
   return (
-    <section className="section question-volume" aria-labelledby="question-volume-title">
-      <h3 id="question-volume-title">Question volume</h3>
+    <Fold title="Question volume" line={`${perSession} per session on average`} className="question-volume">
       <div className="volume-cards">
         <div className="stat-card">
           <div className="stat-value">{thisWeek}</div>
@@ -43,7 +44,7 @@ export function QuestionVolume({ progress }: { progress: Progress }) {
           </p>
         </div>
         <div className="stat-card">
-          <div className="stat-value">{Math.round(questionsAnswered / sessions)}</div>
+          <div className="stat-value">{perSession}</div>
           <div className="stat-label">Average questions per session</div>
           <p>{sessions} {sessions === 1 ? 'session' : 'sessions'}. A 30-minute break starts a new one.</p>
         </div>
@@ -66,6 +67,6 @@ export function QuestionVolume({ progress }: { progress: Progress }) {
           {untyped} earlier {untyped === 1 ? 'question has' : 'questions have'} no type recorded.
         </p>
       )}
-    </section>
+    </Fold>
   )
 }
