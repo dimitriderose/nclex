@@ -45,6 +45,8 @@ data class StudyPlan(
     val dailyStudyMinutes: Int,
     val dailyQuestionGoal: Int,
     val answeredToday: Int,
+    /** The student's day of their oldest answer. */
+    val firstAnsweredOn: LocalDate?,
     val enoughHistory: Boolean,
     val estimatedMinutes: Int,
     val weakestStep: Accuracy?,
@@ -132,6 +134,8 @@ class StudyPlanGenerator {
             dailyStudyMinutes = dailyStudyMinutes,
             dailyQuestionGoal = questionGoal,
             answeredToday = answeredToday,
+            // A client clock can put practice history in the future.
+            firstAnsweredOn = newestFirst.map { it.answeredAt.atZone(zone).toLocalDate() }.lastOrNull { it <= today },
             enoughHistory = ranked.any { it.level != PlanLevel.EXPLORE },
             estimatedMinutes = minutesFor(items.sumOf { it.questionCount }),
             weakestStep = weakestStep(newestFirst),

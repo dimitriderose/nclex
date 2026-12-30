@@ -60,6 +60,9 @@ class ProgressServiceTest {
         assertThat(progress.streak).isZero()
         assertThat(progress.topics).isEmpty()
         assertThat(progress.activity).isEmpty()
+        assertThat(progress.sessions).isZero()
+        assertThat(progress.questionTypes.map { it.type to it.total })
+            .containsExactly("mc" to 0, "sata" to 0, "ngn" to 0, "dosage" to 0)
         assertThat(progress.ncjmmSteps.map { it.step }).containsExactly(
             "recognize_cues", "analyze_cues", "prioritize_hypotheses",
             "generate_solutions", "take_action", "evaluate_outcomes"
@@ -159,6 +162,49 @@ class ProgressServiceTest {
         assertThat(utc.today).isEqualTo(LocalDate.parse("2026-12-22"))
         assertThat(utc.examDate).isEqualTo(LocalDate.parse("2027-01-31"))
         assertThat(newYork.today).isEqualTo(LocalDate.parse("2026-12-21"))
+    }
+
+    private fun practice(type: String?, correct: Boolean = true, at: String = "2026-12-22T10:00:00Z") =
+        listOfNotNull(
+            "topic" to "Management of Care", "correct" to correct, "timestamp" to at,
+            type?.let { "questionType" to it }
+        ).toMap()
+
+    @Test
+    fun `answers are grouped by question type, and unknown types are in no group`() {
+        every { userStatsRepository.findByUserId(userId) } returns UserStats(
+            userId = userId,
+            history = listOf(
+                practice("mc"), practice("pharmacology", correct = false), practice("sata"),
+                practice("essay"), practice("ngn"), practice(null)
+            )
+        )
+        givenResults(result("2026-12-22T11:00:00Z", score = 1, maxScore = 2))
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.questionsAnswered).isEqualTo(7)
+        assertThat(progress.questionTypes).containsExactly(
+            TypeProgress("mc", 1.0, 2),
+            TypeProgress("sata", 1.0, 1),
+            TypeProgress("ngn", 0.5, 1),
+            TypeProgress("dosage", 0.0, 0)
+        )
+    }
+
+    @Test
+    fun `a break of more than 30 minutes starts a new session, across all sources`() {
+        every { userStatsRepository.findByUserId(userId) } returns UserStats(
+            userId = userId,
+            history = listOf(
+                practice("mc", at = "2026-12-22T11:00:00Z"),
+                practice("mc", at = "2026-12-22T10:00:00Z")
+            )
+        )
+        // Exactly 30 minutes after 10:00 and before 11:00, then 30 minutes and a second.
+        givenResults(result("2026-12-22T10:30:00Z"), result("2026-12-22T11:30:01Z"))
+
+        assertThat(service.getProgress(userId, ZoneOffset.UTC, now).sessions).isEqualTo(2)
     }
 
     @Test

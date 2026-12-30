@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content';
 import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
 import { PracticeByWeek } from './PracticeByWeek';
+import { QuestionVolume } from './QuestionVolume';
 import { StudyCalendar } from './StudyCalendar';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
@@ -168,6 +169,8 @@ export function ProgressDashboard() {
           <div className="stat-label">Topics Covered</div>
         </div>
       </div>
+
+      <QuestionVolume progress={progress} />
 
       {/* Topic Accuracy */}
       <div className="section">
