@@ -204,7 +204,7 @@ The browser keeps five questions ready and asks for more when two are left. It f
 
 ### 7.1 Generation and fallback
 
-Students choose one of 47 listed topics or type their own. Claude writes a patient case and its questions, from up to two textbook passages when the books cover the topic, and a second call reviews the case for safety. A failed review only sets `safetyValidated` to false; it does not withhold the case.
+The page lists the built-in cases first (`GET /api/ngn/built-in`), which open at once: the saved copy shows while a fresh list is fetched. Below them students can have a new case written, choosing one of 47 listed topics or typing their own. Claude writes a patient case and its questions, from up to two textbook passages when the books cover the topic, and a second call reviews the case for safety. A failed review only sets `safetyValidated` to false; it does not withhold the case.
 
 If generation fails:
 
@@ -234,7 +234,7 @@ Scores that depend on answers are computed on the server, never accepted from th
 
 Any change to `user_stats` must load the row with `findByUserIdForUpdate`, because saving rewrites the whole row.
 
-`GET /api/progress` feeds the Progress page: questions answered and right, streak, topics, NCJMM steps, daily activity, exam date, question types and number of sessions. Students see plain counts and the topics to work on. The readiness score (section 9.6) is not shown to them.
+`GET /api/progress` feeds the Progress page: questions answered and right, streak, topics, NCJMM steps, daily activity, exam date, question types and number of sessions. Students see plain counts, never percentages, and the topics to work on. A bar is coloured only from 10 answers. Everything after the topic list starts folded. The readiness score (section 9.6) is not shown to them.
 
 Practice answers record their question type; ones saved before that was added are counted without a type. Pharmacology questions count as multiple choice. A break of more than 30 minutes between answers starts a new session. The page compares this week, from Sunday to today, with the same days of last week.
 
@@ -345,7 +345,7 @@ The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and 
 
 #### 9.8.4 Serving questions offline
 
-Practice takes questions from the bank that match the chosen topic, sub-topic and step. It prefers the chosen type, and says so when it has to show another. The case study page offers the saved cases. Answers are graded in the browser from the saved question and queued.
+Practice takes questions from the bank that match the chosen topic, sub-topic and step. It prefers the chosen type, and says so when it has to show another. The case study page lists the saved cases. Answers are graded in the browser from the saved question and queued.
 
 #### 9.8.5 Sync queue
 

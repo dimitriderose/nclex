@@ -14,7 +14,7 @@
 .question-volume p {
   margin: 8px 0 0;
   font-size: 13px;
-  color: #64748b;
+  color: #52607a;
 }
 
 .volume-fill {
@@ -24,7 +24,7 @@
 .volume-count {
   width: 150px;
   font-size: 0.8rem;
-  color: #888;
+  color: #52607a;
   text-align: right;
 }
 

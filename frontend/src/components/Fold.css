@@ -1,0 +1,52 @@
+.fold {
+  margin-bottom: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.fold summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+/* The heading is a flex item, which drops the browser's own marker. */
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold summary::before {
+  content: '▸';
+  color: #52607a;
+}
+
+.fold[open] > summary::before {
+  content: '▾';
+}
+
+.fold summary:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.fold summary h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #1e293b;
+}
+
+.fold-line {
+  margin-left: auto;
+  font-size: 14px;
+  color: #52607a;
+}
+
+.fold-body {
+  padding: 4px 16px 16px;
+}
