@@ -11,7 +11,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 - **First sign-in**: before the home screen, a new student is asked for their exam date (optional) and daily study time, and then starts on their first questions
 - **Today**: the home screen shows how many of today's questions are done, one button to carry on with the study plan, what is due for review and what to read first. On phones a bar at the bottom has Today, Practice, Review, Progress and More, which holds the other pages
 - **Question practice**: multiple choice, select all that apply, dosage calculation and pharmacology across all 8 Client Needs categories. Narrow it to a sub-topic or a clinical judgment step; changing a choice with a question up brings one that matches. A dosage question shows its formula only if you ask, until you answer. Each answer shows whether it was right, a link to the textbook section and why. When you choose your own topic, the screen also shows your exam countdown, daily goal and what is due for review
-- **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Results point out your weakest clinical judgment step. Twelve built-in cases stand in if a new one can't be written
+- **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Results point out your weakest clinical judgment step. Twelve built-in cases open at once; writing a new one takes a minute or two
 - **Exam simulation**: a timed exam of multiple choice, select all that apply and dosage questions that you can leave and resume. It adapts to your answers and stops on its own after 85 to 150 questions, or runs to a length you choose. Results show how many you got right, overall, by topic and by clinical judgment step
 - **Voice assistant**: hands-free practice, and spoken or typed help with the question on screen, your weak topics and what to study today
 
@@ -19,7 +19,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 
 - **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule
 - **Study plan**: what to work on today and which textbook section to read, based on your answers, your exam date and your daily study time
-- **Progress**: how many questions you got right, which topics to work on, and how much you practice by week, session and question type
+- **Progress**: how many questions you got right, which topics to work on, and how much you practice by week, session and question type, as plain counts with the detail folded away
 
 **Reference**
 

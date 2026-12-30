@@ -17,7 +17,7 @@ const fill = (row: number) => rows()[row].querySelector<HTMLElement>('.week-fill
 describe('PracticeByWeek', () => {
   it('lists the last 8 weeks, Sunday to Saturday, oldest first', () => {
     renderWeeks([day(TODAY, 1)])
-    expect(screen.getByRole('heading', { name: 'Your practice by week' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Practice by week' })).toBeInTheDocument()
     expect(rows().map((r) => r.firstChild!.textContent)).toEqual([
       'Nov 8 – Nov 14',
       'Nov 15 – Nov 21',

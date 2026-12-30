@@ -41,7 +41,7 @@
 }
 
 .practice-summary p {
-  color: #64748b;
+  color: #52607a;
   font-size: 14px;
   margin: 12px 0 0;
   line-height: 1.5;
@@ -60,14 +60,6 @@
   color: #2563eb;
 }
 
-/* Quick stats */
-.stats-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-bottom: 32px;
-}
-
 .stat-card {
   background: #fff;
   border: 1px solid #e2e8f0;
@@ -84,7 +76,7 @@
 
 .stat-label {
   font-size: 13px;
-  color: #94a3b8;
+  color: #52607a;
   margin-top: 4px;
 }
 
@@ -109,8 +101,8 @@
 .topic-row {
   display: flex;
   align-items: center;
+  min-height: 44px;
   gap: 12px;
-  margin-bottom: 10px;
 }
 
 .topic-name {
@@ -135,52 +127,15 @@
   transition: width 0.5s ease;
 }
 
-.topic-pct {
-  width: 40px;
+.topic-count {
+  width: 120px;
   font-size: 0.85rem;
-  font-weight: 600;
   color: #333;
   text-align: right;
 }
 
-.topic-count {
-  width: 45px;
-  font-size: 0.8rem;
-  color: #888;
-  text-align: right;
-}
-
-/* NCJMM */
-.ncjmm-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-.ncjmm-card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 16px;
-  text-align: center;
-}
-
-.ncjmm-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
-  margin-bottom: 8px;
-}
-
-.ncjmm-pct {
-  font-size: 28px;
-  font-weight: 700;
-}
-
-.ncjmm-count {
-  font-size: 12px;
-  color: #94a3b8;
-  margin-top: 4px;
+.topic-count.none {
+  color: #52607a;
 }
 
 /* Rows and cards that open practice */
@@ -188,10 +143,6 @@
   color: inherit;
   text-decoration: none;
   border-radius: 10px;
-}
-
-.ncjmm-card.practice-link {
-  display: block;
 }
 
 .practice-link:hover,
@@ -216,39 +167,52 @@
   line-height: 1.8;
 }
 
+.fold-failed {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
 .flagged-summary p {
-  color: #64748b;
+  color: #52607a;
   font-size: 14px;
 }
 
 .flagged-start {
   display: inline-block;
-  padding: 8px 14px;
+  padding: 12px 16px;
   border-radius: 8px;
-  background: #3b82f6;
+  background: #2563eb;
   color: #fff;
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
 }
 
-/* Phones. Each topic's name gets its own line, with its bar, percent and count under it. */
+/* Phones. Each name gets its own line, with its bar and count under it. */
 @media (max-width: 640px) {
   .progress-dashboard {
     padding: 24px 0;
   }
 
-  .ncjmm-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .topic-row {
     flex-wrap: wrap;
+    align-content: center;
     gap: 4px 8px;
   }
 
   .topic-name {
     width: 100%;
     text-align: left;
+  }
+}
+
+.practice-summary li a {
+  display: inline-block;
+  padding: 10px 0;
+}
+
+@media (max-width: 640px) {
+  .practice-summary {
+    padding: 20px 16px;
   }
 }

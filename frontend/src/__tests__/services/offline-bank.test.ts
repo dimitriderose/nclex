@@ -82,7 +82,7 @@ describe('offline-bank', () => {
     vi.mocked(questionService.generateBatch).mockReset()
     vi.mocked(api.getProgress).mockReset()
     vi.mocked(offlineCases.getCases).mockReset().mockReturnValue([])
-    vi.mocked(offlineCases.refresh).mockReset().mockResolvedValue(undefined)
+    vi.mocked(offlineCases.refresh).mockReset().mockResolvedValue(null)
     setStudyDataUser(null)
     stopViewing()
     vi.spyOn(console, 'warn').mockImplementation(() => {})

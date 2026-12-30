@@ -5,6 +5,7 @@ import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
 import { PracticeByWeek } from './PracticeByWeek';
 import { QuestionVolume } from './QuestionVolume';
 import { StudyCalendar } from './StudyCalendar';
+import { Fold } from './Fold';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { formatScore } from '../services/format-score';
@@ -12,16 +13,55 @@ import { examCaption } from '../services/dates';
 import { logger } from '../services/logger';
 import './ProgressDashboard.css';
 
-const percent = ({ correct, total }: { correct: number; total: number }) =>
-  total > 0 ? Math.round((correct / total) * 100) : 0;
+type Score = { correct: number; total: number };
+
+const percent = ({ correct, total }: Score) => (total > 0 ? Math.round((correct / total) * 100) : 0);
+
+const share = ({ correct, total }: Score) => (total > 0 ? correct / total : Infinity);
+
+const rightOf = ({ correct, total }: Score) => `${formatScore(correct)} of ${total} right`;
 
 // Too few answers in a step or topic say little about it.
 const MIN_ANSWERS = 10;
-const needsWork = (s: { correct: number; total: number }) => s.total >= MIN_ANSWERS && percent(s) < 80;
+const needsWork = (s: Score) => s.total >= MIN_ANSWERS && percent(s) < 80;
 
 const practiceTopicPath = (topic: string) => `/?${new URLSearchParams({ topic })}`;
 
-const accuracyColor = (pct: number) => (pct >= 75 ? '#22c55e' : pct >= 60 ? '#f59e0b' : '#ef4444');
+// With too few answers a bar is neutral. The count beside it says what the colour does.
+const barColor = (s: Score) => {
+  if (s.total < MIN_ANSWERS) return '#64748b';
+  const pct = percent(s);
+  return pct >= 75 ? '#16a34a' : pct >= 60 ? '#d97706' : '#dc2626';
+};
+
+interface ScoreRowProps {
+  name: string;
+  score: Score;
+  countId: string;
+  /** Where to practice it, if it can be. */
+  to?: string;
+}
+
+function ScoreRow({ name, score, countId, to }: ScoreRowProps) {
+  const row = (
+    <>
+      <div className="topic-name">{name}</div>
+      <div className="topic-bar-container" aria-hidden="true">
+        <div className="topic-bar-fill" style={{ width: `${percent(score)}%`, background: barColor(score) }} />
+      </div>
+      <div className={`topic-count${score.total ? '' : ' none'}`} id={countId}>
+        {score.total ? rightOf(score) : 'Not practiced yet'}
+      </div>
+    </>
+  );
+  return to ? (
+    <Link className="topic-row practice-link" to={to} aria-label={`Practice ${name}`} aria-describedby={countId}>
+      {row}
+    </Link>
+  ) : (
+    <div className="topic-row">{row}</div>
+  );
+}
 
 const FLAG_ROWS: [StudentFlagCategory, string][] = [
   ['CONFUSED', 'Confused'],
@@ -51,13 +91,17 @@ function FlaggedSummary() {
     return { label, total: items.length, due: items.filter((i) => i.dueToday).length };
   });
   const cards = itemsIn('FLASHCARD');
+  const cardsDue = cards.filter((i) => i.dueToday).length;
+  const due = rows.reduce((sum, r) => sum + r.due, cardsDue);
   const empty = cards.length === 0 && rows.every((r) => r.total === 0);
+  const line = failed ? (
+    <span className="fold-failed" role="alert">Could not load</span>
+  ) : empty ? 'None yet' : `${due} due`;
 
   return (
-    <section className="section flagged-summary" aria-labelledby="flagged-summary-title">
-      <h3 id="flagged-summary-title">Flagged Questions</h3>
+    <Fold title="Flagged questions" line={line} className="flagged-summary">
       {failed ? (
-        <p role="alert">Could not load your flagged questions.</p>
+        <p>Could not load your flagged questions.</p>
       ) : empty ? (
         <p>No flagged questions yet. Flag questions while drilling to build your review queue.</p>
       ) : (
@@ -66,12 +110,12 @@ function FlaggedSummary() {
             {rows.map((r) => (
               <li key={r.label}>{r.label}: {r.total} ({r.due} due for review)</li>
             ))}
-            <li>Flashcards due: {cards.filter((i) => i.dueToday).length}</li>
+            <li>Flashcards due: {cardsDue}</li>
           </ul>
           <Link to="/review" className="flagged-start">Start review session</Link>
         </>
       )}
-    </section>
+    </Fold>
   );
 }
 
@@ -95,8 +139,6 @@ export function ProgressDashboard() {
   const { questionsAnswered, streak, ncjmmSteps, activity, today } = progress;
   // The backend deploys separately, so an older one can briefly answer without these fields.
   const exam = today && progress.examDate && <p>{examCaption(today, progress.examDate)}</p>;
-  const weekly = today && activity.every((a) => a.correct !== undefined) && <PracticeByWeek activity={activity} today={today} />;
-  const calendar = today && <StudyCalendar activity={activity} today={today} streak={streak} />;
 
   if (!questionsAnswered) {
     return (
@@ -105,20 +147,20 @@ export function ProgressDashboard() {
           No study data yet. Start answering questions!
           {exam}
         </div>
-        {weekly}
-        {calendar}
         <FlaggedSummary />
       </div>
     );
   }
 
-  const topics = [...progress.topics].sort((a, b) => a.correct / a.total - b.correct / b.total);
+  // Unpracticed topics go last.
+  const topics = [...progress.topics].sort((a, b) => (share(a) === share(b) ? 0 : share(a) - share(b)));
   const right = topics.reduce((sum, t) => sum + t.correct, 0);
   const answered = topics.reduce((sum, t) => sum + t.total, 0);
   const toWorkOn = topics.filter(needsWork).slice(0, 3);
   const focusStep = ncjmmSteps
     .filter((s) => needsWork(s) && NCJMM_STEPS.some((info) => info.key === s.step))
-    .sort((a, b) => a.correct / a.total - b.correct / b.total)[0];
+    .sort((a, b) => share(a) - share(b))[0];
+  const stepLabel = (step: string) => NCJMM_STEPS.find((info) => info.key === step)?.label;
 
   return (
     <div className="progress-dashboard">
@@ -127,12 +169,14 @@ export function ProgressDashboard() {
       <div className="practice-summary">
         <h3>Your practice so far</h3>
         <div className="practice-total">{formatScore(right)} of {answered} right</div>
+        {streak > 0 && <p className="practice-streak">{streak}-day streak</p>}
+        {exam}
         {toWorkOn.length > 0 ? (
           <>
             <p>Topics to work on:</p>
             <ul>
               {toWorkOn.map((t) => {
-                const line = `${t.topic} (${formatScore(t.correct)} of ${t.total} right)`;
+                const line = `${t.topic} (${rightOf(t)})`;
                 return (
                   <li key={t.topic}>
                     {PRACTICE_TOPICS.includes(t.topic) ? (
@@ -149,104 +193,50 @@ export function ProgressDashboard() {
             {topics.some((t) => t.total >= MIN_ANSWERS) ? 'none stand out right now' : 'Not enough questions yet'}
           </p>
         )}
-        {exam}
       </div>
 
-      {weekly}
+      <section className="section" aria-labelledby="topics-title">
+        <h3 id="topics-title">Your topics</h3>
+        <div className="topic-bars">
+          {topics.map((t, i) => (
+            <ScoreRow
+              key={t.topic}
+              name={t.topic}
+              score={t}
+              countId={`topic-count-${i}`}
+              to={PRACTICE_TOPICS.includes(t.topic) ? practiceTopicPath(t.topic) : undefined}
+            />
+          ))}
+        </div>
+      </section>
 
-      {/* Quick stats */}
-      <div className="stats-row">
-        <div className="stat-card">
-          <div className="stat-value">{questionsAnswered}</div>
-          <div className="stat-label">Questions Answered</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{streak}</div>
-          <div className="stat-label">Day Streak</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{topics.length}</div>
-          <div className="stat-label">Topics Covered</div>
-        </div>
-      </div>
+      {today && activity.every((a) => a.correct !== undefined) && <PracticeByWeek activity={activity} today={today} />}
 
       <QuestionVolume progress={progress} />
 
-      {/* Topic Accuracy */}
-      <div className="section">
-        <h3>Topic Accuracy</h3>
-        <div className="topic-bars">
-          {topics.map((t, i) => {
-            const pct = percent(t);
-            const row = (
-              <>
-                <div className="topic-name">{t.topic}</div>
-                <div className="topic-bar-container">
-                  <div className="topic-bar-fill" style={{ width: `${pct}%`, background: accuracyColor(pct) }} />
-                </div>
-                <div className="topic-pct" id={`topic-pct-${i}`}>{pct}%</div>
-                <div className="topic-count" id={`topic-count-${i}`}>({formatScore(t.correct)}/{t.total})</div>
-              </>
-            );
-            return PRACTICE_TOPICS.includes(t.topic) ? (
-              <Link
-                key={t.topic}
-                className="topic-row practice-link"
-                to={practiceTopicPath(t.topic)}
-                aria-label={`Practice ${t.topic}`}
-                aria-describedby={`topic-pct-${i} topic-count-${i}`}
-              >
-                {row}
-              </Link>
-            ) : (
-              <div key={t.topic} className="topic-row">{row}</div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* NCJMM Step Analytics */}
-      <div className="section">
-        <h3>Clinical Judgment (NCJMM) Steps</h3>
+      <Fold title="Clinical judgment steps" line={focusStep && `Focus: ${stepLabel(focusStep.step)}`}>
         {focusStep && (
           <p className="focus-callout">
-            Focus area: {NCJMM_STEPS.find((info) => info.key === focusStep.step)?.label} ({percent(focusStep)}%){' '}
+            Focus area: {stepLabel(focusStep.step)} ({rightOf(focusStep)}){' '}
             <Link to={`/?step=${focusStep.step}`}>Practice this step</Link>
           </p>
         )}
-        <div className="ncjmm-grid">
-          {ncjmmSteps.map((s) => {
-            const pct = percent(s);
-            const stepInfo = NCJMM_STEPS.find((info) => info.key === s.step);
-            const card = (
-              <>
-                <div className="ncjmm-label">{stepInfo?.label || s.step}</div>
-                <div className="ncjmm-pct" id={`step-pct-${s.step}`} style={{ color: accuracyColor(pct) }}>
-                  {s.total > 0 ? `${pct}%` : '--'}
-                </div>
-                <div className="ncjmm-count" id={`step-count-${s.step}`}>{formatScore(s.correct)}/{s.total}</div>
-              </>
-            );
-            return stepInfo ? (
-              <Link
-                key={s.step}
-                className="ncjmm-card practice-link"
-                to={`/?step=${s.step}`}
-                aria-label={`Practice ${stepInfo.label}`}
-                aria-describedby={`step-pct-${s.step} step-count-${s.step}`}
-              >
-                {card}
-              </Link>
-            ) : (
-              <div key={s.step} className="ncjmm-card">{card}</div>
-            );
-          })}
+        <div className="topic-bars">
+          {ncjmmSteps.map((s) => (
+            <ScoreRow
+              key={s.step}
+              name={stepLabel(s.step) ?? s.step}
+              score={s}
+              countId={`step-count-${s.step}`}
+              to={stepLabel(s.step) ? `/?step=${s.step}` : undefined}
+            />
+          ))}
         </div>
-      </div>
+      </Fold>
 
       <FlaggedSummary />
 
-      {calendar}
+      {today && <StudyCalendar activity={activity} today={today} streak={streak} />}
     </div>
   );
 }

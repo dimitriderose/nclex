@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Progress } from '../types'
 import { addDays, dayTime, formatDay } from '../services/dates'
+import { Fold } from './Fold'
 import './StudyCalendar.css'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -39,6 +40,8 @@ export function StudyCalendar({ activity, today, streak }: Props) {
   ]
   while (cells.length % 7) cells.push(null)
 
+  const practiced = activity.filter((a) => a.count > 0 && monthOf(a.date) === current).length
+
   const renderDay = (day: string) => {
     const count = counts.get(day) ?? 0
     const future = day > today
@@ -61,8 +64,11 @@ export function StudyCalendar({ activity, today, streak }: Props) {
   }
 
   return (
-    <section className="section study-calendar" aria-labelledby="study-calendar-title">
-      <h3 id="study-calendar-title">Study Calendar</h3>
+    <Fold
+      title="Study calendar"
+      line={`${practiced} ${practiced === 1 ? 'day' : 'days'} practiced this month`}
+      className="study-calendar"
+    >
       <div className="calendar-nav">
         <button type="button" aria-label="Previous month" disabled={month <= earliest} onClick={() => setMonth(month - 1)}>
           ‹
@@ -106,6 +112,6 @@ export function StudyCalendar({ activity, today, streak }: Props) {
         </li>
       </ul>
       {activity.length === 0 && <p>Start studying to fill in your calendar.</p>}
-    </section>
+    </Fold>
   )
 }
