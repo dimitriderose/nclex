@@ -13,7 +13,7 @@ export interface NCLEXDrug {
 }
 
 export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
-  _meta: { name: 'NCLEX High-Yield Drug List (Prof. Linda)', version: 2, count: 304 },
+  _meta: { name: 'High-Yield Drug List', version: 2, count: 304 },
   metoprolol: {
     name: 'metoprolol',
     category: 'Cardiovascular',

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
@@ -7,21 +7,25 @@ import { formatScore } from '../services/format-score'
 import { chapterUrl } from '../services/textbook'
 import { examHeadline } from '../services/dates'
 import { PlaceHeader } from '../components/PlaceHeader'
+import { StudyIcon } from '../components/StudyIcons'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
 export const STUDY_MINUTES = [15, 30, 60, 90]
 
 const LEVEL_LABELS: Record<StudyPlanLevel, string> = {
-  PRIORITY: 'Priority',
+  PRIORITY: 'Needs work',
   EXPLORE: 'Get started',
-  REINFORCE: 'Reinforce',
+  REINFORCE: 'Keep going',
   REVIEW: 'Review',
 }
 
 export function StudyPlanPage() {
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [changing, setChanging] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     api.getStudyPlan()
@@ -40,13 +44,39 @@ export function StudyPlanPage() {
     )
   }
 
+  function handleSaved(next: StudyPlan) {
+    setPlan(next)
+    setChanging(false)
+    setSaved(true)
+    toggle.current?.focus()
+  }
+
+  const dated = plan.examStatus === 'UPCOMING' || plan.examStatus === 'TODAY'
+
   return (
     <>
       <PlaceHeader place="study" />
-      <div className="study-plan">
-        <h2>Today's Plan</h2>
-        <p className="study-plan-exam">{examHeadline(plan)}</p>
-        <PreferencesForm plan={plan} onSaved={setPlan} />
+      {/* While the form is open, its Save is the one filled button. */}
+      <div className={changing ? 'study-plan changing' : 'study-plan'}>
+        <section className="study-plan-exam" aria-label="Exam date and daily study time">
+          <div className="study-plan-exam-line">
+            <span className="study-plan-icon"><StudyIcon name="calendar" size={21} /></span>
+            <p>
+              <strong>{plan.examStatus === 'NOT_SET' ? 'No exam date yet' : examHeadline(plan)}</strong>
+              <span>{plan.dailyStudyMinutes} minutes a day</span>
+            </p>
+            <button
+              ref={toggle}
+              type="button"
+              aria-expanded={changing}
+              onClick={() => { setChanging(!changing); setSaved(false) }}
+            >
+              {changing ? 'Close' : dated ? 'Change' : 'Set date'}
+            </button>
+          </div>
+          {changing && <PreferencesForm plan={plan} onSaved={handleSaved} />}
+          <span className="sr-only" role="status">{saved ? 'Saved' : ''}</span>
+        </section>
         <TodaysPlan plan={plan} />
       </div>
     </>
@@ -81,12 +111,20 @@ export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (
         Exam date
         <input type="date" value={examDate} onChange={(e) => { setExamDate(e.target.value); setSaved(false) }} />
       </label>
-      <label>
-        Daily study time
-        <select value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); setSaved(false) }}>
-          {STUDY_MINUTES.map((m) => <option key={m} value={m}>{m} minutes</option>)}
-        </select>
-      </label>
+      <fieldset>
+        <legend>Daily study time</legend>
+        {STUDY_MINUTES.map((m) => (
+          <label key={m}>
+            <input
+              type="radio"
+              name="daily-study-time"
+              checked={minutes === m}
+              onChange={() => { setMinutes(m); setSaved(false) }}
+            />
+            <span>{m} min</span>
+          </label>
+        ))}
+      </fieldset>
       <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
       {saved && <span className="study-plan-saved" role="status">Saved</span>}
       {error && <span className="study-plan-error" role="alert">{error}</span>}
@@ -95,76 +133,125 @@ export function PreferencesForm({ plan, onSaved }: { plan: StudyPlan; onSaved: (
 }
 
 function TodaysPlan({ plan }: { plan: StudyPlan }) {
-  const { items, weakestStep } = plan
+  const { items, weakestStep, answeredToday, dailyQuestionGoal } = plan
   const stepLabel = NCJMM_STEPS.find((s) => s.key === weakestStep?.name)?.label
+  const [first, ...rest] = items
+  const done = dailyQuestionGoal > 0 ? Math.min(100, (answeredToday / dailyQuestionGoal) * 100) : 0
 
   return (
     <>
-      <p className="study-plan-progress">
-        {plan.answeredToday} of {plan.dailyQuestionGoal} questions answered today
-        {items.length > 0 && ` · about ${plan.estimatedMinutes} min left`}
-      </p>
+      <div className="study-plan-main">
+        <div className="study-plan-progress">
+          <h2>Today's plan</h2>
+          <p>
+            {answeredToday} of {dailyQuestionGoal} questions done
+            {first && ` · about ${plan.estimatedMinutes} min left`}
+          </p>
+          <div className="study-plan-bar" aria-hidden="true"><div style={{ width: `${done}%` }} /></div>
+        </div>
 
-      {!plan.enoughHistory && (
-        <p className="study-plan-note">
-          You haven't answered enough questions yet to show your weak areas, so this plan starts with
-          the topics that carry the most weight on the exam.
-        </p>
-      )}
+        {first ? (
+          <PlanItem item={first} first />
+        ) : (
+          <div className="study-plan-card study-plan-goal">
+            <span><StudyIcon name="check" size={26} /></span>
+            <div>
+              <h3>You've reached today's goal.</h3>
+              <p>Your next plan starts tomorrow.</p>
+            </div>
+          </div>
+        )}
 
-      {items.length === 0
-        ? <p className="study-plan-note">You've reached today's goal. Your next plan starts tomorrow.</p>
-        : <ol className="study-plan-items">{items.map((item) => <PlanItem key={item.topic} item={item} />)}</ol>}
+        {!plan.enoughHistory && (
+          <p className="study-plan-note">
+            You haven't answered enough questions yet to show your weak areas, so this plan starts with
+            the topics that carry the most weight on the exam.
+          </p>
+        )}
+      </div>
 
-      {weakestStep && (
-        <p className="study-plan-note">
-          Your weakest clinical judgment step is{' '}
-          {stepLabel
-            ? <Link to={`/?step=${weakestStep.name}`}><strong>{stepLabel}</strong></Link>
-            : <strong>{weakestStep.name}</strong>}{' '}
-          ({weakestStep.percent}%). Watch for it in every topic.
-        </p>
-      )}
+      <div className="study-plan-rest">
+        {rest.map((item) => <PlanItem key={item.topic} item={item} />)}
+
+        {weakestStep && (
+          <div className="study-plan-card study-plan-step">
+            <p>
+              <strong>Your weakest step:</strong>{' '}
+              {stepLabel
+                ? <Link to={`/?step=${weakestStep.name}`}>{stepLabel}</Link>
+                : <strong>{weakestStep.name}</strong>}
+            </p>
+            <p>Watch for it in every topic.</p>
+          </div>
+        )}
+      </div>
     </>
   )
 }
 
-function PlanItem({ item }: { item: StudyPlanItem }) {
+function PlanItem({ item, first = false }: { item: StudyPlanItem; first?: boolean }) {
   const practiceUrl = `/?${new URLSearchParams({ topic: item.topic, count: String(item.questionCount) })}`
 
-  return (
-    <li className={`study-plan-item level-${item.level.toLowerCase()}`}>
-      <div>
-        <div className="study-plan-level">{LEVEL_LABELS[item.level]}</div>
-        <h3>{item.topic}</h3>
-        <p>
-          {item.questionCount} questions · about {item.estimatedMinutes} min ·{' '}
-          {item.accuracyPercent === null
-            ? `${item.answered} answered so far`
-            : `${item.accuracyPercent}% of your last ${item.answered} correct`}
-        </p>
-        {item.focusAreas.length > 0 && (
-          <p>
-            Weakest areas:{' '}
-            {item.focusAreas.map((area, i) => (
-              <Fragment key={area.name}>
-                {i > 0 && ', '}
-                <Link to={`/?${new URLSearchParams({ topic: item.topic, subtopic: area.name, count: String(item.questionCount) })}`}>
-                  {area.name} ({formatScore(area.correct)} of {area.answered} correct)
-                </Link>
-              </Fragment>
-            ))}
-          </p>
-        )}
-        {item.reading && (
-          <p>
-            <Link to={chapterUrl(item.reading)}>📖 Read: {item.reading.title} · {item.reading.bookTitle}</Link>
-          </p>
-        )}
+  const summary = (
+    <div className="study-plan-summary">
+      <span className={`study-plan-level level-${item.level.toLowerCase()}`}>{LEVEL_LABELS[item.level]}</span>
+      <h3>{item.topic}</h3>
+      <p>{item.questionCount} {item.questionCount === 1 ? 'question' : 'questions'} · about {item.estimatedMinutes} min</p>
+      <p>
+        {item.accuracyPercent === null
+          ? `${item.answered} answered so far`
+          : `${formatScore(item.correct)} of ${item.answered} right`}
+      </p>
+    </div>
+  )
+
+  const start = (
+    <Link className="study-plan-start" to={practiceUrl} aria-label={`Start: ${item.topic}`}>Start</Link>
+  )
+
+  const reading = item.reading && (
+    <Link className="study-plan-reading" to={chapterUrl(item.reading)}>
+      <StudyIcon name="book" size={21} />
+      <span>
+        <span className="sr-only">Read: </span>
+        <strong>{item.reading.title}</strong>
+        <span>{item.reading.bookTitle}</span>
+      </span>
+    </Link>
+  )
+
+  const areas = item.focusAreas.length > 0 && (
+    <div className="study-plan-areas">
+      <h4>Practice just a weak area</h4>
+      <ul>
+        {item.focusAreas.map((area) => (
+          <li key={area.name}>
+            <Link to={`/?${new URLSearchParams({ topic: item.topic, subtopic: area.name, count: String(item.questionCount) })}`}>
+              <strong>{area.name}</strong>{' '}
+              <span>{formatScore(area.correct)} of {area.answered} right</span>
+              <StudyIcon name="right" size={19} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+
+  if (first) {
+    return (
+      <div className="study-plan-card study-plan-first">
+        {summary}
+        {reading}
+        {start}
+        {areas}
       </div>
-      <Link className="study-plan-start" to={practiceUrl} aria-label={`Start practice: ${item.topic}`}>
-        Start practice
-      </Link>
-    </li>
+    )
+  }
+  return (
+    <div className="study-plan-card">
+      <div className="study-plan-row">{summary}{start}</div>
+      {reading && <div className="study-plan-divided">{reading}</div>}
+      {areas}
+    </div>
   )
 }

@@ -96,7 +96,7 @@ def generate_ts(drugs: OrderedDict) -> str:
         "}",
         "",
         f"export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {{",
-        f"  _meta: {{ name: 'NCLEX High-Yield Drug List (Prof. Linda)', version: 2, count: {count} }},",
+        f"  _meta: {{ name: 'High-Yield Drug List', version: 2, count: {count} }},",
     ]
 
     for key, d in drugs.items():

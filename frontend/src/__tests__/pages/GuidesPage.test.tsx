@@ -84,19 +84,36 @@ describe('GuidePage', () => {
     await userEvent.type(search, 'potas')
     expect(screen.getByRole('status')).toHaveTextContent('1 test')
     const row = screen.getByRole('row', { name: /Potassium/ })
-    expect(row).toHaveTextContent('Unit: mEq/L')
-    expect(row).toHaveTextContent('Low: <2.5')
+    expect(row).toHaveTextContent('Normal 3.5-5.0 mEq/L')
+    expect(row).toHaveTextContent('Critical low <2.5')
+    expect(row).toHaveTextContent('Critical high >6.5')
     expect(screen.queryByRole('rowheader', { name: /Sodium/ })).not.toBeInTheDocument()
 
     await userEvent.clear(search)
     await userEvent.type(search, 'zzz')
-    expect(screen.getByRole('status')).toHaveTextContent('No matches')
+    expect(screen.getByRole('status')).toHaveTextContent('No matches. Try another name.')
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByRole('status')).toHaveTextContent('21 tests')
+    expect(search).toHaveFocus()
   })
 
   it('shows male and female ranges', () => {
     renderAt('/guides/labs')
-    expect(screen.getByRole('row', { name: /Hemoglobin/ })).toHaveTextContent('Male: 14-18 g/dLFemale: 12-16 g/dL')
+    expect(screen.getByRole('row', { name: /Hemoglobin/ })).toHaveTextContent('Normal Male 14-18 g/dLFemale 12-16 g/dL')
+  })
+
+  it('says where a test has no critical value, and writes other values in full', () => {
+    renderAt('/guides/labs')
+    expect(screen.getByRole('row', { name: /BUN/ })).toHaveTextContent('None listedNone listed')
+    expect(screen.getByRole('row', { name: /INR/ })).toHaveTextContent('Therapeutic warfarin: 2.0-3.0. Mechanical valve: 2.5-3.5.')
+  })
+
+  it('names the drug list after nobody', () => {
+    renderAt('/guides/drugs')
+    expect(screen.getByRole('heading', { level: 1, name: 'High-Yield Drug List' })).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Linda')
   })
 
   it('has a table of suffixes', () => {

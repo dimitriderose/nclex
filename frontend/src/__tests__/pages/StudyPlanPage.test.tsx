@@ -48,8 +48,10 @@ function makePlan(overrides: Partial<StudyPlan> = {}): StudyPlan {
 async function renderPlan(overrides: Partial<StudyPlan> = {}) {
   mockGetPlan.mockResolvedValue(makePlan(overrides))
   render(<MemoryRouter><StudyPlanPage /></MemoryRouter>)
-  await screen.findByRole('heading', { name: "Today's Plan" })
+  await screen.findByRole('heading', { name: "Today's plan" })
 }
+
+const openForm = () => fireEvent.click(screen.getByRole('button', { name: /^(Change|Set date)$/ }))
 
 describe('StudyPlanPage', () => {
   beforeEach(() => {
@@ -63,45 +65,53 @@ describe('StudyPlanPage', () => {
 
     const links = screen.getAllByRole('link', { name: /Read:/ })
     expect(links).toHaveLength(1)
-    expect(links[0]).toHaveTextContent('📖 Read: 3.4 Delegation · Nursing Management')
+    expect(links[0]).toHaveTextContent('Read: 3.4 DelegationNursing Management')
     expect(links[0]).toHaveAttribute('href', '/library?book=management&chapter=c.xhtml')
   })
 
-  it('shows the topics with counts, time and accuracy', async () => {
+  it('shows the topics with counts and time, and no percentages', async () => {
     await renderPlan({
       items: [
         makeItem(),
         makeItem({
           topic: 'Pharmacological Therapies',
           level: 'EXPLORE',
-          questionCount: 5,
-          estimatedMinutes: 8,
+          questionCount: 1,
+          estimatedMinutes: 2,
           answered: 4,
           accuracyPercent: null,
           focusAreas: [{ name: 'Beta-Blockers', correct: 1, answered: 5, percent: 20 }],
         }),
+        makeItem({ topic: 'Safety', level: 'REINFORCE' }),
+        makeItem({ topic: 'Comfort', level: 'REVIEW' }),
       ],
     })
 
     expect(screen.getByText('10 days to your NCLEX')).toBeInTheDocument()
-    expect(screen.getByText(/5 of 20 questions answered today · about 23 min left/)).toBeInTheDocument()
-    expect(screen.getByText('Priority')).toBeInTheDocument()
-    expect(screen.getByText(/10 questions · about 15 min · 52% of your last 50 correct/)).toBeInTheDocument()
-    expect(screen.getByText(/5 questions · about 8 min · 4 answered so far/)).toBeInTheDocument()
-    expect(screen.getByText(/Beta-Blockers \(1 of 5 correct\)/)).toBeInTheDocument()
+    expect(screen.getByText('30 minutes a day')).toBeInTheDocument()
+    expect(screen.getByText(/5 of 20 questions done · about 23 min left/)).toBeInTheDocument()
+    for (const label of ['Needs work', 'Get started', 'Keep going', 'Review']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    expect(screen.getAllByText('26 of 50 right')).toHaveLength(3)
+    expect(screen.getByText('1 question · about 2 min')).toBeInTheDocument()
+    expect(screen.getByText('4 answered so far')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Beta-Blockers\s+1 of 5 right/ })).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('%')
     expect(screen.queryByText(/haven't answered enough/)).not.toBeInTheDocument()
   })
 
-  it('shows partial credit in a focus area with at most one decimal', async () => {
+  it('shows partial credit with at most one decimal', async () => {
     await renderPlan({
-      items: [makeItem({ focusAreas: [{ name: 'Sepsis', correct: 1.6666666666666667, answered: 4, percent: 42 }] })],
+      items: [makeItem({ correct: 7.25, focusAreas: [{ name: 'Sepsis', correct: 1.6666666666666667, answered: 4, percent: 42 }] })],
     })
-    expect(screen.getByText(/Sepsis \(1\.7 of 4 correct\)/)).toBeInTheDocument()
+    expect(screen.getByText('7.3 of 50 right')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Sepsis\s+1\.7 of 4 right/ })).toBeInTheDocument()
   })
 
   it('links each topic to practice with its question count', async () => {
     await renderPlan()
-    expect(screen.getByRole('link', { name: 'Start practice: Management of Care' }))
+    expect(screen.getByRole('link', { name: 'Start: Management of Care' }))
       .toHaveAttribute('href', '/?topic=Management+of+Care&count=10')
   })
 
@@ -113,19 +123,37 @@ describe('StudyPlanPage', () => {
       ] })],
     })
 
-    expect(screen.getByRole('link', { name: 'Delegation (1 of 5 correct)' }))
+    expect(screen.getByRole('link', { name: /Delegation\s+1 of 5 right/ }))
       .toHaveAttribute('href', '/?topic=Management+of+Care&subtopic=Delegation&count=10')
-    expect(screen.getByRole('link', { name: 'Triage (2 of 5 correct)' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Triage\s+2 of 5 right/ })).toBeInTheDocument()
   })
 
   it.each([
     [{ examStatus: 'UPCOMING', daysToExam: 1 }, '1 day to your NCLEX'],
     [{ examStatus: 'TODAY', daysToExam: 0 }, 'Your NCLEX is today. Good luck!'],
     [{ examStatus: 'PAST', daysToExam: null }, /exam date has passed/],
-    [{ examStatus: 'NOT_SET', examDate: null, daysToExam: null }, /Set your exam date/],
+    [{ examStatus: 'NOT_SET', examDate: null, daysToExam: null }, 'No exam date yet'],
   ] as [Partial<StudyPlan>, string | RegExp][])('describes the exam date for %o', async (overrides, text) => {
     await renderPlan(overrides)
     expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['UPCOMING', 'Change'],
+    ['TODAY', 'Change'],
+    ['NOT_SET', 'Set date'],
+    ['PAST', 'Set date'],
+  ] as const)('offers the form for %s as %s', async (examStatus, label) => {
+    await renderPlan({ examStatus })
+    const button = screen.getByRole('button', { name: label })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('Exam date')).not.toBeInTheDocument()
+
+    fireEvent.click(button)
+    expect(screen.getByLabelText('Exam date')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByLabelText('Exam date')).not.toBeInTheDocument()
   })
 
   it('explains a starter plan when there is too little history', async () => {
@@ -136,6 +164,7 @@ describe('StudyPlanPage', () => {
   it('says when the daily goal is reached', async () => {
     await renderPlan({ items: [], estimatedMinutes: 0, answeredToday: 20 })
     expect(screen.getByText(/You've reached today's goal/)).toBeInTheDocument()
+    expect(screen.getByText('20 of 20 questions done')).toBeInTheDocument()
     expect(screen.queryByText(/min left/)).not.toBeInTheDocument()
   })
 
@@ -149,19 +178,24 @@ describe('StudyPlanPage', () => {
     await renderPlan({ examDate: null, examStatus: 'NOT_SET', daysToExam: null })
     mockUpdate.mockResolvedValue(makePlan({ daysToExam: 40, dailyStudyMinutes: 60 }))
 
+    openForm()
     fireEvent.change(screen.getByLabelText('Exam date'), { target: { value: '2027-01-31' } })
-    fireEvent.change(screen.getByLabelText('Daily study time'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('radio', { name: '60 min' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByText('40 days to your NCLEX')).toBeInTheDocument()
     expect(mockUpdate).toHaveBeenCalledWith({ examDate: '2027-01-31', dailyStudyMinutes: 60 })
-    expect(screen.getByText('Saved')).toBeInTheDocument()
+    // Saving folds the form away and hands the focus back.
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+    expect(screen.queryByLabelText('Exam date')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus()
   })
 
   it('sends null when the exam date is cleared', async () => {
     await renderPlan()
     mockUpdate.mockResolvedValue(makePlan({ examDate: null, examStatus: 'NOT_SET', daysToExam: null }))
 
+    openForm()
     fireEvent.change(screen.getByLabelText('Exam date'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -172,6 +206,7 @@ describe('StudyPlanPage', () => {
     await renderPlan()
     mockUpdate.mockRejectedValue(new Error("Exam date can't be in the past"))
 
+    openForm()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Exam date can't be in the past")
