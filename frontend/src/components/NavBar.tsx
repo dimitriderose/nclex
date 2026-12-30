@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { SyncStatusIndicator } from './OfflineBanner'
 import type { PlaceHold } from '../hooks/usePlaceHold'
@@ -133,7 +133,8 @@ function AccountMenu({ user, onLogout }: { user: AuthUser; onLogout: () => void 
 
   // The key changes on Back, and on a link to the current page too. A link in the menu goes
   // with it, so focus returns to the button.
-  useEffect(() => {
+  // A layout effect, as a plain one can first run after an early click and close the menu again.
+  useLayoutEffect(() => {
     if (rootRef.current?.querySelector('.account-menu')?.contains(document.activeElement)) buttonRef.current?.focus()
     setOpen(false)
   }, [location.key])
