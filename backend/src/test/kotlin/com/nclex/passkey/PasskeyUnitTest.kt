@@ -1,6 +1,7 @@
 package com.nclex.passkey
 
 import com.github.benmanes.caffeine.cache.Ticker
+import com.yubico.webauthn.AssertionRequest
 import com.yubico.webauthn.data.ByteArray
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
@@ -33,7 +34,7 @@ class PasskeyUnitTest {
     }
 
     @Test
-    fun `a ceremony is handed out once and expires after five minutes`() {
+    fun `a ceremony is handed out once, and a registration expires after five minutes`() {
         var nanos = 0L
         val store = CeremonyStore(Ticker { nanos })
         val registration = PendingRegistration(UUID.randomUUID(), 0, mockk())
@@ -50,6 +51,20 @@ class PasskeyUnitTest {
         assertThat(store.takeRegistration(second)).isNotNull()
         nanos = Duration.ofMinutes(5).toNanos() + 1
         assertThat(store.takeRegistration(third)).isNull()
+    }
+
+    @Test
+    fun `a sign-in waits thirty minutes, for passkey autofill, and still answers only once`() {
+        var nanos = 0L
+        val store = CeremonyStore(Ticker { nanos })
+        val first = store.add(mockk<AssertionRequest>())
+        val second = store.add(mockk<AssertionRequest>())
+
+        nanos = Duration.ofMinutes(30).toNanos() - 1
+        assertThat(store.takeSignIn(first)).isNotNull()
+        assertThat(store.takeSignIn(first)).isNull()
+        nanos = Duration.ofMinutes(30).toNanos() + 1
+        assertThat(store.takeSignIn(second)).isNull()
     }
 
     @Test

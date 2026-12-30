@@ -36,6 +36,7 @@ class GlobalExceptionHandler(
         val eventType = when (ex) {
             is ValidationException -> "VALIDATION_ERROR"
             is UnauthorizedException -> "AUTH_FAILURE"
+            is UnknownPasskeyException -> "AUTH_FAILURE"
             is ForbiddenException -> "AUTH_FAILURE"
             is AccountPendingDeletionException -> "AUTH_FAILURE"
             is AccountDeactivatedException -> "AUTH_FAILURE"

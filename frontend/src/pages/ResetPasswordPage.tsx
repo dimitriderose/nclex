@@ -46,7 +46,7 @@ function ResetPasswordForm({ token, onReset }: { token: string; onReset: () => v
       ) : done ? (
         <>
           <p className="auth-text" role="status">
-            Your password has been reset. Any passkeys were removed; you can add them again in Settings.
+            Your password has been reset. Any passkeys were deleted; you can create them again in Settings.
           </p>
           <Link className="acct-link" to="/login">Go to login</Link>
         </>

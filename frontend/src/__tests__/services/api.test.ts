@@ -537,3 +537,15 @@ describe('admin passkey requests', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('a 401 from passkey sign-in', () => {
+  it.each([
+    [{ error: 'UnknownPasskeyException', message: 'Gone.' }, { message: 'Gone.', code: 'UnknownPasskeyException' }],
+    [{ error: 'UnauthorizedException', message: 'Bad.' }, { message: 'Authentication required', code: undefined }],
+  ])('passes on only the server message the app acts on (%#)', async (body, expected) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 401 })))
+
+    await expect(api.passkeyLogin('c1', {} as never)).rejects.toMatchObject({ status: 401, ...expected })
+    vi.unstubAllGlobals()
+  })
+})

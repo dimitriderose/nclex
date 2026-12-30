@@ -33,7 +33,7 @@ async function openPasskeys() {
 }
 
 describe('AdminDashboard passkeys', () => {
-  it('lists them and revokes all after confirmation', async () => {
+  it('lists them and deletes all after confirmation', async () => {
     adminApi.revokePasskeys.mockResolvedValue({ credentialCount: 2 })
     await openPasskeys()
 
@@ -41,15 +41,15 @@ describe('AdminDashboard passkeys', () => {
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('never used')
     expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('last used')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all' }))
     expect(screen.getByRole('dialog')).toHaveTextContent('signs them out on every device')
     // Escape in the dialog leaves the panel open.
     fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
     expect(adminApi.revokePasskeys).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all' }))
     expect(await screen.findByText('No passkeys.')).toBeInTheDocument()
     expect(adminApi.revokePasskeys).toHaveBeenCalledWith('u1')
 
@@ -58,12 +58,12 @@ describe('AdminDashboard passkeys', () => {
   })
 
   it('reports failures', async () => {
-    adminApi.revokePasskeys.mockRejectedValue(new Error('Revoke failed'))
+    adminApi.revokePasskeys.mockRejectedValue(new Error('Delete failed'))
     await openPasskeys()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke all' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('for a@b.com. Revoke failed')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('for a@b.com. Delete failed')
 
     adminApi.listPasskeys.mockRejectedValue(new Error('User not found'))
     fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
@@ -71,15 +71,15 @@ describe('AdminDashboard passkeys', () => {
     expect(await screen.findByText('User not found')).toBeInTheDocument()
   })
 
-  it('reports a failed revoke by name after the panel has closed', async () => {
+  it('reports a failed deletion by name after the panel has closed', async () => {
     let fail: (reason: Error) => void = () => {}
     adminApi.revokePasskeys.mockReturnValue(new Promise((_, reject) => { fail = reject }))
     await openPasskeys()
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke all' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete all' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     await act(async () => fail(new Error('Server down')))
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not revoke the passkeys for a@b.com. Server down')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not delete the passkeys for a@b.com. Server down')
   })
 })

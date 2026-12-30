@@ -34,7 +34,7 @@ class PasskeyController(
 ) {
 
     @GetMapping
-    fun list(httpRequest: HttpServletRequest): ResponseEntity<List<PasskeyDto>> =
+    fun list(httpRequest: HttpServletRequest): ResponseEntity<List<OwnPasskeyDto>> =
         ResponseEntity.ok(passkeyService.list(extractUserId(httpRequest)))
 
     @PostMapping("/options")
@@ -53,7 +53,7 @@ class PasskeyController(
     fun register(
         @RequestBody request: RegisterPasskeyRequest,
         httpRequest: HttpServletRequest
-    ): ResponseEntity<PasskeyDto> {
+    ): ResponseEntity<OwnPasskeyDto> {
         val userId = extractUserId(httpRequest)
         val (passkey, email) = passkeyService.finishRegistration(userId, request.ceremonyId, request.credential, request.label)
         auditLogger.log("AUTH_PASSKEY_ADDED", userId, ipAddress = resolveClientIp(httpRequest))
@@ -66,7 +66,7 @@ class PasskeyController(
         @PathVariable passkeyId: UUID,
         @RequestBody request: RenamePasskeyRequest,
         httpRequest: HttpServletRequest
-    ): ResponseEntity<PasskeyDto> =
+    ): ResponseEntity<OwnPasskeyDto> =
         ResponseEntity.ok(passkeyService.rename(extractUserId(httpRequest), passkeyId, request.label))
 
     @DeleteMapping("/{passkeyId}")

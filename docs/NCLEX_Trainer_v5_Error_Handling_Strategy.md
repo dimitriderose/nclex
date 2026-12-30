@@ -407,7 +407,7 @@ All user-facing error messages follow these rules:
 | Stats failed to save | "Progress saved on this device. Will sync when back online." |
 | Content load failed | "Couldn't load this topic's content. Try a different topic." |
 | Account deletion past deadline | "This account has already been permanently deleted." |
-| Passkey registration failed | "Couldn't add passkey. Please try again or use your password." |
+| Passkey registration failed | "Couldn't create a passkey. Please try again or use your password." |
 | Admin: hard delete confirmation | "This action is permanent and cannot be undone. Type the user's email to confirm." |
 | General unexpected error | "Something went wrong. Please reload the app. (Ref: {errorId})" |
 

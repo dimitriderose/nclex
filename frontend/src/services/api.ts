@@ -36,6 +36,8 @@ import {
 } from './session'
 
 const BASE_URL = '/api'
+// The server's code for a passkey it no longer has.
+export const UNKNOWN_PASSKEY = 'UnknownPasskeyException'
 export class ApiError extends Error {
   status: number
   requestId?: string
@@ -85,6 +87,11 @@ async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?
   }, maxAttempts)
 
   if (response.status === 401) {
+    const body = await response.json().catch(() => null)
+    // The one 401 the caller has to tell apart, to say why and to tell the device.
+    if (body?.error === UNKNOWN_PASSKEY) {
+      throw new ApiError(body.message, 401, body.requestId, body.error)
+    }
     throw new ApiError('Authentication required', 401)
   }
 

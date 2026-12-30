@@ -494,7 +494,7 @@ function PasswordForm({ rows, email, done, cancel }: FormProps & { email: string
     save(async () => {
       await api.changePassword(current, password)
       done('', `Password changed. Other devices have been signed out.${
-        isPasskeySupported() ? " Your passkeys still work. Remove any you don't recognise under Passkeys." : ''
+        isPasskeySupported() ? " Your passkeys still work. Delete any you don't recognise under Passkeys." : ''
       }`)
     })
   }

@@ -484,7 +484,7 @@ class AuthControllerTest {
             verify { jwtUtil.clearTokenCookie(httpResponse) }
             verify { jwtUtil.clearRefreshCookie(httpResponse) }
             verify { auditLogger.log("AUTH_PASSWORD_RESET", user.id, any(), eq("10.0.0.9"), any()) }
-            assertThat(result.body!!.message).contains("passkeys were removed", "add them again in Settings")
+            assertThat(result.body!!.message).contains("passkeys were deleted", "create them again in Settings")
         }
     }
 }

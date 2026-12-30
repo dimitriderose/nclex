@@ -18,10 +18,16 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.request
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.sql.DriverManager
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 private const val PASSWORD = "password123"
 private const val REFUSED = "Could not sign in with that passkey."
@@ -54,6 +60,7 @@ class PasskeyIntegrationTest {
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var job: AccountDeletionJob
     @Autowired private lateinit var jwtUtil: JwtUtil
+    @Autowired private lateinit var transactions: PlatformTransactionManager
 
     private inner class Student(val email: String, var cookies: Array<Cookie>)
 
@@ -137,6 +144,16 @@ class PasskeyIntegrationTest {
         cookie { doesNotExist("nclex_token") }
     }
 
+    // The one refusal the app answers by telling the device to drop the passkey.
+    private fun ResultActionsDsl.unknownPasskey() = andExpect {
+        status { isUnauthorized() }
+        jsonPath("$.error") { value("UnknownPasskeyException") }
+        jsonPath("$.message") {
+            value("That passkey is no longer on your account. Sign in with your password, then create a new one in Settings.")
+        }
+        cookie { doesNotExist("nclex_token") }
+    }
+
     private fun ResultActionsDsl.invalid(message: String) = andExpect {
         status { isBadRequest() }
         jsonPath("$.message") { value(message) }
@@ -161,6 +178,8 @@ class PasskeyIntegrationTest {
         assertThat(publicKey["authenticatorSelection"]["residentKey"].asText()).isEqualTo("required")
         assertThat(publicKey["authenticatorSelection"]["userVerification"].asText()).isEqualTo("required")
         assertThat(publicKey["attestation"].asText()).isEqualTo("none")
+        // ES256, EdDSA and RS256, in the order of preference.
+        assertThat(publicKey["pubKeyCredParams"].map { it["alg"].asInt() }).containsExactly(-7, -8, -257)
 
         val key = SoftwareAuthenticator()
         finish(student, options["ceremonyId"].asText(), key.create(publicKey), "  My phone  ").ok()
@@ -168,7 +187,8 @@ class PasskeyIntegrationTest {
 
         val listed = passkeys(student)
         assertThat(listed).hasSize(1)
-        assertThat(listed[0].fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("id", "label", "createdAt", "lastUsedAt")
+        assertThat(listed[0].fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("id", "label", "createdAt", "lastUsedAt", "credentialId")
+        assertThat(listed[0]["credentialId"].asText()).isEqualTo(key.credentialId)
         assertThat(listed[0]["lastUsedAt"].isNull).isTrue()
 
         val signInOptions = signInOptions()
@@ -214,7 +234,7 @@ class PasskeyIntegrationTest {
         call(HttpMethod.POST, "/api/auth/reset-password", mapOf("token" to token, "newPassword" to "newPassword123")).ok()
 
         assertThat(passkeyCount(student.email)).isZero()
-        signIn(key).refused()
+        signIn(key).unknownPasskey()
     }
 
     @Test
@@ -238,7 +258,7 @@ class PasskeyIntegrationTest {
         val options = registrationOptions(student).ok().body()
         val id = options["ceremonyId"].asText()
         val bad = SoftwareAuthenticator(origin = "https://evil.example")
-        finish(student, id, bad.create(options["publicKey"])).invalid("Couldn't add passkey. Please try again.")
+        finish(student, id, bad.create(options["publicKey"])).invalid("Couldn't create a passkey. Please try again.")
         finish(student, id, SoftwareAuthenticator().create(options["publicKey"]))
             .invalid("That took too long. Please try again.")
         finish(student, "unknown", SoftwareAuthenticator().create(options["publicKey"]))
@@ -272,7 +292,7 @@ class PasskeyIntegrationTest {
         for (key in wrong) {
             val options = registrationOptions(student).ok().body()
             finish(student, options["ceremonyId"].asText(), key.create(options["publicKey"]))
-                .invalid("Couldn't add passkey. Please try again.")
+                .invalid("Couldn't create a passkey. Please try again.")
         }
         assertThat(passkeyCount(student.email)).isZero()
     }
@@ -305,7 +325,8 @@ class PasskeyIntegrationTest {
         key.userHandle = own
 
         // A passkey that was never registered.
-        signIn(SoftwareAuthenticator().apply { userHandle = own }).refused()
+        signIn(SoftwareAuthenticator().apply { userHandle = own }).unknownPasskey()
+        signIn(SoftwareAuthenticator().apply { userHandle = userHandle(UUID.randomUUID()).base64Url }).unknownPasskey()
         signIn(key).ok()
     }
 
@@ -343,7 +364,7 @@ class PasskeyIntegrationTest {
             mapOf("currentPassword" to PASSWORD, "newPassword" to "newPassword1"), student.cookies
         ).ok().andReturn().response.cookies
         finish(student, before["ceremonyId"].asText(), key.create(before["publicKey"]))
-            .invalid("Couldn't add passkey. Please try again.")
+            .invalid("Couldn't create a passkey. Please try again.")
         assertThat(passkeyCount(student.email)).isZero()
         assertThat(passkeyCount(other.email)).isZero()
     }
@@ -355,7 +376,7 @@ class PasskeyIntegrationTest {
         val options = registrationOptions(other).ok().body()
 
         finish(other, options["ceremonyId"].asText(), key.create(options["publicKey"]))
-            .invalid("Couldn't add passkey. Please try again.")
+            .invalid("Couldn't create a passkey. Please try again.")
     }
 
     @Test
@@ -372,6 +393,50 @@ class PasskeyIntegrationTest {
         signIn(key).refused()
         key.counter = 6
         signIn(key).ok()
+    }
+
+    // The first look for the passkey must not be what the checks after the lock then see.
+    @Test
+    fun `a sign-in that waited for the account sees what was saved meanwhile`() {
+        val student = register()
+        val key = addPasskey(student)
+        fun signInBehind(change: String): ResultActionsDsl {
+            val options = signInOptions()
+            val answer = key.get(options["publicKey"])
+            val pool = Executors.newSingleThreadExecutor()
+            try {
+                // Holds the account, as another sign-in or a rename does, and saves while this one waits.
+                val pending = TransactionTemplate(transactions).execute {
+                    jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", userId(student.email))
+                    val waiting = pool.submit(Callable { submit(options, answer) })
+                    awaitLockWait()
+                    jdbc.update("UPDATE webauthn_credentials SET $change WHERE credential_id = ?", key.credentialId)
+                    waiting
+                }!!
+                return pending.get(10, TimeUnit.SECONDS)
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        key.counter = 5
+        signInBehind("sign_count = 9").refused()
+
+        key.counter = 10
+        signInBehind("device_name = 'Renamed'").ok()
+        assertThat(passkeys(student)[0]["label"].asText()).isEqualTo("Renamed")
+    }
+
+    private fun awaitLockWait() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        // On its own connection: a transaction sees one snapshot of pg_stat_activity.
+        DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+            val waiting = connection.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+            while (waiting.executeQuery().run { next(); getInt(1) } == 0) {
+                check(System.nanoTime() < deadline) { "The sign-in never waited for the account" }
+                Thread.sleep(20)
+            }
+        }
     }
 
     @Test
@@ -432,7 +497,18 @@ class PasskeyIntegrationTest {
         signIn(key).ok()
         call(HttpMethod.DELETE, url, cookies = student.cookies).andExpect { status { isNoContent() } }
         assertThat(passkeys(student)).isEmpty()
-        signIn(key).refused()
+        signIn(key).unknownPasskey()
+    }
+
+    @Test
+    fun `a spent or unknown challenge says nothing about whether the passkey exists`() {
+        val key = SoftwareAuthenticator().apply { userHandle = userHandle(UUID.randomUUID()).base64Url }
+        val options = signInOptions()
+        submit(options, key.get(options["publicKey"])).unknownPasskey()
+
+        submit(options, key.get(options["publicKey"])).refused()
+        val never = mapOf("ceremonyId" to "unknown", "credential" to key.get(options["publicKey"]))
+        call(HttpMethod.POST, "/api/auth/passkey/login", never).refused()
     }
 
     @Test
@@ -445,7 +521,7 @@ class PasskeyIntegrationTest {
                 userId(student.email), UUID.randomUUID().toString()
             )
         }
-        val full = "You can have up to 10 passkeys. Remove one to add another."
+        val full = "You can have up to 10 passkeys. Delete one to create another."
 
         finish(student, pending["ceremonyId"].asText(), SoftwareAuthenticator().create(pending["publicKey"])).invalid(full)
         registrationOptions(student).invalid(full)
@@ -464,12 +540,14 @@ class PasskeyIntegrationTest {
 
         call(HttpMethod.GET, url, cookies = student.cookies).andExpect { status { isForbidden() } }
         call(HttpMethod.DELETE, url, cookies = student.cookies).andExpect { status { isForbidden() } }
-        assertThat(call(HttpMethod.GET, url, cookies = admin.cookies).ok().body()).hasSize(2)
+        val seen = call(HttpMethod.GET, url, cookies = admin.cookies).ok().body()
+        assertThat(seen).hasSize(2)
+        assertThat(seen[0].has("credentialId")).isFalse()
 
         call(HttpMethod.DELETE, url, cookies = admin.cookies).ok().andExpect { jsonPath("$.credentialCount") { value(2) } }
 
         assertThat(passkeyCount(student.email)).isZero()
-        signIn(key).refused()
+        signIn(key).unknownPasskey()
         refresh(session).andExpect { status { isUnauthorized() } }
         refresh(student.cookies).andExpect { status { isUnauthorized() } }
         assertThat(me(session)["authenticated"].asBoolean()).isFalse()
@@ -496,7 +574,7 @@ class PasskeyIntegrationTest {
         job.processScheduledDeletions()
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM webauthn_credentials WHERE user_id = ?", Int::class.java, id)).isZero()
-        signIn(key).refused()
+        signIn(key).unknownPasskey()
     }
 
     @Test
@@ -511,7 +589,7 @@ class PasskeyIntegrationTest {
         submit(next, key.get(next["publicKey"]), ip).andExpect { status { isTooManyRequests() } }
         call(HttpMethod.POST, "/api/auth/login", mapOf("email" to student.email, "password" to PASSWORD), ip = ip).ok()
 
-        repeat(20) { call(HttpMethod.POST, "/api/auth/passkey/options", ip = ip).ok() }
+        repeat(60) { call(HttpMethod.POST, "/api/auth/passkey/options", ip = ip).ok() }
         call(HttpMethod.POST, "/api/auth/passkey/options", ip = ip).andExpect { status { isTooManyRequests() } }
     }
 }

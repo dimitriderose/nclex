@@ -283,13 +283,13 @@ While a question from Practice is open the filters are hidden, behind "‹ Quest
 
 | Tab | What it does |
 |---|---|
-| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, remove passkeys |
+| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, delete passkeys |
 | Reports | A card per question report, showing the question with its marked answer. Filter, mark as read or dismiss; pull, correct or restore bank questions; pull or restore built-in cases |
 | Audit log | Filter events by type, student and date, and export CSV |
 | Content | See what is stored and refresh it; how much students use each library book |
 | KPIs | Active students, signups, retention, streaks, readiness bands, answers, weak topics, reports, Claude calls and estimated cost. Refreshes every minute |
 
-A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role. Every change of role or access, revoking passkeys, pulling a question and dismissing a report asks first.
+A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role. Every change of role or access, deleting passkeys, pulling a question and dismissing a report asks first.
 
 **Viewing as a student** shows the student's real Practice, Study Plan and Progress pages inside the Admin page. It is read-only, ends after 15 minutes, and works three times a day per admin and student. The student is not told, but the audit log records it. Those pages must load their data through `apiFetch`, and the GET endpoints behind them must not write.
 
@@ -505,11 +505,20 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 - While `users.must_change_password` is set, the API answers 403 `PasswordChangeRequired` to everything except signing in and out and changing the password.
 - Viewing as a student uses a separate 15-minute token in the `X-View-As` header, beside the admin's own cookie. It allows GET requests only, and none under `/api/admin`, `/api/auth` or `/api/account`.
 - Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries.
-- A reset link works once, for one hour, and also removes the account's passkeys. New email addresses are not verified.
+- A reset link works once, for one hour, and also deletes the account's passkeys. New email addresses are not verified.
 
 #### 12.4.1 Passkeys
 
-Built on Yubico's `webauthn-server-core`. An account can have up to 10. Adding one needs the password. Challenges last 5 minutes and work once. Passkeys belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
+Built on Yubico's `webauthn-server-core`. An account can have up to 10. Creating one needs the password. Challenges work once; one for creating a passkey lasts 5 minutes, one for signing in 30. Passkeys belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
+
+In the app:
+
+- **Signing in.** Where the browser can, the email box suggests the student's passkey (conditional mediation). This takes a challenge when the page opens and a fresh one every 25 minutes while it is visible. The "Sign in with a passkey" button is always in the same place.
+- **The offer.** After a password sign-in, only on a device with a built-in authenticator, and the passkey is created on that device.
+- **Phones and tablets.** Settings asks where to save a new passkey. "A phone or tablet" asks the browser for its QR code (`cross-platform`, hint `hybrid`), going past any password manager extension. The computer and the phone both need Bluetooth on. A passkey used from another device does not count as one on this device, so the offer can still be made here.
+- **Names** say where the passkey was saved, as far as the browser tells: the password manager, "iPhone or iPad", "Android phone", "Phone", "Security key", or else the kind of device. They are numbered if the account already has one. Students can rename them.
+- **Deleting.** The app calls `signalUnknownCredential`, where the browser has it, so the device stops offering the passkey. It does the same when a sign-in is refused with `UnknownPasskeyException` (401), which is returned only when the credential id is not stored at all. Every other refusal has one general message.
+- **Password manager extensions.** A password manager's extension takes each passkey request first. If it is cancelled or fails there, for whatever reason, the app asks the browser's own function (`CredentialsContainer.prototype`), so that the device's own passkeys (Windows Hello, Touch ID and the like) can still be picked. Extensions that also replace that function can't be passed. Cancelling the browser's prompt does not ask again.
 
 ### 12.5 Rate limits
 
@@ -521,7 +530,7 @@ Bucket4j, in memory.
 | Registration | 3 per hour per address |
 | Forgotten password | 3 per hour per address, and per email |
 | Password checks while signed in | 5 per 15 minutes per student |
-| Passkey sign-in | 5 per 15 minutes per address (20 for starting one) |
+| Passkey sign-in | 5 per 15 minutes per address (60 for starting one, which opening the sign-in page does) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
 | Natural speech | 900 sentences per hour per student, apart from the Claude limit. A 20-question hands-free session is about 150 |

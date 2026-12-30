@@ -174,7 +174,7 @@ describe('admin users tab', () => {
     const dialog = () => screen.getByRole('dialog')
     expect(dialog()).toHaveTextContent('signs them out on every device')
     expect(dialog()).toHaveTextContent('passkeys keep working')
-    expect(dialog()).toHaveTextContent('revoke them under Passkeys')
+    expect(dialog()).toHaveTextContent('delete them under Passkeys')
     expect(adminApi.temporaryPassword).not.toHaveBeenCalled()
     click('Cancel')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

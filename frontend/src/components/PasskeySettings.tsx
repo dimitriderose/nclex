@@ -2,7 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogKeys } from '../hooks/useDialogKeys'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
-import { addPasskey, addPasskeyProblem, deviceLabel, isPasskeySupported } from '../services/passkeys'
+import {
+  createPasskey,
+  createPasskeyProblem,
+  deviceLabel,
+  forgetPasskeyOnDevice,
+  forgetPasskeyUse,
+  isPasskeyCancelled,
+  isPasskeySupported,
+  PASSKEY_INTRO,
+  PASSKEY_NOT_CREATED,
+  takenNames,
+} from '../services/passkeys'
 import {
   FormActions,
   orElse,
@@ -23,8 +34,8 @@ export function PasskeySettings({ email, rows }: { email: string; rows: Settings
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [loadError, setLoadError] = useState('')
   // With the button that asked, to give focus back to. Safari does not focus a clicked button.
-  const [removing, setRemoving] = useState<{ passkey: Passkey; opener: HTMLElement } | null>(null)
-  const closeDialog = useCallback(() => setRemoving(null), [])
+  const [deleting, setDeleting] = useState<{ passkey: Passkey; opener: HTMLElement } | null>(null)
+  const closeDialog = useCallback(() => setDeleting(null), [])
   const supported = isPasskeySupported()
 
   useEffect(() => {
@@ -33,15 +44,13 @@ export function PasskeySettings({ email, rows }: { email: string; rows: Settings
       .catch((err) => setLoadError(errorMessage(err, 'Could not load your passkeys.')))
   }, [])
 
-  // A browser without passkeys can still remove one, such as a lost device's.
+  // A browser without passkeys can still delete one, such as a lost device's.
   if (!supported && !passkeys?.length) return null
 
   return (
     <section aria-labelledby="settings-passkeys">
       <h3 id="settings-passkeys">Passkeys</h3>
-      <p className="acct-help set-intro">
-        Sign in with your face, fingerprint or device PIN instead of typing your password.
-      </p>
+      <p className="acct-help set-intro">{PASSKEY_INTRO}</p>
       <div className="set-card">
         {loadError && <p className="set-note acct-error" role="alert">{loadError}</p>}
         {!passkeys && !loadError && <p className="set-note">Loading your passkeys...</p>}
@@ -54,23 +63,30 @@ export function PasskeySettings({ email, rows }: { email: string; rows: Settings
                 rows={rows}
                 passkey={passkey}
                 onRenamed={(renamed) => setPasskeys((list) => list!.map((p) => (p.id === renamed.id ? renamed : p)))}
-                onRemove={(opener) => setRemoving({ passkey, opener })}
+                onDelete={(opener) => setDeleting({ passkey, opener })}
               />
             ))}
           </ul>
         )}
         {supported && (
-          <AddPasskeyRow email={email} rows={rows} onAdded={(added) => setPasskeys((list) => [...(list ?? []), added])} />
+          <CreatePasskeyRow
+            email={email}
+            rows={rows}
+            passkeys={passkeys}
+            onCreated={(created) => setPasskeys((list) => [...(list ?? []), created])}
+          />
         )}
       </div>
-      {removing && (
-        <RemovePasskeyDialog
-          passkey={removing.passkey}
-          opener={removing.opener}
+      {deleting && (
+        <DeletePasskeyDialog
+          passkey={deleting.passkey}
+          opener={deleting.opener}
           onClose={closeDialog}
-          onRemoved={() => {
-            setPasskeys((list) => list!.filter((p) => p.id !== removing.passkey.id))
-            setRemoving(null)
+          onDeleted={() => {
+            const left = passkeys!.filter((p) => p.id !== deleting.passkey.id)
+            if (left.length === 0) forgetPasskeyUse()
+            setPasskeys(left)
+            setDeleting(null)
           }}
         />
       )}
@@ -78,11 +94,11 @@ export function PasskeySettings({ email, rows }: { email: string; rows: Settings
   )
 }
 
-function PasskeyRow({ rows, passkey, onRenamed, onRemove }: {
+function PasskeyRow({ rows, passkey, onRenamed, onDelete }: {
   rows: SettingsRows
   passkey: Passkey
   onRenamed: (passkey: Passkey) => void
-  onRemove: (opener: HTMLElement) => void
+  onDelete: (opener: HTMLElement) => void
 }) {
   const id = `rename:${passkey.id}`
   const renameButton = useRef<HTMLButtonElement>(null)
@@ -116,11 +132,11 @@ function PasskeyRow({ rows, passkey, onRenamed, onRemove }: {
       <button
         type="button"
         className="acct-link"
-        aria-label={`Remove ${passkey.label}`}
+        aria-label={`Delete ${passkey.label}`}
         disabled={rows.busy}
-        onClick={(e) => onRemove(e.currentTarget)}
+        onClick={(e) => onDelete(e.currentTarget)}
       >
-        Remove
+        Delete
       </button>
     </li>
   )
@@ -159,28 +175,31 @@ function RenameForm({ rows, passkey, onRenamed, close }: {
   )
 }
 
-function AddPasskeyRow({ email, rows, onAdded }: {
+function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
   email: string
   rows: SettingsRows
-  onAdded: (passkey: Passkey) => void
+  passkeys: Passkey[] | null
+  onCreated: (passkey: Passkey) => void
 }) {
-  const [saved, setSaved] = useState(false)
+  // The new passkey's name, which says where it was saved.
+  const [saved, setSaved] = useState('')
   const button = useRef<HTMLButtonElement>(null)
-  useReturnFocus(rows, 'addPasskey', button)
+  useReturnFocus(rows, 'createPasskey', button)
 
-  if (rows.open === 'addPasskey') {
+  if (rows.open === 'createPasskey') {
     return (
       <div className="set-open">
-        <h4>Add a passkey</h4>
-        <AddPasskeyForm
+        <h4>Create a passkey</h4>
+        <CreatePasskeyForm
           email={email}
           rows={rows}
-          onAdded={(added) => {
-            onAdded(added)
-            setSaved(true)
-            rows.close('addPasskey')
+          passkeys={passkeys}
+          onCreated={(created) => {
+            onCreated(created)
+            setSaved(created.label)
+            rows.close('createPasskey')
           }}
-          cancel={() => rows.close('addPasskey')}
+          cancel={() => rows.close('createPasskey')}
         />
       </div>
     )
@@ -194,48 +213,54 @@ function AddPasskeyRow({ email, rows, onAdded }: {
         ref={button}
         disabled={rows.busy}
         onClick={() => {
-          setSaved(false)
-          rows.show('addPasskey')
+          setSaved('')
+          rows.show('createPasskey')
         }}
       >
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
-        Add passkey on this device
+        Create a passkey
       </button>
-      {saved && <SavedNote>Passkey added.</SavedNote>}
+      {saved && <SavedNote>Passkey created: "{saved}".</SavedNote>}
     </div>
   )
 }
 
-function AddPasskeyForm({ email, rows, onAdded, cancel }: {
+function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
   email: string
   rows: SettingsRows
-  onAdded: (passkey: Passkey) => void
+  passkeys: Passkey[] | null
+  onCreated: (passkey: Passkey) => void
   cancel: () => void
 }) {
-  const [suggested] = useState(() => deviceLabel())
-  const [name, setName] = useDraft(rows, 'addPasskey', suggested)
   const [password, setPassword] = useState('')
-  const { saving, error, setError, save } = useSave(rows, addPasskeyProblem)
+  const [cancelled, setCancelled] = useState(false)
+  const [onPhone, setOnPhone] = useState(false)
+  const { saving, error, save } = useSave(rows, createPasskeyProblem)
+  // Closes the prompt if the student leaves Settings.
+  const prompt = useRef<AbortController>()
+  useEffect(() => () => prompt.current?.abort(), [])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    // Checked first: the server would refuse it only after the device had made a passkey.
-    const problem = name.trim() ? '' : NAME_NEEDED
-    setError(problem)
-    if (problem) return
-    save(async () => onAdded(await addPasskey(password, name)))
+    setCancelled(false)
+    const { signal } = (prompt.current = new AbortController())
+    save(async () => {
+      try {
+        onCreated(await createPasskey(password, passkeys ?? takenNames(), { onPhone, signal }))
+      } catch (err) {
+        if (!isPasskeyCancelled(err)) throw err
+        setCancelled(true)
+      }
+    })
   }
 
   return (
     <form className="set-form" onSubmit={handleSubmit}>
       {/* Tells password managers which account the password belongs to. */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
-      <label className="acct-field">
-        Name for this device
-        <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-      </label>
+      <PlaceChoice onPhone={onPhone} onChange={setOnPhone} />
       <label className="acct-field">
         Password, to confirm it's you
         <input
@@ -246,19 +271,53 @@ function AddPasskeyForm({ email, rows, onAdded, cancel }: {
           required
         />
       </label>
+      {cancelled && <p className="auth-note" role="status">{PASSKEY_NOT_CREATED}</p>}
       {error && <p className="acct-error" role="alert">{error}</p>}
-      <FormActions submit={saving ? 'Adding...' : 'Add passkey'} saving={saving} onCancel={cancel} />
+      <FormActions submit={saving ? 'Creating...' : 'Continue'} saving={saving} onCancel={cancel} />
     </form>
   )
 }
 
-function RemovePasskeyDialog({ passkey, opener, onClose, onRemoved }: {
+function PlaceChoice({ onPhone, onChange }: { onPhone: boolean; onChange: (onPhone: boolean) => void }) {
+  const another = /^(iPhone|iPad|Android)/.test(deviceLabel())
+
+  return (
+    <fieldset className="set-choices">
+      <legend>Where to save it</legend>
+      <label className="set-radio">
+        {/* The first field, so focus starts here rather than skipping past the choice. */}
+        <input type="radio" name="passkey-place" checked={!onPhone} onChange={() => onChange(false)} autoFocus />
+        This device or your password manager
+      </label>
+      <label className="set-radio">
+        <input
+          type="radio"
+          name="passkey-place"
+          checked={onPhone}
+          onChange={() => onChange(true)}
+          aria-describedby={onPhone ? 'passkey-phone-help' : undefined}
+        />
+        {another ? 'Another phone or tablet' : 'A phone or tablet'}
+      </label>
+      {/* Stays on the page, so that screen readers announce the help when it appears. */}
+      <div aria-live="polite">
+        {onPhone && (
+          <p className="acct-help" id="passkey-phone-help">
+            Your browser shows a QR code. Scan it with the phone or tablet's camera. Both need Bluetooth on.
+          </p>
+        )}
+      </div>
+    </fieldset>
+  )
+}
+
+function DeletePasskeyDialog({ passkey, opener, onClose, onDeleted }: {
   passkey: Passkey
   opener: HTMLElement
   onClose: () => void
-  onRemoved: () => void
+  onDeleted: () => void
 }) {
-  const [removing, setRemoving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -268,19 +327,20 @@ function RemovePasskeyDialog({ passkey, opener, onClose, onRemoved }: {
     return () => opener.focus()
   }, [opener])
 
-  useDialogKeys(dialogRef, removing, onClose)
+  useDialogKeys(dialogRef, deleting, onClose)
 
-  const handleRemove = async () => {
+  const handleDelete = async () => {
     // The buttons are about to be disabled, which would drop focus out of the dialog.
     dialogRef.current?.focus()
-    setRemoving(true)
+    setDeleting(true)
     setError('')
     try {
       await api.removePasskey(passkey.id)
-      onRemoved()
+      if (passkey.credentialId) forgetPasskeyOnDevice(passkey.credentialId)
+      onDeleted()
     } catch (err) {
-      setError(errorMessage(err, 'Could not remove the passkey.'))
-      setRemoving(false)
+      setError(errorMessage(err, 'Could not delete the passkey.'))
+      setDeleting(false)
     }
   }
 
@@ -290,27 +350,23 @@ function RemovePasskeyDialog({ passkey, opener, onClose, onRemoved }: {
         className="settings-dialog"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="remove-passkey-title"
-        aria-describedby="remove-passkey-warning"
+        aria-labelledby="delete-passkey-title"
+        aria-describedby="delete-passkey-warning"
         tabIndex={-1}
         ref={dialogRef}
       >
-        <h3 id="remove-passkey-title">Remove the passkey "{passkey.label}"?</h3>
-        <div id="remove-passkey-warning">
-          <p>You won't be able to sign in with it any more.</p>
-          <p>
-            Removing it doesn't sign that device out. If you lost the device, change your password too: that signs
-            out all your other devices.
-          </p>
-          <p>You may also want to delete the passkey from the device's password manager.</p>
+        <h3 id="delete-passkey-title">Delete the passkey "{passkey.label}"?</h3>
+        <div id="delete-passkey-warning">
+          <p>You won't be able to sign in with it any more. Your password still works.</p>
+          <p>If you lost the device, change your password too. That signs out all your other devices.</p>
         </div>
         {error && <p className="acct-error" role="alert">{error}</p>}
         <div className="settings-dialog-actions">
-          <button type="button" className="acct-btn" onClick={onClose} disabled={removing} ref={cancelRef}>
+          <button type="button" className="acct-btn" onClick={onClose} disabled={deleting} ref={cancelRef}>
             Cancel
           </button>
-          <button type="button" className="acct-btn danger" onClick={handleRemove} disabled={removing}>
-            {removing ? 'Removing...' : 'Remove passkey'}
+          <button type="button" className="acct-btn danger" onClick={handleDelete} disabled={deleting}>
+            {deleting ? 'Deleting...' : 'Delete passkey'}
           </button>
         </div>
       </div>
