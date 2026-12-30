@@ -25,6 +25,7 @@ import type {
   PasskeyCredentialJson,
   PasskeyRequestOptions,
 } from '../types'
+import type { ChapterQuery, TextbookChapter } from './textbook'
 import {
   apiFetch,
   isLogoutPending,
@@ -434,6 +435,15 @@ export const api = {
     const res = await authedFetch('/claude/chat', {
       method: 'POST',
       body: JSON.stringify({ messages }),
+    })
+    return res.json()
+  },
+
+  // Textbook sections that cover a question
+  async findTextbookChapters(query: ChapterQuery): Promise<TextbookChapter[]> {
+    const res = await authedFetch('/textbook/chapters', {
+      method: 'POST',
+      body: JSON.stringify(query),
     })
     return res.json()
   },

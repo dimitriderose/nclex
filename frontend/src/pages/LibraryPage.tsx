@@ -1,70 +1,44 @@
 import { useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChapterReader } from '../components/ChapterReader'
 import { ContentReader } from '../components/ContentReader'
+import { OPENRN_BOOKS, type BookInfo } from '../data/books'
+import { CHAPTER_HREF, chapterUrl } from '../services/textbook'
 import '../styles/LibraryPage.css'
-
-interface BookInfo {
-  key: string
-  title: string
-  source: string
-  epubFile: string
-  pdfFile: string
-}
-
-const OPENRN_BOOKS: BookInfo[] = [
-  {
-    key: 'pharmacology',
-    title: 'Nursing Pharmacology 2e',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Pharmacology-1714529271.epub',
-    pdfFile: 'Nursing-Pharmacology-1714529312.pdf',
-  },
-  {
-    key: 'fundamentals',
-    title: 'Nursing Fundamentals 2e',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Fundamentals-2e-1771870888.epub',
-    pdfFile: 'Nursing-Fundamentals-2e-1771870838.pdf',
-  },
-  {
-    key: 'skills',
-    title: 'Nursing Skills 2e',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Skills-2e-1720739235.epub',
-    pdfFile: 'Nursing-Skills-2e-1720739301.pdf',
-  },
-  {
-    key: 'mentalhealth',
-    title: 'Nursing: Mental Health & Community Concepts 2e',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Mental-Health-and-Community-Concepts-2e-1773254138.epub',
-    pdfFile: 'Nursing-Mental-Health-and-Community-Concepts-2e-1773254105.pdf',
-  },
-  {
-    key: 'management',
-    title: 'Nursing Management & Professional Concepts 2e',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Management-and-Professional-Concepts-2e-1771870794.epub',
-    pdfFile: 'Nursing-Management-and-Professional-Concepts-2e-1771870775.pdf',
-  },
-  {
-    key: 'advancedskills',
-    title: 'Nursing Advanced Skills',
-    source: 'OpenRN (CC-BY 4.0)',
-    epubFile: 'Nursing-Advanced-Skills-1720731356.epub',
-    pdfFile: 'Nursing-Advanced-Skills-1720731398.pdf',
-  },
-]
 
 export function LibraryPage() {
   const [activeBook, setActiveBook] = useState<BookInfo | null>(null)
+  // ?book=&chapter= links to one section, and &whole=1 to the whole book opened there.
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const linkedBook = OPENRN_BOOKS.find((book) => book.key === params.get('book'))
+  const href = params.get('chapter') ?? ''
+  const linked = linkedBook && CHAPTER_HREF.test(href) ? linkedBook : null
 
-  if (activeBook) {
+  if (linked && params.get('whole') !== '1') {
+    return (
+      <div className="library-chapter">
+        <ChapterReader
+          bookKey={linked.key}
+          href={href}
+          onOpen={(next) => navigate(chapterUrl({ bookKey: linked.key, href: next }))}
+          action={<Link className="chapter-back" to="/library">Back to Library</Link>}
+        />
+      </div>
+    )
+  }
+
+  const reading = linked ?? activeBook
+  if (reading) {
     return (
       <ContentReader
-        epubUrl={`/books/epubs/${activeBook.epubFile}`}
-        bookTitle={activeBook.title}
-        contentKey={`openrn:${activeBook.key}`}
-        onClose={() => setActiveBook(null)}
+        // A link to another section starts the reader afresh.
+        key={`${reading.key}:${linked ? href : ''}`}
+        epubUrl={`/books/epubs/${reading.epubFile}`}
+        bookTitle={reading.title}
+        contentKey={`openrn:${reading.key}`}
+        initialChapter={linked ? href : undefined}
+        onClose={() => (linked ? navigate('/library') : setActiveBook(null))}
       />
     )
   }

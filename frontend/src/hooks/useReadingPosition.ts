@@ -9,6 +9,11 @@ export interface UseReadingPositionOptions {
   currentPage: number
   totalPages: number
   flipTo: (page: number) => void
+  /**
+   * Set when the book is opened at a section instead of the saved position: null until it is
+   * there, then the page. Nothing is saved until the student leaves that page.
+   */
+  openedAt?: number | null
 }
 
 export function useReadingPosition({
@@ -16,13 +21,15 @@ export function useReadingPosition({
   currentPage,
   totalPages,
   flipTo,
+  openedAt,
 }: UseReadingPositionOptions) {
+  const movedRef = useRef(false)
   const [positionRestored, setPositionRestored] = useState(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // --- Restore reading position from API ---
   useEffect(() => {
-    if (totalPages <= 0 || positionRestored) return
+    if (totalPages <= 0 || positionRestored || openedAt !== undefined) return
 
     let cancelled = false
     api
@@ -48,11 +55,16 @@ export function useReadingPosition({
     return () => {
       cancelled = true
     }
-  }, [contentKey, totalPages, positionRestored, flipTo])
+  }, [contentKey, totalPages, positionRestored, flipTo, openedAt])
 
   // --- Auto-save position with debounce ---
   useEffect(() => {
-    if (!positionRestored || totalPages <= 0) return
+    if (openedAt === undefined ? !positionRestored : openedAt === null) return
+    if (totalPages <= 0) return
+    if (openedAt !== undefined && !movedRef.current) {
+      if (currentPage === openedAt) return
+      movedRef.current = true
+    }
 
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current)
@@ -81,5 +93,5 @@ export function useReadingPosition({
         clearTimeout(saveTimerRef.current)
       }
     }
-  }, [currentPage, totalPages, contentKey, positionRestored])
+  }, [currentPage, totalPages, contentKey, positionRestored, openedAt])
 }

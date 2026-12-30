@@ -57,6 +57,16 @@ describe('StudyPlanPage', () => {
     mockUpdate.mockReset()
   })
 
+  it('links to the section to read for a topic, where there is one', async () => {
+    const reading = { bookKey: 'management', bookTitle: 'Nursing Management', title: '3.4 Delegation', href: 'c.xhtml' }
+    await renderPlan({ items: [makeItem({ reading }), makeItem({ topic: 'Safety', reading: null })] })
+
+    const links = screen.getAllByRole('link', { name: /Read:/ })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveTextContent('📖 Read: 3.4 Delegation · Nursing Management')
+    expect(links[0]).toHaveAttribute('href', '/library?book=management&chapter=c.xhtml')
+  })
+
   it('shows the topics with counts, time and accuracy', async () => {
     await renderPlan({
       items: [

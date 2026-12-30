@@ -10,6 +10,7 @@ import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
+import { ReadChapterButton } from './ReadChapterButton';
 import './ReviewQueue.css';
 
 type Tab = 'questions' | 'flashcards';
@@ -205,6 +206,7 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
 
   const isCards = kind === 'flashcards';
   const currentItem = items[currentIndex];
+  const card = currentItem?.question as unknown as FlashcardContent;
 
   function advance() {
     setAnswer(null);
@@ -316,11 +318,13 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
       <div className="review-progress">{currentIndex + 1} / {items.length}</div>
 
       {isCards ? (
-        <Flashcard
-          key={currentItem.flagId}
-          card={currentItem.question as unknown as FlashcardContent}
-          onReveal={() => setAnswer(true)}
-        />
+        <Fragment key={currentItem.flagId}>
+          <Flashcard card={card} onReveal={() => setAnswer(true)} />
+          {/* Only once the back has been seen: the section name can give it away. */}
+          {answer !== null && (
+            <ReadChapterButton topic={currentItem.question.topic} text={`${card.front}\n${card.back}`} source={card.source} />
+          )}
+        </Fragment>
       ) : (
         <Fragment key={currentItem.flagId}>
           {reasons(activeFlags(currentItem)).map((line) => (

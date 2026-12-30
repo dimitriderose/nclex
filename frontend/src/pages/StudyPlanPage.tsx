@@ -4,6 +4,7 @@ import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
 import { errorMessage } from '../services/form-helpers'
 import { formatScore } from '../services/format-score'
+import { chapterUrl } from '../services/textbook'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
@@ -153,6 +154,11 @@ function PlanItem({ item }: { item: StudyPlanItem }) {
                 </Link>
               </Fragment>
             ))}
+          </p>
+        )}
+        {item.reading && (
+          <p>
+            <Link to={chapterUrl(item.reading)}>📖 Read: {item.reading.title} · {item.reading.bookTitle}</Link>
           </p>
         )}
       </div>
