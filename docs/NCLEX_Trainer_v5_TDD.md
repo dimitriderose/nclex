@@ -97,7 +97,7 @@ nginx and the backend are separate containers. nginx serves the built app and th
 | Store | What it holds |
 |---|---|
 | localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, the offline question bank and the saved case studies |
-| localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept). Keys come from `studyKey()` and end in the user's id |
+| localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept), chosen reading voice. Keys come from `studyKey()` and end in the user's id |
 | localStorage, saved login | `nclex:saved_login`: who was signed in, for 7 days, so the app can open offline. It holds no password or token |
 | IndexedDB `nclex-textbooks` | Store for extracted textbook chapters (section 4.1). Nothing reads it yet |
 | Service worker cache `nclex-v1` | The app's own files |
@@ -376,6 +376,8 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 **Answer length.** Short (2-3 sentences) or Full (5-8), remembered in the browser. With Full, an unanswered question gets background on the topic only.
 
 **Off topic.** Claude decides, and answers with a fixed sentence.
+
+**Voice choice.** The browser's English voices are ranked by name, and the app uses the best one that runs on the device. Some voices run online and send the text they read to the browser's maker (such as Google or Microsoft). Voice's replies can include the student's own progress, so the app names an online voice only when the student has picked it, and then says where the text goes. When the browser lists English voices but none runs on the device, Voice still speaks, with the browser's default voice (so hands-free keeps working), and shows the picker, even with one voice, and the notice "This browser's voice may send what Voice says to its maker." While the browser lists no voices, it speaks with its default and shows nothing. The choice is remembered in the browser for each student, and the book reader starts with the same voice. If an online voice fails, the rest is read by one on the device, where there is one.
 
 ## 11. Library and reader
 
