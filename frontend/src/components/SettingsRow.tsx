@@ -7,16 +7,21 @@ export function useSettingsRows() {
   const [busy, setBusy] = useState(false)
   // The row just closed, whose button takes the focus back.
   const returnTo = useRef<string | null>(null)
+  // What was typed and not saved, by row, kept for the visit. Never a password.
+  const drafts = useRef(new Map<string, string>())
   return {
     open,
     busy,
     setBusy,
     returnTo,
+    drafts,
     show: (id: string) => {
       returnTo.current = null
       setOpen(id)
     },
+    // Saved or cancelled, so its draft goes too. Opening another row keeps it.
     close: (id: string) => {
+      drafts.current.delete(id)
       returnTo.current = id
       setOpen((current) => (current === id ? null : current))
     },
@@ -25,13 +30,27 @@ export function useSettingsRows() {
 
 export type SettingsRows = ReturnType<typeof useSettingsRows>
 
+/** A field that shows what was typed here before, if the row was left without saving or cancelling. */
+export function useDraft(rows: SettingsRows, id: string, saved: string) {
+  const { drafts } = rows
+  const [value, setValue] = useState(() => drafts.current.get(id) ?? saved)
+  const type = (next: string) => {
+    setValue(next)
+    if (next === saved) drafts.current.delete(id)
+    else drafts.current.set(id, next)
+  }
+  // The last one follows a change to the saved value, which is not something typed.
+  return [value, type, setValue] as const
+}
+
 export function useReturnFocus(rows: SettingsRows, id: string, button: RefObject<HTMLButtonElement>) {
   const { open, busy, returnTo } = rows
   useEffect(() => {
     // A disabled button cannot take the focus, so it waits for the save to finish.
     if (open === id || busy || returnTo.current !== id) return
     returnTo.current = null
-    button.current?.focus()
+    // Unless something else has taken it in the meantime.
+    if (!document.activeElement || document.activeElement === document.body) button.current?.focus()
   }, [open, busy, returnTo, id, button])
 }
 

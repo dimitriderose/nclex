@@ -7,6 +7,7 @@ import {
   FormActions,
   orElse,
   SavedNote,
+  useDraft,
   useReturnFocus,
   useSave,
   type SettingsRows,
@@ -131,7 +132,7 @@ function RenameForm({ rows, passkey, onRenamed, close }: {
   onRenamed: (passkey: Passkey) => void
   close: () => void
 }) {
-  const [name, setName] = useState(passkey.label)
+  const [name, setName] = useDraft(rows, `rename:${passkey.id}`, passkey.label)
   const { saving, error, setError, save } = useSave(rows, orElse('Could not rename the passkey.'))
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -213,7 +214,8 @@ function AddPasskeyForm({ email, rows, onAdded, cancel }: {
   onAdded: (passkey: Passkey) => void
   cancel: () => void
 }) {
-  const [name, setName] = useState(() => deviceLabel())
+  const [suggested] = useState(() => deviceLabel())
+  const [name, setName] = useDraft(rows, 'addPasskey', suggested)
   const [password, setPassword] = useState('')
   const { saving, error, setError, save } = useSave(rows, addPasskeyProblem)
 

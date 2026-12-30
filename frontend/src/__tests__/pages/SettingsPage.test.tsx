@@ -260,14 +260,118 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: 'Change question type' })).toHaveFocus()
   })
 
-  it('takes no second pick while one is being saved', async () => {
-    mockUpdateMode.mockReturnValue(new Promise(() => {}))
+  /** Saves of the question mode that stay running until told otherwise. */
+  const heldSaves = () => {
+    const held: { finish: (mode: string) => Promise<void>; fail: () => Promise<void> }[] = []
+    mockUpdateMode.mockImplementation(() => new Promise((resolve, reject) => {
+      held.push({
+        finish: (mode) => act(async () => resolve({ questionMode: mode })),
+        fail: () => act(async () => reject(new Error('Offline'))),
+      })
+    }))
+    return held
+  }
+
+  it('saves the latest pick once the running save ends', async () => {
+    const held = heldSaves()
     renderSettings()
     change('question type')
     fireEvent.click(radio('Mixed'))
     fireEvent.click(radio('NGN case studies'))
-    expect(screen.getByRole('status')).toHaveTextContent('Saving...')
+    expect(radio('NGN case studies')).toBeChecked()
     expect(mockUpdateMode).toHaveBeenCalledTimes(1)
+
+    await held[0].finish('MIXED')
+    expect(mockUpdateMode).toHaveBeenLastCalledWith('NGN')
+    expect(radio('NGN case studies')).toBeChecked()
+    expect(screen.getByRole('status')).toHaveTextContent('Saving...')
+
+    await held[1].finish('NGN')
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+    expect(onUserChanged).toHaveBeenLastCalledWith({ questionMode: 'NGN' })
+  })
+
+  it('still saves a newer pick when the running save fails, and tells only the last failure', async () => {
+    const held = heldSaves()
+    renderSettings()
+    change('question type')
+    fireEvent.click(radio('Mixed'))
+    fireEvent.click(radio('NGN case studies'))
+
+    await held[0].fail()
+    expect(mockUpdateMode).toHaveBeenLastCalledWith('NGN')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await held[1].fail()
+    expect(screen.getByRole('alert')).toHaveTextContent('Offline')
+    expect(radio('Multiple choice')).toBeChecked()
+  })
+
+  it('shows "Saving..." as plain text, not as saved', () => {
+    heldSaves()
+    renderSettings()
+    change('question type')
+    fireEvent.click(radio('Mixed'))
+    expect(screen.getByRole('status')).not.toHaveClass('set-saved')
+    expect(screen.getByRole('status').querySelector('svg')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Saving...')
+    expect(screen.getByRole('status')).not.toHaveClass('set-saved')
+  })
+
+  it('cannot open account deletion while a row is saving', async () => {
+    let finish: (value: unknown) => void = () => {}
+    mockChangeEmail.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderSettings()
+    submitEmail()
+    expect(screen.getByRole('button', { name: 'Delete my account' })).toBeDisabled()
+
+    await act(async () => finish({ email: 'new@example.com' }))
+    expect(screen.getByRole('button', { name: 'Delete my account' })).toBeEnabled()
+  })
+
+  it('leaves focus where it went during a save', async () => {
+    let finish: (value: unknown) => void = () => {}
+    mockChangeEmail.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderSettings()
+    submitEmail()
+    const elsewhere = document.body.appendChild(document.createElement('button'))
+    elsewhere.focus()
+
+    await act(async () => finish({ email: 'new@example.com' }))
+    expect(elsewhere).toHaveFocus()
+    elsewhere.remove()
+  })
+
+  it('keeps unsaved typing when another row is opened, but never a password', async () => {
+    renderSettings()
+    await studyLoaded()
+    const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    change('name')
+    type('Display name', 'Half a name')
+    change('email')
+    type('New email', 'half@')
+    type('Your current password', 'secret')
+    change('exam date')
+    type('Exam date', '')
+    change('password')
+    type('Current password', 'secret')
+
+    change('name')
+    expect(screen.getByLabelText('Display name')).toHaveValue('Half a name')
+    change('email')
+    expect(screen.getByLabelText('New email')).toHaveValue('half@')
+    expect(screen.getByLabelText('Your current password')).toHaveValue('')
+    change('exam date')
+    expect(screen.getByLabelText('Exam date')).toHaveValue('')
+    change('password')
+    expect(screen.getByLabelText('Current password')).toHaveValue('')
+
+    change('name')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    change('name')
+    expect(screen.getByLabelText('Display name')).toHaveValue('')
   })
 
   it('puts the question mode back when it could not be saved', async () => {

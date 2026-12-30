@@ -10,6 +10,7 @@ import {
   orElse,
   SavedNote,
   SettingsRow,
+  useDraft,
   useReturnFocus,
   useSave,
   useSettingsRows,
@@ -78,6 +79,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
             type="button"
             className="acct-link set-delete"
             ref={deleteButtonRef}
+            disabled={rows.busy}
             onClick={() => setConfirmingDelete(true)}
           >
             Delete my account
@@ -147,7 +149,7 @@ type StudyFormProps = FormProps & { plan: StudyPlan; onSaved: (plan: StudyPlan) 
 const STUDY_PROBLEM = orElse('Could not save your study preferences.')
 
 function ExamDateForm({ rows, plan, onSaved, done, cancel }: StudyFormProps) {
-  const [examDate, setExamDate] = useState(plan.examDate ?? '')
+  const [examDate, setExamDate] = useDraft(rows, 'examDate', plan.examDate ?? '')
   const { saving, error, save } = useSave(rows, STUDY_PROBLEM)
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -220,6 +222,9 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
   const [error, setError] = useState('')
   const changeButton = useRef<HTMLButtonElement>(null)
   useReturnFocus(rows, 'type', changeButton)
+  // The latest pick, and whether a save is running: it sends that pick when its request ends.
+  const latest = useRef(mode)
+  const running = useRef(false)
 
   // The mode can change from outside: a late answer from the server, or another tab.
   const [shownFor, setShownFor] = useState(mode)
@@ -233,21 +238,36 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
   }
 
   const handleChange = async (next: QuestionMode) => {
-    // Ignored rather than disabled, which would drop the keyboard's place.
-    if (status === 'saving') return
+    // Not disabled meanwhile, which would drop the keyboard's place.
+    latest.current = next
     setPicked(next)
+    if (running.current) return
+    running.current = true
     setStatus('saving')
     setError('')
-    try {
-      const result = await api.updateQuestionMode(next)
-      setPicked(result.questionMode)
-      onSaved(result.questionMode)
-      setStatus('saved')
-    } catch (err) {
-      setPicked(null)
-      setStatus('idle')
-      setError(errorMessage(err, 'Could not save your question mode.'))
+    let sending = next
+    for (;;) {
+      try {
+        const result = await api.updateQuestionMode(sending)
+        const last = latest.current === sending
+        if (last) {
+          setPicked(result.questionMode)
+          setStatus('saved')
+        }
+        onSaved(result.questionMode)
+        if (last) break
+      } catch (err) {
+        // A newer pick replaces the one that failed, so only the last failure is told.
+        if (latest.current === sending) {
+          setPicked(null)
+          setStatus('idle')
+          setError(errorMessage(err, 'Could not save your question mode.'))
+          break
+        }
+      }
+      sending = latest.current
     }
+    running.current = false
   }
 
   const current = picked ?? mode
@@ -276,7 +296,7 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
           ))}
         </div>
         <p className="acct-help">Saved as soon as you pick one.</p>
-        {status !== 'idle' && <SavedNote>{status === 'saving' ? 'Saving...' : 'Saved'}</SavedNote>}
+        <SaveStatus status={status} />
         {problem}
       </div>
     )
@@ -304,10 +324,17 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
           Change
         </button>
       </div>
-      {status !== 'idle' && <SavedNote>{status === 'saving' ? 'Saving...' : 'Saved'}</SavedNote>}
+      <SaveStatus status={status} />
       {problem}
     </div>
   )
+}
+
+// The green box and tick are only for a save that has happened.
+function SaveStatus({ status }: { status: 'idle' | 'saving' | 'saved' }) {
+  if (status === 'idle') return null
+  if (status === 'saving') return <p className="acct-help set-saving" role="status">Saving...</p>
+  return <SavedNote>Saved</SavedNote>
 }
 
 function NameRow({ rows, email, displayName, onSaved }: {
@@ -330,7 +357,7 @@ function NameForm({ rows, email, displayName, onSaved, done, cancel }: FormProps
   displayName: string
   onSaved: (displayName: string | null) => void
 }) {
-  const [name, setName] = useState(displayName)
+  const [name, setName, followName] = useDraft(rows, 'name', displayName)
   const { saving, error, save } = useSave(rows, orElse('Could not save your display name.'))
 
   // The name can change from outside: a late answer from the server, or another tab.
@@ -338,7 +365,7 @@ function NameForm({ rows, email, displayName, onSaved, done, cancel }: FormProps
   if (displayName !== shownFor) {
     setShownFor(displayName)
     // What the student has typed and not saved stays.
-    if (name === shownFor) setName(displayName)
+    if (name === shownFor) followName(displayName)
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -390,7 +417,7 @@ function EmailForm({ rows, email, onChanged, done, cancel }: FormProps & {
   email: string
   onChanged: (email: string) => void
 }) {
-  const [newEmail, setNewEmail] = useState('')
+  const [newEmail, setNewEmail] = useDraft(rows, 'email', '')
   const [password, setPassword] = useState('')
   const { saving, error, save } = useSave(rows, orElse('Could not change your email.'))
 

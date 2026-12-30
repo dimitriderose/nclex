@@ -47,6 +47,29 @@ const type = (label: string | RegExp, value: string) => fireEvent.change(screen.
 const PASSWORD = /Password, to confirm/
 
 describe('PasskeySettings', () => {
+  it('keeps a typed passkey name when another row is opened, until Cancel', async () => {
+    await renderSettings()
+    click('Rename iPhone')
+    type('Passkey name', 'Old phone')
+    openAdd()
+    type('Name for this device', 'Study laptop')
+    type(PASSWORD, 'secret')
+
+    click('Rename iPhone')
+    expect(screen.getByLabelText('Passkey name')).toHaveValue('Old phone')
+    openAdd()
+    expect(screen.getByLabelText('Name for this device')).toHaveValue('Study laptop')
+    expect(screen.getByLabelText(PASSWORD)).toHaveValue('')
+
+    click('Cancel')
+    openAdd()
+    expect(screen.getByLabelText('Name for this device')).toHaveValue(deviceLabel())
+    click('Rename iPhone')
+    click('Cancel')
+    click('Rename iPhone')
+    expect(screen.getByLabelText('Passkey name')).toHaveValue('iPhone')
+  })
+
   it('lists each passkey with its dates', async () => {
     await renderSettings()
 

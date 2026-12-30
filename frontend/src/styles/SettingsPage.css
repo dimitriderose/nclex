@@ -165,6 +165,14 @@
   flex: none;
 }
 
+.set-saving {
+  margin: 0 0 14px;
+}
+
+.set-open .set-saving {
+  margin: 0;
+}
+
 .set-note {
   padding: 16px 0;
   font-size: 15px;
