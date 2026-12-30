@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readerLog } from '../reader/readerLogger'
+import { bestLocalVoice, isOnline, voiceForSpeech } from '../services/speech-voices'
 
 const SPEED_STEPS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0] as const
 
@@ -38,6 +39,15 @@ function extractSentences(el: HTMLElement): string[] {
   return raw.map((s) => s.trim()).filter((s) => s.length > 0)
 }
 
+function defaultVoiceURI(available: SpeechSynthesisVoice[]): string | null {
+  const voice =
+    voiceForSpeech() ??
+    available.find((v) => v.default) ??
+    available.find((v) => v.lang.startsWith('en')) ??
+    available[0]
+  return voice?.voiceURI ?? null
+}
+
 export function useAudioReader() {
   const [state, setState] = useState<AudioReaderState>({
     isPlaying: false,
@@ -55,6 +65,12 @@ export function useAudioReader() {
   const currentIndexRef = useRef(0)
   const speedRef = useRef(1.0)
   const voiceURIRef = useRef<string | null>(null)
+  // Until the student picks here, the default follows the voices as they load.
+  const pickedRef = useRef(false)
+  // From the first sentence until finished or stopped, pauses included.
+  const inPlaybackRef = useRef(false)
+  // The device voice that took over after an online one failed, for the rest of the playback.
+  const fallbackURIRef = useRef<string | null>(null)
   const playingRef = useRef(false)
   const speedIndexRef = useRef(1) // index into SPEED_STEPS, default 1.0
 
@@ -73,18 +89,13 @@ export function useAudioReader() {
     const available = speechSynthesis.getVoices()
     if (available.length === 0) return
 
-    setState((prev) => {
-      // If no voice selected yet, pick a sensible default
-      let selectedURI = prev.selectedVoiceURI
-      if (!selectedURI) {
-        const defaultVoice =
-          available.find((v) => v.default) ??
-          available.find((v) => v.lang.startsWith('en')) ??
-          available[0]
-        selectedURI = defaultVoice?.voiceURI ?? null
-      }
-      return { ...prev, voices: available, selectedVoiceURI: selectedURI }
-    })
+    // A playback keeps its voice; the next Play applies the new default.
+    const keep = pickedRef.current || inPlaybackRef.current
+    setState((prev) => ({
+      ...prev,
+      voices: available,
+      selectedVoiceURI: keep ? prev.selectedVoiceURI : defaultVoiceURI(available),
+    }))
   }, [state.isAvailable])
 
   useEffect(() => {
@@ -119,6 +130,7 @@ export function useAudioReader() {
         // Finished all sentences
         speechSynthesis.cancel()
         playingRef.current = false
+        inPlaybackRef.current = false
         currentIndexRef.current = 0
         setState((prev) => ({
           ...prev,
@@ -131,6 +143,7 @@ export function useAudioReader() {
       }
 
       currentIndexRef.current = index
+      inPlaybackRef.current = true
       setState((prev) => ({ ...prev, currentSentence: index }))
 
       const utterance = new SpeechSynthesisUtterance(
@@ -141,7 +154,7 @@ export function useAudioReader() {
 
       // Resolve voice
       const voices = speechSynthesis.getVoices()
-      const uri = voiceURIRef.current
+      const uri = fallbackURIRef.current ?? voiceURIRef.current
       if (uri) {
         const voice = voices.find((v) => v.voiceURI === uri) ?? null
         if (voice) utterance.voice = voice
@@ -158,7 +171,15 @@ export function useAudioReader() {
           readerLog.error('audio.speech_error', e.error, {
             sentence: index,
           })
+          // An online voice fails without a connection: read on with one on the device.
+          const fallback = utterance.voice && isOnline(utterance.voice) ? bestLocalVoice() : undefined
+          if (fallback) {
+            fallbackURIRef.current = fallback.voiceURI
+            speakSentence(index)
+            return
+          }
           playingRef.current = false
+          inPlaybackRef.current = false
           currentIndexRef.current = 0
           setState((prev) => ({
             ...prev,
@@ -199,6 +220,13 @@ export function useAudioReader() {
         return
       }
 
+      if (!pickedRef.current) {
+        const uri = defaultVoiceURI(availableVoices)
+        voiceURIRef.current = uri
+        setState((prev) => ({ ...prev, selectedVoiceURI: uri }))
+      }
+      fallbackURIRef.current = null
+
       sentencesRef.current = extracted
       currentIndexRef.current = 0
       playingRef.current = true
@@ -237,6 +265,7 @@ export function useAudioReader() {
     if (!state.isAvailable) return
     speechSynthesis.cancel()
     playingRef.current = false
+    inPlaybackRef.current = false
     currentIndexRef.current = 0
     sentencesRef.current = []
     setState((prev) => ({
@@ -298,6 +327,8 @@ export function useAudioReader() {
 
   const setVoice = useCallback(
     (voiceURI: string) => {
+      pickedRef.current = true
+      fallbackURIRef.current = null
       voiceURIRef.current = voiceURI
       setState((prev) => ({ ...prev, selectedVoiceURI: voiceURI }))
 

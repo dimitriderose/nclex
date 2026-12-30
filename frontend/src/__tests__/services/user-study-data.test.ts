@@ -17,6 +17,7 @@ import type { FlaggedQuestion } from '../../types'
 
 const PERSONAL = [
   'nclex:sync_queue',
+  'voice-name',
   'nclex:bookmark_queue',
   'nclex:highlight_queue',
   'nclex:last_annotation_sync',

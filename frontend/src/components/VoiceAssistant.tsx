@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { useSpeechRecognition, speak, stopSpeaking } from '../hooks/useSpeechRecognition';
+import { useSpeechRecognition, speak, stopSpeaking, applyVoiceChange } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
   confirmChoice, confirmDosage, isNextRequest, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech,
@@ -9,6 +9,9 @@ import {
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
+import {
+  englishVoices, isOnline, onSavedVoiceChange, saveVoiceURI, savedVoiceURI, voiceLabels,
+} from '../services/speech-voices';
 import { CHAPTER_HREF } from '../services/textbook';
 import type { TextbookChapter } from '../services/textbook';
 import type { GeneratedQuestion } from '../types/content';
@@ -23,6 +26,7 @@ const WAIT_BEEP_AFTER_MS = 60_000;
 const STOP_AFTER_BEEP_MS = 15_000;
 const RESTART_DELAY_MS = 250;
 const STOPPED_REPLY = "I've stopped listening. Tap Listen when you're ready.";
+const VOICE_SAMPLE = "Hi, this is how I'll sound.";
 
 const ANSWER_LENGTH_KEY = 'voice-answer-length';
 const ANSWER_LENGTHS = [
@@ -37,6 +41,11 @@ function savedAnswerLength(): AnswerLength {
   } catch {
     return 'short';
   }
+}
+
+function voiceMaker({ name }: SpeechSynthesisVoice): string {
+  if (/google/i.test(name)) return 'Google';
+  return /microsoft/i.test(name) ? 'Microsoft' : "your browser's maker";
 }
 
 interface Suggestion {
@@ -117,6 +126,8 @@ export function VoiceAssistant({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [answerLength, setAnswerLength] = useState(savedAnswerLength);
   const answerLengthName = useId();
+  const [voices, setVoices] = useState(englishVoices);
+  const [voiceURI, setVoiceURI] = useState(savedVoiceURI);
   const [reading, setReading] = useState<TextbookChapter | null>(null);
   const closeReading = useCallback(() => setReading(null), []);
 
@@ -205,6 +216,41 @@ export function VoiceAssistant({
   const handleStopSpeaking = () => {
     quiet();
     if (handsFreeRef.current && replyExpectedRef.current) openMic();
+  };
+
+  // Browsers load their voices after the page, some in more than one batch.
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    const load = () => setVoices(englishVoices());
+    load();
+    synth?.addEventListener?.('voiceschanged', load);
+    return () => synth?.removeEventListener?.('voiceschanged', load);
+  }, []);
+
+  useEffect(
+    () => onSavedVoiceChange(() => {
+      setVoiceURI(savedVoiceURI());
+      applyVoiceChange();
+    }),
+    []
+  );
+
+  const chooseVoice = (uri: string) => {
+    setVoiceURI(uri);
+    saveVoiceURI(uri);
+    applyVoiceChange();
+  };
+
+  const tryVoice = () => {
+    // Listening now, or about to after what is being said.
+    replyExpectedRef.current = listenUntilRef.current !== null || (isSpeaking && replyExpectedRef.current);
+    closeMic();
+    clearTranscript();
+    setIsSpeaking(true);
+    speak(VOICE_SAMPLE, () => {
+      setIsSpeaking(false);
+      if (handsFreeRef.current && replyExpectedRef.current) openMic();
+    });
   };
 
   const readAgain = () => {
@@ -515,6 +561,12 @@ export function VoiceAssistant({
     return <div className="voice-unsupported">{unsupported}</div>;
   }
 
+  const voice = voices.find((v) => v.voiceURI === voiceURI) ?? voices.find((v) => !isOnline(v));
+  const noDeviceVoice = voices.length > 0 && voices.every(isOnline);
+  const labels = voiceLabels(voices);
+  const voiceOptions = (online: boolean) =>
+    voices.map((v, i) => isOnline(v) === online && <option key={v.voiceURI} value={v.voiceURI}>{labels[i]}</option>);
+
   // Never beside an unanswered question.
   const showSuggestions = question ? !!result : inPractice || !isQuestionActive;
 
@@ -544,6 +596,22 @@ export function VoiceAssistant({
             />
             Hands-free
           </label>
+          {(voices.length >= 2 || noDeviceVoice) && (
+            <div className="voice-choice">
+              <label>
+                Voice
+                <select value={voice?.voiceURI ?? ''} onChange={(e) => chooseVoice(e.target.value)}>
+                  {!voice && <option value="">Browser default</option>}
+                  {voices.some((v) => !isOnline(v)) && <optgroup label="On this device">{voiceOptions(false)}</optgroup>}
+                  {voices.some(isOnline) && <optgroup label="Online (more natural)">{voiceOptions(true)}</optgroup>}
+                </select>
+              </label>
+              {/* Trying a voice would discard words not yet sent. */}
+              <button type="button" onClick={tryVoice} disabled={!!transcript}>Try it</button>
+              {voice && isOnline(voice) && <p>This voice sends what Voice says to {voiceMaker(voice)}.</p>}
+              {!voice && noDeviceVoice && <p>This browser's voice may send what Voice says to its maker.</p>}
+            </div>
+          )}
         </div>
       </div>
 

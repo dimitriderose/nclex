@@ -10,9 +10,9 @@
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
  * annotation sync time of each book, spaced-repetition progress, the flags saved for offline review, when a refill of the
  * offline question bank last failed, each book's highlights and
- * bookmarks, whether the first sign-in questions were answered or skipped, and the study-plan
- * practice counts in sessionStorage. (Reading positions, exam and NGN progress are not stored
- * in the browser.)
+ * bookmarks, the chosen reading voice, whether the first sign-in questions were answered or skipped, and
+ * the study-plan practice counts in sessionStorage. (Reading positions, exam and NGN progress are not
+ * stored in the browser.)
  *
  * Data saved before keys named a student is moved to the student whom the page load finds
  * still signed in. Where they already have data of their own under a key, that stays and the
@@ -39,6 +39,7 @@ const KEYS = [
   'nclex:sm2_reconciled',
   'nclex:review_flags',
   'nclex:welcomed',
+  'voice-name',
   'nclex:offline_bank_failed_at',
 ]
 const KEY_PREFIXES = ['reader-highlights-', 'reader-bookmarks-']

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { bestLocalVoice, isOnline, voiceForSpeech } from '../services/speech-voices';
 
 // Web Speech API type declarations (not in all TS libs)
 interface SpeechRecognitionEvent extends Event {
@@ -170,20 +171,36 @@ function splitSpeech(text: string): string[] {
 let speechToken = 0;
 // Held so the utterances are not garbage collected before their events fire.
 let speechQueue: SpeechSynthesisUtterance[] = [];
+// Says what is left of the current speech in the student's voice, if that has changed.
+let changeVoice: (() => void) | null = null;
+
+/** Call when the chosen voice changes, so that an online voice stops being sent text at once. */
+export function applyVoiceChange(): void {
+  changeVoice?.();
+}
 
 export function speak(text: string, onEnd?: () => void): void {
+  const synth = window.speechSynthesis;
+  const chunks = synth ? splitSpeech(text) : [];
+  queueSpeech(chunks, synth ? voiceForSpeech() : undefined, onEnd);
+}
+
+function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, onEnd?: () => void): void {
   const token = ++speechToken;
   const synth = window.speechSynthesis;
   let finished = false;
+  // The chunk being said.
+  let current = 0;
   const finish = () => {
     if (finished || token !== speechToken) return;
     finished = true;
     speechQueue = [];
+    changeVoice = null;
     onEnd?.();
   };
 
   synth?.cancel();
-  const chunks = synth ? splitSpeech(text) : [];
+  changeVoice = null;
   if (chunks.length === 0) {
     setTimeout(finish, 0);
     return;
@@ -193,21 +210,35 @@ export function speak(text: string, onEnd?: () => void): void {
     const utterance = new SpeechSynthesisUtterance(chunk);
     utterance.rate = 0.95;
     utterance.pitch = 1;
-    utterance.lang = 'en-US';
-    if (i === chunks.length - 1) utterance.onend = finish;
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang ?? 'en-US';
+    utterance.onend = i === chunks.length - 1 ? finish : () => {
+      if (token === speechToken) current = i + 1;
+    };
     utterance.onerror = (event) => {
       const reason = (event as SpeechSynthesisErrorEvent | undefined)?.error;
       if (finished || token !== speechToken || reason === 'canceled' || reason === 'interrupted') return;
+      // An online voice fails without a connection: say the rest with one on the device.
+      const fallback = voice && isOnline(voice) ? bestLocalVoice() : undefined;
+      if (fallback) {
+        queueSpeech(chunks.slice(i), fallback, onEnd);
+        return;
+      }
       synth.cancel();
       finish();
     };
     return utterance;
   });
+  changeVoice = () => {
+    const next = voiceForSpeech();
+    if (next?.voiceURI !== voice?.voiceURI) queueSpeech(chunks.slice(current), next, onEnd);
+  };
   speechQueue.forEach((utterance) => synth.speak(utterance));
 }
 
 export function stopSpeaking(): void {
   speechToken++;
   speechQueue = [];
+  changeVoice = null;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
 }
