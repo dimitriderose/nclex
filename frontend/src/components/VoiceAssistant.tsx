@@ -1,7 +1,9 @@
-import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { useSpeechRecognition, speak, stopSpeaking, applyVoiceChange } from '../hooks/useSpeechRecognition';
+import {
+  useSpeechRecognition, speak, stopSpeaking, applyVoiceChange, unlockDeviceVoice,
+} from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
   confirmChoice, confirmDosage, isNextRequest, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech,
@@ -9,6 +11,9 @@ import {
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
+import {
+  loadNaturalVoices, naturalVoiceURI, naturalVoices, onNaturalVoices, selectedNaturalVoice, wakeNaturalVoice,
+} from '../services/natural-voice';
 import {
   englishVoices, isOnline, onSavedVoiceChange, saveVoiceURI, savedVoiceURI, voiceLabels,
 } from '../services/speech-voices';
@@ -27,6 +32,7 @@ const STOP_AFTER_BEEP_MS = 15_000;
 const RESTART_DELAY_MS = 250;
 const STOPPED_REPLY = "I've stopped listening. Tap Listen when you're ready.";
 const VOICE_SAMPLE = "Hi, this is how I'll sound.";
+const UNSAID_NOTICE = "Voice can't speak right now. The text is on screen.";
 
 const ANSWER_LENGTH_KEY = 'voice-answer-length';
 const ANSWER_LENGTHS = [
@@ -124,10 +130,13 @@ export function VoiceAssistant({
   const [isProcessing, setIsProcessing] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  // Whether the last thing to be said could not be.
+  const [unsaid, setUnsaid] = useState(false);
   const [answerLength, setAnswerLength] = useState(savedAnswerLength);
   const answerLengthName = useId();
   const [voices, setVoices] = useState(englishVoices);
   const [voiceURI, setVoiceURI] = useState(savedVoiceURI);
+  const natural = useSyncExternalStore(onNaturalVoices, naturalVoices);
   const [reading, setReading] = useState<TextbookChapter | null>(null);
   const closeReading = useCallback(() => setReading(null), []);
 
@@ -174,6 +183,15 @@ export function VoiceAssistant({
     setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions }]);
   }, []);
 
+  const speakAloud = useCallback((text: string, then?: () => void) => {
+    setIsSpeaking(true);
+    speak(text, (failed) => {
+      setIsSpeaking(false);
+      setUnsaid(!!failed);
+      then?.();
+    });
+  }, []);
+
   const openMic = useCallback((beepAfter: number = BEEP_AFTER_MS) => {
     if (!isSupported) return;
     quiet();
@@ -191,12 +209,11 @@ export function VoiceAssistant({
         if (latest.current.error) return;
         reply(STOPPED_REPLY);
         replyExpectedRef.current = false;
-        setIsSpeaking(true);
-        speak(STOPPED_REPLY, () => setIsSpeaking(false));
+        speakAloud(STOPPED_REPLY);
       }, STOP_AFTER_BEEP_MS);
     }, beepAfter);
     startListening();
-  }, [isSupported, quiet, clearTranscript, startListening, closeMic, reply]);
+  }, [isSupported, quiet, clearTranscript, startListening, closeMic, reply, speakAloud]);
 
   // The mic and speech are never on together.
   const say = useCallback((text: string) => {
@@ -205,18 +222,20 @@ export function VoiceAssistant({
     clearTranscript();
     lastSaidRef.current = text;
     replyExpectedRef.current = true;
-    setIsSpeaking(true);
-    speak(text, () => {
-      setIsSpeaking(false);
+    speakAloud(text, () => {
       if (handsFreeRef.current) openMic();
     });
-  }, [closeMic, clearTranscript, openMic]);
+  }, [closeMic, clearTranscript, openMic, speakAloud]);
 
   /** A cancelled utterance never reports that it ended, so what follows it is done here. */
   const handleStopSpeaking = () => {
     quiet();
     if (handsFreeRef.current && replyExpectedRef.current) openMic();
   };
+
+  useEffect(() => {
+    void loadNaturalVoices();
+  }, []);
 
   // Browsers load their voices after the page, some in more than one batch.
   useEffect(() => {
@@ -246,9 +265,9 @@ export function VoiceAssistant({
     replyExpectedRef.current = listenUntilRef.current !== null || (isSpeaking && replyExpectedRef.current);
     closeMic();
     clearTranscript();
-    setIsSpeaking(true);
-    speak(VOICE_SAMPLE, () => {
-      setIsSpeaking(false);
+    // Asked for, so the natural voice is tried again even just after it failed.
+    wakeNaturalVoice();
+    speakAloud(VOICE_SAMPLE, () => {
       if (handsFreeRef.current && replyExpectedRef.current) openMic();
     });
   };
@@ -524,7 +543,6 @@ export function VoiceAssistant({
     handsFreeRef.current = on;
     setHandsFree(on);
     clearTranscript();
-    if (on) unlockBeep();
     if (!on) {
       closeMic();
       quiet();
@@ -563,6 +581,8 @@ export function VoiceAssistant({
 
   const voice = voices.find((v) => v.voiceURI === voiceURI) ?? voices.find((v) => !isOnline(v));
   const noDeviceVoice = voices.length > 0 && voices.every(isOnline);
+  const naturalVoice = selectedNaturalVoice();
+  const shownVoice = naturalVoice ? naturalVoiceURI(naturalVoice) : voice?.voiceURI ?? '';
   const labels = voiceLabels(voices);
   const voiceOptions = (online: boolean) =>
     voices.map((v, i) => isOnline(v) === online && <option key={v.voiceURI} value={v.voiceURI}>{labels[i]}</option>);
@@ -571,7 +591,11 @@ export function VoiceAssistant({
   const showSuggestions = question ? !!result : inPractice || !isQuestionActive;
 
   return (
-    <div className="voice-assistant">
+    // Browsers keep audio off until a tap.
+    <div className="voice-assistant" onClickCapture={() => {
+      unlockBeep();
+      unlockDeviceVoice();
+    }}>
       <div className="voice-header">
         <h3>NCLEX Voice Assistant</h3>
         <div className="voice-settings">
@@ -596,20 +620,27 @@ export function VoiceAssistant({
             />
             Hands-free
           </label>
-          {(voices.length >= 2 || noDeviceVoice) && (
+          {(natural.length > 0 || voices.length >= 2 || noDeviceVoice) && (
             <div className="voice-choice">
               <label>
                 Voice
-                <select value={voice?.voiceURI ?? ''} onChange={(e) => chooseVoice(e.target.value)}>
-                  {!voice && <option value="">Browser default</option>}
+                <select value={shownVoice} onChange={(e) => chooseVoice(e.target.value)}>
+                  {!voice && natural.length === 0 && <option value="">Browser default</option>}
+                  {natural.length > 0 && (
+                    <optgroup label="Natural">
+                      {natural.map(({ id, name }) => <option key={id} value={naturalVoiceURI(id)}>{name}</option>)}
+                    </optgroup>
+                  )}
                   {voices.some((v) => !isOnline(v)) && <optgroup label="On this device">{voiceOptions(false)}</optgroup>}
-                  {voices.some(isOnline) && <optgroup label="Online (more natural)">{voiceOptions(true)}</optgroup>}
+                  {voices.some(isOnline) && (
+                    <optgroup label={natural.length > 0 ? 'Online' : 'Online (more natural)'}>{voiceOptions(true)}</optgroup>
+                  )}
                 </select>
               </label>
               {/* Trying a voice would discard words not yet sent. */}
               <button type="button" onClick={tryVoice} disabled={!!transcript}>Try it</button>
-              {voice && isOnline(voice) && <p>This voice sends what Voice says to {voiceMaker(voice)}.</p>}
-              {!voice && noDeviceVoice && <p>This browser's voice may send what Voice says to its maker.</p>}
+              {!naturalVoice && voice && isOnline(voice) && <p>This voice sends what Voice says to {voiceMaker(voice)}.</p>}
+              {!voice && noDeviceVoice && natural.length === 0 && <p>This browser's voice may send what Voice says to its maker.</p>}
             </div>
           )}
         </div>
@@ -685,6 +716,8 @@ export function VoiceAssistant({
       )}
 
       {error && <div className="voice-error">{error}</div>}
+
+      {unsaid && <div className="voice-error" role="status">{UNSAID_NOTICE}</div>}
 
       {!isSupported && <div className="voice-unsupported">{unsupported}</div>}
 
