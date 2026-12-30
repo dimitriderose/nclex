@@ -1,8 +1,7 @@
-import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import type { RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import {
-  useSpeechRecognition, speak, stopSpeaking, applyVoiceChange, unlockDeviceVoice,
+  useSpeechRecognition, speak, stopSpeaking, unlockDeviceVoice,
 } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
@@ -11,17 +10,18 @@ import {
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
-import {
-  loadNaturalVoices, naturalVoiceURI, naturalVoices, onNaturalVoices, selectedNaturalVoice, wakeNaturalVoice,
-} from '../services/natural-voice';
-import {
-  englishVoices, isOnline, onSavedVoiceChange, saveVoiceURI, savedVoiceURI, voiceLabels,
-} from '../services/speech-voices';
-import { CHAPTER_HREF } from '../services/textbook';
+import { wakeNaturalVoice } from '../services/natural-voice';
 import type { TextbookChapter } from '../services/textbook';
 import type { GeneratedQuestion } from '../types/content';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { ChapterDrawer } from './ChapterDrawer';
+import { HandsFreeView } from './voice/HandsFreeView';
+import { Icon } from './voice/icons';
+import { toSuggestions } from './voice/suggestions';
+import type { Message, Suggestion } from './voice/suggestions';
+import { VoiceConversation } from './voice/VoiceConversation';
+import { VoiceSettings } from './voice/VoiceSettings';
+import type { AnswerLength } from './voice/VoiceSettings';
 import './VoiceAssistant.css';
 
 const SEND_AFTER_MS = 2000;
@@ -30,16 +30,18 @@ const BEEP_AFTER_MS = 15_000;
 const WAIT_BEEP_AFTER_MS = 60_000;
 const STOP_AFTER_BEEP_MS = 15_000;
 const RESTART_DELAY_MS = 250;
-const STOPPED_REPLY = "I've stopped listening. Tap Listen when you're ready.";
+const STOPPED_REPLY = "I've stopped listening. Tap to talk when you're ready.";
 const VOICE_SAMPLE = "Hi, this is how I'll sound.";
 const UNSAID_NOTICE = "Voice can't speak right now. The text is on screen.";
+const UNSUPPORTED = "This browser has no Web Speech API support, so Voice can't listen. Type your question instead.";
+const STARTERS = [
+  'What am I weak on?',
+  'What should I study today?',
+  'Quiz me on heart failure drugs',
+  'Explain digoxin toxicity',
+];
 
 const ANSWER_LENGTH_KEY = 'voice-answer-length';
-const ANSWER_LENGTHS = [
-  { value: 'short', label: 'Short answers' },
-  { value: 'full', label: 'Full answers' },
-] as const;
-type AnswerLength = (typeof ANSWER_LENGTHS)[number]['value'];
 
 function savedAnswerLength(): AnswerLength {
   try {
@@ -47,41 +49,6 @@ function savedAnswerLength(): AnswerLength {
   } catch {
     return 'short';
   }
-}
-
-function voiceMaker({ name }: SpeechSynthesisVoice): string {
-  if (/google/i.test(name)) return 'Google';
-  return /microsoft/i.test(name) ? 'Microsoft' : "your browser's maker";
-}
-
-interface Suggestion {
-  kind: 'PRACTICE' | 'VIDEO' | 'CHAPTER';
-  title: string;
-  detail: string;
-  url: string;
-  /** For CHAPTER only. */
-  chapter?: TextbookChapter;
-}
-
-// One leading slash only; browsers read a backslash as a slash and drop tabs and newlines.
-const IN_APP_PATH = /^\/(?!\/)[^\\\s]*$/;
-
-function isChapter(value: unknown): value is TextbookChapter {
-  const { bookKey, bookTitle, title, href } = (value ?? {}) as Partial<Record<keyof TextbookChapter, unknown>>;
-  return typeof bookKey === 'string' && typeof bookTitle === 'string' && typeof title === 'string'
-    && typeof href === 'string' && CHAPTER_HREF.test(href);
-}
-
-/** The suggestions safe to open. An older server sends none. */
-function toSuggestions(value: unknown): Suggestion[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is Suggestion => {
-    const { kind, title, detail, url, chapter } = (item ?? {}) as Partial<Record<keyof Suggestion, unknown>>;
-    if (typeof title !== 'string' || !title || typeof detail !== 'string' || typeof url !== 'string') return false;
-    if (kind === 'VIDEO') return url.startsWith('https://www.youtube.com/');
-    if (kind === 'CHAPTER') return isChapter(chapter);
-    return kind === 'PRACTICE' && IN_APP_PATH.test(url);
-  });
 }
 
 interface VoiceAssistantProps {
@@ -92,22 +59,25 @@ interface VoiceAssistantProps {
   question?: GeneratedQuestion | null;
   /** Tells apart two showings of a question; defaults to its id. */
   questionKey?: string;
+  /** Shown in hands-free practice. */
+  questionNumber?: number;
   result?: AnswerResult | null;
   card?: RefObject<QuestionCardHandle>;
   onNext?: () => void;
+  /** On Review, once answered: grading in hands-free practice. */
+  onGrade?: (grade: number) => void;
   /** Why the next question could not be loaded; a new object for each failure. */
   loadError?: { message: string } | null;
   /** False while the panel is out of sight. */
   active?: boolean;
   /** On the Review screen a missed question is already in Review. */
   inReview?: boolean;
-}
-
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  source?: string;
-  suggestions?: Suggestion[];
+  /** Turns hands-free on as Voice opens. */
+  startHandsFree?: boolean;
+  /** Where Voice is a panel: closes it. */
+  onClose?: () => void;
+  /** Where there are no questions: the way to hands-free practice. */
+  practiceCard?: ReactNode;
 }
 
 /** A question Voice has asked, waiting for the student's answer. */
@@ -119,8 +89,8 @@ interface Pending {
 }
 
 export function VoiceAssistant({
-  isQuestionActive, onResponse, question, questionKey, result = null, card, onNext, loadError, active = true,
-  inReview = false,
+  isQuestionActive, onResponse, question, questionKey, result = null, card, onNext, onGrade, loadError, active = true,
+  inReview = false, questionNumber, startHandsFree = false, onClose, practiceCard,
 }: VoiceAssistantProps) {
   const {
     isListening, transcript, error, isSupported, endCount,
@@ -133,10 +103,18 @@ export function VoiceAssistant({
   // Whether the last thing to be said could not be.
   const [unsaid, setUnsaid] = useState(false);
   const [answerLength, setAnswerLength] = useState(savedAnswerLength);
-  const answerLengthName = useId();
-  const [voices, setVoices] = useState(englishVoices);
-  const [voiceURI, setVoiceURI] = useState(savedVoiceURI);
-  const natural = useSyncExternalStore(onNaturalVoices, naturalVoices);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  // What is in the text box, typed or corrected.
+  const [draft, setDraft] = useState('');
+  // Whether the mic is meant to be open: the browser closes it now and then, and it is reopened.
+  const [micWanted, setMicWanted] = useState(false);
+  // What is chosen on the card, for hands-free practice.
+  const [picked, setPicked] = useState<{ ids: string[]; dosage: string }>({ ids: [], dosage: '' });
+  // How many messages came before the result, or read it out: hands-free no longer shows those.
+  const [beforeResult, setBeforeResult] = useState(0);
+  // Whether an option was tapped while a reply was on its way, to be asked about after it.
+  const tappedRef = useRef(false);
   const [reading, setReading] = useState<TextbookChapter | null>(null);
   const closeReading = useCallback(() => setReading(null), []);
 
@@ -144,9 +122,9 @@ export function VoiceAssistant({
   const currentKey = question ? questionKey ?? question.id : null;
 
   // Speech, timer and fetch callbacks outlive the render that made them.
-  const latest = useRef({ question, result, transcript, active, error });
+  const latest = useRef({ question, result, transcript, active, error, draft, messages });
   useLayoutEffect(() => {
-    latest.current = { question, result, transcript, active, error };
+    latest.current = { question, result, transcript, active, error, draft, messages };
   });
   // Only the turns Claude took part in, in pairs.
   const historyRef = useRef<Message[]>([]);
@@ -166,6 +144,7 @@ export function VoiceAssistant({
   const closeMic = useCallback(() => {
     listenUntilRef.current = null;
     clearTimeout(silenceTimerRef.current);
+    setMicWanted(false);
     cancelListening();
   }, [cancelListening]);
 
@@ -183,13 +162,13 @@ export function VoiceAssistant({
     setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions }]);
   }, []);
 
-  const speakAloud = useCallback((text: string, then?: () => void) => {
+  const speakAloud = useCallback((text: string, then?: () => void, voiceURI?: string) => {
     setIsSpeaking(true);
     speak(text, (failed) => {
       setIsSpeaking(false);
       setUnsaid(!!failed);
       then?.();
-    });
+    }, voiceURI);
   }, []);
 
   const openMic = useCallback((beepAfter: number = BEEP_AFTER_MS) => {
@@ -212,55 +191,33 @@ export function VoiceAssistant({
         speakAloud(STOPPED_REPLY);
       }, STOP_AFTER_BEEP_MS);
     }, beepAfter);
+    setMicWanted(true);
     startListening();
   }, [isSupported, quiet, clearTranscript, startListening, closeMic, reply, speakAloud]);
 
-  // The mic and speech are never on together.
-  const say = useCallback((text: string) => {
+  /** Hands-free listens again, unless something typed is still waiting to be sent. */
+  const listenAgain = useCallback(() => {
+    if (handsFreeRef.current && !latest.current.draft.trim()) openMic();
+  }, [openMic]);
+
+  // The mic and speech are never on together. "Repeat" says "text" again, without any lead-in.
+  const say = useCallback((text: string, leadIn?: string) => {
     closeMic();
     // Left over words must not be sent while, or after, this is read.
     clearTranscript();
     lastSaidRef.current = text;
     replyExpectedRef.current = true;
-    speakAloud(text, () => {
-      if (handsFreeRef.current) openMic();
-    });
-  }, [closeMic, clearTranscript, openMic, speakAloud]);
+    speakAloud(leadIn ? `${leadIn} ${text}` : text, listenAgain);
+  }, [closeMic, clearTranscript, listenAgain, speakAloud]);
 
   /** A cancelled utterance never reports that it ended, so what follows it is done here. */
   const handleStopSpeaking = () => {
     quiet();
-    if (handsFreeRef.current && replyExpectedRef.current) openMic();
+    if (replyExpectedRef.current) listenAgain();
   };
 
-  useEffect(() => {
-    void loadNaturalVoices();
-  }, []);
-
-  // Browsers load their voices after the page, some in more than one batch.
-  useEffect(() => {
-    const synth = window.speechSynthesis;
-    const load = () => setVoices(englishVoices());
-    load();
-    synth?.addEventListener?.('voiceschanged', load);
-    return () => synth?.removeEventListener?.('voiceschanged', load);
-  }, []);
-
-  useEffect(
-    () => onSavedVoiceChange(() => {
-      setVoiceURI(savedVoiceURI());
-      applyVoiceChange();
-    }),
-    []
-  );
-
-  const chooseVoice = (uri: string) => {
-    setVoiceURI(uri);
-    saveVoiceURI(uri);
-    applyVoiceChange();
-  };
-
-  const tryVoice = () => {
+  /** Says a sample in one voice, without choosing it. */
+  const tryVoice = (voiceURI: string) => {
     // Listening now, or about to after what is being said.
     replyExpectedRef.current = listenUntilRef.current !== null || (isSpeaking && replyExpectedRef.current);
     closeMic();
@@ -268,8 +225,8 @@ export function VoiceAssistant({
     // Asked for, so the natural voice is tried again even just after it failed.
     wakeNaturalVoice();
     speakAloud(VOICE_SAMPLE, () => {
-      if (handsFreeRef.current && replyExpectedRef.current) openMic();
-    });
+      if (replyExpectedRef.current) listenAgain();
+    }, voiceURI);
   };
 
   const readAgain = () => {
@@ -278,9 +235,9 @@ export function VoiceAssistant({
     else if (question) say(result ? resultToSpeech(question, result) : questionToSpeech(question));
   };
 
-  const respond = (text: string) => {
+  const respond = (text: string, leadIn?: string) => {
     reply(text);
-    say(text);
+    say(text, leadIn);
   };
 
   const wait = () => {
@@ -288,9 +245,9 @@ export function VoiceAssistant({
     if (handsFreeRef.current) openMic(WAIT_BEEP_AFTER_MS);
   };
 
-  const ask = (kind: Pending['kind'], text: string) => {
+  const ask = (kind: Pending['kind'], text: string, leadIn?: string) => {
     pendingRef.current = { kind, text, taps: card?.current?.taps() ?? 0 };
-    respond(text);
+    respond(text, leadIn);
   };
 
   const submit = () => {
@@ -366,12 +323,14 @@ export function VoiceAssistant({
     }
   };
 
-  const handleSend = async () => {
-    const { question, result, transcript } = latest.current;
-    const text = transcript.trim();
+  /** Spoken, typed and tapped words all go this way. */
+  const handleSend = async (words = latest.current.transcript) => {
+    const { question, result } = latest.current;
+    const text = words.trim();
     if (!text || isProcessing) return;
 
     closeMic();
+    quiet();
     clearTranscript();
     setMessages((prev) => [...prev, { role: 'user', content: text }]);
 
@@ -403,7 +362,11 @@ export function VoiceAssistant({
     const overtaken = () => !result && !!latest.current.result;
     const answer = (content: string, source?: string, suggestions?: Suggestion[]) => {
       reply(content, source, suggestions);
-      if (latest.current.active && left === leftRef.current && !overtaken()) say(content);
+      if (!latest.current.active || left !== leftRef.current || overtaken()) return;
+      // An option tapped meanwhile is asked about now, so that "yes" submits it.
+      const ids = tappedRef.current && !latest.current.result ? card?.current?.selection() ?? [] : [];
+      if (question && ids.length > 0) ask('confirm', confirmChoice(question, ids), content);
+      else say(content);
     };
     const unanswered = question ? !result : isQuestionActive ?? false;
 
@@ -413,6 +376,7 @@ export function VoiceAssistant({
     }
 
     setIsProcessing(true);
+    tappedRef.current = false;
     try {
       const res = await apiFetch('/api/voice/ask', {
         method: 'POST',
@@ -455,8 +419,9 @@ export function VoiceAssistant({
   // The list scrolls on its own; scrollIntoView would move the page away from the question.
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, isProcessing]);
+    // Not before anything is said: the start of the screen is read from the top.
+    if (listRef.current && messages.length > 0) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [messages, isProcessing, isSpeaking]);
 
   const sendRef = useRef(handleSend);
   const respondRef = useRef(respond);
@@ -482,6 +447,7 @@ export function VoiceAssistant({
     setMessages([]);
     setIsProcessing(false);
     setReading(null);
+    setDraft('');
     const { question, active } = latest.current;
     if (handsFreeRef.current && question && active) say(questionToSpeech(question));
   }, [currentKey, closeMic, quiet, clearTranscript, say]);
@@ -498,6 +464,8 @@ export function VoiceAssistant({
     if (!result || !question) return;
     lastSaidRef.current = null;
     pendingRef.current = null;
+    // Giving up adds one message, which reads the result out.
+    setBeforeResult(latest.current.messages.length + (result.gaveUp ? 1 : 0));
     // Giving up was promised an explanation, hands-free or not.
     if (result.gaveUp) respondRef.current(resultToSpeech(question, result));
     else if (handsFreeRef.current) say(resultToSpeech(question, result));
@@ -510,6 +478,7 @@ export function VoiceAssistant({
     closeMic();
     quiet();
     setReading(null);
+    setSettingsOpen(false);
   }, [active, closeMic, quiet]);
 
   useEffect(() => {
@@ -571,184 +540,268 @@ export function VoiceAssistant({
   const handleStopListening = () => {
     listenUntilRef.current = null;
     clearTimeout(silenceTimerRef.current);
+    setMicWanted(false);
+    replyExpectedRef.current = false;
     stopListening();
   };
 
-  const unsupported = 'Voice assistant requires a browser with Web Speech API support.';
-  if (!isSupported && !inPractice) {
-    return <div className="voice-unsupported">{unsupported}</div>;
-  }
+  // After the effects above: in development they are run twice over, and the first run ends speech.
+  const toggleRef = useRef(toggleHandsFree);
+  useLayoutEffect(() => {
+    toggleRef.current = toggleHandsFree;
+  });
+  useEffect(() => {
+    if (startHandsFree) toggleRef.current(true);
+  }, [startHandsFree]);
 
-  const voice = voices.find((v) => v.voiceURI === voiceURI) ?? voices.find((v) => !isOnline(v));
-  const noDeviceVoice = voices.length > 0 && voices.every(isOnline);
-  const naturalVoice = selectedNaturalVoice();
-  const shownVoice = naturalVoice ? naturalVoiceURI(naturalVoice) : voice?.voiceURI ?? '';
-  const labels = voiceLabels(voices);
-  const voiceOptions = (online: boolean) =>
-    voices.map((v, i) => isOnline(v) === online && <option key={v.voiceURI} value={v.voiceURI}>{labels[i]}</option>);
+  // The card holds the answer chosen. Read after it has drawn what Voice or a tap put there.
+  useEffect(() => {
+    if (!handsFree) return;
+    const ids = card?.current?.selection() ?? [];
+    const dosage = card?.current?.dosage() ?? '';
+    setPicked((prev) => (prev.dosage === dosage && prev.ids.join() === ids.join() ? prev : { ids, dosage }));
+    // Everything that changes it adds a message or comes with a new question or result.
+  }, [handsFree, card, messages, result, currentKey]);
+
+  const pick = (id: string) => {
+    if (!question) return;
+    const ids = question.type !== 'sata' ? [id]
+      : picked.ids.includes(id) ? picked.ids.filter((other) => other !== id) : [...picked.ids, id];
+    // Asking now would be talked over by the reply on its way.
+    if (isProcessing) {
+      card?.current?.select(ids);
+      tappedRef.current = true;
+      setPicked((prev) => ({ ...prev, ids }));
+      return;
+    }
+    // Asked about, as when the letter is said.
+    choose(question, ids);
+  };
+
+  const typeDosage = (value: string) => {
+    card?.current?.setDosage(value);
+    setPicked((prev) => ({ ...prev, dosage: value }));
+    // Counted as a change on screen: "yes" must not send what was not read back.
+    if (pendingRef.current) pendingRef.current = { ...pendingRef.current, taps: -1 };
+  };
+
+  const sendBox = () => {
+    if (isProcessing) return;
+    const words = transcript || draft;
+    if (!transcript) {
+      // Sent: not to keep the mic shut.
+      latest.current.draft = '';
+      setDraft('');
+    }
+    void handleSend(words);
+  };
+
+  // Words being heard show in the box. Editing them makes them typed, and closes the mic.
+  const boxText = transcript || draft;
+  const editBox = (value: string) => {
+    closeMic();
+    clearTranscript();
+    setDraft(value);
+    // Emptied: hands-free carries on, unless Voice is still busy and will do so afterwards.
+    const emptied = !!boxText.trim() && !value.trim();
+    latest.current.draft = value;
+    if (emptied && replyExpectedRef.current && !isSpeaking && !isProcessing) listenAgain();
+  };
+
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.style.height = '';
+    if (box.scrollHeight > box.clientHeight) box.style.height = `${box.scrollHeight + 2}px`;
+  }, [boxText]);
 
   // Never beside an unanswered question.
   const showSuggestions = question ? !!result : inPractice || !isQuestionActive;
+  const fullScreen = handsFree && inPractice;
 
   return (
     // Browsers keep audio off until a tap.
-    <div className="voice-assistant" onClickCapture={() => {
-      unlockBeep();
-      unlockDeviceVoice();
-    }}>
+    <section
+      className={`voice-assistant ${inPractice ? 'voice-panel' : 'voice-full'}`}
+      aria-label="Voice assistant"
+      onClickCapture={() => {
+        unlockBeep();
+        unlockDeviceVoice();
+      }}
+    >
       <div className="voice-header">
-        <h3>NCLEX Voice Assistant</h3>
-        <div className="voice-settings">
-          <div className="answer-length" role="radiogroup" aria-label="Answer length">
-            {ANSWER_LENGTHS.map(({ value, label }) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name={answerLengthName}
-                  checked={answerLength === value}
-                  onChange={() => chooseAnswerLength(value)}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-          <label className="hands-free-toggle">
-            <input
-              type="checkbox"
-              checked={handsFree}
-              onChange={(e) => toggleHandsFree(e.target.checked)}
-            />
+        {inPractice ? <h2>Voice</h2> : <h1>Voice</h1>}
+        {inPractice && (
+          <label className="voice-pill voice-hands-free-toggle">
+            <input type="checkbox" checked={handsFree} onChange={(e) => toggleHandsFree(e.target.checked)} />
             Hands-free
           </label>
-          {(natural.length > 0 || voices.length >= 2 || noDeviceVoice) && (
-            <div className="voice-choice">
-              <label>
-                Voice
-                <select value={shownVoice} onChange={(e) => chooseVoice(e.target.value)}>
-                  {!voice && natural.length === 0 && <option value="">Browser default</option>}
-                  {natural.length > 0 && (
-                    <optgroup label="Natural">
-                      {natural.map(({ id, name }) => <option key={id} value={naturalVoiceURI(id)}>{name}</option>)}
-                    </optgroup>
-                  )}
-                  {voices.some((v) => !isOnline(v)) && <optgroup label="On this device">{voiceOptions(false)}</optgroup>}
-                  {voices.some(isOnline) && (
-                    <optgroup label={natural.length > 0 ? 'Online' : 'Online (more natural)'}>{voiceOptions(true)}</optgroup>
-                  )}
-                </select>
-              </label>
-              {/* Trying a voice would discard words not yet sent. */}
-              <button type="button" onClick={tryVoice} disabled={!!transcript}>Try it</button>
-              {!naturalVoice && voice && isOnline(voice) && <p>This voice sends what Voice says to {voiceMaker(voice)}.</p>}
-              {!voice && noDeviceVoice && natural.length === 0 && <p>This browser's voice may send what Voice says to its maker.</p>}
-            </div>
-          )}
-        </div>
+        )}
+        <button
+          type="button"
+          className="voice-pill"
+          aria-label="Voice settings"
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            // Safari does not focus a clicked button, and focus returns here.
+            e.currentTarget.focus();
+            setSettingsOpen(true);
+          }}
+        >
+          <Icon name="settings" />
+          {inPractice ? 'Settings' : 'Voice settings'}
+        </button>
+        {onClose && (
+          <button type="button" className="voice-close" aria-label="Close Voice" onClick={onClose}>
+            <Icon name="close" size={20} />
+          </button>
+        )}
       </div>
-
-      {question && (
-        <div className="voice-read">
-          <button type="button" onClick={() => say(questionToSpeech(question))}>Read question</button>
-          {result && (
-            <button type="button" onClick={() => say(resultToSpeech(question, result))}>Read explanation</button>
-          )}
-        </div>
-      )}
 
       <div className="voice-messages" ref={listRef}>
-        {messages.length === 0 && (
-          <div className="voice-empty">
-            {isSupported ? 'Tap the mic and ask an NCLEX-related question.' : 'Tap Read question to hear it.'}
-            {!inPractice && <p>Try "What am I weak on?" or "What should I study today?"</p>}
-          </div>
-        )}
-        {messages.map((msg, i) => (
-          <div key={i} className={`voice-msg voice-msg-${msg.role}`}>
-            <div className="msg-content">{msg.content}</div>
-            {msg.source && <div className="msg-source">Source: {msg.source}</div>}
-            {showSuggestions && !!msg.suggestions?.length && (
-              <ul className="voice-suggestions" aria-label="Suggestions">
-                {msg.suggestions.map((s, j) => {
-                  const body = (
-                    <>
-                      <span className="suggestion-title">{s.title}</span>
-                      <span className="suggestion-detail">{s.detail}</span>
-                    </>
-                  );
-                  return (
-                    <li key={j}>
-                      {s.kind === 'VIDEO' ? (
-                        <a className="voice-suggestion" href={s.url} target="_blank" rel="noopener noreferrer" onClick={leave}>
-                          {body}
-                          <span className="suggestion-detail">Opens in a new tab</span>
-                        </a>
-                      ) : s.chapter ? (
-                        <button
-                          type="button"
-                          className="voice-suggestion"
-                          onClick={() => {
-                            leave();
-                            setReading(s.chapter!);
-                          }}
-                        >
-                          {body}
-                        </button>
-                      ) : (
-                        // The state makes Practice start over even when it is already at this address.
-                        <Link className="voice-suggestion" to={s.url} state={{ suggestion: true }} onClick={leave}>
-                          {body}
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+        {question && (
+          <div className="voice-read">
+            <button type="button" className="voice-pill" onClick={() => say(questionToSpeech(question))}>Read question</button>
+            {result && (
+              <button type="button" className="voice-pill" onClick={() => say(resultToSpeech(question, result))}>
+                Read explanation
+              </button>
             )}
           </div>
+        )}
+        {!inPractice && handsFree && (
+          <p className="voice-on">
+            Hands-free is on.
+            <button type="button" className="voice-pill" onClick={() => toggleHandsFree(false)}>Turn off</button>
+          </p>
+        )}
+        {messages.length === 0 && (inPractice ? (
+          <p className="voice-intro">
+            {isSupported ? 'Tap to talk, or type a question about this one.' : 'Tap Read question to hear it, or type a question.'}
+          </p>
+        ) : (
+          <div className="voice-start">
+            <p className="voice-intro">Ask about any NCLEX topic, or start with one of these.</p>
+            <div className="voice-starters">
+              {STARTERS.map((starter) => (
+                <button key={starter} type="button" onClick={() => void handleSend(starter)}>
+                  {starter}
+                  <Icon name="chevron" size={16} />
+                </button>
+              ))}
+            </div>
+            {practiceCard}
+          </div>
         ))}
-        {isProcessing && <div className="voice-msg voice-msg-assistant"><div className="msg-content typing">Thinking...</div></div>}
+        <VoiceConversation
+          messages={messages}
+          thinking={isProcessing}
+          showSuggestions={showSuggestions}
+          onLeave={leave}
+          onRead={setReading}
+        />
+        {isSpeaking && (
+          <button type="button" className="voice-pill voice-stop" onClick={handleStopSpeaking}>
+            <Icon name="stop" />
+            Stop speaking
+          </button>
+        )}
       </div>
 
-      {transcript && (
-        <div className="voice-transcript">
-          <p>{transcript}</p>
-        </div>
-      )}
-
-      {error && <div className="voice-error">{error}</div>}
-
-      {unsaid && <div className="voice-error" role="status">{UNSAID_NOTICE}</div>}
-
-      {!isSupported && <div className="voice-unsupported">{unsupported}</div>}
-
-      <div className="voice-controls">
+      <div className="voice-bar">
+        {error && <div className="voice-error" role="alert">{error}</div>}
+        {unsaid && <div className="voice-error" role="status">{UNSAID_NOTICE}</div>}
+        {!isSupported && <div className="voice-unsupported">{UNSUPPORTED}</div>}
         {isSupported && (
           <button
-            className={`mic-btn${isListening ? ' listening' : ''}`}
-            onClick={isListening ? handleStopListening : () => openMic()}
+            type="button"
+            className={`voice-talk${isListening ? ' listening' : ''}`}
+            onClick={() => {
+              if (isListening) {
+                handleStopListening();
+                return;
+              }
+              latest.current.draft = '';
+              setDraft('');
+              openMic();
+            }}
             disabled={isProcessing}
           >
-            {isListening ? '\u23F8 Stop' : '\uD83C\uDF99 Listen'}
+            <Icon name={isListening ? 'stop' : 'mic'} size={22} />
+            {isListening ? 'Stop listening' : 'Tap to talk'}
           </button>
         )}
-
-        {transcript && (
-          <button className="send-btn" onClick={handleSend} disabled={isProcessing}>
-            Send
+        <form
+          className="voice-type"
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendBox();
+          }}
+        >
+          <textarea
+            ref={boxRef}
+            rows={1}
+            aria-label="Type a question"
+            placeholder="Or type a question"
+            enterKeyHint="send"
+            value={boxText}
+            onChange={(e) => editBox(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              // Enter is a tap too.
+              unlockBeep();
+              unlockDeviceVoice();
+              sendBox();
+            }}
+          />
+          <button type="submit" aria-label="Send" disabled={isProcessing || !boxText}>
+            <Icon name="send" size={20} />
           </button>
-        )}
-
-        {isSpeaking && (
-          <button className="stop-speak-btn" onClick={handleStopSpeaking}>
-            Stop Speaking
-          </button>
-        )}
+        </form>
       </div>
+
+      <VoiceSettings
+        open={settingsOpen}
+        onClose={closeSettings}
+        answerLength={answerLength}
+        onAnswerLength={chooseAnswerLength}
+        onTry={tryVoice}
+        tryDisabled={!!transcript}
+        handsFree={inPractice ? undefined : { on: handsFree, toggle: toggleHandsFree }}
+      />
+
+      {fullScreen && (
+        <HandsFreeView
+          question={question}
+          questionNumber={questionNumber}
+          result={result}
+          picked={picked}
+          status={isProcessing ? 'Thinking' : isSpeaking ? 'Speaking'
+            : isListening || (micWanted && !error) ? 'Listening' : 'Your turn'}
+          heard={transcript}
+          lastMessage={result && messages.length <= beforeResult ? undefined : messages[messages.length - 1]}
+          loadError={loadError?.message}
+          notice={error ?? (unsaid ? UNSAID_NOTICE : null)}
+          canListen={isSupported}
+          onPick={pick}
+          onDosage={typeDosage}
+          onSubmit={submit}
+          onTalk={() => openMic()}
+          onStopSpeaking={handleStopSpeaking}
+          onRepeat={readAgain}
+          onWait={wait}
+          onGrade={onGrade}
+          onNext={onNext}
+          onExit={() => toggleHandsFree(false)}
+        />
+      )}
 
       {reading && showSuggestions && (
         // The key makes it start over at the new chapter.
         <ChapterDrawer key={`${reading.bookKey}/${reading.href}`} chapter={reading} onClose={closeReading} />
       )}
-    </div>
+    </section>
   );
 }

@@ -4,7 +4,7 @@ import {
   deviceCanSpeak, naturalVoiceForSpeech, naturalVoiceURI, naturalVoicesLoading, restNaturalVoice,
   retryNaturalVoices, sayNaturally, wakeNaturalVoice,
 } from '../services/natural-voice';
-import { bestLocalVoice, isOnline, voiceForSpeech } from '../services/speech-voices';
+import { bestLocalVoice, englishVoices, isOnline, voiceForSpeech } from '../services/speech-voices';
 
 // Web Speech API type declarations (not in all TS libs)
 interface SpeechRecognitionEvent extends Event {
@@ -228,24 +228,32 @@ const voiceKey = () => {
 /** `unsaid` is true when nothing here could say the text. */
 type SpeechEnd = (unsaid?: boolean) => void;
 
-export function speak(text: string, onEnd?: SpeechEnd): void {
+/** `trying` says it in that voice (a voiceURI) rather than the chosen one. */
+export function speak(text: string, onEnd?: SpeechEnd, trying?: string): void {
   retryNaturalVoices();
   const loading = naturalVoicesLoading();
   // With no device voice to use meanwhile, wait to hear whether there is a natural one.
   if (loading && !window.speechSynthesis) {
     const token = cancelSpeech();
     void loading.then(() => {
-      if (token === speechToken) speak(text, onEnd);
+      if (token === speechToken) speak(text, onEnd, trying);
     });
     return;
   }
-  say(naturalVoiceForSpeech() ? naturalPieces(text) : splitSpeech(text), onEnd);
+  say(naturalFor(trying) ? naturalPieces(text) : splitSpeech(text), onEnd, trying);
 }
 
-function say(chunks: string[], onEnd?: SpeechEnd): void {
-  const chosen = naturalVoiceForSpeech();
+/** The natural voice to use, if any. */
+function naturalFor(trying?: string): string | undefined {
+  if (trying === undefined) return naturalVoiceForSpeech();
+  const id = trying.startsWith(naturalVoiceURI('')) ? trying.slice(naturalVoiceURI('').length) : undefined;
+  return navigator.onLine ? id : undefined;
+}
+
+function say(chunks: string[], onEnd?: SpeechEnd, trying?: string): void {
+  const chosen = naturalFor(trying);
   if (chosen && chunks.length > 0) queueNatural(chunks, chosen, onEnd);
-  else queueSpeech(chunks, voiceForSpeech(), onEnd);
+  else queueSpeech(chunks, englishVoices().find((v) => v.voiceURI === trying) ?? voiceForSpeech(), onEnd);
 }
 
 /** Call from a tap: some phones let the device voice speak later only if it first spoke in one. */

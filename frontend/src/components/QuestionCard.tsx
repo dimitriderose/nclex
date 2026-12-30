@@ -24,6 +24,7 @@ export interface QuestionCardHandle {
   select: (ids: string[]) => void;
   setDosage: (value: string) => void;
   selection: () => string[];
+  dosage: () => string;
   /** Goes up each time the student taps an option or types a dose. */
   taps: () => number;
   /** Submits as missed, whatever is chosen. */
@@ -152,6 +153,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       if (!submitted) setDosageAnswer(value);
     },
     selection: () => selectedIds,
+    dosage: () => dosageAnswer,
     taps: () => taps.current,
     giveUp() {
       if (submitted) return;

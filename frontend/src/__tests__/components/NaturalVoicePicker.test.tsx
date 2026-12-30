@@ -37,40 +37,62 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const picker = () => screen.getByRole('combobox', { name: 'Voice' }) as HTMLSelectElement
+const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
 const show = async () => {
   const view = render(<VoiceAssistant />)
   await act(async () => {})
+  openSettings()
   return view
 }
+const radio = (name: string) => screen.getByRole('radio', { name })
+const tryVoice = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Try it: ${name}` }))
+const more = () => screen.getByRole('button', { name: 'Voices on this device' })
 
 describe('Voice picker with natural voices', () => {
+  // First: the device voice is unlocked once, by whichever tap comes first.
+  it('turns audio and the device voice on at a tap', async () => {
+    await show()
+    tryVoice('Heart')
+    expect(resume).toHaveBeenCalled()
+    expect(SpeechSynthesisUtterance).toHaveBeenCalledWith('')
+  })
+
   it('lists them first and starts with the default, with no notice about others', async () => {
     await show()
-    const groups = screen.getAllByRole('group').map((group) => group.getAttribute('label'))
+    const groups = screen.getAllByRole('group', { hidden: true }).map((group) => group.getAttribute('aria-label'))
     expect(groups).toEqual(['Natural', 'Online'])
-    expect(picker().value).toBe('natural:heart')
-    expect(screen.queryByRole('option', { name: 'Browser default' })).not.toBeInTheDocument()
+    expect(radio('Heart')).toBeChecked()
+    expect(more()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('radio', { name: 'Google US English' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Browser default' })).not.toBeInTheDocument()
     expect(screen.queryByText(/may send|sends what/)).not.toBeInTheDocument()
   })
 
   it('keeps a picked voice, and says where an online one sends the text', async () => {
     devices = [zira, google]
-    await show()
-    fireEvent.change(picker(), { target: { value: google.voiceURI } })
-    expect(picker().value).toBe(google.voiceURI)
+    const view = await show()
+    fireEvent.click(more())
+    fireEvent.click(radio('Google US English'))
+    expect(radio('Google US English')).toBeChecked()
     expect(screen.getByText('This voice sends what Voice says to Google.')).toBeInTheDocument()
-    fireEvent.change(picker(), { target: { value: 'natural:bella' } })
-    expect(picker().value).toBe('natural:bella')
+    // Opened again, the list shows the browser voice that is selected.
+    view.unmount()
+    await show()
+    expect(more()).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(radio('Bella'))
+    expect(radio('Bella')).toBeChecked()
     expect(screen.queryByText(/sends what/)).not.toBeInTheDocument()
     expect(localStorage.getItem('voice-name')).toBe('natural:bella')
   })
 
-  it('turns audio and the device voice on at a tap', async () => {
+  it('tries a natural voice without choosing it', async () => {
     await show()
-    fireEvent.click(screen.getByRole('button', { name: 'Try it' }))
-    expect(resume).toHaveBeenCalled()
-    expect(SpeechSynthesisUtterance).toHaveBeenCalledWith('')
+    tryVoice('Emma')
+    await act(async () => {})
+    const asked = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/voice/speak')!
+    expect(JSON.parse(asked[1]!.body as string)).toMatchObject({ voice: 'emma' })
+    expect(radio('Heart')).toBeChecked()
+    expect(localStorage.getItem('voice-name')).toBeNull()
   })
 
   it('says once that it cannot speak, until something is said again', async () => {
@@ -81,7 +103,7 @@ describe('Voice picker with natural voices', () => {
       : { ok: working, status: working ? 200 : 503, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) })))
     await show()
     const tryIt = async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Try it' }))
+      tryVoice('Heart')
       await act(async () => {})
       await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
     }
