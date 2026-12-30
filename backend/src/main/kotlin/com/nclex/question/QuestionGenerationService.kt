@@ -294,7 +294,7 @@ class QuestionGenerationService(
             usedSubjects.isEmpty() ->
                 textbookService.subtopics(topic).randomOrNull()?.let { textbookPassages(topic, it) }.orEmpty()
             else -> usedSubjects.shuffled().asSequence()
-                .flatMap { textbookService.findPassages(text = it, limit = 1) }
+                .flatMap { subjectPassages(topic, it) }
                 .distinctBy { it.chapter }
                 .take(MAX_TEXTBOOK_PASSAGES)
                 .toList()
@@ -309,6 +309,16 @@ class QuestionGenerationService(
             else -> passages.map { it.asSource() }
         }
     }
+
+    /** One on a catalogue subject, looked up by its place in the books' map rather than by its bare name. */
+    private fun subjectPassages(topic: String, subject: String) =
+        if (subject in ContentCatalogue.DRUGS) {
+            textbookService.findPassages(
+                text = subject, topic = SubtopicCatalogue.PHARMACOLOGY, subtopic = SubtopicCatalogue.classOf(subject), limit = 1
+            )
+        } else {
+            textbookService.findPassages(topic = topic, subtopic = subject, limit = 1)
+        }
 
     private fun textbookPassages(topic: String, subtopic: String) =
         textbookService.findPassages(topic = topic, subtopic = subtopic, limit = MAX_TEXTBOOK_PASSAGES)

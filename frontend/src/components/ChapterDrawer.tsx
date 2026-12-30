@@ -9,6 +9,9 @@ interface ChapterDrawerProps {
   onClose: () => void
 }
 
+// Several buttons can open one, but only one is on screen: a new one closes the last.
+let closeOpen: (() => void) | null = null
+
 // Not modal: the student reads with the question still on screen and usable.
 export function ChapterDrawer({ chapter, onClose }: ChapterDrawerProps) {
   const [href, setHref] = useState(chapter.href)
@@ -17,8 +20,19 @@ export function ChapterDrawer({ chapter, onClose }: ChapterDrawerProps) {
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
     panelRef.current?.focus({ preventScroll: true })
-    return () => opener?.focus({ preventScroll: true })
+    return () => {
+      // Focus inside the panel is lost with it. Elsewhere, such as in a newer panel, it stays.
+      if (document.activeElement === document.body) opener?.focus({ preventScroll: true })
+    }
   }, [])
+
+  useEffect(() => {
+    closeOpen?.()
+    closeOpen = onClose
+    return () => {
+      if (closeOpen === onClose) closeOpen = null
+    }
+  }, [onClose])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

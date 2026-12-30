@@ -199,7 +199,7 @@ class NGNCaseStudyService(
         """.trimIndent()
 
         val request = "Generate a $difficulty NGN case study about the subject in these tags:\n<topic>$topic</topic>"
-        val passages = textbookService.findPassages(text = topic, limit = 2).joinToString("\n\n") { it.asSource() }
+        val passages = textbookService.findPassages(subtopic = topic, limit = 2).joinToString("\n\n") { it.asSource() }
         val userPrompt =
             if (passages.isEmpty()) request else "$request\n\nGround the case in this source content:\n$passages"
         val response = callClaude(systemPrompt, userPrompt)

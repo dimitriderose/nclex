@@ -109,7 +109,7 @@ class TextbookService {
         val query = query(text, subtopic)
         return find(text, topic, subtopic, limit).map {
             val section = sections[it]
-            TextbookPassage(section.chapter, passage(section, query, maxChars))
+            TextbookPassage(section.chapter, passage(section, query, maxChars, varied = text.isBlank()))
         }
     }
 
@@ -184,7 +184,7 @@ class TextbookService {
         }
     }
 
-    private fun passage(section: Section, query: List<QueryTerm>, maxChars: Int): String {
+    private fun passage(section: Section, query: List<QueryTerm>, maxChars: Int, varied: Boolean): String {
         val paragraphs = section.text.split('\n')
         // Words of the title are all over the section, so they can't tell one part of it from another.
         val ofTitle = termsOf(section.chapter.title).toSet()
@@ -204,7 +204,8 @@ class TextbookService {
                 return window(paragraphs, best, maxChars)
             }
         }
-        return window(paragraphs, randomStart(paragraphs, maxChars), maxChars)
+        // Repeated questions on a sub-topic draw on different parts; someone who asked gets the section's start.
+        return window(paragraphs, if (varied) randomStart(paragraphs, maxChars) else 0, maxChars)
     }
 
     private fun randomStart(paragraphs: List<String>, maxChars: Int): Int {

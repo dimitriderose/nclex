@@ -2,6 +2,7 @@ package com.nclex.question
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.nclex.content.ContentCatalogue
 import com.nclex.stats.practiceTopicName
 
 /**
@@ -64,4 +65,9 @@ object SubtopicCatalogue {
     /** The drugs of the class named [subtopic], or none if it names no class. */
     fun drugsIn(subtopic: String): List<String> =
         drugsByClass.entries.firstOrNull { subtopicKey(it.key) == subtopicKey(subtopic) }?.value.orEmpty()
+
+    /** The class that lists [drug], as "insulin" does "insulin glargine". The fullest name wins for a combination. */
+    fun classOf(drug: String): String? = drugsByClass
+        .mapValues { (_, drugs) -> ContentCatalogue.subjectsNamedIn(drug, drugs).maxOfOrNull { it.length } ?: 0 }
+        .maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key
 }
