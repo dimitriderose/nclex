@@ -8,6 +8,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 
 **Practice**
 
+- **First sign-in**: before the home screen, a new student is asked for their exam date (optional) and daily study time, and then starts on their first questions
 - **Today**: the home screen shows how many of today's questions are done, one button to carry on with the study plan, what is due for review and what to read first. On phones a bar at the bottom has Today, Practice, Review, Progress and More
 - **Question practice**: multiple choice, select all that apply, dosage calculation and pharmacology across all 8 Client Needs categories. Narrow it to a sub-topic or a clinical judgment step. Each answer shows whether it was right, a link to the textbook section and why. When you choose your own topic, the screen also shows your exam countdown, daily goal and what is due for review
 - **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Results point out your weakest clinical judgment step. Twelve built-in cases stand in if a new one can't be written

@@ -1,14 +1,36 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTodaySummary } from '../hooks/useTodaySummary'
 import { examHeadline } from '../services/dates'
+import { isViewingStudent } from '../services/session'
 import { chapterUrl } from '../services/textbook'
+import { wasWelcomed } from '../services/user-study-data'
+import { WelcomePage } from './WelcomePage'
 import type { StudyPlan } from '../types'
 import './TodayPage.css'
 
 export function TodayPage({ greetingName }: { greetingName: string }) {
-  const { plan, failed, today, due, dueCards } = useTodaySummary(0)
+  const { plan, setPlan, failed, today, due, dueCards } = useTodaySummary(0)
+  // Decided by the first load, so that a later one doesn't put the welcome over a page already
+  // in use. Null until then.
+  const [welcome, setWelcome] = useState<boolean | null>(null)
+  if (welcome === null && (plan || failed)) setWelcome(!!plan && !failed && isNewStudent(plan, today))
+  // The questions were answered on another device meanwhile: asking again could overwrite that.
+  if (welcome && (plan?.examDate || plan?.firstAnsweredOn)) setWelcome(false)
   const unavailable = !plan && failed
   const reading = plan?.items[0]?.reading
+
+  if (welcome && plan) {
+    return (
+      <WelcomePage
+        minutes={plan.dailyStudyMinutes}
+        onDone={(saved) => {
+          if (saved) setPlan(saved)
+          setWelcome(false)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="today-page">
@@ -53,6 +75,19 @@ export function TodayPage({ greetingName }: { greetingName: string }) {
 
       {!unavailable && <Link to="/practice" className="today-link today-choose">Choose my own topic</Link>}
     </div>
+  )
+}
+
+/** `today` counts answers not yet sent, which the plan does not know about. */
+function isNewStudent(plan: StudyPlan, today: number): boolean {
+  return (
+    plan.examStatus === 'NOT_SET' &&
+    // Not undefined: an older backend leaves it out, whatever the student has answered.
+    plan.firstAnsweredOn === null &&
+    today === 0 &&
+    navigator.onLine &&
+    !isViewingStudent() &&
+    !wasWelcomed()
   )
 }
 
