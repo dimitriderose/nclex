@@ -1,12 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { adminApi } from '../../services/admin-api'
-import { localDayStart } from '../../services/dates'
+import { SHORT_DATE, localDayStart } from '../../services/dates'
 import { logger } from '../../services/logger'
 import { EditUserDialog } from './EditUserDialog'
 import { TemporaryPasswordDialog } from './TemporaryPasswordDialog'
 import { StudentStatsPanel } from './StudentStatsPanel'
-import { UserRow } from './UserRow'
+import { UserPanel } from './UserPanel'
+import { UserStatus } from './UserStatus'
+import { ConfirmDialog } from './ConfirmDialog'
+import { FiltersMenu } from './FiltersMenu'
+import { Icon } from './Icon'
 import type { AdminUserDto, UserFilters } from '../../types/admin'
+
+type Action = 'role' | 'deactivate' | 'reactivate' | 'delete'
+
+const otherRole = (role: string) => (role === 'ADMIN' ? 'USER' : 'ADMIN')
+
+// What each action asks first, what its button says, and what it does.
+const ACTIONS: Record<Action, {
+  title: string
+  confirm: (user: AdminUserDto) => string
+  ask: (user: AdminUserDto) => string
+  run: (user: AdminUserDto) => Promise<unknown>
+}> = {
+  role: {
+    title: "Change this user's role?",
+    confirm: ({ role }) => (role === 'ADMIN' ? 'Make student' : 'Make admin'),
+    ask: ({ email, role }) => `Change the role of ${email} to ${role === 'ADMIN' ? 'Student' : 'Admin'}?`,
+    run: ({ id, role }) => adminApi.updateUserRole(id, otherRole(role)),
+  },
+  deactivate: {
+    title: 'Deactivate this user?',
+    confirm: () => 'Deactivate',
+    ask: ({ email }) => `Deactivate ${email}? This signs them out and stops them signing in until reactivated.`,
+    run: ({ id }) => adminApi.softDeleteUser(id),
+  },
+  reactivate: {
+    title: 'Reactivate this user?',
+    confirm: () => 'Reactivate',
+    ask: ({ email }) => `Reactivate ${email}? They can sign in again. A deletion they requested stays scheduled.`,
+    run: ({ id }) => adminApi.reactivateUser(id),
+  },
+  delete: {
+    title: 'Delete this user?',
+    confirm: () => 'Delete',
+    ask: ({ email }) => `Permanently delete ${email} and all their data? This cannot be undone.`,
+    run: ({ id }) => adminApi.hardDeleteUser(id),
+  },
+}
 
 export function UsersPanel({ userId }: { userId?: string }) {
   const [users, setUsers] = useState<AdminUserDto[]>([])
@@ -19,6 +60,10 @@ export function UsersPanel({ userId }: { userId?: string }) {
   const [editing, setEditing] = useState<AdminUserDto | null>(null)
   const [resetting, setResetting] = useState<AdminUserDto | null>(null)
   const [statsFor, setStatsFor] = useState<AdminUserDto | null>(null)
+  const [asking, setAsking] = useState<{ action: Action; user: AdminUserDto } | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
   // Where focus goes back to when the stats are closed.
   const returnTo = useRef('')
   const latestLoad = useRef(0)
@@ -37,6 +82,9 @@ export function UsersPanel({ userId }: { userId?: string }) {
       if (load !== latestLoad.current) return
       setUsers(data.users)
       setTotalPages(data.totalPages)
+      setLoaded(true)
+      // Someone who has left the list must not reopen on their own when they come back.
+      setSelectedId((id) => (data.users.some((u: AdminUserDto) => u.id === id) ? id : null))
     } catch (err) {
       if (load !== latestLoad.current) return
       logger.error('Failed to load users', { error: String(err) })
@@ -57,34 +105,21 @@ export function UsersPanel({ userId }: { userId?: string }) {
   }, [statsFor])
 
   // Reloads after a failure too, in case the row was out of date.
-  const runAccessChange = async (change: () => Promise<unknown>) => {
+  const runAccessChange = async (action: Action, user: AdminUserDto) => {
     setActionError('')
+    // The panel goes with the account, so focus needs somewhere else to be.
+    if (action === 'delete') searchRef.current?.focus()
     try {
-      await change()
+      await ACTIONS[action].run(user)
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Action failed')
     }
     reload.current()
   }
 
-  const handleRoleChange = async (user: AdminUserDto, role: string) => {
-    if (!confirm(`Change user role to ${role}?`)) return
-    await runAccessChange(() => adminApi.updateUserRole(user.id, role))
-  }
-
-  const handleDeactivate = async ({ id, email }: AdminUserDto) => {
-    if (!confirm(`Deactivate ${email}? This signs them out and stops them signing in until reactivated.`)) return
-    await runAccessChange(() => adminApi.softDeleteUser(id))
-  }
-
-  const handleReactivate = async ({ id, email }: AdminUserDto) => {
-    if (!confirm(`Reactivate ${email}? They can sign in again. A deletion they requested stays scheduled.`)) return
-    await runAccessChange(() => adminApi.reactivateUser(id))
-  }
-
-  const handleHardDelete = async ({ id, email }: AdminUserDto) => {
-    if (!confirm(`PERMANENTLY delete ${email} and all their data? This cannot be undone.`)) return
-    await runAccessChange(() => adminApi.hardDeleteUser(id))
+  const closePanel = () => {
+    document.querySelector<HTMLElement>(`[data-row="${selectedId}"]`)?.focus()
+    setSelectedId(null)
   }
 
   const filter = (name: keyof UserFilters, value: string) => {
@@ -105,71 +140,121 @@ export function UsersPanel({ userId }: { userId?: string }) {
     )
   }
 
+  const selected = users.find((u) => u.id === selectedId)
+  const filtersSet = Object.values(filters).filter(Boolean).length
+
   return (
     <div>
-      <div className="admin-toolbar">
-        <input
-          type="text"
-          aria-label="Search by email"
-          placeholder="Search by email..."
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(0) }}
-          className="admin-search"
-        />
-        <select aria-label="Role" value={filters.role ?? ''} onChange={(e) => filter('role', e.target.value)}>
-          <option value="">All roles</option>
-          <option value="USER">Students</option>
-          <option value="ADMIN">Admins</option>
-        </select>
-        <select aria-label="Readiness" value={filters.readiness ?? ''} onChange={(e) => filter('readiness', e.target.value)}>
-          <option value="">Any readiness</option>
-          {['Low', 'Borderline', 'High', 'Very High'].map((band) => <option key={band} value={band}>{band}</option>)}
-          <option value="none">No score yet</option>
-        </select>
-        <label className="admin-filter">
-          Created from
-          <input type="date" value={filters.createdFrom ?? ''} onChange={(e) => filter('createdFrom', e.target.value)} />
-        </label>
-        <label className="admin-filter">
-          Created to
-          <input type="date" value={filters.createdTo ?? ''} onChange={(e) => filter('createdTo', e.target.value)} />
-        </label>
-        <span className="admin-count">{loading ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
-      </div>
       {actionError && <p className="admin-error" role="alert">{actionError}</p>}
-      <table className="admin-table">
-        <thead>
-          <tr>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Questions</th>
-            <th>Readiness</th>
-            <th>Last Active</th>
-            <th>Created</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((user) => (
-            <UserRow
-              key={user.id}
-              user={user}
-              own={user.id === userId}
-              onRoleChange={(role) => handleRoleChange(user, role)}
-              onDeactivate={() => handleDeactivate(user)}
-              onReactivate={() => handleReactivate(user)}
-              onDelete={() => handleHardDelete(user)}
-              onEdit={() => setEditing(user)}
-              onStats={() => setStatsFor(user)}
-              onTemporaryPassword={() => setResetting(user)}
-            />
-          ))}
-        </tbody>
-      </table>
-      <div className="admin-pagination">
-        <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
-        <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
+      <div className={selected ? 'users-split open' : 'users-split'}>
+        <div className="users-list">
+          <div className="adm-toolbar end">
+            <div className="adm-search">
+              <Icon d="M11 4a7 7 0 1 0 .01 0M16 16l5 5" />
+              <input
+                ref={searchRef}
+                type="search"
+                aria-label="Search by email"
+                placeholder="Search by email"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(0) }}
+              />
+            </div>
+            <FiltersMenu set={filtersSet}>
+              <label>
+                Role
+                <select aria-label="Role" value={filters.role ?? ''} onChange={(e) => filter('role', e.target.value)}>
+                  <option value="">All roles</option>
+                  <option value="USER">Students</option>
+                  <option value="ADMIN">Admins</option>
+                </select>
+              </label>
+              <label>
+                Readiness
+                <select aria-label="Readiness" value={filters.readiness ?? ''} onChange={(e) => filter('readiness', e.target.value)}>
+                  <option value="">Any readiness</option>
+                  {['Low', 'Borderline', 'High', 'Very High'].map((band) => <option key={band} value={band}>{band}</option>)}
+                  <option value="none">No score yet</option>
+                </select>
+              </label>
+              <label>
+                Created from
+                <input type="date" value={filters.createdFrom ?? ''} onChange={(e) => filter('createdFrom', e.target.value)} />
+              </label>
+              <label>
+                Created to
+                <input type="date" value={filters.createdTo ?? ''} onChange={(e) => filter('createdTo', e.target.value)} />
+              </label>
+            </FiltersMenu>
+          </div>
+          <div className="adm-card users-scroll">
+            <table className="users-table">
+              <thead>
+                <tr>
+                  <th scope="col">Email</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="num">Questions answered</th>
+                  <th scope="col">Last active</th>
+                  <td />
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((user) => (
+                  // The email button is what a keyboard reaches; the rest of the row is for the mouse.
+                  <tr
+                    key={user.id}
+                    className={user.id === selectedId ? 'selected' : undefined}
+                    onClick={() => setSelectedId(user.id)}
+                  >
+                    <td>
+                      <button type="button" className="row-open" data-row={user.id} aria-current={user.id === selectedId || undefined}>
+                        {user.email}
+                      </button>
+                    </td>
+                    <td><UserStatus user={user} /></td>
+                    <td className="num">{user.questionsAnswered.toLocaleString('en-US')}</td>
+                    <td>
+                      {user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleDateString('en-US', SHORT_DATE) : 'Never'}
+                    </td>
+                    <td className="chevron"><Icon d="M9 6l6 6-6 6" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {loaded && users.length === 0 && <p className="adm-empty">No users found.</p>}
+          </div>
+          <div className="adm-pager">
+            <span role="status">{loading ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
+            <button type="button" className="adm-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
+            <button type="button" className="adm-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
+          </div>
+        </div>
+        {selected && (
+          <UserPanel
+            key={selected.id}
+            user={selected}
+            own={selected.id === userId}
+            onClose={closePanel}
+            onRole={() => setAsking({ action: 'role', user: selected })}
+            onDeactivate={() => setAsking({ action: 'deactivate', user: selected })}
+            onReactivate={() => setAsking({ action: 'reactivate', user: selected })}
+            onDelete={() => setAsking({ action: 'delete', user: selected })}
+            onEdit={() => setEditing(selected)}
+            onStats={() => setStatsFor(selected)}
+            onTemporaryPassword={() => setResetting(selected)}
+          />
+        )}
       </div>
+      {asking && (
+        <ConfirmDialog
+          title={ACTIONS[asking.action].title}
+          confirmLabel={ACTIONS[asking.action].confirm(asking.user)}
+          onConfirm={() => runAccessChange(asking.action, asking.user)}
+          onClose={() => setAsking(null)}
+        >
+          {ACTIONS[asking.action].ask(asking.user)}
+        </ConfirmDialog>
+      )}
       {editing && (
         <EditUserDialog user={editing} onSaved={() => reload.current()} onClose={() => setEditing(null)} />
       )}

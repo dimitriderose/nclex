@@ -59,7 +59,7 @@ export function ContentCachePanel() {
       <LastRefresh pollRun={pollRun} />
       <div className="admin-toolbar">
         <button
-          className="btn-primary"
+          className="adm-btn filled"
           onClick={() => handleRefresh()}
           disabled={refreshing}
         >
@@ -90,7 +90,7 @@ export function ContentCachePanel() {
               <td data-label="Oldest">{cs.oldestEntry ? new Date(cs.oldestEntry).toLocaleDateString() : '-'}</td>
               <td data-label="Newest">{cs.newestEntry ? new Date(cs.newestEntry).toLocaleDateString() : '-'}</td>
               <td data-label="Actions">
-                <button className="btn-sm" onClick={() => handleRefresh(cs.source)} disabled={refreshing}>
+                <button className="adm-btn" onClick={() => handleRefresh(cs.source)} disabled={refreshing}>
                   Refresh
                 </button>
               </td>

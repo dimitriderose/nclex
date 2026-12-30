@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { adminApi } from '../../services/admin-api'
 import { errorMessage } from '../../services/form-helpers'
+import { ConfirmDialog } from './ConfirmDialog'
 import type { Passkey } from '../../types'
 
 export function UserPasskeys({ userId, email }: { userId: string; email: string }) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [error, setError] = useState('')
   const [revoking, setRevoking] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   useEffect(() => {
     adminApi.listPasskeys(userId)
@@ -15,7 +17,6 @@ export function UserPasskeys({ userId, email }: { userId: string; email: string 
   }, [userId])
 
   const handleRevoke = async () => {
-    if (!confirm(`Revoke all passkeys for ${email}? This also signs them out on every device.`)) return
     setRevoking(true)
     setError('')
     try {
@@ -43,8 +44,13 @@ export function UserPasskeys({ userId, email }: { userId: string; email: string 
               </li>
             ))}
           </ul>
-          <button className="btn-danger" onClick={handleRevoke} disabled={revoking}>Revoke all</button>
+          <button type="button" className="adm-btn red" onClick={() => setAsking(true)} disabled={revoking}>Revoke all</button>
         </>
+      )}
+      {asking && (
+        <ConfirmDialog title="Revoke all passkeys?" confirmLabel="Revoke all" onConfirm={handleRevoke} onClose={() => setAsking(false)}>
+          Revoke all passkeys for {email}? This also signs them out on every device.
+        </ConfirmDialog>
       )}
     </div>
   )

@@ -137,8 +137,8 @@ export function CorrectQuestionDialog({ question, onSave, onClose }: Props) {
         <p>Students will get this version. Copies already saved for offline practice can last up to a day.</p>
         {error && <p className="correct-error" role="alert">{error}</p>}
         <div className="correct-dialog-actions">
-          <button type="button" className="btn-sm" onClick={() => dialogRef.current?.close()} disabled={saving}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save and use'}</button>
+          <button type="button" className="adm-btn" onClick={() => dialogRef.current?.close()} disabled={saving}>Cancel</button>
+          <button type="submit" className="adm-btn filled" disabled={saving}>{saving ? 'Saving...' : 'Save and use'}</button>
         </div>
       </form>
     </dialog>

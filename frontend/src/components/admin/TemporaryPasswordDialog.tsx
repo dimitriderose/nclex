@@ -79,13 +79,13 @@ export function TemporaryPasswordDialog({ userId, email, onIssued, onClose }: Pr
       <div className="correct-dialog-actions">
         {password ? (
           <>
-            <button type="button" className="btn-primary" onClick={copy}>Copy</button>
-            <button type="button" className="btn-sm" onClick={() => dialogRef.current?.close()}>Done</button>
+            <button type="button" className="adm-btn filled" onClick={copy}>Copy</button>
+            <button type="button" className="adm-btn" onClick={() => dialogRef.current?.close()}>Done</button>
           </>
         ) : (
           <>
-            <button type="button" className="btn-sm" onClick={() => dialogRef.current?.close()} disabled={busy}>Cancel</button>
-            <button type="button" className="btn-warn" onClick={create} disabled={busy}>
+            <button type="button" className="adm-btn" onClick={() => dialogRef.current?.close()} disabled={busy}>Cancel</button>
+            <button type="button" className="adm-btn filled" onClick={create} disabled={busy}>
               {busy ? 'Creating...' : 'Create temporary password'}
             </button>
           </>

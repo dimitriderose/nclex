@@ -41,7 +41,8 @@ import { AdminDashboard } from '../../pages/AdminDashboard'
 
 const render = (ui: ReactElement) => renderPlain(ui, { wrapper: MemoryRouter })
 const NO_REPORT_FILTERS = { reason: '', topic: '' }
-const more = () => fireEvent.click(screen.getByRole('button', { name: 'More' }))
+const openUser = (email: string) => fireEvent.click(screen.getByRole('button', { name: email }))
+const dialogButton = (name: string) => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
 
 const NO_TARGET = {
   kind: 'NONE' as const, inUse: false, pulled: false, question: null, changedSinceReport: false,
@@ -55,9 +56,9 @@ describe('AdminDashboard', () => {
 
   it('renders admin dashboard with tabs', () => {
     render(<AdminDashboard />)
-    expect(screen.getByText('Admin Dashboard')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Admin' })).toBeInTheDocument()
     expect(screen.getByText('Users')).toBeInTheDocument()
-    expect(screen.getByText('Audit Log')).toBeInTheDocument()
+    expect(screen.getByText('Audit log')).toBeInTheDocument()
     expect(screen.getByText('Reports')).toBeInTheDocument()
     expect(screen.getByText('Content')).toBeInTheDocument()
     expect(screen.getByText('KPIs')).toBeInTheDocument()
@@ -72,7 +73,7 @@ describe('AdminDashboard', () => {
 
   it('switches to audit log tab', async () => {
     render(<AdminDashboard />)
-    fireEvent.click(screen.getByText('Audit Log'))
+    fireEvent.click(screen.getByText('Audit log'))
     await waitFor(() => {
       expect(adminApi.getAuditLog).toHaveBeenCalled()
     })
@@ -140,8 +141,10 @@ describe('AdminDashboard', () => {
     })
     expect(screen.getByText('bob@test.com')).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
-    expect(screen.getByText('78.5')).toBeInTheDocument()
     expect(screen.getByText('Never')).toBeInTheDocument()
+    openUser('alice@test.com')
+    expect(screen.getByText('78.5')).toBeInTheDocument()
+    openUser('bob@test.com')
     expect(screen.getByText('Not yet')).toBeInTheDocument()
   })
 
@@ -162,7 +165,7 @@ describe('AdminDashboard', () => {
     })
 
     render(<AdminDashboard />)
-    fireEvent.click(screen.getByText('Audit Log'))
+    fireEvent.click(screen.getByText('Audit log'))
     await waitFor(() => {
       expect(screen.getByText('LOGIN')).toBeInTheDocument()
     })
@@ -196,12 +199,10 @@ describe('AdminDashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Pharmacology')).toBeInTheDocument()
     })
-    expect(screen.getByText('Incorrect answer')).toBeInTheDocument()
-    expect(screen.getByText('Answer B should be correct')).toBeInTheDocument()
-    // "Reviewed" appears as both a dropdown option and an action button
-    expect(screen.getByRole('button', { name: 'Reviewed' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Incorrect answer' })).toHaveTextContent('“Answer B should be correct”')
+    expect(screen.getByRole('button', { name: 'Mark report as read' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Fixed' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark fixed' })).not.toBeInTheDocument()
   })
 
   it('renders KPI cards with actual values', async () => {
@@ -273,7 +274,7 @@ describe('AdminDashboard', () => {
   it('shows user search input', async () => {
     render(<AdminDashboard />)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Search by email...')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Search by email')).toBeInTheDocument()
     })
   })
 
@@ -282,7 +283,7 @@ describe('AdminDashboard', () => {
     await waitFor(() => {
       expect(adminApi.listUsers).toHaveBeenCalled()
     })
-    const searchInput = screen.getByPlaceholderText('Search by email...')
+    const searchInput = screen.getByPlaceholderText('Search by email')
     fireEvent.change(searchInput, { target: { value: 'alice' } })
     await waitFor(() => {
       expect(adminApi.listUsers).toHaveBeenCalledWith('alice', 0, 25, {})
@@ -298,7 +299,7 @@ describe('AdminDashboard', () => {
     })
   })
 
-  it('handles deactivate user action', async () => {
+  const oneUser = async () => {
     vi.mocked(adminApi.listUsers).mockResolvedValue({
       users: [{
         id: 'u1', email: 'test@test.com', role: 'USER',
@@ -308,77 +309,25 @@ describe('AdminDashboard', () => {
       }],
       totalPages: 1,
     })
-    vi.mocked(adminApi.softDeleteUser).mockResolvedValue(undefined as any)
-
-    // Mock confirm
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
-
     render(<AdminDashboard />)
-    await waitFor(() => {
-      expect(screen.getByText('test@test.com')).toBeInTheDocument()
-    })
+    fireEvent.click(await screen.findByRole('button', { name: 'test@test.com' }))
+  }
 
-    more()
-    fireEvent.click(screen.getByText('Deactivate'))
-    await waitFor(() => {
-      expect(adminApi.softDeleteUser).toHaveBeenCalledWith('u1')
-    })
+  it.each([
+    ['Deactivate', 'Deactivate', 'softDeleteUser', ['u1']],
+    ['Delete', 'Delete', 'hardDeleteUser', ['u1']],
+    ['Role', 'Make admin', 'updateUserRole', ['u1', 'ADMIN']],
+  ] as const)('%s asks first, and Cancel changes nothing', async (button, confirmation, call, args) => {
+    await oneUser()
 
-    vi.mocked(globalThis.confirm).mockRestore()
-  })
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    dialogButton('Cancel')
+    expect(adminApi[call]).not.toHaveBeenCalled()
 
-  it('handles hard delete user action', async () => {
-    vi.mocked(adminApi.listUsers).mockResolvedValue({
-      users: [{
-        id: 'u1', email: 'test@test.com', role: 'USER',
-        createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
-        deletionRequestedAt: null, lastActiveAt: null,
-        questionsAnswered: 0, readinessScore: 0,
-      }],
-      totalPages: 1,
-    })
-    vi.mocked(adminApi.hardDeleteUser).mockResolvedValue(undefined as any)
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
-
-    render(<AdminDashboard />)
-    await waitFor(() => {
-      expect(screen.getByText('test@test.com')).toBeInTheDocument()
-    })
-
-    more()
-    fireEvent.click(screen.getByText('Delete'))
-    await waitFor(() => {
-      expect(adminApi.hardDeleteUser).toHaveBeenCalledWith('u1')
-    })
-
-    vi.mocked(globalThis.confirm).mockRestore()
-  })
-
-  it('handles role change', async () => {
-    vi.mocked(adminApi.listUsers).mockResolvedValue({
-      users: [{
-        id: 'u1', email: 'test@test.com', role: 'USER',
-        createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
-        deletionRequestedAt: null, lastActiveAt: null,
-        questionsAnswered: 0, readinessScore: 0,
-      }],
-      totalPages: 1,
-    })
-    vi.mocked(adminApi.updateUserRole).mockResolvedValue(undefined as any)
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
-
-    render(<AdminDashboard />)
-    await waitFor(() => {
-      expect(screen.getByText('test@test.com')).toBeInTheDocument()
-    })
-
-    const roleSelect = screen.getByDisplayValue('USER')
-    fireEvent.change(roleSelect, { target: { value: 'ADMIN' } })
-    await waitFor(() => {
-      expect(adminApi.updateUserRole).toHaveBeenCalledWith('u1', 'ADMIN')
-    })
-
-    vi.mocked(globalThis.confirm).mockRestore()
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    dialogButton(confirmation)
+    await waitFor(() => expect(adminApi[call]).toHaveBeenCalledWith(...args))
   })
 
   it('handles export audit log CSV', async () => {
@@ -391,7 +340,7 @@ describe('AdminDashboard', () => {
     globalThis.URL.revokeObjectURL = mockRevokeObjectURL
 
     render(<AdminDashboard />)
-    fireEvent.click(screen.getByText('Audit Log'))
+    fireEvent.click(screen.getByText('Audit log'))
 
     await waitFor(() => {
       expect(screen.getByText('Export CSV')).toBeInTheDocument()
@@ -418,7 +367,7 @@ describe('AdminDashboard', () => {
 
     render(<AdminDashboard />)
     fireEvent.click(screen.getByText('Reports'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Reviewed' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark report as read' }))
     await waitFor(() => {
       expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'REVIEWED', undefined)
     })
@@ -508,31 +457,7 @@ describe('AdminDashboard', () => {
     })
   })
 
-  it('cancels deactivation when confirm returns false', async () => {
-    vi.mocked(adminApi.listUsers).mockResolvedValue({
-      users: [{
-        id: 'u1', email: 'test@test.com', role: 'USER',
-        createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z',
-        deletionRequestedAt: null, lastActiveAt: null,
-        questionsAnswered: 0, readinessScore: 0,
-      }],
-      totalPages: 1,
-    })
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
-
-    render(<AdminDashboard />)
-    await waitFor(() => {
-      expect(screen.getByText('More')).toBeInTheDocument()
-    })
-
-    more()
-    fireEvent.click(screen.getByText('Deactivate'))
-    expect(adminApi.softDeleteUser).not.toHaveBeenCalled()
-
-    vi.mocked(globalThis.confirm).mockRestore()
-  })
-
-  it('handles dismiss report with prompt', async () => {
+  it('dismisses a report with the reason typed', async () => {
     vi.mocked(adminApi.getReports).mockResolvedValue({
       reports: [{
         id: 'r1', userId: 'u1', questionTopic: 'Test', questionData: {},
@@ -544,21 +469,16 @@ describe('AdminDashboard', () => {
       totalPages: 1,
     })
     vi.mocked(adminApi.updateReport).mockResolvedValue(undefined as any)
-    vi.spyOn(globalThis, 'prompt').mockReturnValue('Not a real issue')
 
     render(<AdminDashboard />)
     fireEvent.click(screen.getByText('Reports'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    fireEvent.change(screen.getByLabelText('Dismissal reason (optional)'), { target: { value: 'Not a real issue' } })
+    dialogButton('Dismiss')
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => {
       expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'DISMISSED', 'Not a real issue')
     })
-
-    vi.mocked(globalThis.prompt).mockRestore()
   })
 
   it('handles pagination in users panel', async () => {
@@ -609,7 +529,7 @@ describe('AdminDashboard', () => {
 
   it('handles audit log filter by event type', async () => {
     render(<AdminDashboard />)
-    fireEvent.click(screen.getByText('Audit Log'))
+    fireEvent.click(screen.getByText('Audit log'))
 
     await waitFor(() => {
       expect(adminApi.getAuditLog).toHaveBeenCalled()
@@ -673,16 +593,16 @@ describe('AdminDashboard', () => {
     vi.mocked(adminApi.updateReport).mockResolvedValue(undefined as any)
     render(<AdminDashboard />)
 
-    expect(await screen.findByText('4 unreviewed')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Reports 4' })).toBeInTheDocument()
     expect(adminApi.getReports).toHaveBeenCalledWith('PENDING', 0)
 
     fireEvent.click(screen.getByText('Reports'))
-    const reviewed = await screen.findByRole('button', { name: 'Reviewed' })
+    const reviewed = await screen.findByRole('button', { name: 'Mark report as read' })
     vi.mocked(adminApi.getReports).mockResolvedValue({ reports: [], totalPages: 0, totalElements: 0 })
     fireEvent.click(reviewed)
 
     await waitFor(() => {
-      expect(screen.queryByText(/unreviewed/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Reports' })).toBeInTheDocument()
     })
   })
 
@@ -693,24 +613,21 @@ describe('AdminDashboard', () => {
     await waitFor(() => {
       expect(logger.error).toHaveBeenCalledWith('Failed to load unreviewed report count', expect.anything())
     })
-    expect(screen.queryByText(/unreviewed/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reports' })).toBeInTheDocument()
   })
 
-  it('highlights and labels repeated reports and shows the question', async () => {
+  it('labels repeated reports and shows the question', async () => {
     vi.mocked(adminApi.getReports).mockResolvedValue({
       reports: [report('r1', 3), report('r2', 2), report('r3', 1)], totalPages: 1, totalElements: 3,
     })
     render(<AdminDashboard />)
     fireEvent.click(screen.getByText('Reports'))
 
-    const row = async (id: string) => (await screen.findByText(`Topic ${id}`)).closest('tr') as HTMLElement
-    expect(await row('r1')).toHaveClass('row-reports-high')
-    expect(await row('r1')).toHaveTextContent('3 reports')
-    expect(await row('r2')).toHaveClass('row-reports-repeat')
-    expect(await row('r2')).toHaveTextContent('2 reports')
-    expect(await row('r3')).not.toHaveClass('row-reports-repeat', 'row-reports-high')
-    expect(await row('r3')).not.toHaveTextContent('1 reports')
-    expect(await row('r3')).toHaveTextContent('Stem r3')
+    const card = async (id: string) => (await screen.findByText(`Topic ${id}`)).closest('article') as HTMLElement
+    expect(await card('r1')).toHaveTextContent('3 reports')
+    expect(await card('r2')).toHaveTextContent('2 reports')
+    expect(await card('r3')).not.toHaveTextContent('1 reports')
+    expect(await card('r3')).toHaveTextContent('Stem r3')
   })
 
   describe('account access', () => {
@@ -723,13 +640,11 @@ describe('AdminDashboard', () => {
     const show = async (...users: ReturnType<typeof user>[]) => {
       vi.mocked(adminApi.listUsers).mockResolvedValue({ users, totalPages: 1 })
       render(<AdminDashboard />)
-      await screen.findByText(users[0].email, { exact: false })
-      screen.getAllByRole('button', { name: 'More' }).forEach((button) => fireEvent.click(button))
+      await screen.findByRole('button', { name: users[0].email })
     }
-    const row = (email: string) => within(screen.getByRole('row', { name: new RegExp(email) }))
+    const row = (email: string) => within(screen.getByRole('row', { name: new RegExp(`^${email}`) }))
+    const button = (name: string) => screen.getByRole('button', { name })
     const requested = '2024-07-01T00:00:00Z'
-
-    afterEach(() => vi.restoreAllMocks())
 
     it('labels each state and offers the matching button', async () => {
       await show(
@@ -738,46 +653,54 @@ describe('AdminDashboard', () => {
         user('blocked', { deletionRequestedAt: requested, deactivated: true }),
       )
 
-      expect(row('active@').getByRole('button', { name: 'Deactivate' })).toBeInTheDocument()
-      expect(row('active@').queryByText(/Deactivated|Deletion requested/)).not.toBeInTheDocument()
-      expect(row('leaving@').getByRole('button', { name: 'Deactivate' })).toBeInTheDocument()
-      expect(row('leaving@').getByText('(Deletion requested)')).toBeInTheDocument()
-      expect(row('blocked@').getByRole('button', { name: 'Reactivate' })).toBeInTheDocument()
-      expect(row('blocked@').queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument()
-      expect(row('blocked@').getByText('(Deactivated)')).toBeInTheDocument()
-      expect(screen.getByRole('row', { name: /leaving@/ })).toHaveClass('row-deleted')
+      expect(row('active@').getByText('Active')).toBeInTheDocument()
+      expect(row('leaving@').getByText('Deletion requested')).toBeInTheDocument()
+      expect(row('blocked@').getByText('Deactivated')).toBeInTheDocument()
+
+      openUser('active@test.com')
+      expect(button('Deactivate')).toBeInTheDocument()
+      openUser('leaving@test.com')
+      expect(button('Deactivate')).toBeInTheDocument()
+      openUser('blocked@test.com')
+      expect(button('Reactivate')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument()
     })
 
     it('reactivates after a confirmation that can be cancelled', async () => {
-      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
       await show(user('blocked', { deletionRequestedAt: requested, deactivated: true }))
+      openUser('blocked@test.com')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }))
+      fireEvent.click(button('Reactivate'))
+      expect(screen.getByRole('dialog')).toHaveTextContent('A deletion they requested stays scheduled')
+      dialogButton('Cancel')
       expect(adminApi.reactivateUser).not.toHaveBeenCalled()
 
-      confirm.mockReturnValue(true)
-      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }))
+      fireEvent.click(button('Reactivate'))
+      dialogButton('Reactivate')
       await waitFor(() => expect(adminApi.reactivateUser).toHaveBeenCalledWith('blocked'))
       await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(2))
     })
 
     it('says that deactivating stops sign-in', async () => {
-      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
       await show(user('active'))
+      openUser('active@test.com')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+      fireEvent.click(button('Deactivate'))
 
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('stops them signing in until reactivated'))
+      expect(screen.getByRole('dialog')).toHaveTextContent('stops them signing in until reactivated')
     })
 
     it('shows why an action failed and clears it on the next try', async () => {
-      vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
       vi.mocked(adminApi.softDeleteUser)
         .mockRejectedValueOnce(new Error('You cannot deactivate your own account'))
         .mockRejectedValueOnce('x')
         .mockResolvedValue(undefined as any)
       await show(user('me'))
-      const deactivate = () => fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+      openUser('me@test.com')
+      const deactivate = () => {
+        fireEvent.click(button('Deactivate'))
+        dialogButton('Deactivate')
+      }
 
       deactivate()
       expect(await screen.findByRole('alert')).toHaveTextContent('You cannot deactivate your own account')
@@ -788,15 +711,22 @@ describe('AdminDashboard', () => {
     })
 
     it('shows why a role change or permanent delete failed', async () => {
-      vi.spyOn(globalThis, 'confirm').mockReturnValue(true)
       vi.mocked(adminApi.updateUserRole).mockRejectedValueOnce(new Error('You cannot change your own role'))
       vi.mocked(adminApi.hardDeleteUser).mockRejectedValueOnce(new Error('You cannot delete your own account'))
-      await show(user('me'))
+      await show(user('boss', { role: 'ADMIN' }))
+      openUser('boss@test.com')
 
-      fireEvent.change(screen.getByDisplayValue('USER'), { target: { value: 'ADMIN' } })
+      fireEvent.click(button('Role'))
+      expect(screen.getByRole('dialog')).toHaveTextContent('to Student?')
+      dialogButton('Make student')
       expect(await screen.findByRole('alert')).toHaveTextContent('You cannot change your own role')
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      expect(adminApi.updateUserRole).toHaveBeenCalledWith('boss', 'USER')
+      fireEvent.click(button('Delete'))
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        'Permanently delete boss@test.com and all their data? This cannot be undone.')
+      dialogButton('Delete')
       expect(await screen.findByText('You cannot delete your own account')).toBeInTheDocument()
+      expect(screen.getByLabelText('Search by email')).toHaveFocus()
       await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(3))
     })
   })
@@ -825,7 +755,7 @@ describe('AdminDashboard', () => {
       fireEvent.click(screen.getByText('Reports'))
       await screen.findByText('Topic r1')
     }
-    const row = (id: string) => within(screen.getByText(`Topic ${id}`).closest('tr') as HTMLElement)
+    const row = (id: string) => within(screen.getByText(`Topic ${id}`).closest('article') as HTMLElement)
     const button = (name: string) => screen.getByRole('button', { name })
 
     afterEach(() => vi.restoreAllMocks())
@@ -842,14 +772,14 @@ describe('AdminDashboard', () => {
       await open()
 
       const names = (id: string) => row(id).getAllByRole('button').map((b) => b.textContent)
-      expect(names('r1')).toEqual(['Reviewed', 'Dismiss', 'Correct', 'Pull from use'])
+      expect(names('r1')).toEqual(['Correct', 'Pull from use', 'Dismiss', 'Mark report as read'])
       expect(names('r2')).toEqual(['Correct', 'Put back in use'])
-      expect(names('r3')).toEqual(['Dismiss', 'Correct', 'Pull from use'])
+      expect(names('r3')).toEqual(['Correct', 'Pull from use', 'Dismiss'])
       expect(names('r4')).toEqual(['Pull from use'])
-      expect(names('r5')).toEqual(['Reviewed', 'Dismiss', 'Fixed', 'Put back in use'])
-      expect(names('r6')).toEqual(['Reviewed', 'Dismiss'])
-      expect(row('r1').getByText('In use')).toBeInTheDocument()
-      expect(row('r2').getByText('Pulled')).toBeInTheDocument()
+      expect(names('r5')).toEqual(['Put back in use', 'Mark fixed', 'Dismiss', 'Mark report as read'])
+      expect(names('r6')).toEqual(['Dismiss', 'Mark report as read'])
+      expect(row('r1').queryByText(/in use|Pulled/i)).not.toBeInTheDocument()
+      expect(row('r2').getByText('Pulled from use')).toBeInTheDocument()
       expect(row('r3').getByText('Not in use')).toBeInTheDocument()
       expect(row('r6').getByText('Not shown to other students')).toBeInTheDocument()
       expect(row('r6').queryByText(/in use|Pulled/i)).not.toBeInTheDocument()
@@ -859,26 +789,26 @@ describe('AdminDashboard', () => {
       serve(item('r1', { target: target({ changedSinceReport: true }) }))
       await open()
 
-      expect(screen.getByText('Version the student reported').closest('details')).toHaveTextContent('Reported stem r1')
-      expect(screen.getByText('Current version').closest('details')).toHaveTextContent('Current stem')
+      expect(screen.getByText('Version the student reported').closest('.reported-question')).toHaveTextContent('Reported stem r1')
+      expect(screen.getByText('Current version').closest('.reported-question')).toHaveTextContent('Current stem')
     })
 
     it('pulls only after confirming, once, then reloads the list and badge', async () => {
-      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
       let finish = () => {}
       vi.mocked(adminApi.pullReported).mockReturnValue(new Promise((resolve) => { finish = () => resolve({}) }))
       serve(item('r1'))
       await open()
 
       fireEvent.click(button('Pull from use'))
-      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Students will stop getting it.*put it back.*offline practice can last up to a day/))
+      expect(screen.getByRole('dialog').textContent).toMatch(
+        /Students will stop getting it.*put it back.*offline practice can\s+last up to a day/s)
+      dialogButton('Cancel')
       expect(adminApi.pullReported).not.toHaveBeenCalled()
 
-      confirm.mockReturnValue(true)
       const calls = vi.mocked(adminApi.getReports).mock.calls.length
       fireEvent.click(button('Pull from use'))
+      dialogButton('Pull from use')
       expect(button('Pull from use')).toBeDisabled()
-      fireEvent.click(button('Pull from use'))
       expect(adminApi.pullReported).toHaveBeenCalledTimes(1)
       expect(adminApi.pullReported).toHaveBeenCalledWith('r1')
 
@@ -889,12 +819,11 @@ describe('AdminDashboard', () => {
     })
 
     it('names the case study when pulling one', async () => {
-      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false)
       serve(item('r1', { target: target({ kind: 'CASE', question: null }) }))
       await open()
 
       fireEvent.click(button('Pull from use'))
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('case study'))
+      expect(screen.getByRole('dialog')).toHaveTextContent('Pull this case study from use?')
     })
 
     it('shows why an action failed and still reloads', async () => {
@@ -922,12 +851,12 @@ describe('AdminDashboard', () => {
         return { reports: [item('r1')], totalPages: pulled ? 1 : 2 }
       })
       vi.mocked(adminApi.updateReport).mockImplementation(async () => { pulled = true })
-      vi.spyOn(globalThis, 'prompt').mockReturnValue('')
       await open()
 
       fireEvent.click(button('Next'))
       await screen.findByText('Topic r2')
       fireEvent.click(button('Dismiss'))
+      dialogButton('Dismiss')
 
       expect(await screen.findByText('Topic r1')).toBeInTheDocument()
       expect(adminApi.getReports).toHaveBeenLastCalledWith('PENDING', 0, NO_REPORT_FILTERS)
@@ -997,16 +926,16 @@ describe('AdminDashboard', () => {
       serve(item('r1', { status, target: target({ pulled: true, inUse: false }) }))
       await open()
 
-      fireEvent.click(button('Fixed'))
+      fireEvent.click(button('Mark fixed'))
       await waitFor(() => expect(adminApi.updateReport).toHaveBeenCalledWith('r1', 'FIXED', undefined))
     })
 
-    it('does not dismiss when the reason prompt is cancelled', async () => {
-      vi.spyOn(globalThis, 'prompt').mockReturnValue(null)
+    it('does not dismiss when the reason dialog is cancelled', async () => {
       serve(item('r1'))
       await open()
 
       fireEvent.click(button('Dismiss'))
+      dialogButton('Cancel')
       expect(adminApi.updateReport).not.toHaveBeenCalled()
       expect(button('Dismiss')).toBeEnabled()
     })

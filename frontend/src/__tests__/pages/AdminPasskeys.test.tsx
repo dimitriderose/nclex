@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 const adminApi = vi.hoisted(() => ({
   listUsers: vi.fn(),
@@ -26,18 +26,14 @@ beforeEach(() => {
   adminApi.listPasskeys.mockResolvedValue([phone, laptop])
 })
 
-afterEach(() => vi.unstubAllGlobals())
-
 async function openPasskeys() {
   render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'a@b.com' }))
   fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
 }
 
 describe('AdminDashboard passkeys', () => {
   it('lists them and revokes all after confirmation', async () => {
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true)
-    vi.stubGlobal('confirm', confirm)
     adminApi.revokePasskeys.mockResolvedValue({ credentialCount: 2 })
     await openPasskeys()
 
@@ -46,10 +42,14 @@ describe('AdminDashboard passkeys', () => {
     expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('last used')
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('signs them out on every device')
+    // Escape in the dialog leaves the panel open.
+    fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
     expect(adminApi.revokePasskeys).not.toHaveBeenCalled()
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('signs them out on every device'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
     expect(await screen.findByText('No passkeys.')).toBeInTheDocument()
     expect(adminApi.revokePasskeys).toHaveBeenCalledWith('u1')
 
@@ -58,11 +58,11 @@ describe('AdminDashboard passkeys', () => {
   })
 
   it('reports failures', async () => {
-    vi.stubGlobal('confirm', () => true)
     adminApi.revokePasskeys.mockRejectedValue(new Error('Revoke failed'))
     await openPasskeys()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Revoke failed')
 
     adminApi.listPasskeys.mockRejectedValue(new Error('User not found'))

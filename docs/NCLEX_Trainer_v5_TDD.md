@@ -275,13 +275,13 @@ Changing a practice filter while a question is shown, loading or has failed fetc
 
 | Tab | What it does |
 |---|---|
-| Users | Search and filter, edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, remove passkeys |
-| Audit Log | Filter events by type, student and date, and export CSV |
-| Reports | Filter and review question reports; pull, correct or restore bank questions; pull or restore built-in cases |
+| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, remove passkeys |
+| Reports | A card per question report, showing the question with its marked answer. Filter, mark as read or dismiss; pull, correct or restore bank questions; pull or restore built-in cases |
+| Audit log | Filter events by type, student and date, and export CSV |
 | Content | See what is stored and refresh it; how much students use each library book |
 | KPIs | Active students, signups, retention, streaks, readiness bands, answers, weak topics, reports, Claude calls and estimated cost. Refreshes every minute |
 
-A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role.
+A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role. Every change of role or access, revoking passkeys, pulling a question and dismissing a report asks first.
 
 **Viewing as a student** shows the student's real Practice, Study Plan and Progress pages inside the Admin page. It is read-only, ends after 15 minutes, and works three times a day per admin and student. The student is not told, but the audit log records it. Those pages must load their data through `apiFetch`, and the GET endpoints behind them must not write.
 

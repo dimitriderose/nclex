@@ -62,7 +62,7 @@ function StudentView({ userId }: { userId: string }) {
     return () => clearTimeout(timer)
   }, [session])
 
-  const exit = <button type="button" className="btn-primary" onClick={() => navigate('/admin')}>Exit</button>
+  const exit = <button type="button" className="adm-btn filled" onClick={() => navigate('/admin')}>Exit</button>
 
   if (error || ended) {
     return (

@@ -40,7 +40,7 @@ export function StudentStatsPanel({ userId, email, onClose }: { userId: string; 
 
   return (
     <section className="student-stats" aria-label={`Stats for ${email}`}>
-      <button type="button" className="btn-sm" onClick={onClose}>Back to users</button>
+      <button type="button" className="adm-btn" onClick={onClose}>Back to users</button>
       <h2 ref={headingRef} tabIndex={-1}>Stats for {email}</h2>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {!stats && !error && <p role="status">Loading stats...</p>}

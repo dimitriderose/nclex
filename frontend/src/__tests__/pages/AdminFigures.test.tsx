@@ -104,7 +104,7 @@ describe('audit log filters', () => {
     URL.createObjectURL = vi.fn().mockReturnValue('blob:x')
     URL.revokeObjectURL = vi.fn()
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await open('Audit Log')
+    await open('Audit log')
     expect(screen.getByText('stu@test.com')).toBeInTheDocument()
     expect(screen.getByText('zyxwvuts')).toBeInTheDocument()
     for (const name of ['User Edited', 'Temporary Password', 'Viewed as Student', 'Password Changed']) {
@@ -130,7 +130,7 @@ describe('audit log filters', () => {
 
   it('ignores an answer for an older filter, and pages', async () => {
     adminApi.getAuditLog.mockResolvedValue({ logs: [], totalPages: 3 })
-    await open('Audit Log')
+    await open('Audit log')
     let fail = () => {}
     adminApi.getAuditLog.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('old')) }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -151,7 +151,8 @@ describe('report filters', () => {
       totalPages: 1,
     })
     await open('Reports')
-    expect(screen.getByText('stu***')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Other' })).toHaveTextContent('stu*** ·')
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Wrong rationale' } })
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Sepsis' } })
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
