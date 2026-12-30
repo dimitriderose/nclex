@@ -79,7 +79,7 @@ The Voice assistant speaks in a natural voice made by the `speech` service. Buil
 
 ### Make yourself an admin
 
-Register in the app, then run this with your email and sign in again:
+Create an account in the app, then run this with your email and sign in again:
 
 ```bash
 docker compose exec postgres psql -U nclex -d nclex \

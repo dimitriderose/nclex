@@ -39,7 +39,7 @@ async function start() {
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const goOnline = () => act(async () => { window.dispatchEvent(new Event('online')) })
 const signedIn = () => screen.queryByText('TodayPage') !== null
-const loginShown = () => screen.queryByPlaceholderText('Email') !== null
+const loginShown = () => screen.queryByLabelText('Email') !== null
 
 let online: boolean
 
@@ -72,9 +72,9 @@ describe('opening the app without the server', () => {
     mockApi.login.mockResolvedValue({})
     await start()
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: me.email } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Login' })) })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: me.email } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign in' })) })
 
     expect(signedIn()).toBe(true)
     expect(localStorage.getItem(KEY)).not.toBeNull()
@@ -244,9 +244,9 @@ describe('opening the app without the server', () => {
     mockApi.login.mockResolvedValue({})
     // endSession counts as a change of login, as a sign-in does.
     await act(async () => endSession())
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: me.email } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Login' })) })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: me.email } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign in' })) })
 
     await late.answer({ authenticated: false })
 

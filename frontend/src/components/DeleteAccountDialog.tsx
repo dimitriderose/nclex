@@ -59,7 +59,7 @@ export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }
           deletion is final.
         </p>
         <form onSubmit={handleSubmit}>
-          <label>
+          <label className="acct-field">
             Type {email} to confirm
             <input
               type="email"
@@ -70,10 +70,10 @@ export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }
               ref={inputRef}
             />
           </label>
-          {error && <p className="settings-error" role="alert">{error}</p>}
+          {error && <p className="acct-error" role="alert">{error}</p>}
           <div className="settings-dialog-actions">
-            <button type="button" className="settings-secondary" onClick={onClose} disabled={deleting}>Cancel</button>
-            <button type="submit" className="settings-danger-button" disabled={!matches || deleting}>
+            <button type="button" className="acct-btn" onClick={onClose} disabled={deleting}>Cancel</button>
+            <button type="submit" className="acct-btn danger" disabled={!matches || deleting}>
               {deleting ? 'Deleting...' : 'Delete my account'}
             </button>
           </div>

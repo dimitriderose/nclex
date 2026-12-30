@@ -90,8 +90,8 @@ describe('App', () => {
     mockGetMe.mockResolvedValue({ authenticated: false })
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByText('NCLEX Trainer v5')).toBeInTheDocument()
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'NCLEX Trainer' })).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
   })
 
@@ -108,10 +108,10 @@ describe('App', () => {
     mockGetMe.mockResolvedValue({ authenticated: false })
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByText(/need an account/i))
-    expect(screen.getByRole('heading', { name: 'Register' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
   })
 
   it('login form submits and logs in', async () => {
@@ -122,12 +122,12 @@ describe('App', () => {
 
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }))
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith('user@test.com', 'password123')
@@ -142,15 +142,15 @@ describe('App', () => {
 
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
     // Switch to register mode
-    fireEvent.click(screen.getByText(/need an account/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'new@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Register' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }))
 
     await waitFor(() => {
       expect(mockRegister).toHaveBeenCalledWith('new@test.com', 'password123')
@@ -163,12 +163,12 @@ describe('App', () => {
 
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'bad@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'wrong' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'bad@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }))
 
     await waitFor(() => {
       expect(screen.getByText('Invalid credentials')).toBeInTheDocument()
@@ -181,12 +181,12 @@ describe('App', () => {
 
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'x@x.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: '12345678' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'x@x.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '12345678' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }))
 
     await waitFor(() => {
       expect(screen.getByText('An error occurred')).toBeInTheDocument()
@@ -212,7 +212,7 @@ describe('App', () => {
     await openAccount()
     logOut()
 
-    expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument()
   })
 
   it('shows setup progress overlay when setup is in progress', async () => {
@@ -413,7 +413,7 @@ describe('App', () => {
       logOut()
 
       expect(mockLogout).toHaveBeenCalled()
-      expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
+      expect(await screen.findByLabelText('Email')).toBeInTheDocument()
     })
   })
 
@@ -421,7 +421,7 @@ describe('App', () => {
     mockGetMe.mockRejectedValue(new Error('network'))
     render(<MemoryRouter><App /></MemoryRouter>)
     await waitFor(() => {
-      expect(screen.getByText('NCLEX Trainer v5')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'NCLEX Trainer' })).toBeInTheDocument()
     })
   })
 })
@@ -473,9 +473,9 @@ describe('account settings in the app', () => {
     mockGetMe.mockResolvedValueOnce({ authenticated: false }).mockResolvedValue({ ...me, questionMode: 'NGN' })
     mockLogin.mockResolvedValue({})
     render(<MemoryRouter><App /></MemoryRouter>)
-    fireEvent.change(await screen.findByPlaceholderText('Email'), { target: { value: me.email } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: me.email } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
     expect(await screen.findByText('NGNCasePage')).toBeInTheDocument()
   })

@@ -68,7 +68,7 @@ describe('an expired login in the app', () => {
     expire()
     renderApp()
 
-    expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument()
     expect(screen.queryByText(ENDED)).not.toBeInTheDocument()
   })
 
@@ -81,16 +81,16 @@ describe('an expired login in the app', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(ENDED)
 
     expired = false
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await screen.findByText('TodayPage')
 
     fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     expire()
     await request()
-    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
     expect(screen.queryByText(ENDED)).not.toBeInTheDocument()
   })
 
@@ -118,7 +118,7 @@ describe('an expired login in the app', () => {
     expired = true
     await request()
 
-    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
   })
 
   it('ends the session, without a logout, when another tab signs in as someone else', async () => {
@@ -146,7 +146,7 @@ describe('an expired login in the app', () => {
     await request()
 
     expect(screen.getByRole('alert')).toHaveTextContent(/reset link is incomplete/)
-    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
   })
 })
 

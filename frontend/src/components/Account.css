@@ -1,0 +1,115 @@
+/* Buttons and fields shared by Settings and the signed-out screens. */
+.acct-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 1.5px solid #1d4ed8;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acct-btn.outline {
+  border-color: #c3d2f7;
+  background: #fff;
+  color: #1d4ed8;
+}
+
+.acct-btn.danger {
+  border-color: #f0bdb6;
+  background: #fff;
+  color: #b42318;
+}
+
+.acct-btn.quiet {
+  padding: 0 18px;
+  border-color: transparent;
+  background: none;
+  color: #475569;
+}
+
+.acct-btn:disabled,
+.acct-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.acct-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.acct-btn:focus-visible,
+.acct-link:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.acct-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+.acct-field input,
+.acct-field select {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.acct-field input:focus,
+.acct-field select:focus {
+  outline: none;
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px #1d4ed826;
+}
+
+.acct-help {
+  font-size: 15px;
+  line-height: 1.4;
+  color: #52607a;
+}
+
+/* Under the field it describes, closer than the form's gap. */
+.acct-field + .acct-help {
+  margin-top: -7px;
+}
+
+.acct-error {
+  font-size: 15px;
+  color: #a02318;
+}
