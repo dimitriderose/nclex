@@ -22,21 +22,48 @@ export function NGNCasePage() {
   const [ownTopic, setOwnTopic] = useState('')
   const typedRef = useRef(false)
   const pickerRef = useRef<HTMLSelectElement>(null)
-  const focusPickerRef = useRef(false)
+  const caseRefs = useRef(new Map<string, HTMLButtonElement>())
+  const returningRef = useRef(false)
+  // The ready row to focus on the way back, if any.
+  const nextIdRef = useRef<string>()
   const [online, setOnline] = useState(navigator.onLine)
-  // The last start couldn't reach the server.
+  // The last start couldn't reach the server. It is said until something else is started.
   const [unreachable, setUnreachable] = useState(false)
-  const [savedId, setSavedId] = useState('')
-  const savedPickerRef = useRef<HTMLSelectElement>(null)
-  // The case on screen came from the saved ones.
-  const fromSavedRef = useRef(false)
-  const savedCases = !caseStudy && (!online || unreachable) ? offlineCases.getCases() : []
-  const savedCase = savedCases.find((c) => c.id === savedId) ?? savedCases[0]
+  // The built-in cases: the saved copy until a fresh list arrives. Null when there is neither.
+  const [readyCases, setReadyCases] = useState<NGNCaseStudy[] | null>(() => {
+    const saved = offlineCases.getCases()
+    return saved.length > 0 ? saved : null
+  })
+  const [loadFailed, setLoadFailed] = useState(false)
+  // The case on screen is a built-in one.
+  const builtInRef = useRef(false)
+  // Counts starts, so that the answer for a case that is no longer wanted is dropped.
+  const startRef = useRef(0)
+
+  // The offline download also saves the cases, possibly after this page read them.
+  const readSaved = useCallback(() => {
+    const saved = offlineCases.getCases()
+    if (saved.length > 0) setReadyCases(saved)
+  }, [])
+
+  const loadReady = useCallback(async () => {
+    setLoadFailed(false)
+    const cases = await offlineCases.refresh()
+    if (cases) setReadyCases(cases)
+    else {
+      setLoadFailed(true)
+      readSaved()
+    }
+  }, [readSaved])
+
+  useEffect(() => {
+    if (online) loadReady()
+  }, [online, loadReady])
 
   useEffect(() => {
     const update = () => {
       setOnline(navigator.onLine)
-      if (navigator.onLine) setUnreachable(false)
+      if (!navigator.onLine) readSaved()
     }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
@@ -44,48 +71,52 @@ export function NGNCasePage() {
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
     }
-  }, [])
+  }, [readSaved])
 
-  // The picker is only on the page once the finished case is gone.
+  // The list and picker are only on the page once the finished case is gone.
   useEffect(() => {
-    if (caseStudy || !focusPickerRef.current) return
-    focusPickerRef.current = false
-    // Either picker may be the only one on the page.
-    const saved = savedPickerRef.current
-    ;(fromSavedRef.current ? saved ?? pickerRef.current : pickerRef.current ?? saved)?.focus()
-    window.scrollTo(0, 0)
+    if (caseStudy || !returningRef.current) return
+    returningRef.current = false
+    const row = caseRefs.current.get(nextIdRef.current ?? '')
+    // Offline there is no picker.
+    const target = row ?? pickerRef.current ?? caseRefs.current.values().next().value
+    if (!target) {
+      window.scrollTo(0, 0)
+      return
+    }
+    target.focus({ preventScroll: true })
+    target.scrollIntoView?.({ block: 'center' })
   }, [caseStudy])
 
   const startAnother = useCallback(() => {
-    focusPickerRef.current = true
-    if (fromSavedRef.current) {
-      const cases = offlineCases.getCases()
-      const next = cases[(cases.findIndex((c) => c.id === caseStudy?.id) + 1) % cases.length]
-      setSavedId(next?.id ?? '')
-    } else if (!typedRef.current) {
+    returningRef.current = true
+    nextIdRef.current = undefined
+    if (builtInRef.current && readyCases?.length) {
+      // A case pulled meanwhile is not found, which leads to the first.
+      const index = readyCases.findIndex((c) => c.id === caseStudy?.id)
+      nextIdRef.current = readyCases[(index + 1) % readyCases.length].id
+    } else if (!builtInRef.current && !typedRef.current) {
       setSelectedTopic((topic) => NGN_TOPICS[(NGN_TOPICS.indexOf(topic) + 1) % NGN_TOPICS.length])
     }
     setCaseStudy(null)
-  }, [caseStudy])
+  }, [caseStudy, readyCases])
 
-  const startSaved = () => {
-    if (!savedCase) return
-    fromSavedRef.current = true
+  const startReady = (ready: NGNCaseStudy) => {
+    startRef.current += 1
+    builtInRef.current = true
+    setLoading(false)
     setError('')
-    setCaseStudy(savedCase)
+    setUnreachable(false)
+    setCaseStudy(ready)
+    window.scrollTo(0, 0)
   }
 
   const generateCase = useCallback(async (topic: string, typed: boolean) => {
+    const start = ++startRef.current
+    const dropped = () => startRef.current !== start
     setLoading(true)
     setError('')
     setUnreachable(false)
-    setCaseStudy(null)
-
-    // With cases saved, they are offered instead of an error.
-    const cannotReach = () => {
-      setUnreachable(true)
-      if (offlineCases.getCases().length === 0) setError(GENERIC_ERROR)
-    }
 
     try {
       const res = await apiFetch('/api/ngn/generate', {
@@ -96,25 +127,28 @@ export function NGNCasePage() {
       })
       if (!res.ok) {
         // The answer of the service worker, and of apiFetch, when the server is out of reach.
-        if (res.status === 503 && (await res.json().catch(() => null))?.error === 'offline') {
-          cannotReach()
-          return
-        }
+        const offline = res.status === 503 && (await res.json().catch(() => null))?.error === 'offline'
         const body = EXPLAINED_STATUSES.includes(res.status) ? await res.json().catch(() => null) : null
-        setError(body?.message || GENERIC_ERROR)
+        if (dropped()) return
+        if (offline) setUnreachable(true)
+        else setError(body?.message || GENERIC_ERROR)
         return
       }
       const data = await res.json()
+      if (dropped()) return
       typedRef.current = typed
-      fromSavedRef.current = false
+      builtInRef.current = false
       if (typed) setOwnTopic((current) => (current.trim() === topic ? '' : current))
       setCaseStudy(data as NGNCaseStudy)
+      // The form it was asked from is below the ready cases.
+      window.scrollTo(0, 0)
     } catch (e) {
+      if (dropped()) return
       // fetch rejects with a TypeError when there is no network.
-      if (e instanceof TypeError) cannotReach()
+      if (e instanceof TypeError) setUnreachable(true)
       else setError(GENERIC_ERROR)
     } finally {
-      setLoading(false)
+      if (!dropped()) setLoading(false)
     }
   }, [])
 
@@ -158,67 +192,100 @@ export function NGNCasePage() {
     <div className="ngn-page">
       {!caseStudy && (
         <div className="ngn-controls">
-          <h2>NGN Case Studies</h2>
-          <p>
-            Practice Next Generation NCLEX clinical judgment scenarios. They count toward your progress,
-            with partial credit. Repeating the same case doesn't count again.
-          </p>
-          {(!online || unreachable) && savedCase && (
-            <>
+          <div>
+            <h2>NGN Case Studies</h2>
+            <p>
+              Practice Next Generation NCLEX clinical judgment scenarios. They count toward your progress,
+              with partial credit. Repeating the same case doesn't count again.
+            </p>
+          </div>
+
+          <section className="ngn-ready" aria-labelledby="ngn-ready-title">
+            <h3 id="ngn-ready-title">Ready now</h3>
+            {!online && (
               <p role="status">
-                {online ? "Couldn't reach the server." : "You're offline."} These case studies are saved on this
-                device.
+                {readyCases?.length
+                  ? "You're offline. These case studies are saved on this device. New cases need a connection."
+                  : 'Case studies need an internet connection. None are saved on this device yet.'}
               </p>
+            )}
+            {online && !readyCases && !loadFailed && <p role="status">Loading ready cases...</p>}
+            {online && !readyCases && loadFailed && (
+              <div className="ngn-load-failed">
+                <p role="alert">Couldn't load the ready cases.</p>
+                <button type="button" onClick={loadReady}>Try again</button>
+              </div>
+            )}
+            {online && readyCases?.length === 0 && <p>No ready cases right now.</p>}
+            {!!readyCases?.length && (
+              <ul className="ngn-case-list">
+                {readyCases.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      ref={(el) => {
+                        if (el) caseRefs.current.set(c.id, el)
+                        else caseRefs.current.delete(c.id)
+                      }}
+                      onClick={() => startReady(c)}
+                    >
+                      <strong>{c.title}</strong>
+                      <span>{c.topic}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {online && (
+            <section className="ngn-new" aria-labelledby="ngn-new-title">
+              <h3 id="ngn-new-title">Write a new case</h3>
+              <p>Claude writes it for you. This takes a minute or two.</p>
               <div className="ngn-topic-select">
-                <label htmlFor="ngn-saved">Choose a saved case study</label>
-                <select id="ngn-saved" ref={savedPickerRef} value={savedCase.id} onChange={(e) => setSavedId(e.target.value)}>
-                  {savedCases.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                <label htmlFor="ngn-topic">Choose a topic</label>
+                <select id="ngn-topic" ref={pickerRef} value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
+                  {NGN_TOPIC_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.topics.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
-                <button onClick={startSaved} disabled={loading}>
-                  Start Saved Case
+                <button onClick={() => generateCase(selectedTopic, false)} disabled={loading}>
+                  Start Case Study
                 </button>
               </div>
-            </>
+              <div className="ngn-or">or</div>
+              <form className="ngn-topic-select" onSubmit={startOwnTopic}>
+                <label htmlFor="ngn-own-topic">Type your own topic</label>
+                <input
+                  id="ngn-own-topic"
+                  type="text"
+                  value={ownTopic}
+                  onChange={(e) => setOwnTopic(e.target.value)}
+                  placeholder="e.g. Postpartum Hemorrhage"
+                  maxLength={100}
+                />
+                <button type="submit" disabled={loading || !ownTopic.trim()}>
+                  Start My Topic
+                </button>
+              </form>
+              {loading && (
+                <p className="ngn-loading" role="status">
+                  Writing your case study. This can take a minute or two.
+                  {!!readyCases?.length && ' Opening a ready case stops waiting for it.'}
+                </p>
+              )}
+            </section>
           )}
-          {!online && !savedCase && (
-            <p role="status">Case studies need an internet connection. None are saved on this device yet.</p>
-          )}
-          {online && (
-            <>
-            <div className="ngn-topic-select">
-              <label htmlFor="ngn-topic">Choose a topic</label>
-              <select id="ngn-topic" ref={pickerRef} value={selectedTopic} onChange={(e) => setSelectedTopic(e.target.value)}>
-                {NGN_TOPIC_GROUPS.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.topics.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-              <button onClick={() => generateCase(selectedTopic, false)} disabled={loading}>
-                Start Case Study
-              </button>
+
+          {/* Outside the section above, which is gone while offline. */}
+          {unreachable && (
+            <div className="practice-error" role="alert">
+              {readyCases?.length
+                ? "Couldn't reach the server, so your new case wasn't written. You can still open a ready case above."
+                : GENERIC_ERROR}
             </div>
-            <div className="ngn-or">or</div>
-            <form className="ngn-topic-select" onSubmit={startOwnTopic}>
-              <label htmlFor="ngn-own-topic">Type your own topic</label>
-              <input
-                id="ngn-own-topic"
-                type="text"
-                value={ownTopic}
-                onChange={(e) => setOwnTopic(e.target.value)}
-                placeholder="e.g. Postpartum Hemorrhage"
-                maxLength={100}
-              />
-              <button type="submit" disabled={loading || !ownTopic.trim()}>
-                Start My Topic
-              </button>
-            </form>
-            </>
-          )}
-          {loading && (
-            <p className="ngn-loading" role="status">
-              Writing your case study. This can take a minute or two.
-            </p>
           )}
           {error && <div className="practice-error" role="alert">{error}</div>}
         </div>

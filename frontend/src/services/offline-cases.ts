@@ -18,16 +18,28 @@ export const offlineCases = {
     }
   },
 
-  /** A failure keeps the cases already saved. Never rejects. */
-  async refresh(): Promise<void> {
+  /**
+   * Fetches the cases and saves them. Resolves to null on failure, which keeps the cases already
+   * saved; the list is returned even when it cannot be saved. Never rejects.
+   */
+  async refresh(): Promise<NGNCaseStudy[] | null> {
+    let cases: NGNCaseStudy[];
     try {
       const res = await apiFetch('/api/ngn/built-in', { credentials: 'include' });
-      if (!res.ok) return;
-      const cases: unknown = await res.json();
+      if (!res.ok) return null;
+      const body: unknown = await res.json();
       // An empty list counts: every case may have been pulled.
-      if (Array.isArray(cases)) localStorage.setItem(CASES_KEY, JSON.stringify(cases));
+      if (!Array.isArray(body)) return null;
+      cases = body;
+    } catch (e) {
+      console.warn('Could not load the built-in case studies:', e);
+      return null;
+    }
+    try {
+      localStorage.setItem(CASES_KEY, JSON.stringify(cases));
     } catch (e) {
       console.warn('Could not save case studies for offline use:', e);
     }
+    return cases;
   },
 };

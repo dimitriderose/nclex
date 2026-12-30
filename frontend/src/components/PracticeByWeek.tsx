@@ -1,6 +1,7 @@
 import type { Progress } from '../types'
 import { addDays, formatDay, weekStart } from '../services/dates'
 import { formatScore } from '../services/format-score'
+import { Fold } from './Fold'
 import './PracticeByWeek.css'
 
 const WEEKS = 8
@@ -26,8 +27,7 @@ export function PracticeByWeek({ activity, today }: Props) {
   })
 
   return (
-    <section className="section practice-weeks" aria-labelledby="practice-weeks-title">
-      <h3 id="practice-weeks-title">Your practice by week</h3>
+    <Fold title="Practice by week" line={`${weeks[WEEKS - 1].count} answered this week`} className="practice-weeks">
       {weeks.every((w) => w.count === 0) ? (
         <p>No questions answered in the last {WEEKS} weeks.</p>
       ) : (
@@ -53,6 +53,6 @@ export function PracticeByWeek({ activity, today }: Props) {
           ))}
         </ul>
       )}
-    </section>
+    </Fold>
   )
 }

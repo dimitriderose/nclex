@@ -17,7 +17,7 @@ describe('offlineCases', () => {
 
   it('saves the built-in cases, and an empty list replaces them', async () => {
     answer([{ id: 'c1' }])
-    await offlineCases.refresh()
+    expect(await offlineCases.refresh()).toEqual([{ id: 'c1' }])
     expect(apiFetch).toHaveBeenCalledWith('/api/ngn/built-in', { credentials: 'include' })
     expect(offlineCases.getCases()).toEqual([{ id: 'c1' }])
 
@@ -35,9 +35,19 @@ describe('offlineCases', () => {
     localStorage.setItem('nclex:offline_cases', '[{"id":"old"}]')
     arrange()
 
-    await offlineCases.refresh()
+    expect(await offlineCases.refresh()).toBeNull()
 
     expect(offlineCases.getCases()).toEqual([{ id: 'old' }])
+  })
+
+  it('still returns the list when it cannot be saved', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    answer([{ id: 'c1' }])
+
+    expect(await offlineCases.refresh()).toEqual([{ id: 'c1' }])
+    vi.restoreAllMocks()
   })
 
   it.each(['not json', '{}'])('reads %s as no cases', (stored) => {
