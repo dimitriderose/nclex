@@ -5,8 +5,16 @@ import kotlin.math.ln
 /** A word of a search: [boost] is how much it counts, [count] how often it was given. */
 internal class QueryTerm(val term: String, val boost: Double, val count: Int)
 
-/** BM25 over the sections, with the title and the chapter they are in counting for more than the body. */
-internal class TextbookIndex(titles: List<String>, parts: List<String>, bodies: Sequence<String>) {
+/**
+ * BM25 over the sections, with the title and the chapter they are in counting for more than the body.
+ * [eachTerm] says which words of a text are counted, and in what form.
+ */
+internal class TextbookIndex(
+    titles: List<String>,
+    parts: List<String>,
+    bodies: Sequence<String>,
+    eachTerm: (CharSequence, (String) -> Unit) -> Unit = ::forEachTerm
+) {
     private class Postings(val docs: IntArray, val counts: IntArray)
 
     private val size = titles.size
@@ -18,13 +26,13 @@ internal class TextbookIndex(titles: List<String>, parts: List<String>, bodies: 
         val building = HashMap<String, MutableList<Pair<Int, Int>>>()
         bodies.forEachIndexed { doc, body ->
             val counts = HashMap<String, Int>()
-            forEachTerm(body) {
+            eachTerm(body) {
                 counts.merge(it, 1, Int::plus)
                 lengths[doc]++
             }
             // One Int holds the three counts: body, then title, then part.
-            forEachTerm(titles[doc].dropWhile { it != ' ' }) { counts.merge(it, IN_TITLE, Int::plus) }
-            forEachTerm(parts[doc]) { counts.merge(it, IN_PART, Int::plus) }
+            eachTerm(titles[doc].dropWhile { it != ' ' }) { counts.merge(it, IN_TITLE, Int::plus) }
+            eachTerm(parts[doc]) { counts.merge(it, IN_PART, Int::plus) }
             counts.forEach { (term, count) -> building.getOrPut(term) { mutableListOf() }.add(doc to count) }
         }
         postings = building.mapValues { (_, list) ->

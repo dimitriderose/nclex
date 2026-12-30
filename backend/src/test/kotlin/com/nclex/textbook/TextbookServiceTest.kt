@@ -280,6 +280,69 @@ class TextbookServiceTest {
         assertThat(first.matches.map { it.lowercase() }).isSubsetOf("digoxin", "toxicity")
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "heart|advancedskills 7.2",
+            "pain|fundamentals 11.3",
+            "ace|mentalhealth 15.2",
+            "cardiovascular assessment|skills 9.3",
+            "vitamin k|pharmacology 6.12",
+            "beta agonist|pharmacology 5.10",
+            "beta 2 agonists|pharmacology 4.13",
+            "digoxin|pharmacology 6.7",
+            "digox|pharmacology 6.7",
+            "blood pressure|skills 3.2",
+            "hepatitis b|pharmacology 3.14"
+        ]
+    )
+    fun `search puts the likeliest section first`(query: String, expected: String) {
+        assertThat(searched(query)).first().isEqualTo(expected)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["heart", "pain", "ace"])
+    fun `search ranks the word as typed above a longer one`(query: String) {
+        // A section without the word, or its plural, is marked with a longer one.
+        val asTyped = service.search(query, limit = 1000).map { result ->
+            result.matches.any { it.lowercase() == query || it.lowercase() == "${query}s" }
+        }
+
+        assertThat(asTyped).contains(true, false).isEqualTo(asTyped.sortedDescending())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["beta", "beta 2", "beta-2", "beta2", "beta agonist", "beta 2 agonists", "Beta-2 Agonists"])
+    fun `search finds a numbered name however it is written`(query: String) {
+        assertThat(searched(query).take(3)).contains("pharmacology 4.13")
+    }
+
+    @Test
+    fun `search finds the names that start with alpha`() {
+        assertThat(searched("alpha").take(3)).contains("pharmacology 4.8", "pharmacology 4.9")
+        assertThat(searched("alpha 2 agonist")).first().isEqualTo("pharmacology 4.10")
+    }
+
+    @Test
+    fun `search marks a numbered name as the page splits it`() {
+        // However it is written, the whole name, or its two words, is marked.
+        val marked = service.search("beta 2", limit = 1000).flatMap { it.matches }.map { it.lowercase() }
+
+        assertThat(marked).contains("beta-2")
+        assertThat(marked).allSatisfy { assertThat(it).matches("beta([- ]?2)?|2") }
+    }
+
+    @Test
+    fun `search seeks and marks a letter or a number`() {
+        fun marked(query: String) = service.search(query).first().matches.map { it.lowercase() }
+
+        assertThat(marked("vitamin k")).contains("k")
+        assertThat(marked("hepatitis b")).contains("b")
+        assertThat(marked("type 2")).contains("2")
+        assertThat(marked("nursing assessment")).contains("nursing", "assessment")
+    }
+
     private companion object {
         val service = sharedTextbooks
     }

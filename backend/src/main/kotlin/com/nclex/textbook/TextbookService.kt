@@ -115,31 +115,20 @@ class TextbookService {
 
     /**
      * The sections that have every word of [query], for a student typing into a search box. Unlike
-     * [findChapters] a passing mention is enough. Those with the words in their title come first.
+     * [findChapters] a passing mention is enough. Those with the words as typed come first, and among
+     * them those with the words in their title.
      */
     fun search(query: String, limit: Int = 20): List<TextbookSearchResult> {
         val sought = words.parse(query)
         val found = words.find(sought)
         if (found.isEmpty()) return emptyList()
         // Words like "of" are in too many places to order by or to mark.
-        val telling = sought.filter { says(it.text) }.ifEmpty { sought }
-        val inTitle = found.associateWith { doc -> telling.count { words.inTitle(doc, it) } }
-        val relevance = DoubleArray(sections.size)
-        for (word in telling) {
-            val best = DoubleArray(found.size)
-            for (term in word.terms) {
-                index.scores(listOf(QueryTerm(term, 1.0, 1)), found).forEachIndexed { i, score -> best[i] = maxOf(best[i], score) }
-            }
-            found.forEachIndexed { i, doc -> relevance[doc] += best[i] }
+        val telling = sought.filter { it.telling }.ifEmpty { sought }
+        return words.rank(found, telling).take(limit).map {
+            val section = sections[it]
+            val (snippet, matches) = snippet(section.text, words.keysIn(it, telling))
+            with(section.chapter) { TextbookSearchResult(bookKey, bookTitle, title, href, snippet, matches) }
         }
-        return found
-            .sortedWith(compareByDescending<Int> { inTitle.getValue(it) }.thenByDescending { relevance[it] })
-            .take(limit)
-            .map {
-                val section = sections[it]
-                val (snippet, matches) = snippet(section.text, telling)
-                with(section.chapter) { TextbookSearchResult(bookKey, bookTitle, title, href, snippet, matches) }
-            }
     }
 
     fun findPassages(
