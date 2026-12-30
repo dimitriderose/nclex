@@ -9,6 +9,7 @@ import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.StudentAnswersLoader
+import com.nclex.textbook.sharedTextbooks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -29,7 +30,8 @@ class StudyPlanServiceTest {
     private val auditLogger: AuditLogger = mockk()
     private val ngnResultRepository: NgnResultRepository = mockk()
     private val service = StudyPlanService(
-        userStatsRepository, StudentAnswersLoader(questionAttemptRepository, ngnResultRepository), StudyPlanGenerator(), DrugClassMatcher(), auditLogger
+        userStatsRepository, StudentAnswersLoader(questionAttemptRepository, ngnResultRepository), StudyPlanGenerator(), DrugClassMatcher(), auditLogger,
+        sharedTextbooks
     )
 
     private val userId = UUID.randomUUID()
@@ -152,6 +154,43 @@ class StudyPlanServiceTest {
 
         assertThat(areas["Management of Care"]).containsExactly("Delegation")
         assertThat(areas["Pharmacological Therapies"]).containsExactly("Heart failure drugs")
+    }
+
+    // ── reading ─────────────────────────────────────────────────────
+
+    private fun readingFor(topic: String, vararg subtopics: Pair<String, Int>): String? {
+        givenStats(UserStats(userId = userId))
+        // Each of the named areas has that many right answers out of five.
+        givenAttempts(subtopics.flatMap { (subtopic, right) ->
+            List(5) { Attempt(topic, correct = it < right, source = "exam", subtopic = subtopic) }
+        })
+        val item = service.getPlan(userId, utc, now).items.single { it.topic == topic }
+        return item.reading?.let { "${it.bookKey} ${it.title.substringBefore(' ')}" }
+    }
+
+    @Test
+    fun `the reading is on the weakest area`() {
+        assertThat(readingFor("Management of Care", "Advocacy" to 2, "Delegation" to 0)).isEqualTo("management 3.4")
+    }
+
+    @Test
+    fun `an area the books don't cover is passed over for the next one`() {
+        assertThat(readingFor("Basic Care and Comfort", "Personal Hygiene" to 0, "Constipation" to 1))
+            .isEqualTo("fundamentals 16.6")
+    }
+
+    @Test
+    fun `with no covered area the reading is the topic's overview`() {
+        assertThat(readingFor("Management of Care", "Zzyzx qwertyuiop" to 0)).isEqualTo("management 2.3")
+    }
+
+    @Test
+    fun `a starter plan reads each topic's overview`() {
+        givenStats(null)
+
+        val items = service.getPlan(userId, utc).items
+
+        assertThat(items).allSatisfy { assertThat(it.reading).isEqualTo(sharedTextbooks.overview(it.topic).first()) }
     }
 
     // ── updatePreferences ───────────────────────────────────────────

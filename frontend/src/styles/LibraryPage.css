@@ -175,3 +175,10 @@
     text-align: center;
   }
 }
+
+/* One linked section: fills the screen under the nav and scrolls inside. */
+.library-chapter {
+  height: calc(100vh - 56px);
+  height: calc(100dvh - 56px);
+  margin: -24px;
+}

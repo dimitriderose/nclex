@@ -17,10 +17,12 @@ vi.mock('../../services/api', () => ({
     createFlashcard: vi.fn(),
     submitReport: vi.fn(),
     getQuestionFlag: vi.fn(() => new Promise(() => {})),
+    findTextbookChapters: vi.fn().mockResolvedValue([]),
   },
 }))
 
 import { questionService } from '../../services/question-service'
+import { api } from '../../services/api'
 
 function makeMCQuestion(overrides: Partial<GeneratedQuestion> = {}): GeneratedQuestion {
   return {
@@ -465,5 +467,28 @@ describe('QuestionCard', () => {
     fireEvent.click(screen.getByText('60-100 bpm'))
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
     expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
+  })
+})
+
+describe('QuestionCard textbook link', () => {
+  it('looks up the section only once answered, even with the rationale already showing', async () => {
+    vi.mocked(api.findTextbookChapters).mockClear().mockResolvedValueOnce([
+      { bookKey: 'pharmacology', bookTitle: 'Nursing Pharmacology', title: '6.7 Cardiac Glycosides', href: 'c.xhtml' },
+    ])
+    // A stem no other test uses: answers are remembered.
+    render(<QuestionCard question={makeMCQuestion({ stem: 'Which pulse is normal?' })} onAnswer={vi.fn()} showRationale />)
+    expect(api.findTextbookChapters).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('60-100 bpm'))
+    fireEvent.click(screen.getByText('Submit Answer'))
+
+    expect(await screen.findByRole('button', { name: /Read: 6\.7 Cardiac Glycosides/ })).toBeInTheDocument()
+    expect(api.findTextbookChapters).toHaveBeenCalledWith({
+      topic: 'Cardiovascular',
+      subtopic: 'Vital Signs',
+      text: 'Which pulse is normal?\nNormal adult heart rate is 60-100 bpm.',
+      source: 'Saunders',
+      limit: 1,
+    })
   })
 })

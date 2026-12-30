@@ -122,7 +122,7 @@ PostgreSQL is the record for everything a student does. The browser copies are c
 }
 ```
 
-The app tries to download this file in the background after first login, checks it against `VITE_BUNDLED_CONTENT_SHA256`, and stores the chapters in IndexedDB. **The file is not in the repository or the frontend image, and no screen or prompt uses the text.** Without it the app carries on normally. The Library (section 11) uses the EPUB files instead.
+The app tries to download this file in the background after first login, checks it against `VITE_BUNDLED_CONTENT_SHA256`, and stores the chapters in IndexedDB. **The file is not in the repository or the frontend image, and no screen or prompt uses the text.** Without it the app carries on normally. The Library (section 11) uses the EPUB files, and questions use the text in section 4.4.
 
 ### 4.2 Bundled study modules
 
@@ -134,14 +134,26 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 
 | Source | Host | Subjects | Kept for |
 |---|---|---|---|
-| `fda_labels` | `api.fda.gov` | 40 drugs | 90 days |
-| `rxnorm` | `rxnav.nlm.nih.gov` | The same 40 drugs | 180 days |
+| `fda_labels` | `api.fda.gov` | The drugs in `content-drugs.json` | 90 days |
+| `rxnorm` | `rxnav.nlm.nih.gov` | The same drugs, less those marked `noClass` | 180 days |
 | `medlineplus` | `wsearch.nlm.nih.gov` | 50 health topics | 30 days |
 
 - The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content Cache tab.
 - `ContentCatalogue` lists the subjects. Keys are `source:subject`, for example `fda_labels:warfarin`.
 - Up to three random subjects that fit the category go into each question prompt. Voice uses the subjects named in what the student asked.
 - Students can only read this content through the API. Nothing they send is written to it, because the text reaches prompts for the shared question bank.
+
+### 4.4 Textbook sections
+
+The backend carries the text of the 678 numbered sections and scenarios of the six Library books, in `textbook/chapters.jsonl.gz`. `docs/books/extract-text.py` makes that file from the EPUBs; run it again when a book changes. The text is kept in memory (about 12 MB), so it needs no database or refresh.
+
+`TextbookService` finds the section for a question:
+
+1. If the question's source line names a section, such as "OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides", that one comes first.
+2. A known sub-topic, health topic or case study topic uses the hand-made map in `textbook/topics.json`. An empty list there means the books don't cover it, and nothing is offered. A new sub-topic needs an entry; a test checks this.
+3. Anything else is a text search (BM25). It returns nothing unless enough of the words are found.
+
+The same service supplies the passages for question and case study prompts (section 6). Only this bundled text is quoted, because the questions go into the shared bank.
 
 ## 5. App startup
 
@@ -168,7 +180,7 @@ The server accepts only sub-topic names it already knows, because the name goes 
 
 ### 6.2 Making one question
 
-1. **Write.** Claude gets the topic, type, difficulty and source text, and returns JSON.
+1. **Write.** Claude gets the topic, type, difficulty and source text, and returns JSON. The source text is up to three stored government texts (section 4.3) and up to two textbook passages (section 4.4) on the same subjects. A `sata` question also gets a practice scenario from the book, and a `dosage` question a worked calculation method.
 2. **Check the structure.** For example, one right answer for `mc`.
 3. **Check the content**, with two calls in parallel: one confirms the clinical judgment step, and one (`AnswerChecker`) solves the question without being shown the marked answer.
 4. **Save** it if the solved answer agrees with the marked one. Otherwise it is recorded as `QUESTION_REJECTED` and one replacement is tried.
@@ -189,7 +201,7 @@ The browser keeps five questions ready and asks for more when two are left. Wron
 
 ### 7.1 Generation and fallback
 
-Students choose one of 47 listed topics or type their own. Claude writes a patient case and its questions, and a second call reviews the case for safety. A failed review only sets `safetyValidated` to false; it does not withhold the case.
+Students choose one of 47 listed topics or type their own. Claude writes a patient case and its questions, from up to two textbook passages when the books cover the topic, and a second call reviews the case for safety. A failed review only sets `safetyValidated` to false; it does not withhold the case.
 
 If generation fails:
 
@@ -227,6 +239,7 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - Within a level, topics rank by exam weight times the share of answers missed.
 - Time becomes questions at 1.5 minutes each, handed out in blocks of five across two to four topics.
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
+- Each topic has a textbook section to read: one on its weakest sub-topic that the books cover, or an introduction to the topic.
 
 The top of the practice screen (`HomeSummary`) shows the exam countdown and the daily goal from the plan, and the number of items due in the Review Queue. The goal counts answers still in the sync queue, and disappears once reached.
 
@@ -353,6 +366,8 @@ Speech recognition and speech output run in the browser. `POST /api/voice/ask` s
 
 - Six OpenRN books: Fundamentals, Skills, Pharmacology, Mental Health and Community Concepts, Management and Professional Concepts, and Advanced Skills. Each can be read in the app or downloaded as EPUB or PDF.
 - The books are in `docs/books` through Git LFS. Docker Compose mounts them. The deployed frontend image downloads them at build time and checks them against `frontend/books.sha256`.
+- `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 340 MB.
+- `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend.
 
@@ -368,6 +383,7 @@ All under `backend/src/main/kotlin/com/nclex/`.
 | `question`, `ngn`, `exam`, `voice`, `flashcard` | Study features that use Claude |
 | `flags`, `stats`, `studyplan`, `reading`, `annotations` | Student data |
 | `content` | Government source text |
+| `textbook` | Finding textbook sections and quoting them |
 | `admin`, `audit`, `health` | Running the app |
 | `claude`, `email` | Outside services |
 | `config`, `exception`, `scheduled` | Security, rate limits, errors, jobs |
@@ -490,6 +506,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/stats`, `/api/progress`, `/api/study-plan` | Student data |
 | `/api/readiness` | Readiness score and history. No screen uses it |
 | `/api/content` | Read government source text |
+| `/api/textbook/chapters` | Find the textbook sections for a question |
 | `/api/reading-positions`, `/api/annotations` | Library data |
 | `/api/voice/ask`, `/api/claude/chat` | Voice; general chat (unused) |
 | `/api/reports` | Report a question |
@@ -532,11 +549,11 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 |---|---|
 | Choice of AI provider through Spring AI | Claude only, called directly |
 | One service hosting both the API and the app files | Separate nginx and backend containers |
-| Textbook text in question and Voice prompts | Prompts use FDA, RxNorm and MedlinePlus text only |
+| Textbook text in question and Voice prompts | In question and case study prompts. Voice prompts use FDA, RxNorm and MedlinePlus text only |
 | A written explanation for each answer option | One rationale per question |
 | Unsafe case studies discarded | Flagged only |
 | Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |
-| Reader opening beside a question, and showing outside websites | A full-page reader for the six library books |
+| Reader opening beside a question, and showing outside websites | Textbook sections open beside a question. Outside websites are not shown |
 | Admin viewing any screen as a student | Practice, Study Plan and Progress only |
 | Audit log archive and textbook reminder emails | Not built |
 | Unscored pilot questions, case studies and break reminders in exams | Not built |

@@ -5,6 +5,7 @@ import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
 import { AddFlashcardButton } from './AddFlashcardButton';
 import { FlagQuestion } from './FlagQuestion';
+import { ReadChapterButton } from './ReadChapterButton';
 import { ReportQuestion } from './ReportQuestion';
 import './QuestionCard.css';
 
@@ -230,6 +231,15 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
         <div className="rationale">
           <h4>Rationale</h4>
           <p>{question.rationale}</p>
+          {/* The section name can give the answer away, even where the rationale is forced open. */}
+          {submitted && (
+            <ReadChapterButton
+              topic={question.topic}
+              subtopic={question.subtopic}
+              text={`${question.stem}\n${question.rationale}`}
+              source={question.source}
+            />
+          )}
           <AddFlashcardButton topic={question.topic} rationale={question.rationale} stem={question.stem} source={question.source} />
         </div>
       )}

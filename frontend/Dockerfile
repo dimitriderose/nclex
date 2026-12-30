@@ -23,6 +23,11 @@ ARG SKIP_BOOKS=0
 COPY books.sha256 download-books.sh /tmp/
 RUN sh /tmp/download-books.sh /tmp/books.sha256 /books "$BOOKS_BASE_URL"
 
+# One file per section, so a phone need not open a whole book to read one. A separate step,
+# so that changing it doesn't download the books again.
+COPY unpack-books.sh /tmp/
+RUN sh /tmp/unpack-books.sh /books/epubs /books/chapters
+
 # ── Stage 3: Runtime ──────────────────────────────────────────────
 FROM nginx:1.25-alpine
 
@@ -34,7 +39,10 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Sets up which proxies may name the client's address
 COPY docker-entrypoint.d/40-real-ip.sh /docker-entrypoint.d/
-RUN chmod +x /docker-entrypoint.d/40-real-ip.sh
+# Unpacks textbooks that are mounted rather than built in
+COPY docker-entrypoint.d/50-unpack-books.sh /docker-entrypoint.d/
+COPY unpack-books.sh /usr/local/bin/
+RUN chmod +x /docker-entrypoint.d/*.sh
 
 # Textbooks before the app, so their layer is reused when only the app changes
 COPY --from=books /books /usr/share/nginx/html/books

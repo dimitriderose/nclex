@@ -24,7 +24,9 @@ export interface UseFlipbookReturn {
   isFlipping: boolean;
   flipNext: () => void;
   flipPrev: () => void;
-  flipTo: (page: number) => void;
+  flipTo: (page: number, animate?: boolean) => void;
+  /** The page an element of the book starts on, once paginated. */
+  pageOf: (el: HTMLElement) => number;
   paginate: () => void;
   atStart: boolean;
   atEnd: boolean;
@@ -229,12 +231,12 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     flipTimeoutRef.current = setTimeout(() => setIsFlipping(false), FLIP_DURATION);
   }, [updatePosition, updateChapterInfo]);
 
-  const flipTo = useCallback((page: number) => {
+  const flipTo = useCallback((page: number, animate = true) => {
     const clamped = Math.max(0, Math.min(page, totalPagesRef.current - 1));
 
     currentPageRef.current = clamped;
     setCurrentPage(clamped);
-    updatePosition(clamped, true);
+    updatePosition(clamped, animate);
     updateChapterInfo(clamped);
     readerLog.info('flipbook.flip', { to: clamped, direction: 'jump' });
 
@@ -242,6 +244,11 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     if (flipTimeoutRef.current) clearTimeout(flipTimeoutRef.current);
     flipTimeoutRef.current = setTimeout(() => setIsFlipping(false), FLIP_DURATION);
   }, [updatePosition, updateChapterInfo]);
+
+  const pageOf = useCallback((el: HTMLElement) => {
+    const stepSize = actualColumnWidthRef.current + gapRef.current;
+    return stepSize > 0 ? Math.floor(el.offsetLeft / stepSize) : 0;
+  }, []);
 
   // Debounced resize handler
   useEffect(() => {
@@ -269,6 +276,7 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     flipNext,
     flipPrev,
     flipTo,
+    pageOf,
     paginate,
     atStart: currentPage <= 0,
     atEnd: currentPage >= totalPages - 1,
