@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { BackChevron } from '../components/BackChevron'
 import { ChapterReader } from '../components/ChapterReader'
+import { PlaceHeader } from '../components/PlaceHeader'
 import { ContentReader } from '../components/ContentReader'
 import { LibrarySearch } from '../components/LibrarySearch'
 import { OPENRN_BOOKS, type BookInfo } from '../data/books'
@@ -27,7 +29,7 @@ export function LibraryPage() {
           href={href}
           onOpen={(next) => navigate(chapterUrl({ bookKey: linked.key, href: next, search }))}
           search={search}
-          action={<Link className="chapter-back" to={library}>Back to Library</Link>}
+          action={<Link className="back-link" to={library}><BackChevron />Textbooks</Link>}
         />
       </div>
     )
@@ -49,48 +51,50 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="library-page">
-      <div className="library-header">
-        <h2>Textbook Library</h2>
-        <p className="library-subtitle">
-          Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
-        </p>
-      </div>
+    <>
+      <PlaceHeader place="study" />
+      <div className="library-page">
+        <div className="library-header">
+          <p className="library-subtitle">
+            Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
+          </p>
+        </div>
 
-      <LibrarySearch />
+        <LibrarySearch />
 
-      <div className="library-grid">
-        {OPENRN_BOOKS.map((book) => (
-          <div key={book.key} className="library-card">
-            <div className="library-card-body">
-              <h3 className="library-card-title">{book.title}</h3>
-              <span className="library-card-source">{book.source}</span>
+        <div className="library-grid">
+          {OPENRN_BOOKS.map((book) => (
+            <div key={book.key} className="library-card">
+              <div className="library-card-body">
+                <h3 className="library-card-title">{book.title}</h3>
+                <span className="library-card-source">{book.source}</span>
+              </div>
+              <div className="library-card-actions">
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setActiveBook(book)}
+                >
+                  Read
+                </button>
+                <a
+                  className="btn btn-secondary"
+                  href={`/books/epubs/${book.epubFile}`}
+                  download={book.epubFile}
+                >
+                  EPUB
+                </a>
+                <a
+                  className="btn btn-secondary"
+                  href={`/books/pdfs/${book.pdfFile}`}
+                  download={book.pdfFile}
+                >
+                  PDF
+                </a>
+              </div>
             </div>
-            <div className="library-card-actions">
-              <button
-                className="btn btn-primary"
-                onClick={() => setActiveBook(book)}
-              >
-                Read
-              </button>
-              <a
-                className="btn btn-secondary"
-                href={`/books/epubs/${book.epubFile}`}
-                download={book.epubFile}
-              >
-                EPUB
-              </a>
-              <a
-                className="btn btn-secondary"
-                href={`/books/pdfs/${book.pdfFile}`}
-                download={book.pdfFile}
-              >
-                PDF
-              </a>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   )
 }

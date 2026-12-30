@@ -127,30 +127,28 @@ describe('SyncStatusIndicator', () => {
     mockHookReturn.queueLength = 0
   })
 
-  it('shows Online when online', () => {
-    render(<SyncStatusIndicator />)
-    expect(screen.getByText('Online')).toBeInTheDocument()
-  })
-
-  it('shows Offline when offline', () => {
-    mockHookReturn.isOnline = false
-    render(<SyncStatusIndicator />)
-    expect(screen.getByText('Offline')).toBeInTheDocument()
-  })
-
-  it('shows pending count when queue has items', () => {
+  it('shows nothing while online', () => {
     mockHookReturn.queueLength = 5
     render(<SyncStatusIndicator />)
-    expect(screen.getByText(/5 pending/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
-  it('applies correct CSS class for online/offline state', () => {
-    const { container, rerender } = render(<SyncStatusIndicator />)
-    expect(container.querySelector('.online')).toBeInTheDocument()
-
+  it('shows the amber Offline sign, and drops it once back online', () => {
     mockHookReturn.isOnline = false
+    const { container, rerender } = render(<SyncStatusIndicator />)
+    expect(screen.getByRole('status')).toHaveTextContent('Offline')
+    expect(container.querySelector('.offline-pill svg')).toBeInTheDocument()
+
+    mockHookReturn.isOnline = true
     rerender(<SyncStatusIndicator />)
-    expect(container.querySelector('.offline')).toBeInTheDocument()
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument()
+  })
+
+  it('can leave the icon out, where the bar is tight', () => {
+    mockHookReturn.isOnline = false
+    const { container } = render(<SyncStatusIndicator icon={false} />)
+    expect(screen.getByText('Offline')).toBeInTheDocument()
+    expect(container.querySelector('svg')).not.toBeInTheDocument()
   })
 
   it.each([

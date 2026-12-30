@@ -47,6 +47,14 @@ export function isTransient(e: unknown): boolean {
   return e instanceof TypeError || e instanceof SyntaxError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
+const queueListeners = new Set<() => void>();
+
+/** Told when this tab changes a queue. */
+export function onSyncQueueChange(listener: () => void): () => void {
+  queueListeners.add(listener);
+  return () => { queueListeners.delete(listener); };
+}
+
 export const syncQueue = {
   getQueue(student = getStudyDataUser()): SyncQueueItem[] {
     try {
@@ -59,6 +67,7 @@ export const syncQueue = {
 
   saveQueue(queue: SyncQueueItem[], student = getStudyDataUser()): void {
     localStorage.setItem(studyKey(QUEUE_KEY, student), JSON.stringify(queue));
+    queueListeners.forEach((listener) => listener());
   },
 
   /**

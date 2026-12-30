@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { adminApi } from '../services/admin-api'
-import { emailPrefix, errorMessage, initialPracticeType } from '../services/form-helpers'
+import { errorMessage, initialPracticeType } from '../services/form-helpers'
 import { startViewing, stopViewing } from '../services/session'
 import { syncQueue } from '../services/sync-queue'
 import { PracticePage } from './PracticePage'
@@ -74,7 +74,7 @@ function StudentView({ userId }: { userId: string }) {
   }
   if (!session) return <div className="view-as-message" role="status">Opening the student view...</div>
 
-  const { email, displayName, questionMode } = session.user
+  const { email, questionMode } = session.user
   return (
     <div className="view-as">
       <div className="view-as-banner" role="region" aria-label="Student view">
@@ -107,7 +107,6 @@ function StudentView({ userId }: { userId: string }) {
       >
         {tab === 'Practice' && (
           <PracticePage
-            greetingName={displayName || emailPrefix(email)}
             initialType={initialPracticeType(questionMode, false)}
           />
         )}
