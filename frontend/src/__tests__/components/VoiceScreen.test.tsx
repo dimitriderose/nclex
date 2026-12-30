@@ -465,10 +465,14 @@ describe('hands-free practice', () => {
     await click(dialog().getByRole('button', { name: 'Submit answer' }))
     expect(dialog().queryByRole('button', { name: /Guessed|Hard|Knew it/ })).not.toBeInTheDocument()
     expect(dialog().getByText("We'll bring this back soon.")).toBeInTheDocument()
+    // Sent already, before Next.
+    const reviews = () => fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/review'))
+    expect(reviews()).toEqual(['/api/flags/f1/review'])
     spoken = []
     await click(dialog().getByRole('button', { name: 'Next' }))
     expect(dialog().getByText('Stem 2?')).toBeInTheDocument()
     expect(said()).toContain('Stem 2?')
+    expect(reviews()).toHaveLength(1)
   })
 
   it('marks a wrong pick and the right answer, and moves on', async () => {

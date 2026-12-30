@@ -79,6 +79,8 @@ export function calculateSM2(
 
   const nextReviewDate = new Date();
   nextReviewDate.setDate(nextReviewDate.getDate() + interval);
+  // Due from the start of that day, so "Tomorrow" means tomorrow morning too.
+  nextReviewDate.setHours(0, 0, 0, 0);
 
   return {
     easeFactor,

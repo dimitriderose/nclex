@@ -440,6 +440,19 @@
   font-weight: 600;
 }
 
+/* Next appears where Submit was: a double tap on Submit must not skip the explanation. Only
+   pointers are ignored; the button looks the same and still takes focus and Enter. */
+.review-next button {
+  animation: review-ignore-taps 0.5s;
+}
+
+@keyframes review-ignore-taps {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}
+
 /* Finished */
 .review-summary {
   padding: 18px;

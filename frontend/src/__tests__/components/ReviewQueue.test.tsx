@@ -200,13 +200,17 @@ describe('ReviewQueue', () => {
     expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', quality, expect.objectContaining({ easeFactor: 2.5 }), undefined)
   })
 
-  it.each(['Mock Wrong Answer', 'Mock Partial Answer'])('does not ask after a miss, and saves it once (%s)', async (button) => {
+  it.each(['Mock Wrong Answer', 'Mock Partial Answer'])('does not ask after a miss, and saves it once, at once (%s)', async (button) => {
     await renderDue('f1', 'f2')
 
     fireEvent.click(screen.getByText(button))
     expect(screen.getByRole('status')).toHaveTextContent("We'll bring this back soon.")
     expect(screen.queryByText('How well did you know this?')).not.toBeInTheDocument()
-    expect(spacedRepetitionService.reviewQuestion).not.toHaveBeenCalled()
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledTimes(1)
+    // The count follows, while the question and its place stay.
+    expect(pill(/^Questions 1$/)).toBeInTheDocument()
+    expect(screen.getByText('Question f1')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2')).toBeInTheDocument()
 
     const next = screen.getByRole('button', { name: 'Next' })
     fireEvent.click(next)
@@ -218,16 +222,29 @@ describe('ReviewQueue', () => {
     expect(pill(/^Questions 1$/)).toBeInTheDocument()
   })
 
-  it('saves nothing for a miss left without pressing Next, so it stays due', async () => {
+  it('keeps a miss that is left without pressing Next', async () => {
     vi.mocked(api.getFlags).mockResolvedValue([reviewFlag('f1')])
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ nextReviewDate: inDays(1) }))
     const { unmount } = render(<ReviewQueue />, { wrapper: MemoryRouter })
     await ready()
 
     fireEvent.click(screen.getByText('Mock Wrong Answer'))
     unmount()
 
-    expect(spacedRepetitionService.reviewQuestion).not.toHaveBeenCalled()
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledTimes(1)
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 2, expect.anything(), undefined)
+  })
+
+  it('counts a missed question once when it is then removed', async () => {
+    vi.mocked(api.deleteFlag).mockResolvedValue(undefined)
+    await renderDue('f1', 'f2', 'f3')
+
+    fireEvent.click(screen.getByText('Mock Wrong Answer'))
+    removeCurrent()
+
+    expect(await screen.findByText('2 of 3')).toBeInTheDocument()
+    expect(pill(/^Questions 2$/)).toBeInTheDocument()
   })
 
   it('moves on to the next question and puts focus on where it is', async () => {
@@ -700,6 +717,8 @@ describe('ReviewQueue offline', () => {
     await ready()
 
     fireEvent.click(screen.getByText('Mock Wrong Answer'))
+    // Before Next.
+    expect(syncQueue.getQueue()).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     expect(syncQueue.getQueue().map((i) => [i.type, i.payload.id, i.payload.repetitionCount, i.payload.intervalDays]))

@@ -297,8 +297,10 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState(false);
-  // So that two presses, or a press and a spoken "next", save one review.
-  const reviewed = useRef(new Set<string>());
+  // By flag id: when each saved question comes back, and which are behind us. So that two
+  // presses, or a press and a spoken "next", save one review and list it once.
+  const saved = useRef(new Map<string, string | null>());
+  const passed = useRef(new Set<string>());
   const positionRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLHeadingElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -319,12 +321,10 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
     setConfirmingRemove(false);
     setRemoveError(false);
     setCurrentIndex((prev) => prev + 1);
-    onDone();
   }
 
-  function handleGrade(grade: number) {
-    if (reviewed.current.has(currentItem.flagId)) return;
-    reviewed.current.add(currentItem.flagId);
+  function save(grade: number, right: boolean) {
+    if (saved.current.has(currentItem.flagId)) return;
     const upcoming: string[] = [];
     for (const { id, category, sm2 } of activeFlags(currentItem)) {
       // Another flag on the question that isn't due yet keeps its own schedule.
@@ -332,14 +332,28 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
         upcoming.push(sm2.nextReviewDate);
         continue;
       }
-      const student = isStudentFlag(category) ? { category, correct: answer === true } : undefined;
+      const student = isStudentFlag(category) ? { category, correct: right } : undefined;
       const updated = spacedRepetitionService.reviewQuestion(id, grade, sm2, student);
       if (!isMastered(category, updated)) upcoming.push(updated.nextReviewDate);
     }
-    const nextReviewDate = upcoming.sort()[0] ?? null;
+    saved.current.set(currentItem.flagId, upcoming.sort()[0] ?? null);
+    onDone();
+  }
+
+  /** Lists the saved question for the finish and goes to the next. */
+  function moveOn() {
+    const { flagId } = currentItem;
+    if (passed.current.has(flagId)) return;
+    passed.current.add(flagId);
+    const nextReviewDate = saved.current.get(flagId) ?? null;
     const label = isCards ? card.front : currentItem.question.stem;
-    setResults((prev) => [...prev, { flagId: currentItem.flagId, label, right: answer === true, nextReviewDate }]);
+    setResults((prev) => [...prev, { flagId, label, right: answer === true, nextReviewDate }]);
     advance();
+  }
+
+  function handleGrade(grade: number) {
+    save(grade, answer === true);
+    moveOn();
   }
 
   async function handleRemove() {
@@ -350,6 +364,8 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
       // Or an unsent flag would bring the question back.
       if (!isCards) syncQueue.removeQuestionFlag(currentItem.question.id);
       setRemovedCount((prev) => prev + 1);
+      // A miss was counted as done when it was saved.
+      if (!saved.current.has(currentItem.flagId)) onDone();
       advance();
     } catch (e) {
       console.warn('Failed to remove from review:', e);
@@ -410,9 +426,8 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
     );
   }
 
-  // A wrong or partly right answer is not graded.
+  // A wrong or partly right answer is not graded: it was saved when it was submitted.
   const missed = !isCards && answer === false;
-  const next = () => handleGrade(NOT_KNOWN);
 
   const grading = answer !== null && !missed && (
     <div className="review-grading" role="group" aria-label="How well did you know this?">
@@ -445,7 +460,7 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
             active={visible}
             inReview
             onGrade={answer === true && !removing ? handleGrade : undefined}
-            onNext={missed && !removing ? next : undefined}
+            onNext={missed && !removing ? moveOn : undefined}
           />
         )}
 
@@ -489,8 +504,11 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
           <QuestionCard
             question={currentItem.question}
             onAnswer={(result) => {
-              setAnswer(result.correct && !result.partial);
+              const right = result.correct && !result.partial;
+              setAnswer(right);
               setResult(result);
+              // At once, so that leaving before Next doesn't lose the miss.
+              if (!right) save(NOT_KNOWN, false);
             }}
             allowFlag={false}
             voiceRef={cardRef}
@@ -503,7 +521,7 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
       {missed && (
         <div className="review-next">
           <p role="status">We'll bring this back soon.</p>
-          <button type="button" className="review-primary" disabled={removing} onClick={next}>Next</button>
+          <button type="button" className="review-primary" disabled={removing} onClick={moveOn}>Next</button>
         </div>
       )}
     </div>
