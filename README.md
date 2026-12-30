@@ -1,81 +1,91 @@
-# NCLEX Trainer v5
+# NCLEX Trainer
 
-An AI-powered study tool for the NCLEX-RN nursing licensure exam. Built with Kotlin/Spring Boot, React/TypeScript, and Claude AI.
+[![Tests](https://github.com/dimitriderose/nclex/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dimitriderose/nclex/actions/workflows/test.yml)
+[![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Content: CC BY 4.0](https://img.shields.io/badge/content-CC%20BY%204.0-blue.svg)](CONTENT_LICENSE.md)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-## What It Does
+A free, open source study app for the NCLEX-RN nursing exam. Claude writes the practice questions from nursing textbooks and FDA drug labels, and the app plans what to study next.
 
-NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks your practice, and points you at your weak areas.
+![Three phone screens: a practice question, a missed question with the right answer marked, and a textbook search that corrects a typo](docs/images/phone.png)
+
+> [!IMPORTANT]
+> This is a study aid, not medical advice. AI writes the questions, and no nurse has reviewed the content. Check anything that matters against your textbook or instructor.
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Using the app](#using-the-app)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Deployment](#deployment)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
+## Features
 
 **Practice**
 
-- **First sign-in**: before the home screen, a new student is asked for their exam date (optional) and daily study time, and then starts on their first questions
-- **Today**: the home screen shows how many of today's questions are done, one button to carry on with the study plan, what is due for review and what to read first. The app has five places: Today, Practice (questions, cases, exam, voice), Study (textbooks, guides, plan), Review (with the number due) and Progress, as tabs at the bottom on phones and a bar at the top on laptops
-- **Question practice**: multiple choice, select all that apply, dosage calculation and pharmacology across all 8 Client Needs categories. Narrow it to a sub-topic or a clinical judgment step; changing a choice with a question up brings one that matches. A dosage question shows its formula only if you ask, until you answer. Each answer shows whether it was right, a link to the textbook section and why.
-- **Next Generation NCLEX (NGN) case studies**: 47 listed topics or one you type yourself. Results point out your weakest clinical judgment step. Twelve built-in cases open at once; writing a new one takes a minute or two
-- **Exam simulation**: a timed exam of multiple choice, select all that apply and dosage questions that you can leave and resume. It adapts to your answers and stops on its own after 85 to 150 questions, or runs to a length you choose. Results show how many you got right, overall, by topic and by clinical judgment step
-- **Voice assistant**: hands-free practice, and spoken or typed help with the question on screen, your weak topics and what to study today
+- **Questions**: multiple choice, select all that apply, dosage calculation and pharmacology, across all eight Client Needs categories. Narrow them to a sub-topic or a clinical judgment step.
+- **Next Generation NCLEX case studies**: 12 ready-made cases, and new ones on 47 listed topics or your own.
+- **Exam simulation**: a timed, adaptive exam of 85 to 150 questions that you can leave and resume.
+- **Voice**: ask about a question aloud or by typing, or practice hands-free.
 
-**Review**
+**Study and review**
 
-- **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule. After a right answer you say how well you knew it; a miss comes back without asking
-- **Study plan**: what to work on today and which textbook section to read, based on your answers, your exam date and your daily study time
-- **Progress**: how many questions you got right, which topics to work on, and how much you practice by week, session and question type, as plain counts with the detail folded away
+- **Study plan**: what to work on today, based on your answers, exam date and daily study time.
+- **Review Queue**: missed questions, flagged questions and flashcards come back on a schedule.
+- **Progress**: plain counts of what you got right, and which topics to work on.
+- **Textbooks**: six OpenRN nursing books to read, search or download. After you answer a question, one tap opens the matching section.
+- **Study guides**: 14 guides, including drugs, lab values, formulas and test strategies.
 
-**Reference**
+**Everywhere**
 
-- **Study guides**: 14 guides, including drugs, labs, formulas and test strategies
-- **Library**: six OpenRN nursing textbooks to read in the app or download, with one search box over all six that forgives typos and opens the section found. After you answer a question, a Read button opens the matching section beside it. The books have little on maternity, newborns and medical-surgical conditions, so some questions have no button
+- **Offline**: saved questions, ready-made cases and your Review Queue work without a connection and sync later.
+- **Passkeys**: sign in with a fingerprint, face or device PIN.
+- **Admin dashboard**: accounts, reported questions, source content, usage and estimated Claude cost.
 
-**Everything else**
+![The study plan on a laptop, with today's topics, question counts and a textbook section to read for each](docs/images/study-plan.png)
 
-- **Offline mode**: practice up to 85 saved questions of every type, the built-in case studies and your Review Queue without internet; your answers and grades sync when you reconnect
-- **Passkeys**: sign in with a fingerprint, face or device PIN
-- **Admin dashboard**: student accounts and stats, viewing the app as a student, reported questions, source content, usage and estimated Claude cost
+## Quick start
 
-Claude writes the questions, using the textbooks, FDA drug labels, RxNorm and MedlinePlus text. Before a practice question is used, Claude solves it again without seeing the marked answer, and the question is dropped if the two disagree. Students can report anything that looks wrong. No nurse has reviewed the content, so check it against your textbook or instructor.
+You need:
 
-## Who It's For
-
-- Nursing students preparing for the NCLEX-RN
-- Nursing educators looking for an adaptive practice tool
-- International nurses preparing for US licensure
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|------------|
-| Backend | Kotlin 1.9, Spring Boot 3.3, Java 17, Flyway |
-| Database | PostgreSQL 16 |
-| Frontend | React 18, TypeScript, Vite, nginx |
-| AI | Claude API (Anthropic): Sonnet 5.6, and Haiku 5.5 for flashcards |
-| Voice | Kokoro-82M on ONNX Runtime, run by the app (Node 20) |
-| Auth | JWT in HTTP-only cookies, passkeys (WebAuthn) |
-| Deployment | Docker, Railway |
-
-See the [Technical Design Document](docs/NCLEX_Trainer_v5_TDD.md) for how it fits together.
-
-## Quick Start
-
-### Prerequisites
-
-- Docker and Docker Compose
-- [Git LFS](https://git-lfs.com), which holds the Library's textbooks (a large download)
-- A Claude API key from [console.anthropic.com](https://console.anthropic.com)
-
-### Run locally
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- [Git LFS](https://git-lfs.com), which holds the textbooks (a large download)
+- A Claude API key from [console.anthropic.com](https://console.anthropic.com). Anthropic charges for its use.
 
 ```bash
 git lfs install
 git clone https://github.com/dimitriderose/nclex.git
 cd nclex
 cp .env.example .env
-# Edit .env: set CLAUDE_API_KEY, JWT_SECRET and the database password
+```
+
+In `.env`, set `CLAUDE_API_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD`. Then start the app:
+
+```bash
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to start studying.
+Open [http://localhost:3000](http://localhost:3000) and create an account.
 
-The Voice assistant speaks in a natural voice made by the `speech` service. Building it downloads the model (about 120 MB), and it uses about 0.7 GB of memory. Without it, Voice uses the device's own voices.
+The first build takes a while. The natural voice adds a download of about 120 MB and uses about 0.7 GB of memory. To go without it, set `SPEECH_URL=` (empty) in `.env`, and Voice uses your device's own voices.
+
+To stop the app, run `docker compose down`. Your data is kept.
+
+## Using the app
+
+1. **Sign up.** Give your exam date, if you have one, and how long you can study each day. Your first questions follow.
+2. **Open Today.** It shows how far you are through the day's questions, what is due for review and what to read first.
+3. **Answer and read why.** Missed questions go to **Review** by themselves.
+4. **Report anything that looks wrong.** An admin can then correct it or take it out.
+
+The question bank starts empty, so the first questions take longer: Claude writes each one, then solves it again to check the answer. Finished questions are saved and shared by everyone using your copy.
 
 ### Make yourself an admin
 
@@ -86,7 +96,50 @@ docker compose exec postgres psql -U nclex -d nclex \
   -c "UPDATE users SET role = 'ADMIN', token_version = token_version + 1 WHERE email = 'you@example.com';"
 ```
 
-### Run the tests
+Next, open **Admin > Content** and refresh the sources. This fetches the drug and health text that questions are written from, and takes about 10 minutes. After that it refreshes nightly.
+
+## Configuration
+
+Settings are environment variables. For Docker Compose they go in `.env`.
+
+| Variable | Required | What it does |
+|---|---|---|
+| `CLAUDE_API_KEY` | Yes | Writes questions and cases, and answers in Voice |
+| `JWT_SECRET` | Yes | Signs logins. Make one with `openssl rand -base64 48` |
+| `POSTGRES_PASSWORD` | Yes | Database password |
+| `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys and emailed links depend on it |
+| `RESEND_API_KEY`, or `SMTP_HOST` and the other `SMTP_` settings | No | Sends password reset and account deletion emails |
+| `SPEECH_URL` | No | Address of the natural voice service |
+| `CLAUDE_MODEL_*` | No | Uses other Claude models |
+
+[`.env.example`](.env.example) describes the rest, and [DEPLOY.md](DEPLOY.md) covers production.
+
+## How it works
+
+| Part | Built with |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, nginx |
+| Backend | Kotlin 1.9, Spring Boot 3.3, Java 17 |
+| Database | PostgreSQL 16, Flyway |
+| AI | Claude Sonnet 5.6, and Haiku 5.5 for flashcards |
+| Voice | Kokoro-82M on ONNX Runtime, Node 20 |
+
+The browser talks only to nginx, which serves the app and passes API calls to the backend. The backend holds the Claude key and gives Claude passages from the textbooks, FDA labels, RxNorm and MedlinePlus to write from. Before a practice question is used, Claude solves it without seeing the marked answer, and the question is dropped if the two disagree.
+
+The [Technical Design Document](docs/NCLEX_Trainer_v5_TDD.md) has the architecture diagram and the details.
+
+```
+nclex/
+├── backend/     Kotlin and Spring Boot API, database migrations, built-in cases
+├── frontend/    React app and its nginx configuration
+├── speech/      Natural voice service
+├── docs/        Requirements, technical design, textbooks
+└── scripts/     Content preparation
+```
+
+## Development
+
+Run the checks that CI runs:
 
 ```bash
 # Backend (Java 17; Docker must be running)
@@ -95,67 +148,45 @@ cd backend && ./gradlew test jacocoTestCoverageVerification
 # Frontend (Node 20)
 cd frontend && npm ci && npm run lint && npm run build && npm run test:coverage
 
-# Speech service (Node 20; no model needed)
+# Speech service (Node 20)
 cd speech && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci && npm test
 ```
 
-The backend and frontend need at least 90% coverage to pass in CI.
+Run each from the top folder. The backend and frontend must keep at least 90% test coverage. CI also builds the speech image and has it say a sentence.
 
-### Deploy Your Own
+## Deployment
 
-See [DEPLOY.md](DEPLOY.md) for step-by-step Railway deployment instructions.
+[DEPLOY.md](DEPLOY.md) has step-by-step instructions for Railway. The containers run anywhere that runs Docker. Run only one copy of the backend, because rate limits and passkey sign-ins are held in memory.
 
-## Project Structure
+## Documentation
 
-```
-nclex/
-├── backend/                 # Kotlin/Spring Boot API
-│   └── src/main/
-│       ├── kotlin/com/nclex/
-│       │   ├── account/ auth/ passkey/      # Accounts, login, passkeys
-│       │   ├── question/ ngn/ exam/         # Questions, case studies, exams
-│       │   ├── voice/ flashcard/            # Voice assistant, flashcards
-│       │   ├── flags/ stats/ studyplan/     # Review Queue, progress, study plan
-│       │   ├── reading/ annotations/        # Library positions, highlights, bookmarks
-│       │   ├── content/                     # FDA, RxNorm and MedlinePlus text
-│       │   ├── admin/ audit/ health/        # Dashboard, audit log, health check
-│       │   ├── claude/ email/               # Outside services
-│       │   ├── config/ exception/ scheduled/
-│       │   └── model/ repository/           # Database entities and queries
-│       └── resources/
-│           ├── db/migration/                # Flyway migrations
-│           └── ngn-cases/                   # Built-in case studies
-├── frontend/                # React/TypeScript app, served by nginx
-│   └── src/
-│       ├── pages/ components/ hooks/ styles/
-│       ├── services/        # API calls, offline mode, sync
-│       ├── reader/          # Textbook reader
-│       ├── data/            # Study guide content
-│       └── types/
-├── speech/                  # Natural voice service for the Voice assistant
-├── docs/                    # Product requirements, technical design, textbooks
-├── scripts/                 # Content preparation
-├── .github/workflows/       # CI
-├── docker-compose.yml
-├── railway.toml
-├── DEPLOY.md
-└── .env.example
-```
+| Document | What it covers |
+|---|---|
+| [Product requirements](docs/NCLEX_Trainer_v5_PRD.md) | What the app should do, what is built and what isn't |
+| [Technical design and architecture](docs/NCLEX_Trainer_v5_TDD.md) | How the app works |
+| [Deployment](DEPLOY.md) | Running it for other people |
+| [Personas](docs/NCLEX_Trainer_v5_Personas.md) | Who it is for |
+
+The test, error handling and logging strategies in [`docs/`](docs/) are plans from before the app was built, and only partly describe it.
 
 ## Contributing
 
-We welcome contributions from developers, nursing students, and educators. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+Developers, nursing students and educators are all welcome, and much of the help needed is not code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start.
 
-Want to add a new AI provider (OpenAI, Gemini, etc.)? See [CONTRIBUTING_LLM_PROVIDER.md](CONTRIBUTING_LLM_PROVIDER.md).
+- Found a clinical mistake? [Report it](https://github.com/dimitriderose/nclex/issues/new?template=clinical_inaccuracy.md) with a source if you can.
+- Found a bug or have an idea? [Open an issue](https://github.com/dimitriderose/nclex/issues/new/choose).
+- Want another AI provider? See [CONTRIBUTING_LLM_PROVIDER.md](CONTRIBUTING_LLM_PROVIDER.md).
 
-## Content Licensing
-
-Educational content (OpenRN, OpenStax references, drug lists) is licensed under CC-BY 4.0. See [CONTENT_LICENSE.md](CONTENT_LICENSE.md).
-
-The application code is licensed under MIT. See [LICENSE](LICENSE).
-
-The speech service uses the Kokoro-82M model and voices and misaki pronunciation (Apache-2.0), ONNX Runtime (MIT) and the LAME encoder (LGPL, run as a separate program). See [speech/THIRD_PARTY_NOTICES.md](speech/THIRD_PARTY_NOTICES.md).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
-Found a vulnerability? Please report it responsibly. See [SECURITY.md](SECURITY.md).
+Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+## License
+
+- **Code:** [MIT](LICENSE)
+- **Educational content:** CC BY 4.0, with FDA, RxNorm and MedlinePlus text in the public domain. The textbooks are by [Open RN](https://wtcs.pressbooks.pub/). See [CONTENT_LICENSE.md](CONTENT_LICENSE.md).
+- **Speech service:** its model and libraries have their own open source licenses. See [THIRD_PARTY_NOTICES.md](speech/THIRD_PARTY_NOTICES.md).
+
+NCLEX-RN is a trademark of the National Council of State Boards of Nursing (NCSBN), which has no connection with this project.
