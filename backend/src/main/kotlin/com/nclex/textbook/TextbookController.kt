@@ -39,7 +39,7 @@ class TextbookController(private val textbookService: TextbookService) {
     fun search(
         @RequestParam(defaultValue = "") q: String,
         request: HttpServletRequest
-    ): ResponseEntity<List<TextbookSearchResult>> {
+    ): ResponseEntity<TextbookSearch> {
         extractUserId(request)
         val query = q.trim()
         if (query.length !in SEARCH_LENGTH) {

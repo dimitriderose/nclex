@@ -233,7 +233,9 @@ class TextbookServiceTest {
         assertThat(SubtopicCatalogue.catalogueDrugsIn("Insulin")).contains("insulin glargine", "insulin lispro")
     }
 
-    private fun searched(query: String) = service.search(query).map { "${it.bookKey} ${it.title.substringBefore(' ')}" }
+    private fun results(query: String, limit: Int = 20) = service.search(query, limit).results
+
+    private fun searched(query: String) = results(query).map { "${it.bookKey} ${it.title.substringBefore(' ')}" }
 
     @Test
     fun `search finds a section by a half-typed last word, title matches first`() {
@@ -241,19 +243,19 @@ class TextbookServiceTest {
         assertThat(searched("digox")).isEqualTo(searched("digoxin"))
         assertThat(searched("cardiac glyco")).first().isEqualTo("pharmacology 6.7")
 
-        val pressure = service.search("blood pressure")
+        val pressure = results("blood pressure")
         assertThat(pressure).hasSize(20)
         assertThat(pressure.first().title).containsIgnoringCase("blood pressure")
     }
 
     @Test
     fun `search needs every word, in any of its forms`() {
-        assertThat(service.search("digoxin zzzz")).isEmpty()
-        assertThat(service.search("zzzz")).isEmpty()
-        assertThat(service.search("?!")).isEmpty()
+        assertThat(results("digoxin zzzz")).isEmpty()
+        assertThat(results("zzzz")).isEmpty()
+        assertThat(results("?!")).isEmpty()
         // Only the last word may be half typed, and only from three letters.
-        assertThat(service.search("digox toxicity")).isEmpty()
-        assertThat(service.search("toxicity di")).hasSizeLessThan(service.search("toxicity dig").size)
+        assertThat(results("digox toxicity")).isEmpty()
+        assertThat(results("toxicity di")).hasSizeLessThan(results("toxicity dig").size)
         assertThat(searched("arrhythmias")).isEqualTo(searched("dysrhythmia"))
         // While an ending is being typed.
         assertThat(searched("bleedin")).isNotEmpty
@@ -261,15 +263,15 @@ class TextbookServiceTest {
 
     @Test
     fun `search counts the words the other index leaves out`() {
-        assertThat(service.search("care plan")).isNotEmpty
-        assertThat(service.search("patient")).hasSize(20)
-        assertThat(service.search("vitamin k")).isNotEmpty.allSatisfy { assertThat(it.matches).isNotEmpty }
-        assertThat(service.search("the")).hasSize(20)
+        assertThat(results("care plan")).isNotEmpty
+        assertThat(results("patient")).hasSize(20)
+        assertThat(results("vitamin k")).isNotEmpty.allSatisfy { assertThat(it.matches).isNotEmpty }
+        assertThat(results("the")).hasSize(20)
     }
 
     @Test
     fun `a snippet is plain text around the match, cut between words`() {
-        val results = service.search("digoxin toxicity")
+        val results = results("digoxin toxicity")
         assertThat(results).isNotEmpty.allSatisfy {
             assertThat(it.snippet.length).isBetween(80, 162)
             assertThat(it.snippet).doesNotContain("\n")
@@ -305,7 +307,7 @@ class TextbookServiceTest {
     @ValueSource(strings = ["heart", "pain", "ace"])
     fun `search ranks the word as typed above a longer one`(query: String) {
         // A section without the word, or its plural, is marked with a longer one.
-        val asTyped = service.search(query, limit = 1000).map { result ->
+        val asTyped = results(query, limit = 1000).map { result ->
             result.matches.any { it.lowercase() == query || it.lowercase() == "${query}s" }
         }
 
@@ -327,7 +329,7 @@ class TextbookServiceTest {
     @Test
     fun `search marks a numbered name as the page splits it`() {
         // However it is written, the whole name, or its two words, is marked.
-        val marked = service.search("beta 2", limit = 1000).flatMap { it.matches }.map { it.lowercase() }
+        val marked = results("beta 2", limit = 1000).flatMap { it.matches }.map { it.lowercase() }
 
         assertThat(marked).contains("beta-2")
         assertThat(marked).allSatisfy { assertThat(it).matches("beta([- ]?2)?|2") }
@@ -335,12 +337,86 @@ class TextbookServiceTest {
 
     @Test
     fun `search seeks and marks a letter or a number`() {
-        fun marked(query: String) = service.search(query).first().matches.map { it.lowercase() }
+        fun marked(query: String) = results(query).first().matches.map { it.lowercase() }
 
         assertThat(marked("vitamin k")).contains("k")
         assertThat(marked("hepatitis b")).contains("b")
         assertThat(marked("type 2")).contains("2")
         assertThat(marked("nursing assessment")).contains("nursing", "assessment")
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "flumazanil, flumazenil",
+        "digoxen, digoxin",
+        "metropolol, metoprolol",
+        "pnuemonia, pneumonia",
+        "neumonia, pneumonia",
+        "hypertention, hypertension",
+        "hypotention, hypotension",
+        "hydralizine, hydralazine",
+        "diabetis, diabetes",
+        // Known terms that the books have do not stand in the way.
+        "warfrin, warfarin",
+        "schizofrenia, schizophrenia",
+        "ibuprophen, ibuprofen"
+    )
+    fun `search looks for the closest spelling of a misspelt word, and says so`(typed: String, meant: String) {
+        val search = service.search(typed)
+
+        assertThat(search.correctedTo).isEqualTo(meant)
+        assertThat(search.notFound).containsExactly(typed)
+        assertThat(search.results).isEqualTo(results(meant))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "digoxen toxicity|digoxin toxicity|digoxen",
+            "Digoxen's  Toxicity?|digoxin's  Toxicity?|Digoxen",
+            "pnuemonia, hypertention|pneumonia, hypertension|pnuemonia hypertention"
+        ]
+    )
+    fun `a correction changes only the words the books lack`(typed: String, corrected: String, replaced: String) {
+        val search = service.search(typed)
+
+        assertThat(search.correctedTo).isEqualTo(corrected)
+        assertThat(search.notFound).isEqualTo(replaced.split(' '))
+        assertThat(search.results).isNotEmpty
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["digoxin", "digox", "digoxin toxicity", "cardiac glyco", "beta 2"])
+    fun `a query the books have is not corrected`(query: String) {
+        val search = service.search(query)
+
+        assertThat(search.results).isNotEmpty
+        assertThat(search.correctedTo).isNull()
+        assertThat(search.notFound).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            // Real terms the books lack, and one half typed.
+            "ampicillin", "prednisolone", "prednisolo", "croup", "hypolipidemia", "hyperalbuminemia",
+            "rubeola", "dilantin", "pentobarbital", "triazolam", "hypocapnia", "colposcopy", "clorazepa", "polycy", "gravid",
+            // Forms of such terms.
+            "hydroceles", "interferons", "choreas", "acidemias",
+            // As close to such a term as to a word of the books, or closer.
+            "prednisalone", "lactlose", "gastectomy", "nephitis", "nimdipine",
+            // As close to one word as to another.
+            "hearr",
+            "ulser",
+            // Too short, not only letters, or with a word that has no respelling.
+            "zzzz", "digoxin zzzz", "digoxen zzzz", "xqzt", "12345", "digox1n",
+            // Each word is found once respelt, but in no section together.
+            "flumazanil schizofrenia"
+        ]
+    )
+    fun `search does not guess`(query: String) {
+        assertThat(service.search(query)).isEqualTo(TextbookSearch(emptyList()))
     }
 
     private companion object {
