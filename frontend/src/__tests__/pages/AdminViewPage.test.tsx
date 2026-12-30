@@ -128,6 +128,14 @@ describe('view as student', () => {
     expect(calls('/api/stats').pop()?.view).toBeNull()
   })
 
+  it("leaves the admin's own unsent answers out of the student's daily goal", async () => {
+    setStudyDataUser('123')
+    syncQueue.enqueue('history_append', { timestamp: new Date().toISOString() })
+    open()
+
+    expect(await screen.findByText('0 of 20 questions today')).toBeInTheDocument()
+  })
+
   it('ends when the time is up', async () => {
     expiresIn = 30
     open()
@@ -140,8 +148,6 @@ describe('view as student', () => {
   it('ends when the server says so', async () => {
     server.use(http.get('/api/study-plan', () => HttpResponse.json({ error: 'ViewAsExpired' }, { status: 403 })))
     open()
-    await screen.findByText('Hi, stu')
-    fireEvent.click(screen.getByRole('button', { name: 'Study Plan' }))
     expect(await screen.findByText(/This view has ended/)).toBeInTheDocument()
   })
 

@@ -19,6 +19,8 @@ vi.mock('../../services/question-service', async (importOriginal) => {
 vi.mock('../../services/api', () => ({
   api: {
     appendHistory: vi.fn().mockResolvedValue(undefined),
+    getStudyPlan: vi.fn(() => new Promise(() => {})),
+    getFlags: vi.fn(() => new Promise(() => {})),
     getQuestionFlag: vi.fn().mockRejectedValue({ status: 404 }),
   },
 }))

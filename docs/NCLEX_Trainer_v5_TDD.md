@@ -213,7 +213,9 @@ Scores that depend on answers are computed on the server, never accepted from th
 
 Any change to `user_stats` must load the row with `findByUserIdForUpdate`, because saving rewrites the whole row.
 
-`GET /api/progress` feeds the Progress page: questions answered and right, streak, topics, NCJMM steps, daily activity and exam date. Students see plain counts and the topics to work on. The readiness score (section 9.6) is not shown to them.
+`GET /api/progress` feeds the Progress page: questions answered and right, streak, topics, NCJMM steps, daily activity, exam date, question types and number of sessions. Students see plain counts and the topics to work on. The readiness score (section 9.6) is not shown to them.
+
+Practice answers record their question type; ones saved before that was added are counted without a type. Pharmacology questions count as multiple choice. A break of more than 30 minutes between answers starts a new session. The page compares this week, from Sunday to today, with the same days of last week.
 
 ### 8.1 Study plan
 
@@ -223,6 +225,8 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - Within a level, topics rank by exam weight times the share of answers missed.
 - Time becomes questions at 1.5 minutes each, handed out in blocks of five across two to four topics.
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
+
+The top of the practice screen (`HomeSummary`) shows the exam countdown and the daily goal from the plan, and the number of items due in the Review Queue. The goal counts answers still in the sync queue, and disappears once reached.
 
 ## 9. Features
 

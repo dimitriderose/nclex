@@ -197,6 +197,8 @@ export function startViewing(token: string, onExpired: () => void): void {
   viewing = { token, onExpired }
 }
 
+export const isViewingStudent = () => viewing !== null
+
 export function stopViewing(): void {
   viewing = null
 }

@@ -72,6 +72,9 @@ export interface Progress {
   // Days are yyyy-mm-dd in the student's timezone.
   today: string
   examDate: string | null
+  // Missing from an older backend.
+  questionTypes?: { type: 'mc' | 'sata' | 'ngn' | 'dosage'; correct: number; total: number }[]
+  sessions?: number
 }
 
 // One scored case study question. A type, not an interface, so it can go in the sync queue.
@@ -115,6 +118,8 @@ export interface StudyPlan {
   dailyStudyMinutes: number
   dailyQuestionGoal: number
   answeredToday: number
+  // Missing from an older backend.
+  firstAnsweredOn?: string | null
   enoughHistory: boolean
   estimatedMinutes: number
   weakestStep: StudyPlanAccuracy | null

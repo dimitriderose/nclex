@@ -1,5 +1,5 @@
 import type { Progress } from '../types'
-import { addDays, dayTime, formatDay } from '../services/dates'
+import { addDays, formatDay, weekStart } from '../services/dates'
 import { formatScore } from '../services/format-score'
 import './PracticeByWeek.css'
 
@@ -12,7 +12,7 @@ const DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
 type Props = Pick<Progress, 'activity' | 'today'>
 
 export function PracticeByWeek({ activity, today }: Props) {
-  const thisSunday = addDays(today, -new Date(dayTime(today)).getUTCDay())
+  const thisSunday = weekStart(today)
   const weeks = Array.from({ length: WEEKS }, (_, i) => {
     const start = addDays(thisSunday, 7 * (i + 1 - WEEKS))
     const end = addDays(start, 6)

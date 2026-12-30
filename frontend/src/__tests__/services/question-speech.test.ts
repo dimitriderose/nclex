@@ -38,7 +38,7 @@ const dosage: GeneratedQuestion = {
 
 const result = (overrides: Partial<AnswerResult> = {}): AnswerResult => ({
   questionId: 'q1', correct: false, score: 0, selectedIds: ['A'], ncjmmStep: 'take_action',
-  topic: mc.topic, timeTaken: 3, ...overrides,
+  topic: mc.topic, questionType: 'mc', timeTaken: 3, ...overrides,
 })
 
 describe('questionToSpeech', () => {

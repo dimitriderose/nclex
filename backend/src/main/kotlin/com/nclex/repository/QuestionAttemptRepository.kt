@@ -12,6 +12,7 @@ interface AttemptedQuestion {
     val topic: String
     val subtopic: String?
     val ncjmmStep: String?
+    val questionType: String
     val stem: String
     val correct: Boolean
     val source: String
@@ -27,7 +28,8 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
 
     @Query(
         """
-        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
+        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.questionType AS questionType,
+               q.stem AS stem,
                a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
         FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
         WHERE a.userId = :userId
@@ -39,7 +41,8 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
     /** Every exam answer, however much practice came after it. */
     @Query(
         """
-        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.stem AS stem,
+        SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.questionType AS questionType,
+               q.stem AS stem,
                a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
         FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
         WHERE a.userId = :userId AND a.source = 'exam'
