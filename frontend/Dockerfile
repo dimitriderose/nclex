@@ -50,9 +50,9 @@ COPY --from=books /books /usr/share/nginx/html/books
 # Copy built assets
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Health check
+# Health check. Not localhost: that is ::1 first here, and nginx listens on IPv4 only.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:80/ || exit 1
+  CMD wget -qO- http://127.0.0.1:80/ || exit 1
 
 EXPOSE 80
 

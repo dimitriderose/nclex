@@ -96,7 +96,7 @@ nginx and the backend are separate containers. nginx serves the built app and th
 | Store | What it holds |
 |---|---|
 | localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, the offline question bank and the saved case studies |
-| localStorage, per student | Sync queue, review schedule, saved Review Queue (only the latest student's is kept). Keys come from `studyKey()` and end in the user's id |
+| localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept). Keys come from `studyKey()` and end in the user's id |
 | localStorage, saved login | `nclex:saved_login`: who was signed in, for 7 days, so the app can open offline. It holds no password or token |
 | IndexedDB `nclex-textbooks` | Store for extracted textbook chapters (section 4.1). Nothing reads it yet |
 | Service worker cache `nclex-v1` | The app's own files |
@@ -330,7 +330,7 @@ Up to 85 questions, plus every built-in case study that has not been pulled, in 
 | 15 dosage calculation | Pharmacological Therapies |
 | 15 multiple choice | All eight |
 
-When the tab is hidden, the bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. Each group is saved as it arrives, and old questions stay until the refill is done. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
+When the tab is hidden, a signed-in student's bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. An admin viewing a student does not refill it. Each group is saved as it arrives, and old questions stay until the refill is done. When the server refuses a group, the refill moves on to the next row of the table, and a second refusal in a row ends it. A row also ends once all its topics have given nothing new. Old questions are kept for any type that came up short. If the bank is still due afterwards, that student's next refill waits an hour. A lost connection or a change of student stops the refill without that wait. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
 
 The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and after a missed or flagged question. The copy holds the items due soonest, up to about 1 MB. Questions missed while offline join the queue once they sync.
 
@@ -461,7 +461,7 @@ Bucket4j, in memory.
 | Forgotten password | 3 per hour per address, and per email |
 | Password checks while signed in | 5 per 15 minutes per student |
 | Passkey sign-in | 5 per 15 minutes per address (20 for starting one) |
-| Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them |
+| Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
 | Viewing as a student | 3 per UTC day per admin and student (counted in the audit log) |
 

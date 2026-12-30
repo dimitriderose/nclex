@@ -305,8 +305,8 @@ class QuestionBankService(
                 question?.let { generated.add(it) }
             } catch (e: Exception) {
                 logger.warn("Failed to generate/persist bank question $i for topic='$category': ${e.message}")
-                // The rest would be refused too.
-                if (background && e is RateLimitException) break
+                // The rest would be refused, or fail the same way, too.
+                if (e is ClaudeUnavailableException || background && e is RateLimitException) break
             }
         }
 

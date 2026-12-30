@@ -18,7 +18,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import reactor.core.Exceptions
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -30,6 +34,9 @@ import java.util.concurrent.TimeoutException
 /** The question's marked answer didn't hold up, so it must not be served or saved. */
 class AnswerCheckFailedException :
     ExternalServiceException("The generated question did not pass its answer check. Please try again.")
+
+/** Claude did no work: no key, an HTTP error or no connection. The message may reach students. */
+class ClaudeUnavailableException(message: String, cause: Throwable? = null) : ExternalServiceException(message, cause)
 
 @Service
 class QuestionGenerationService(
@@ -102,7 +109,13 @@ class QuestionGenerationService(
         val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty, subtopic)
 
         // Step 1: Generate question with NCJMM tag
-        val rawResponse = callClaude(systemPrompt, userPrompt, "medium", deadline)
+        val rawResponse = try {
+            callClaude(systemPrompt, userPrompt, "medium", deadline)
+        } catch (e: ClaudeUnavailableException) {
+            // Claude did nothing, so it doesn't count against the student's allowance.
+            rateLimitService.refundClaude(userId)
+            throw e
+        }
         val question = parseQuestionResponse(rawResponse, topic, questionType, difficulty)
 
         answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
@@ -459,7 +472,7 @@ class QuestionGenerationService(
 
     private fun callClaude(systemPrompt: String, userPrompt: String, effort: String, deadline: Instant?): String {
         if (apiKey.isBlank()) {
-            throw ExternalServiceException("Claude API key not configured")
+            throw ClaudeUnavailableException("Claude API key not configured")
         }
 
         var wait = CALL_TIMEOUT
@@ -490,6 +503,14 @@ class QuestionGenerationService(
 
         val response = try {
             reply.block()
+        } catch (e: WebClientResponseException) {
+            // A reply that can't be decoded also arrives as this, with a success status.
+            if (!e.statusCode.isError) throw e
+            throw ClaudeUnavailableException("Claude answered ${e.statusCode.value()}", e)
+        } catch (e: WebClientRequestException) {
+            // A connection lost later also arrives as this, and by then Claude may have done the work.
+            if (e.cause !is ConnectException && e.cause !is UnknownHostException) throw e
+            throw ClaudeUnavailableException("Could not connect to Claude", e)
         } catch (e: RuntimeException) {
             if (Exceptions.unwrap(e) !is TimeoutException) throw e
             throw ExternalServiceException(TIMEOUT_MESSAGE, e)
