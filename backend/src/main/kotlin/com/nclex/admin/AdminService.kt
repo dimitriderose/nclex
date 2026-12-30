@@ -30,40 +30,35 @@ class AdminService(
     private val contentCacheRefreshService: ContentCacheRefreshService,
     private val questionAttemptRepository: QuestionAttemptRepository,
     private val ngnResultRepository: NgnResultRepository,
-    private val reportedQuestionService: ReportedQuestionService
+    private val reportedQuestionService: ReportedQuestionService,
+    private val readinessScoreService: ReadinessScoreService
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
 
     // ── User Management ──────────────────────────────────────────────
 
-    fun listUsers(search: String?, page: Int, size: Int): Map<String, Any> {
+    fun listUsers(search: String?, page: Int, size: Int, filters: UserFilters = UserFilters()): Map<String, Any> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
-        val usersPage = if (search.isNullOrBlank()) {
+        val usersPage = if (search.isNullOrBlank() && filters == UserFilters()) {
             userRepository.findAll(pageable)
         } else {
-            userRepository.searchByEmail(search, pageable)
+            userRepository.findFiltered(
+                containsPattern(search?.takeIf { it.isNotBlank() } ?: ""),
+                filters.roles,
+                filters.created.start,
+                filters.created.end,
+                filters.minScore,
+                filters.maxScore,
+                pageable
+            )
         }
 
         val userIds = usersPage.content.map { it.id }
         val statsMap = userStatsRepository.findByUserIdIn(userIds)
             .associateBy { it.userId }
 
-        val userDtos = usersPage.content.map { user ->
-            val stats = statsMap[user.id]
-            AdminUserDto(
-                id = user.id,
-                email = user.email,
-                role = user.role.name,
-                createdAt = user.createdAt,
-                updatedAt = user.updatedAt,
-                deletionRequestedAt = user.deletionRequestedAt,
-                deactivated = user.deactivated,
-                lastActiveAt = stats?.lastActiveAt,
-                questionsAnswered = questionsAnswered(stats),
-                readinessScore = stats?.readinessScore?.takeIf { it > 0 }
-            )
-        }
+        val userDtos = usersPage.content.map { toDto(it, statsMap[it.id]) }
 
         return mapOf(
             "users" to userDtos,
@@ -76,7 +71,11 @@ class AdminService(
     fun getUserDetail(userId: UUID): AdminUserDto {
         val user = userRepository.findById(userId)
             .orElseThrow { NotFoundException("User not found: $userId") }
-        val stats = userStatsRepository.findByUserId(userId)
+        return toDto(user, userStatsRepository.findByUserId(userId))
+    }
+
+    private fun toDto(user: User, stats: UserStats?): AdminUserDto {
+        val score = stats?.readinessScore?.takeIf { it > 0 }
         return AdminUserDto(
             id = user.id,
             email = user.email,
@@ -87,7 +86,10 @@ class AdminService(
             deactivated = user.deactivated,
             lastActiveAt = stats?.lastActiveAt,
             questionsAnswered = questionsAnswered(stats),
-            readinessScore = stats?.readinessScore?.takeIf { it > 0 }
+            readinessScore = score,
+            examDate = stats?.examDate,
+            readinessBand = score?.let(readinessScoreService::classifyBand),
+            mustChangePassword = user.mustChangePassword
         )
     }
 
@@ -104,7 +106,8 @@ class AdminService(
     fun updateRole(userId: UUID, role: String): AdminUserDto {
         val user = userRepository.findByIdForUpdate(userId)
             ?: throw NotFoundException("User not found: $userId")
-        user.role = UserRole.valueOf(role.uppercase())
+        user.role = UserRole.entries.find { it.name == role.uppercase() }
+            ?: throw ValidationException("Role must be USER or ADMIN")
         user.updatedAt = Instant.now()
         // Bump token version so existing tokens are invalidated
         user.tokenVersion++
@@ -153,7 +156,8 @@ class AdminService(
         from: Instant?,
         to: Instant?,
         page: Int,
-        size: Int
+        size: Int,
+        email: String? = null
     ): Map<String, Any> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
         val fromDate = from ?: Instant.EPOCH
@@ -164,11 +168,13 @@ class AdminService(
             userId = userId,
             fromDate = fromDate,
             toDate = toDate,
+            emailPattern = emailPattern(email),
             pageable = pageable
         )
 
+        val emails = emailsOf(logsPage.content)
         return mapOf(
-            "logs" to logsPage.content,
+            "logs" to logsPage.content.map { AuditLogDto.from(it, emails) },
             "totalElements" to logsPage.totalElements,
             "totalPages" to logsPage.totalPages,
             "currentPage" to page
@@ -179,34 +185,59 @@ class AdminService(
         eventType: String?,
         userId: UUID?,
         from: Instant?,
-        to: Instant?
+        to: Instant?,
+        email: String? = null
     ): String {
         val fromDate = from ?: Instant.EPOCH
         val toDate = to ?: Instant.now()
-        val logs = auditLogRepository.findAllFiltered(eventType, userId, fromDate, toDate)
+        val logs = auditLogRepository.findAllFiltered(eventType, userId, fromDate, toDate, emailPattern(email))
+        val emails = emailsOf(logs)
 
         val sb = StringBuilder()
-        sb.appendLine("id,event_type,user_id,actor_id,ip_address,created_at,metadata")
+        sb.appendLine("id,event_type,user_id,actor_id,ip_address,created_at,metadata,user_email,actor_email")
         for (log in logs) {
             // Metadata can hold quotes and line breaks; JSON escapes the breaks, CSV doubles the quotes.
             val metadata = mapper.writeValueAsString(log.metadata).replace("\"", "\"\"")
-            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"$metadata\"")
+            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"$metadata\"," +
+                "${csvCell(emails[log.userId] ?: "")},${csvCell(emails[log.actorId] ?: "")}")
         }
         return sb.toString()
     }
 
+    private fun emailPattern(email: String?) = if (email.isNullOrBlank()) "" else containsPattern(email.trim())
+
+    /** Addresses of everyone the rows name; a removed account has none. */
+    private fun emailsOf(logs: List<AuditLog>): Map<UUID?, String> =
+        logs.flatMap { listOfNotNull(it.userId, it.actorId) }
+            .distinct()
+            .chunked(1000) // a query takes only so many parameters
+            .flatMap { userRepository.findAllById(it) }
+            .associate { it.id to it.email }
+
     // ── Question Reports ─────────────────────────────────────────────
 
-    fun getReports(status: String, page: Int, size: Int): Map<String, Any> {
+    private fun reportStatus(value: String): ReportStatus =
+        ReportStatus.entries.find { it.name == value.uppercase() } ?: throw ValidationException("Unknown report status")
+
+    fun getReports(status: String, page: Int, size: Int, filters: ReportFilters = ReportFilters()): Map<String, Any> {
         val rankedPage = questionReportRepository.findRankedByStatus(
-            ReportStatus.valueOf(status.uppercase()).name, PageRequest.of(page, size)
+            reportStatus(status).name,
+            filters.reason,
+            filters.topic,
+            filters.created.start,
+            filters.created.end,
+            PageRequest.of(page, size)
         )
         val reportsById = questionReportRepository.findAllById(rankedPage.content.map { it.id })
             .associateBy { it.id }
         val targets = reportedQuestionService.targets(reportsById.values.toList())
+        val emails = userRepository.findAllById(reportsById.values.mapNotNull { it.userId }.distinct())
+            .associate { it.id to it.email }
         val reports = rankedPage.content.mapNotNull { ranked ->
             reportsById[ranked.id]?.let {
-                AdminReportDto.from(it, ranked.matchingReports, targets.getValue(it.id))
+                AdminReportDto.from(
+                    it, ranked.matchingReports, targets.getValue(it.id), emails[it.userId]?.let(::reporterLabel)
+                )
             }
         }
         return mapOf(
@@ -221,7 +252,7 @@ class AdminService(
     fun updateReport(reportId: UUID, status: String, reviewNotes: String?): Map<String, Any> {
         val report = questionReportRepository.findById(reportId)
             .orElseThrow { NotFoundException("Report not found: $reportId") }
-        val newStatus = ReportStatus.valueOf(status.uppercase())
+        val newStatus = reportStatus(status)
         // "Fixed" must not leave the question being served.
         if (newStatus == ReportStatus.FIXED && reportedQuestionService.mayStillBeServed(report)) {
             throw ConflictException("Pull or correct the question instead")

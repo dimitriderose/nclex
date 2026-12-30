@@ -28,7 +28,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 
 - **Offline mode**: practice up to 85 saved questions of every type, the built-in case studies and your Review Queue without internet; your answers and grades sync when you reconnect
 - **Passkeys**: sign in with a fingerprint, face or device PIN
-- **Admin dashboard**: users, reported questions, source content and usage
+- **Admin dashboard**: student accounts and stats, viewing the app as a student, reported questions, source content, usage and estimated Claude cost
 
 Claude writes the questions, using FDA drug labels, RxNorm and MedlinePlus text. Before a practice question is used, Claude solves it again without seeing the marked answer, and the question is dropped if the two disagree. Students can report anything that looks wrong. No nurse has reviewed the content, so check it against your textbook or instructor.
 

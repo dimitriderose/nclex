@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import { render as renderPlain, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactElement } from 'react'
 
 import { logger } from '../../services/logger'
 
@@ -16,6 +18,7 @@ vi.mock('../../services/admin-api', () => ({
     getReports: vi.fn().mockResolvedValue({ reports: [], totalPages: 0 }),
     getContentCacheStatus: vi.fn().mockResolvedValue([]),
     triggerCacheRefresh: vi.fn().mockResolvedValue({}),
+    getTextbookUsage: vi.fn().mockResolvedValue([]),
     getKpis: vi.fn().mockResolvedValue({
       totalUsers: 100, activeUsersToday: 25, questionsAnsweredToday: 500,
       claudeApiCallsToday: 50, errorCountToday: 3, rateLimitHitsToday: 5,
@@ -35,6 +38,10 @@ vi.mock('../../services/admin-api', () => ({
 
 import { adminApi } from '../../services/admin-api'
 import { AdminDashboard } from '../../pages/AdminDashboard'
+
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper: MemoryRouter })
+const NO_REPORT_FILTERS = { reason: '', topic: '' }
+const more = () => fireEvent.click(screen.getByRole('button', { name: 'More' }))
 
 const NO_TARGET = {
   kind: 'NONE' as const, inUse: false, pulled: false, question: null, changedSinceReport: false,
@@ -278,7 +285,7 @@ describe('AdminDashboard', () => {
     const searchInput = screen.getByPlaceholderText('Search by email...')
     fireEvent.change(searchInput, { target: { value: 'alice' } })
     await waitFor(() => {
-      expect(adminApi.listUsers).toHaveBeenCalledWith('alice', 0)
+      expect(adminApi.listUsers).toHaveBeenCalledWith('alice', 0, 25, {})
     })
   })
 
@@ -311,6 +318,7 @@ describe('AdminDashboard', () => {
       expect(screen.getByText('test@test.com')).toBeInTheDocument()
     })
 
+    more()
     fireEvent.click(screen.getByText('Deactivate'))
     await waitFor(() => {
       expect(adminApi.softDeleteUser).toHaveBeenCalledWith('u1')
@@ -337,6 +345,7 @@ describe('AdminDashboard', () => {
       expect(screen.getByText('test@test.com')).toBeInTheDocument()
     })
 
+    more()
     fireEvent.click(screen.getByText('Delete'))
     await waitFor(() => {
       expect(adminApi.hardDeleteUser).toHaveBeenCalledWith('u1')
@@ -513,9 +522,10 @@ describe('AdminDashboard', () => {
 
     render(<AdminDashboard />)
     await waitFor(() => {
-      expect(screen.getByText('Deactivate')).toBeInTheDocument()
+      expect(screen.getByText('More')).toBeInTheDocument()
     })
 
+    more()
     fireEvent.click(screen.getByText('Deactivate'))
     expect(adminApi.softDeleteUser).not.toHaveBeenCalled()
 
@@ -561,7 +571,7 @@ describe('AdminDashboard', () => {
 
     fireEvent.click(screen.getByText('Next'))
     await waitFor(() => {
-      expect(adminApi.listUsers).toHaveBeenCalledWith(undefined, 1)
+      expect(adminApi.listUsers).toHaveBeenCalledWith(undefined, 1, 25, {})
     })
   })
 
@@ -646,7 +656,7 @@ describe('AdminDashboard', () => {
     const statusSelect = screen.getByDisplayValue('Pending')
     fireEvent.change(statusSelect, { target: { value: 'REVIEWED' } })
     await waitFor(() => {
-      expect(adminApi.getReports).toHaveBeenCalledWith('REVIEWED', 0)
+      expect(adminApi.getReports).toHaveBeenCalledWith('REVIEWED', 0, NO_REPORT_FILTERS)
     })
   })
 
@@ -714,6 +724,7 @@ describe('AdminDashboard', () => {
       vi.mocked(adminApi.listUsers).mockResolvedValue({ users, totalPages: 1 })
       render(<AdminDashboard />)
       await screen.findByText(users[0].email, { exact: false })
+      screen.getAllByRole('button', { name: 'More' }).forEach((button) => fireEvent.click(button))
     }
     const row = (email: string) => within(screen.getByRole('row', { name: new RegExp(email) }))
     const requested = '2024-07-01T00:00:00Z'
@@ -919,7 +930,7 @@ describe('AdminDashboard', () => {
       fireEvent.click(button('Dismiss'))
 
       expect(await screen.findByText('Topic r1')).toBeInTheDocument()
-      expect(adminApi.getReports).toHaveBeenLastCalledWith('PENDING', 0)
+      expect(adminApi.getReports).toHaveBeenLastCalledWith('PENDING', 0, NO_REPORT_FILTERS)
     })
 
     it('saves a corrected question from a prefilled form, keeping it open on failure', async () => {

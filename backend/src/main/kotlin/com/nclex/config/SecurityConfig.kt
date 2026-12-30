@@ -2,6 +2,7 @@ package com.nclex.config
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.auth.JwtCookieFilter
+import com.nclex.auth.VIEW_AS_HEADER
 import com.nclex.exception.ErrorResponse
 import com.nclex.exception.UnauthorizedException
 import jakarta.servlet.DispatcherType
@@ -87,7 +88,7 @@ class SecurityConfig(
         val config = CorsConfiguration()
         config.allowedOrigins = allowedOrigins.split(",").map { it.trim() }
         config.allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-        config.allowedHeaders = listOf("Content-Type", "Authorization", "X-Requested-With")
+        config.allowedHeaders = listOf("Content-Type", "Authorization", "X-Requested-With", VIEW_AS_HEADER)
         config.allowCredentials = true
         config.maxAge = 3600
 

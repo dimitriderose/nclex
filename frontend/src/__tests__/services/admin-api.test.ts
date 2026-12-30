@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
@@ -306,4 +306,41 @@ describe('admin-api', () => {
     })
   })
 
+})
+
+describe('adminApi account tools and filters', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const last = () => {
+    const [url, init] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1] as [string, RequestInit]
+    return { url, method: init.method ?? 'GET', body: init.body }
+  }
+
+  it('calls the account endpoints', async () => {
+    await adminApi.updateUser('u1', { examDate: null })
+    expect(last()).toEqual({ url: '/api/admin/users/u1', method: 'PATCH', body: '{"examDate":null}' })
+    await adminApi.temporaryPassword('u1')
+    expect(last()).toMatchObject({ url: '/api/admin/users/u1/temporary-password', method: 'POST' })
+    await adminApi.getUserStats('u1')
+    expect(last().url).toMatch(/^\/api\/admin\/users\/u1\/stats\?timeZone=.+/)
+    await adminApi.viewAs('u1')
+    expect(last()).toMatchObject({ url: '/api/admin/users/u1/view-as', method: 'POST' })
+    await adminApi.getTextbookUsage()
+    expect(last().url).toBe('/api/admin/textbook-usage')
+  })
+
+  it('sends only the filters that have a value', async () => {
+    await adminApi.listUsers(undefined, 0, 25, { role: 'USER', createdFrom: '', readiness: 'Very High' })
+    expect(last().url).toBe('/api/admin/users?page=0&size=25&role=USER&readiness=Very+High')
+    await adminApi.getReports('PENDING', 1, { reason: 'Other', topic: '' })
+    expect(last().url).toBe('/api/admin/reports?status=PENDING&page=1&reason=Other')
+    await adminApi.getAuditLog({ email: 'a@b', page: 2 })
+    expect(last().url).toBe('/api/admin/audit-log?email=a%40b&page=2')
+    await adminApi.exportAuditLogCsv({ email: 'a@b' })
+    expect(last().url).toBe('/api/admin/audit-log/export?email=a%40b')
+  })
 })

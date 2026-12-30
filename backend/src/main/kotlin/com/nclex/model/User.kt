@@ -28,6 +28,10 @@ data class User(
     @Column(name = "token_version", nullable = false)
     var tokenVersion: Int = 0,
 
+    /** The password was set by an admin, so only choosing a new one is allowed. */
+    @Column(name = "must_change_password", nullable = false)
+    var mustChangePassword: Boolean = false,
+
     @Column(name = "display_name", length = 50)
     var displayName: String? = null,
 

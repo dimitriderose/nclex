@@ -130,6 +130,9 @@ class NGNCaseStudyService(
         }
     }
 
+    /** Each built-in case's id to the id of its last question, pulled or not. */
+    fun builtInCaseEnds(): Map<String, String> = builtInCases.associate { it.id to it.questions.last().id }
+
     /** Every built-in case that may be served, for students to save for offline use. */
     fun getBuiltInCases(): List<CaseStudyResponse> = servableCases().map { it.toResponse(it.topic) }
 

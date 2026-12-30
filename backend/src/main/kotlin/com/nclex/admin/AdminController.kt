@@ -1,7 +1,9 @@
 package com.nclex.admin
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ValidationException
+import com.nclex.model.AuditLog
 import com.nclex.model.QuestionReport
 import com.nclex.model.ReportStatus
 import com.nclex.passkey.PasskeyDto
@@ -18,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.*
 import java.security.Principal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @RestController
@@ -27,7 +30,8 @@ class AdminController(
     private val adminService: AdminService,
     private val auditLogger: AuditLogger,
     private val reportedQuestionService: ReportedQuestionService,
-    private val passkeyService: PasskeyService
+    private val passkeyService: PasskeyService,
+    private val kpiService: KpiService
 ) {
 
     // ── User Management ──────────────────────────────────────────────
@@ -36,9 +40,14 @@ class AdminController(
     fun listUsers(
         @RequestParam(required = false) @Size(max = 100, message = "Search must be at most 100 characters") search: String?,
         @RequestParam(defaultValue = "0") page: Int,
-        @RequestParam(defaultValue = "25") size: Int
+        @RequestParam(defaultValue = "25") size: Int,
+        @RequestParam(required = false) role: String? = null,
+        @RequestParam(required = false) createdFrom: String? = null,
+        @RequestParam(required = false) createdTo: String? = null,
+        @RequestParam(required = false) readiness: String? = null
     ): ResponseEntity<Map<String, Any>> {
-        val result = adminService.listUsers(search, page, size)
+        val filters = UserFilters.parse(role, createdFrom, createdTo, readiness)
+        val result = adminService.listUsers(search, page, size, filters)
         return ResponseEntity.ok(result)
     }
 
@@ -54,6 +63,10 @@ class AdminController(
         @Valid @RequestBody body: RoleUpdateRequest,
         principal: Principal
     ): ResponseEntity<AdminUserDto> {
+        // So that there is always an admin left to undo it.
+        if (userId == UUID.fromString(principal.name)) {
+            throw ValidationException("You cannot change your own role")
+        }
         val updated = adminService.updateRole(userId, body.role)
         auditLogger.log(
             eventType = "ADMIN_ROLE_CHANGE",
@@ -145,9 +158,10 @@ class AdminController(
         @RequestParam(required = false) from: Instant?,
         @RequestParam(required = false) to: Instant?,
         @RequestParam(defaultValue = "0") page: Int,
-        @RequestParam(defaultValue = "50") size: Int
+        @RequestParam(defaultValue = "50") size: Int,
+        @RequestParam(required = false) email: String? = null
     ): ResponseEntity<Map<String, Any>> {
-        val result = adminService.getAuditLog(eventType, userId, from, to, page, size)
+        val result = adminService.getAuditLog(eventType, userId, from, to, page, size, email)
         return ResponseEntity.ok(result)
     }
 
@@ -156,9 +170,10 @@ class AdminController(
         @RequestParam(required = false) eventType: String?,
         @RequestParam(required = false) userId: UUID?,
         @RequestParam(required = false) from: Instant?,
-        @RequestParam(required = false) to: Instant?
+        @RequestParam(required = false) to: Instant?,
+        @RequestParam(required = false) email: String? = null
     ): ResponseEntity<ByteArray> {
-        val csv = adminService.exportAuditLogCsv(eventType, userId, from, to)
+        val csv = adminService.exportAuditLogCsv(eventType, userId, from, to, email)
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=audit_log.csv")
             .contentType(MediaType.parseMediaType("text/csv"))
@@ -171,9 +186,13 @@ class AdminController(
     fun getReports(
         @RequestParam(defaultValue = "PENDING") status: String,
         @RequestParam(defaultValue = "0") page: Int,
-        @RequestParam(defaultValue = "25") size: Int
+        @RequestParam(defaultValue = "25") size: Int,
+        @RequestParam(required = false) reason: String? = null,
+        @RequestParam(required = false) topic: String? = null,
+        @RequestParam(required = false) from: String? = null,
+        @RequestParam(required = false) to: String? = null
     ): ResponseEntity<Map<String, Any>> {
-        val result = adminService.getReports(status, page, size)
+        val result = adminService.getReports(status, page, size, ReportFilters.parse(reason, topic, from, to))
         return ResponseEntity.ok(result)
     }
 
@@ -242,7 +261,7 @@ class AdminController(
 
     @GetMapping("/kpis")
     fun getKpis(): ResponseEntity<KpiDto> {
-        return ResponseEntity.ok(adminService.getKpis())
+        return ResponseEntity.ok(adminService.getKpis().copy(figures = kpiService.figures()))
     }
 }
 
@@ -258,7 +277,10 @@ data class AdminUserDto(
     val deactivated: Boolean,
     val lastActiveAt: Instant?,
     val questionsAnswered: Int,
-    val readinessScore: Double?
+    val readinessScore: Double?,
+    val examDate: LocalDate? = null,
+    val readinessBand: String? = null,
+    val mustChangePassword: Boolean = false
 )
 
 data class RoleUpdateRequest(
@@ -333,10 +355,12 @@ data class AdminReportDto(
     val createdAt: Instant,
     val updatedAt: Instant,
     val matchingReports: Long,
-    val target: ReportTargetDto
+    val target: ReportTargetDto,
+    /** Null once the author's account is gone. */
+    val reporter: String? = null
 ) {
     companion object {
-        fun from(report: QuestionReport, matchingReports: Long, target: ReportTargetDto) = AdminReportDto(
+        fun from(report: QuestionReport, matchingReports: Long, target: ReportTargetDto, reporter: String? = null) = AdminReportDto(
             id = report.id,
             userId = report.userId,
             questionTopic = report.questionTopic,
@@ -349,7 +373,8 @@ data class AdminReportDto(
             createdAt = report.createdAt,
             updatedAt = report.updatedAt,
             matchingReports = matchingReports,
-            target = target
+            target = target,
+            reporter = reporter
         )
     }
 }
@@ -374,5 +399,26 @@ data class KpiDto(
     val avgReadinessScore: Double,
     val clientErrorsToday: Long,
     val authFailuresToday: Long,
-    val externalServiceErrorsToday: Long
+    val externalServiceErrorsToday: Long,
+    @get:JsonUnwrapped
+    val figures: KpiFigures? = null
 )
+
+data class AuditLogDto(
+    val id: UUID,
+    val eventType: String,
+    val userId: UUID?,
+    val actorId: UUID?,
+    val metadata: Map<String, Any>,
+    val ipAddress: String?,
+    val createdAt: Instant,
+    val userEmail: String?,
+    val actorEmail: String?
+) {
+    companion object {
+        fun from(log: AuditLog, emails: Map<UUID?, String>) = AuditLogDto(
+            log.id, log.eventType, log.userId, log.actorId, log.metadata, log.ipAddress, log.createdAt,
+            emails[log.userId], emails[log.actorId]
+        )
+    }
+}
