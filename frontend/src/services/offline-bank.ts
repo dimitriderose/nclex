@@ -9,10 +9,16 @@ import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/conten
 import { api } from './api';
 import { offlineCases } from './offline-cases';
 import { questionService } from './question-service';
-import { getStudyDataUser } from './user-study-data';
+import { isViewingStudent } from './session';
+import { getStudyDataUser, studyKey } from './user-study-data';
 
 const BANK_KEY = 'nclex:offline_bank';
 const BANK_META_KEY = 'nclex:offline_bank_meta';
+const FAILED_AT_KEY = 'nclex:offline_bank_failed_at';
+// The server's Claude allowance is hourly, so trying sooner could use up the next one too.
+const RETRY_WAIT_MS = 60 * 60 * 1000;
+// In a row. One may be about a single group, such as nginx's 504 for a slow one.
+const MAX_REFUSALS = 2;
 // Banks before version 2 held multiple choice only.
 const BANK_VERSION = 2;
 // Signed-off PRD policy (docs/NCLEX_Trainer_v5_PRD.md:953) is a 24-hour regeneration window —
@@ -73,6 +79,47 @@ function merge(old: GeneratedQuestion[], added: GeneratedQuestion[]): GeneratedQ
     return false;
   });
   return [...kept, ...added];
+}
+
+/** No answer from the server, or the 503 that session.ts and sw.js give in place of one. */
+function isUnreachable(e: unknown): boolean {
+  const { status } = (e ?? {}) as { status?: number };
+  return status === undefined || status === 503;
+}
+
+/** `added`, with old questions of each type that came up short filling the gap. */
+function topUp(old: GeneratedQuestion[], added: GeneratedQuestion[]): GeneratedQuestion[] {
+  const ids = new Set(added.map((q) => q.id));
+  const missing = new Map<string, number>();
+  for (const { type, count } of COMPOSITION) missing.set(type, (missing.get(type) ?? 0) + count);
+  for (const { type } of added) missing.set(type, (missing.get(type) ?? 0) - 1);
+  const kept = old.filter((q) => {
+    const short = missing.get(q.type) ?? 0;
+    if (short <= 0 || ids.has(q.id)) return false;
+    missing.set(q.type, short - 1);
+    return true;
+  });
+  return [...kept, ...added];
+}
+
+function waitingToRetry(): boolean {
+  try {
+    const since = Date.now() - Date.parse(localStorage.getItem(studyKey(FAILED_AT_KEY)) ?? '');
+    // False for no time or an unreadable one (NaN), and for one in the future.
+    return since >= 0 && since < RETRY_WAIT_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** Null forgets the last failed refill. Never throws. */
+function setFailedAt(time: string | null): void {
+  try {
+    if (time) localStorage.setItem(studyKey(FAILED_AT_KEY), time);
+    else localStorage.removeItem(studyKey(FAILED_AT_KEY));
+  } catch (e) {
+    console.warn('Could not save when the offline bank refill failed:', e);
+  }
 }
 
 let regenerating: Promise<boolean> | null = null;
@@ -193,21 +240,35 @@ export const offlineBank = {
    * rather than spending fresh Claude calls). Intended to run on session end when
    * shouldRegenerateBank() is true (see useOnlineStatus's session-end trigger).
    *
-   * The tab is often closed part way, so each batch is saved as it arrives. Until every batch
-   * has run and at least half the target was collected, the old bank's other questions are
-   * kept and the bank stays due. Failures on individual batches are swallowed (best-effort).
+   * The tab is often closed part way, so each batch is saved as it arrives. A refused
+   * request ends its part of the composition, and a second in a row ends the run. A part also
+   * ends once every topic in it has given nothing new. If the run got to the end with at least
+   * half the target, the old questions go, except where a type came up short. A run that
+   * leaves the bank due is noted, so that maybeRegenerateBank waits before the next.
+   *
+   * The run stops, with nothing noted, when the server can't be reached, the signed-in student
+   * changes or an admin starts viewing one.
    */
   async populateBank(): Promise<GeneratedQuestion[]> {
+    const student = getStudyDataUser();
+    const interrupted = () => getStudyDataUser() !== student || isViewingStudent();
     const old = this.getBank();
     const meta = this.getMeta();
     const stale = { generatedAt: meta?.generatedAt ?? new Date(0).toISOString(), version: meta?.version ?? 0 };
     const weakest = await weakestTopics();
     const collected: GeneratedQuestion[] = [];
     const taken = new Set<string>();
+    let stopped = false;
+    let refusals = 0;
 
-    for (const slot of COMPOSITION) {
+    slots: for (const slot of COMPOSITION) {
       const pool = slot.topics === 'weakest' ? weakest : slot.topics;
+      let topicsWithNothing = 0;
       for (let asked = 0; asked < slot.count; asked += POPULATE_BATCH_SIZE) {
+        if (interrupted()) {
+          stopped = true;
+          break slots;
+        }
         const count = Math.min(POPULATE_BATCH_SIZE, slot.count - asked);
         const topics = Array.from(
           { length: Math.min(count, pool.length) },
@@ -223,35 +284,48 @@ export const offlineBank = {
             background: true,
             ...(excludeIds.length > 0 ? { excludeIds } : {}),
           });
+          refusals = 0;
           const fresh = batch.filter((q) => {
             if (taken.has(q.id)) return false;
             taken.add(q.id);
             return true;
           });
-          if (fresh.length === 0) continue;
+          if (fresh.length === 0) {
+            topicsWithNothing += topics.length;
+            if (topicsWithNothing >= pool.length) break;
+            continue;
+          }
+          topicsWithNothing = 0;
           collected.push(...fresh);
           this.setBank(merge(old, collected), stale);
         } catch (e) {
-          console.warn('Offline bank population: batch failed, continuing with what we have', e);
+          console.warn('Offline bank population: batch failed, keeping what we have', e);
+          stopped = isUnreachable(e);
+          if (stopped || ++refusals === MAX_REFUSALS) break slots;
+          break;
         }
       }
     }
 
-    if (collected.length >= BANK_SIZE * 0.5) {
-      this.setBank(collected);
+    if (stopped || interrupted()) return collected;
+    if (refusals < MAX_REFUSALS && collected.length >= BANK_SIZE * 0.5) {
+      this.setBank(topUp(old, collected));
     }
+    setFailedAt(this.shouldRegenerateBank() ? new Date().toISOString() : null);
     return collected;
   },
 
   /**
    * Convenience wrapper: regenerate the bank only if it's due (per shouldRegenerateBank),
    * and save the case studies with it, or when none are saved. Safe to call opportunistically
-   * (e.g., on session end / going offline) without re-checking staleness at every call site.
-   * Calls that arrive during a run share it.
+   * (e.g., on session end / going offline): it does nothing when signed out or while an admin
+   * is viewing a student, and for an hour after a refill that left the bank due it fetches no
+   * questions. Calls that arrive during a run share it.
    */
   maybeRegenerateBank(): Promise<boolean> {
+    if (getStudyDataUser() === null || isViewingStudent()) return Promise.resolve(false);
     regenerating ??= (async () => {
-      const due = this.shouldRegenerateBank();
+      const due = this.shouldRegenerateBank() && !waitingToRetry();
       // Alongside the bank, so that closing the tab part way still leaves them saved.
       const cases = due || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;
       const added = due ? await this.populateBank() : [];
@@ -266,5 +340,6 @@ export const offlineBank = {
   clearBank(): void {
     localStorage.removeItem(BANK_KEY);
     localStorage.removeItem(BANK_META_KEY);
+    setFailedAt(null);
   },
 };

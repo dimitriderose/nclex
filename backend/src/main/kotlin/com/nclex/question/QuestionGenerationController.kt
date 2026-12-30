@@ -69,6 +69,9 @@ class QuestionGenerationController(
      * [QuestionBankService.getQuestions] call per (topic, questionType) pairing so each
      * pairing gets its own bank-first lookup + shortfall generation, mirroring how
      * [QuestionGenerationService.generateBatch] cycled topics/types per index.
+     *
+     * With `savedOnly`, only bank questions are returned, possibly none. A pairing's shortfall is
+     * not made up from the others, so that a mixed request doesn't turn into a single type.
      */
     @PostMapping("/generate/batch")
     fun generateBatch(
@@ -110,7 +113,8 @@ class QuestionGenerationController(
                     deadline = deadline,
                     excludeIds = excludeIds + questions.map { UUID.fromString(it.id) },
                     focus = focus,
-                    background = body.background
+                    background = body.background,
+                    savedOnly = body.savedOnly
                 )
             )
             i += groupSize
@@ -257,7 +261,9 @@ data class BatchGenerateRequest(
     @field:Size(max = SUBTOPIC_MAX_LENGTH, message = SUBTOPIC_LENGTH_MESSAGE)
     val subtopic: String? = null,
     // Fetched ahead without the student asking, e.g. to fill the offline bank.
-    val background: Boolean = false
+    val background: Boolean = false,
+    // Only questions already in the bank: quick, and no Claude calls.
+    val savedOnly: Boolean = false
 ) {
     @get:AssertTrue(message = NCJMM_STEP_MESSAGE)
     val isNcjmmStepKnown: Boolean

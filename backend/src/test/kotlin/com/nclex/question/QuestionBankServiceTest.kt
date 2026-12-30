@@ -169,6 +169,57 @@ class QuestionBankServiceTest {
         }
     }
 
+    // ── Saved questions only ────────────────────────────────────────
+
+    @Nested
+    inner class SavedOnly {
+
+        @Test
+        fun `asks the bank for the whole count and never generates the rest`() {
+            val rows = listOf(bankRow(), bankRow())
+            val excluded = UUID.randomUUID()
+            val limit = slot<Int>()
+            val excludedSlot = slot<Array<UUID>>()
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(
+                    any(), any(), any(), any(), capture(limit), capture(excludedSlot), any(), any()
+                )
+            } returns rows
+            every { persistence.bumpUsage(any()) } returns Unit
+
+            val result = service.getQuestions(
+                "Pharmacology", "mc", "medium", userId, 5, excludeIds = listOf(excluded), savedOnly = true
+            )
+
+            assertThat(limit.captured).isEqualTo(5)
+            assertThat(excludedSlot.captured).containsExactly(excluded)
+            assertThat(result.map { it.id }).containsExactlyElementsOf(rows.map { it.id.toString() })
+            verify { persistence.bumpUsage(rows.map { it.id }) }
+            // questionGenerationService is a strict mock: any call to it would fail the test.
+            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `an empty bank gives an empty list`() {
+            stubNoBankRows()
+
+            val result = service.getQuestions("Pharmacology", "mc", "medium", userId, 5, savedOnly = true)
+
+            assertThat(result).isEmpty()
+            verify(exactly = 0) { questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `an unknown sub-topic is still refused`() {
+            assertThatThrownBy {
+                service.getQuestions(
+                    "Pharmacological Therapies", "mc", "medium", userId, 5,
+                    focus = QuestionFocus(subtopic = "Nonsense"), savedOnly = true
+                )
+            }.isInstanceOf(com.nclex.exception.ValidationException::class.java)
+        }
+    }
+
     // ── 3. Shortfall generation + persistence ──────────────────────
 
     @Nested
@@ -193,6 +244,26 @@ class QuestionBankServiceTest {
                 questionGenerationService.generateQuestion(
                     any(), any(), any(), any(), any(), any(), any(), any(), background = true
                 )
+            }
+        }
+
+        @Test
+        fun `when Claude is unavailable the rest are not tried, in the foreground or background`() {
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(bankRow())
+            every { persistence.bumpUsage(any()) } returns Unit
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } throws ClaudeUnavailableException("Claude answered 404")
+
+            for (background in listOf(false, true)) {
+                assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 5, background = background)).hasSize(1)
+            }
+
+            // Once for each request.
+            verify(exactly = 2) {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any(), any(), any())
             }
         }
 
