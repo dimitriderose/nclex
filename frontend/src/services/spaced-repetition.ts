@@ -6,7 +6,8 @@
 import type { SM2Data, ReviewItem, GeneratedQuestion } from '../types/content';
 import type { FlaggedQuestion, StudentFlagCategory } from '../types';
 import { api } from './api';
-import { patchReviewCopy } from './review-store';
+import { patchReviewCopy, sendQueuedMiss } from './review-store';
+import { calculateSM2, hasBackendProgress, sm2FromFlag, toColumns, type StandInGrade } from './sm2';
 import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 import { isPendingMiss, isSignedInAs, syncQueue } from './sync-queue';
@@ -14,7 +15,7 @@ import { isPendingMiss, isSignedInAs, syncQueue } from './sync-queue';
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
 
-export { STUDENT_FLAG_STEPS, isMastered, isStudentFlag };
+export { STUDENT_FLAG_STEPS, calculateSM2, isMastered, isStudentFlag };
 
 function calculateStudentReview(
   current: SM2Data,
@@ -45,53 +46,6 @@ function calculateStudentReview(
   };
 }
 
-/**
- * SM-2 Algorithm implementation
- * Grade: 0-5 (0=complete blackout, 5=perfect response)
- */
-export function calculateSM2(
-  current: SM2Data,
-  grade: number
-): SM2Data {
-  const clampedGrade = Math.max(0, Math.min(5, grade));
-
-  let { easeFactor, interval, repetitions } = current;
-
-  if (clampedGrade >= 3) {
-    // Correct response
-    if (repetitions === 0) {
-      interval = 1;
-    } else if (repetitions === 1) {
-      interval = 6;
-    } else {
-      interval = Math.round(interval * easeFactor);
-    }
-    repetitions++;
-  } else {
-    // Incorrect response - reset
-    repetitions = 0;
-    interval = 1;
-  }
-
-  // Update ease factor
-  easeFactor = easeFactor + (0.1 - (5 - clampedGrade) * (0.08 + (5 - clampedGrade) * 0.02));
-  easeFactor = Math.max(1.3, easeFactor); // Minimum EF is 1.3
-
-  const nextReviewDate = new Date();
-  nextReviewDate.setDate(nextReviewDate.getDate() + interval);
-  // Due from the start of that day, so "Tomorrow" means tomorrow morning too.
-  nextReviewDate.setHours(0, 0, 0, 0);
-
-  return {
-    easeFactor,
-    interval,
-    repetitions,
-    nextReviewDate: nextReviewDate.toISOString(),
-    lastReviewDate: new Date().toISOString(),
-    lastGrade: clampedGrade,
-  };
-}
-
 export function createInitialSM2(): SM2Data {
   return {
     easeFactor: 2.5,
@@ -100,43 +54,6 @@ export function createInitialSM2(): SM2Data {
     nextReviewDate: new Date().toISOString(),
     lastReviewDate: new Date().toISOString(),
     lastGrade: 0,
-  };
-}
-
-/**
- * True once a backend flag carries durable SM-2 progress — i.e. it's been reviewed at
- * least once via the new PATCH /api/flags/{id}/review path (repetitionCount > 0 or
- * lastReviewedAt set). Flags that only have the column defaults (easinessFactor 2.5,
- * repetitionCount 0, no lastReviewedAt) haven't been reviewed under the durable scheme yet
- * — either they're brand new, or their progress still only lives in localStorage pending
- * reconciliation.
- */
-function hasBackendProgress(flag: FlaggedQuestion): boolean {
-  return (flag.repetitionCount ?? 0) > 0 || !!flag.lastReviewedAt;
-}
-
-/**
- * Hydrates SM2Data straight from a backend flag's durable SM-2 columns (V8 migration) —
- * this is what lets the review queue survive a refresh/cache-clear/different device.
- */
-function sm2FromFlag(flag: FlaggedQuestion): SM2Data {
-  return {
-    easeFactor: flag.easinessFactor ?? 2.5,
-    interval: flag.intervalDays ?? 0,
-    repetitions: flag.repetitionCount ?? 0,
-    nextReviewDate: flag.nextReviewDate ?? new Date().toISOString(),
-    lastReviewDate: flag.lastReviewedAt ?? new Date().toISOString(),
-    lastGrade: 0, // not persisted server-side; only meaningful within a single review session
-  };
-}
-
-function toColumns(sm2: SM2Data) {
-  return {
-    easinessFactor: sm2.easeFactor,
-    repetitionCount: sm2.repetitions,
-    intervalDays: sm2.interval,
-    nextReviewDate: sm2.nextReviewDate,
-    lastReviewedAt: sm2.lastReviewDate,
   };
 }
 
@@ -151,13 +68,19 @@ export function isDueNow(sm2: SM2Data): boolean {
 /**
  * Queued before sending, so that neither a failure nor closing the tab loses the review.
  */
-async function sendReview(flagId: string, columns: ReturnType<typeof toColumns>): Promise<void> {
+async function sendReview(
+  flagId: string, columns: ReturnType<typeof toColumns>, grades?: StandInGrade[]
+): Promise<void> {
   const cleared = watchForStudyDataClear();
   const student = getStudyDataUser();
   const older = syncQueue.queuedFlagReview(flagId, student);
   let queued: string | undefined;
   try {
-    queued = syncQueue.enqueueFlagReview({ id: flagId, ...columns }, student);
+    // A stand-in's queued review keeps every grade, to work out again on the server's schedule.
+    const earlier = (older?.payload.grades ?? []) as StandInGrade[];
+    queued = syncQueue.enqueueFlagReview(
+      { id: flagId, ...columns, ...(grades && { grades: [...earlier, ...grades] }) }, student
+    );
   } catch (e) {
     // Storage is full: it can still be sent.
     console.warn('Could not queue the review:', e);
@@ -165,7 +88,7 @@ async function sendReview(flagId: string, columns: ReturnType<typeof toColumns>)
   if (!navigator.onLine) return;
   // Sent after the miss itself, which only the queue does in order.
   if (isPendingMiss(flagId)) {
-    syncQueue.flush().catch(() => {});
+    await sendQueuedMiss(student);
     return;
   }
   if (older) {
@@ -261,8 +184,9 @@ export const spacedRepetitionService = {
       console.warn('Could not save the review on this device:', e);
     }
     const columns = toColumns(updated);
-    patchReviewCopy(flagId, columns);
-    sendReview(flagId, columns).catch((e) => console.warn('Could not save the review:', e));
+    const grades: StandInGrade[] | undefined = isPendingMiss(flagId) ? [[grade, columns.lastReviewedAt]] : undefined;
+    patchReviewCopy(flagId, columns, undefined, { grades });
+    sendReview(flagId, columns, grades).catch((e) => console.warn('Could not save the review:', e));
     return updated;
   },
 

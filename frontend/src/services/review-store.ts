@@ -7,8 +7,9 @@ import type { FlaggedQuestion, StudentFlagCategory } from '../types';
 import type { GeneratedQuestion, SyncQueueItem } from '../types/content';
 import { api } from './api';
 import { isViewingStudent } from './session';
+import { regrade, type StandInGrade } from './sm2';
 import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
-import { pendingMissId, syncQueue } from './sync-queue';
+import { isPendingMiss, pendingMissId, syncQueue } from './sync-queue';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
 const COPY_KEY = 'nclex:review_flags';
@@ -29,6 +30,10 @@ interface SavedCopy {
 interface GradeChange {
   id: string;
   columns: ReviewColumns | null;
+  // For a stand-in's grade.
+  grades?: StandInGrade[];
+  // For the removal of a WRONG flag: a miss queued before it must not bring the question back.
+  removedMiss?: string;
 }
 
 // The student's own flag on a bank question, set or removed (null).
@@ -100,10 +105,13 @@ function queuedChanges(queue: SyncQueueItem[]): Change[] {
       const { correct, question } = item.payload;
       return correct === false && question ? [{ missed: missedFlag(item.payload as unknown as MissedQuestion) }] : [];
     }
-    if (item.type === 'flag_delete') return [{ id: item.payload.id as string, columns: null }];
+    if (item.type === 'flag_delete') {
+      const { id, questionId } = item.payload as { id: string; questionId?: string };
+      return [{ id, columns: null, removedMiss: questionId }];
+    }
     if (item.type !== 'flag_review') return [];
-    const { id, ...columns } = item.payload as { id: string } & ReviewColumns;
-    return [{ id, columns }];
+    const { id, grades, ...columns } = item.payload as { id: string; grades?: StandInGrade[] } & ReviewColumns;
+    return [{ id, columns, grades }];
   });
 }
 
@@ -138,12 +146,18 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
         return [restarted(f, category, changedAt)];
       });
     }
-    const { id, columns } = change;
-    if (!columns) return result.filter((f) => f.id !== id);
+    const { id, columns, grades, removedMiss } = change;
+    // A stand-in's id also means the flag the server has since made for that miss.
+    const isMiss = (f: FlaggedQuestion) =>
+      f.category === 'WRONG' && !!f.questionId &&
+      ((isPendingMiss(id) && pendingMissId(f.questionId) === id) || f.questionId === removedMiss);
+    if (!columns) return result.filter((f) => f.id !== id && !isMiss(f));
     if (replaced.has(id)) return result;
-    return result.map((f) =>
-      f.id === id && !isOlder(columns.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...columns } : f
-    );
+    return result.map((f) => {
+      if (f.id !== id && !isMiss(f)) return f;
+      const next = f.id === id ? columns : regrade(f, columns, grades);
+      return next && !isOlder(next.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...next } : f;
+    });
   }, flags);
 }
 
@@ -268,8 +282,22 @@ function patch(change: Change, student: string | null): void {
 }
 
 /** After a grade, or a removal (null), so that going offline does not undo it. Never throws. */
-export function patchReviewCopy(id: string, columns: ReviewColumns | null, student = getStudyDataUser()): void {
-  patch({ id, columns }, student);
+export function patchReviewCopy(
+  id: string, columns: ReviewColumns | null, student = getStudyDataUser(),
+  more?: Pick<GradeChange, 'grades' | 'removedMiss'>
+): void {
+  patch({ id, columns, ...more }, student);
+}
+
+/**
+ * Sends a change to a stand-in, after the miss it depends on. Then fetches the flags again, so
+ * that the saved copy holds the server's flag in the stand-in's place.
+ */
+export async function sendQueuedMiss(student: string | null): Promise<void> {
+  // A flush already running may have begun before the change was queued.
+  await syncQueue.settled(student).catch(() => {});
+  await syncQueue.flush().catch(() => {});
+  await refreshReviewCopy();
 }
 
 /** After a miss, so that it counts as due at once, offline too. Never throws. */

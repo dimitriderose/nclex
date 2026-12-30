@@ -611,6 +611,20 @@ describe('ReviewQueue flagged questions', () => {
     expect(syncQueue.getQueue()).toEqual([])
   })
 
+  it('names the question on the queued removal of a miss only', async () => {
+    const shown = item([['w1', 'WRONG'], ['s1', 'REVIEW']])
+    await renderWith(shown)
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    removeCurrent()
+
+    await screen.findByText('Nothing to review yet.')
+    expect(syncQueue.getQueue().map((i) => i.payload)).toEqual([
+      { id: 'w1', questionId: shown.question.id }, { id: 's1' },
+    ])
+    offline.mockRestore()
+  })
+
   it('stays on the question when it cannot be removed', async () => {
     vi.mocked(api.deleteFlag).mockRejectedValue(new Error('boom'))
     await renderWith(item([['s1', 'REVIEW']]))

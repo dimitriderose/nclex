@@ -4,7 +4,7 @@ import type { ReviewFlag, ReviewItem } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
 import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
-import { loadReviewFlags, patchReviewCopy } from '../services/review-store';
+import { loadReviewFlags, patchReviewCopy, sendQueuedMiss } from '../services/review-store';
 import { isPendingMiss, isTransient, syncQueue } from '../services/sync-queue';
 import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
@@ -50,8 +50,11 @@ async function deleteIfPresent(flagId: string) {
   }
 }
 
-/** Offline, or when the server can't be reached, the removal is queued. */
-async function removeFromReview(flagId: string) {
+/**
+ * Offline, or when the server can't be reached, the removal is queued. `missed` is the question's
+ * id when the flag is for a miss.
+ */
+async function removeFromReview(flagId: string, missed?: string) {
   const student = getStudyDataUser();
   const cleared = watchForStudyDataClear();
   // A miss the server has yet to hear of has no id to delete there; the queue finds it.
@@ -65,10 +68,10 @@ async function removeFromReview(flagId: string) {
     }
   }
   if (cleared()) return;
-  if (queue) syncQueue.enqueue('flag_delete', { id: flagId }, student);
+  if (queue) syncQueue.enqueue('flag_delete', { id: flagId, ...(missed && { questionId: missed }) }, student);
   syncQueue.removeFlagReview(flagId, student);
-  patchReviewCopy(flagId, null, student);
-  if (isPendingMiss(flagId) && navigator.onLine) syncQueue.flush().catch(() => {});
+  patchReviewCopy(flagId, null, student, { removedMiss: missed });
+  if (isPendingMiss(flagId) && navigator.onLine) sendQueuedMiss(student);
 }
 
 const SAVED_TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
@@ -360,7 +363,9 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
     setRemoving(true);
     setRemoveError(false);
     try {
-      for (const { id } of currentItem.flags) await removeFromReview(id);
+      for (const { id, category } of currentItem.flags) {
+        await removeFromReview(id, category === 'WRONG' ? currentItem.question.id : undefined);
+      }
       // Or an unsent flag would bring the question back.
       if (!isCards) syncQueue.removeQuestionFlag(currentItem.question.id);
       setRemovedCount((prev) => prev + 1);
