@@ -29,6 +29,7 @@ import { AddFlashcardButton } from './AddFlashcardButton';
 import { ReadChapterButton } from './ReadChapterButton';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
+import { usePlaceHold } from '../hooks/usePlaceHold';
 
 const TYPE_LABELS: Record<NGNQuestionType, string> = {
   matrix_multiple_choice: 'Matrix',
@@ -79,12 +80,7 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   const resultsRef = useRef<HTMLHeadingElement>(null);
 
   // Other parts of the app can hide things that would get in the way of answering.
-  useEffect(() => {
-    if (showSummary) return;
-    const root = document.documentElement;
-    root.classList.add('case-in-progress');
-    return () => root.classList.remove('case-in-progress');
-  }, [showSummary]);
+  usePlaceHold('case-in-progress', !showSummary);
 
   // Runs once the new view is on screen, because a hidden element can't take focus.
   useEffect(() => {

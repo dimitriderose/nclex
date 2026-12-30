@@ -9,10 +9,11 @@ import type {
   CurrentExam,
   QuestionReviewEntry,
 } from '../services/exam-api'
-import { NCJMM_STEPS } from '../types/content'
+import { DIFFICULTY_LABELS, NCJMM_STEPS } from '../types/content'
 import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
+import { usePlaceHold } from '../hooks/usePlaceHold'
 
 const MIN_QUESTIONS = 85
 const MAX_QUESTIONS = 150
@@ -91,6 +92,7 @@ export function ExamSimulation() {
   const [confirmingEnd, setConfirmingEnd] = useState(false)
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
+  usePlaceHold('exam-in-progress', phase === 'exam')
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)
@@ -570,11 +572,6 @@ export function ExamSimulation() {
           <div className="exam-question-count">
             Question {questionsAnswered + 1} of {examLength ?? ADAPTIVE_RANGE}
           </div>
-          {currentQuestion && (
-            <div className="exam-difficulty-badge">
-              {currentQuestion.difficultyLabel}
-            </div>
-          )}
         </div>
 
         {/* Progress Bar */}
@@ -595,7 +592,6 @@ export function ExamSimulation() {
         {/* Question */}
         {currentQuestion ? (
           <div className="exam-question-card">
-            <div className="question-topic">{currentQuestion.topic}</div>
             <p className="question-stem">{currentQuestion.stem}</p>
             {currentQuestion.type === 'SATA' && <p className="exam-sata-hint">Select all that apply.</p>}
             {currentQuestion.type === 'DOSAGE' ? (
@@ -873,7 +869,7 @@ function ScoreBreakdown({ title, rows }: { title: string; rows: { name: string; 
 /**
  * One row in the post-exam "Review Answers" screen — ✓/✗ indicator, stem, the user's
  * selected answer vs. the correct answer, rationale (only surfaced for misses, per the
- * plan spec), and topic + NCJMM step badges. Entries from the bank-shortfall/placeholder
+ * plan spec), and topic, difficulty + NCJMM step badges. Entries from the bank-shortfall/placeholder
  * path (no joined question content) degrade gracefully: stem/options/rationale render as
  * empty/absent rather than throwing.
  */
@@ -906,6 +902,7 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
         </span>
         <span className="review-question-number">Question {index + 1}</span>
         {entry.topic && <span className="review-badge review-badge-topic">{entry.topic}</span>}
+        {entry.difficulty && <span className="review-badge review-badge-difficulty">{DIFFICULTY_LABELS[entry.difficulty]}</span>}
         {entry.ncjmmStep && <span className="review-badge review-badge-ncjmm">{ncjmmLabel(entry.ncjmmStep)}</span>}
       </div>
 

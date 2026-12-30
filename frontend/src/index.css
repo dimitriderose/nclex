@@ -44,10 +44,20 @@ body {
 }
 
 .nav-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 18px;
   font-weight: 700;
   color: #1e293b;
+  text-decoration: none;
   white-space: nowrap;
+}
+
+a.nav-brand:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Lets .nav-links and .nav-right sit in the bar's own row. */
@@ -493,6 +503,32 @@ body {
 
   .tab.active {
     color: #1d4ed8;
+  }
+
+  /* The tab bar's More opens the menu, which need not repeat the tabs. */
+  .nav-toggle,
+  .nav-menu .nav-link.in-tabs {
+    display: none;
+  }
+
+  /* Where the tab bar is hidden, the Menu button is the way in. Rules with :has are kept
+     apart, as a browser without it drops the whole rule. */
+  .case-in-progress .nav-toggle {
+    display: block;
+  }
+
+  .case-in-progress .nav-menu .nav-link.in-tabs {
+    display: flex;
+  }
+
+  body:has(.welcome-page) .nav-toggle,
+  body:has(.chapter-drawer) .nav-toggle {
+    display: block;
+  }
+
+  body:has(.welcome-page) .nav-menu .nav-link.in-tabs,
+  body:has(.chapter-drawer) .nav-menu .nav-link.in-tabs {
+    display: flex;
   }
 
   .main-nav .nav-menu {

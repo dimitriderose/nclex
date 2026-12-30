@@ -96,6 +96,8 @@ export interface QuestionReviewEntry {
   rationale: string
   topic: string
   ncjmmStep: string
+  /** Missing from an older server, empty for a question no longer in the bank. */
+  difficulty?: 'easy' | 'medium' | 'hard' | ''
   // Set when the question was pulled or corrected after a report.
   notice?: 'WITHDRAWN' | 'CORRECTED' | ''
 }

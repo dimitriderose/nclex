@@ -45,6 +45,8 @@ const QUEUE_REPLENISH_THRESHOLD = 2
 const MAX_WRITING = 2
 
 const MAX_EXCLUDE_IDS = 500
+// Long enough that arrowing through a filter, or picking a topic and then a sub-topic, asks once.
+const FILTER_DEBOUNCE_MS = 500
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface Selection {
@@ -63,8 +65,9 @@ function missNote({ id }: GeneratedQuestion) {
 const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
 
 // With a sub-topic or step the bank is usually thin, so each question may have to be written,
-// against an hourly limit. Those are only written ahead once the student has asked for one;
-// saved ones are free, and are fetched straight away.
+// against an hourly limit. Those are only written ahead once the student has asked for one or
+// answered one; saved ones are free, and are fetched straight away. A question loaded by a change
+// of filter is not asked for: the student may only be passing through.
 const isNarrow = (s: Selection) => Boolean(s.subtopic || s.ncjmmStep)
 
 /** One round of fetching ahead, for one selection. */
@@ -154,6 +157,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const turnRef = useRef<number | null>(null)
   // The question request the student is waiting for. One for an earlier selection no longer holds it.
   const requestRef = useRef<symbol | null>(null)
+  // The question being fetched follows a change of filter, so it must not move the page.
+  const quietRef = useRef(false)
   // Ids shown this session, oldest first.
   const shownRef = useRef(new Set<string>())
 
@@ -201,8 +206,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     const { waiting } = fill
     if (waiting) {
       fill.waiting = undefined
-      // The student has now had a question of this selection, so more may be written.
-      fill.write = true
+      // The student has now had a question of this selection, so more may be written,
+      // unless it came by itself after a change of filter.
+      if (!quietRef.current) fill.write = true
       waiting(fresh.shift()!)
     }
     queueRef.current = [...queueRef.current, ...fresh]
@@ -318,14 +324,19 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     if (fillRef.current || queueRef.current.length <= QUEUE_REPLENISH_THRESHOLD) startFill(chosen, true)
   }, [startFill])
 
-  const generateQuestion = useCallback(async () => {
+  /** `quiet` is true only after a change of filter. A click passes its event. */
+  const generateQuestion = useCallback(async (quiet?: unknown) => {
+    quietRef.current = quiet === true
     setError(null)
+    // Loading by itself, for a narrow selection: this one question and no more.
+    const onlyThis = quiet === true && isNarrow(selection)
 
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
     if (queued) {
+      setLoading(false)
       show(queued)
-      replenishIfLow(selection)
+      if (!onlyThis) replenishIfLow(selection)
       return
     }
 
@@ -350,7 +361,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         })
         if (requestRef.current !== request) return
         if (arrived) {
-          replenishIfLow(selection)
+          if (!onlyThis) replenishIfLow(selection)
           return
         }
       }
@@ -366,7 +377,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       if (requestRef.current !== request) return
       show(q)
       // So that the next one is ready.
-      startFill(selection, true)
+      if (!onlyThis) startFill(selection, true)
     } catch {
       if (requestRef.current !== request) return
       // Try offline bank
@@ -396,16 +407,26 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   }, [queueKey, replenishIfLow, startFill, excludeIds, show])
 
   // On a new selection, discard what was queued for the previous one (it no longer matches)
-  // and prefetch so the first "New Question" is quick.
+  // and prefetch so the first "New Question" is quick. A student who had asked for a question
+  // gets a matching one by itself.
   useEffect(() => {
     queueRef.current = []
     setLoading(false)
     setError(null)
     setMissingType(null)
     startFill(selection, !isNarrow(selection))
+    // These are still what they were before this change.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (question || loading || error) {
+      setQuestion(null)
+      setResult(null)
+      setLoading(true)
+      timer = setTimeout(() => generateQuestion(true), FILTER_DEBOUNCE_MS)
+    }
     // On leaving the selection or the page: a question that arrives afterwards must not be shown
     // or start a fill, the fill sends nothing more, and a student waiting on it is released.
     return () => {
+      clearTimeout(timer)
       requestRef.current = null
       const fill = fillRef.current
       fillRef.current = null
@@ -417,6 +438,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const handleAnswer = useCallback(async (result: AnswerResult) => {
     setResult(result)
     setQuestionsAnswered((prev) => prev + 1)
+    // Nothing was written ahead of a question that came by itself. Answering it starts that.
+    if (quietRef.current && isNarrow(selection)) replenishIfLow(selection)
 
     const historyEntry = {
       topic: result.topic,
@@ -471,7 +494,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       setPlannedAnswered(plannedRef.current)
       progress.save(plannedRef.current)
     }
-  }, [planned?.topic, progress])
+    // selection is rebuilt on every render; replenishIfLow only needs what queueKey covers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planned?.topic, progress, queueKey, replenishIfLow])
 
   // From the plan, the filters are folded away and the first question comes by itself.
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -500,6 +525,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   // Each new question starts at its top. The plan's first one is already there.
   const questionTopRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    // Not after a change of filter: the student is still using the filters.
+    if (quietRef.current) return
     if (showing > (planned ? 1 : 0)) questionTopRef.current?.scrollIntoView?.({ block: 'start' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showing])
@@ -588,7 +615,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         </div>
       )}
 
-      {planned && loading && <p className="practice-loading">Loading your question...</p>}
+      {loading && <p className="practice-loading" role="status">Loading your question...</p>}
 
       <div ref={questionTopRef} className="practice-question">
         {/* Always here, so that hands-free carries on between questions. */}

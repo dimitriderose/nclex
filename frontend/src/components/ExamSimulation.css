@@ -193,15 +193,6 @@
   color: #333;
 }
 
-.exam-difficulty-badge {
-  padding: 6px 16px;
-  border-radius: 20px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  background: #e0f2fe;
-  color: #0369a1;
-}
-
 /* Progress Bar */
 .exam-progress {
   position: relative;
@@ -240,13 +231,6 @@
   padding: 32px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   margin-bottom: 20px;
-}
-
-.question-topic {
-  font-size: 0.85rem;
-  color: #6366f1;
-  font-weight: 600;
-  margin-bottom: 12px;
 }
 
 .question-stem {
@@ -653,6 +637,11 @@
 .review-badge-topic {
   background: #e0e7ff;
   color: #3730a3;
+}
+
+.review-badge-difficulty {
+  background: #e5e7eb;
+  color: #374151;
 }
 
 .review-badge-ncjmm {

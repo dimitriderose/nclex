@@ -125,22 +125,15 @@ describe('QuestionCard', () => {
 
   it('renders header badges (type, difficulty, NCJMM)', () => {
     render(<QuestionCard question={makeMCQuestion()} onAnswer={onAnswer} />)
-    expect(screen.queryByText('MC')).not.toBeInTheDocument()
+    expect(screen.queryByText('Multiple choice')).not.toBeInTheDocument()
     answer()
-    expect(screen.getByText('MC')).toBeInTheDocument()
-    expect(screen.getByText('easy')).toBeInTheDocument()
+    expect(screen.getByText('Multiple choice')).toBeInTheDocument()
+    expect(screen.getByText('Easy')).toBeInTheDocument()
     expect(screen.getByText('Recognize Cues')).toBeInTheDocument()
   })
 
-  it('renders validated badge when ncjmmValidated is true', () => {
+  it('does not mark a question as approved', () => {
     render(<QuestionCard question={makeMCQuestion({ ncjmmValidated: true })} onAnswer={onAnswer} />)
-    expect(screen.queryByTitle('NCJMM tag validated')).not.toBeInTheDocument()
-    answer()
-    expect(screen.getByTitle('NCJMM tag validated')).toBeInTheDocument()
-  })
-
-  it('does not render validated badge when ncjmmValidated is false', () => {
-    render(<QuestionCard question={makeMCQuestion({ ncjmmValidated: false })} onAnswer={onAnswer} />)
     answer()
     expect(screen.queryByTitle('NCJMM tag validated')).not.toBeInTheDocument()
   })
@@ -333,9 +326,36 @@ describe('QuestionCard', () => {
     expect(screen.getByText('mL/hr')).toBeInTheDocument()
   })
 
-  it('renders dosage formula', () => {
+  it('keeps the dosage formula back until it is asked for', () => {
     render(<QuestionCard question={makeDosageQuestion()} onAnswer={onAnswer} />)
+    expect(screen.queryByText(/Formula:/)).not.toBeInTheDocument()
+
+    const show = screen.getByRole('button', { name: 'Show formula' })
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    expect(show).toHaveAttribute('type', 'button')
+    fireEvent.click(show)
     expect(screen.getByText(/Formula: Volume \/ Time/)).toBeInTheDocument()
+
+    const hide = screen.getByRole('button', { name: 'Hide formula' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(hide)
+    expect(screen.queryByText(/Formula:/)).not.toBeInTheDocument()
+  })
+
+  it('shows the dosage formula once answered, with no button', () => {
+    render(<QuestionCard question={makeDosageQuestion()} onAnswer={onAnswer} />)
+    fireEvent.change(screen.getByPlaceholderText(/enter your answer/i), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
+
+    expect(screen.getByText(/Formula: Volume \/ Time/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /formula/i })).not.toBeInTheDocument()
+  })
+
+  it('has no formula button when the formula is empty', () => {
+    const question = makeDosageQuestion()
+    render(<QuestionCard question={{ ...question, calculation: { ...question.calculation!, formula: '' } }} onAnswer={onAnswer} />)
+    expect(screen.queryByRole('button', { name: /formula/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Formula:/)).not.toBeInTheDocument()
   })
 
   it('Submit button is disabled when dosage answer is empty', () => {
