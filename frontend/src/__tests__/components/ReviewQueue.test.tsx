@@ -26,7 +26,7 @@ vi.mock('../../services/spaced-repetition', async (importOriginal) => ({
 }))
 
 vi.mock('../../components/QuestionCard', () => ({
-  QuestionCard: ({ question, onAnswer, allowFlag }: { question: { stem: string }; onAnswer: (r: unknown) => void; allowFlag?: boolean }) => (
+  QuestionCard: ({ question, onAnswer, allowFlag, footer }: { question: { stem: string }; onAnswer: (r: unknown) => void; allowFlag?: boolean; footer?: React.ReactNode }) => (
     <div data-testid="question-card" data-allow-flag={String(allowFlag)}>
       <p>{question.stem}</p>
       <button onClick={() => onAnswer({ questionId: 'q1', correct: true, score: 1, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
@@ -35,6 +35,10 @@ vi.mock('../../components/QuestionCard', () => ({
       <button onClick={() => onAnswer({ questionId: 'q1', correct: false, score: 0, selectedIds: ['B'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
         Mock Wrong Answer
       </button>
+      <button onClick={() => onAnswer({ questionId: 'q1', correct: true, partial: true, score: 0.8, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
+        Mock Partial Answer
+      </button>
+      {footer}
     </div>
   ),
 }))
@@ -82,6 +86,24 @@ function makeReviewItem(id: string) {
   }
 }
 
+const pill = (name: RegExp) => screen.getByRole('button', { name })
+const ready = () => screen.findByRole('group', { name: 'What to review' })
+const grade = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+/** Picks "Remove" in the "…" menu and confirms. */
+function removeCurrent(item = 'Remove from review') {
+  openMenu()
+  fireEvent.click(screen.getByRole('button', { name: item }))
+  fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+}
+/** A date that many calendar days from today. */
+function inDays(days: number) {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  date.setHours(12, 0, 0, 0)
+  return date.toISOString()
+}
+
 describe('ReviewQueue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -90,246 +112,169 @@ describe('ReviewQueue', () => {
   it('offers Voice for questions, and turns hands-free off when the tab is hidden', async () => {
     vi.mocked(api.getFlags).mockResolvedValue([])
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('v1')])
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Voice' }))
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByText('Mock Answer'))
     expect(screen.getByRole('button', { name: 'Read explanation' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: /Flashcards/ }))
-    fireEvent.click(screen.getByRole('tab', { name: /Questions/ }))
+    fireEvent.click(pill(/Flashcards/))
+    fireEvent.click(pill(/Questions/))
     expect(screen.getByRole('checkbox')).not.toBeChecked()
   })
 
   it('shows loading state initially', () => {
     vi.mocked(api.getFlags).mockReturnValue(new Promise(() => {})) // never resolves
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
     expect(screen.getByText('Loading review queue...')).toBeInTheDocument()
   })
 
-  it('shows empty state when no flags exist', async () => {
+  const reviewFlag = (id: string) => ({ id, userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' })
+
+  async function renderDue(...ids: string[]) {
+    vi.mocked(api.getFlags).mockResolvedValue(ids.map(reviewFlag))
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(ids.map(makeReviewItem))
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ nextReviewDate: inDays(1) }))
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
+    await ready()
+  }
+
+  it('says nothing has been saved yet, with no pills', async () => {
     vi.mocked(api.getFlags).mockResolvedValue([])
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([])
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
-    await waitFor(() => {
-      expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
-    })
-    expect(screen.getByText('Flag questions during practice to build your review queue.')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing to review yet.')).toBeInTheDocument()
+    expect(screen.getByText('Questions you miss or flag come here.')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'What to review' })).not.toBeInTheDocument()
   })
 
-  it('shows empty state with flags but none due today', async () => {
-    const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([
-      { ...makeReviewItem('f1'), dueToday: false },
-    ])
+  it('says what is coming back later when nothing is due', async () => {
+    vi.mocked(api.getFlags).mockResolvedValue([reviewFlag('f1')])
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([{ ...makeReviewItem('f1'), dueToday: false }])
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
-    await waitFor(() => {
-      expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
-    })
-    expect(screen.getByText(/You have 1 flagged question\./)).toBeInTheDocument()
+    expect(await screen.findByText('Nothing to review today.')).toBeInTheDocument()
+    expect(screen.getByText('You have 1 question coming back later.')).toBeInTheDocument()
   })
 
-  it('renders review flow with question card and grading buttons', async () => {
-    const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
+  it('promises nothing later when everything has been mastered', async () => {
+    vi.mocked(api.getFlags).mockResolvedValue([reviewFlag('f1')])
+    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([])
+
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
+
+    expect(await screen.findByText('Nothing to review today.')).toBeInTheDocument()
+    expect(screen.queryByText(/coming back later/)).not.toBeInTheDocument()
+  })
+
+  it('asks how well a right answer was known, in three words and no numbers', async () => {
+    await renderDue('f1')
+
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument()
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
+    expect(pill(/^Questions 1$/)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText('How well did you know this?')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+
+    const group = screen.getByRole('group', { name: 'How well did you know this?' })
+    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Guessed', 'Hard', 'Knew it'])
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ease|Interval|Reps/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Guessed', 2],
+    ['Hard', 3],
+    ['Knew it', 5],
+  ])('saves "%s" as quality %i', async (label, quality) => {
+    await renderDue('f1')
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+    grade(label)
+
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', quality, expect.objectContaining({ easeFactor: 2.5 }), undefined)
+  })
+
+  it.each(['Mock Wrong Answer', 'Mock Partial Answer'])('does not ask after a miss, and saves it once (%s)', async (button) => {
+    await renderDue('f1', 'f2')
+
+    fireEvent.click(screen.getByText(button))
+    expect(screen.getByRole('status')).toHaveTextContent("We'll bring this back soon.")
+    expect(screen.queryByText('How well did you know this?')).not.toBeInTheDocument()
+    expect(spacedRepetitionService.reviewQuestion).not.toHaveBeenCalled()
+
+    const next = screen.getByRole('button', { name: 'Next' })
+    fireEvent.click(next)
+    fireEvent.click(next)
+
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledTimes(1)
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 2, expect.anything(), undefined)
+    expect(screen.getByText('2 of 2')).toBeInTheDocument()
+    expect(pill(/^Questions 1$/)).toBeInTheDocument()
+  })
+
+  it('saves nothing for a miss left without pressing Next, so it stays due', async () => {
+    vi.mocked(api.getFlags).mockResolvedValue([reviewFlag('f1')])
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
-    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ interval: 3 }))
+    const { unmount } = render(<ReviewQueue />, { wrapper: MemoryRouter })
+    await ready()
 
-    render(<ReviewQueue />)
+    fireEvent.click(screen.getByText('Mock Wrong Answer'))
+    unmount()
 
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-    expect(screen.getByText('1 / 1')).toBeInTheDocument()
-    expect(screen.getByTestId('question-card')).toBeInTheDocument()
-
-    // Answer the question to show grading
-    fireEvent.click(screen.getByText('Mock Answer'))
-
-    expect(screen.getByText('How well did you know this?')).toBeInTheDocument()
-    expect(screen.getByText(/Blackout/)).toBeInTheDocument()
-    expect(screen.getByText(/Perfect/)).toBeInTheDocument()
+    expect(spacedRepetitionService.reviewQuestion).not.toHaveBeenCalled()
   })
 
-  it('shows summary after all questions graded', async () => {
-    const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
-    const sm2Result = makeSM2({ interval: 3, nextReviewDate: '2026-04-06T00:00:00Z' })
-    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(sm2Result)
+  it('moves on to the next question and puts focus on where it is', async () => {
+    await renderDue('f1', 'f2')
 
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-
-    // Answer and grade
     fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Good/))
+    screen.getByRole('button', { name: 'Hard' }).focus()
+    grade('Hard')
 
-    expect(screen.getByText('Review Complete!')).toBeInTheDocument()
-    expect(screen.getByText('1')).toBeInTheDocument() // Reviewed count
-    expect(screen.getByText('4.0')).toBeInTheDocument() // Avg grade
-    expect(screen.getByText('Grade: 4')).toBeInTheDocument()
+    expect(screen.getByText('2 of 2').parentElement).toHaveFocus()
   })
 
-  it('advances to next question on grade in multi-question flow', async () => {
-    const flags = [
-      { id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' },
-      { id: 'f2', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' },
-    ]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([
-      makeReviewItem('f1'),
-      makeReviewItem('f2'),
+  it('sums up with how many were right and when each comes back', async () => {
+    await renderDue('f1', 'f2', 'f3')
+    vi.mocked(spacedRepetitionService.reviewQuestion)
+      .mockReturnValueOnce(makeSM2({ nextReviewDate: inDays(1) }))
+      .mockReturnValueOnce(makeSM2({ nextReviewDate: inDays(6) }))
+      .mockReturnValueOnce(makeSM2({ nextReviewDate: inDays(0) }))
+
+    fireEvent.click(screen.getByText('Mock Answer'))
+    grade('Knew it')
+    fireEvent.click(screen.getByText('Mock Wrong Answer'))
+    grade('Next')
+    fireEvent.click(screen.getByText('Mock Answer'))
+    grade('Guessed')
+
+    expect(screen.getByRole('heading', { name: 'Review done. 2 of 3 right.' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Question f1Tomorrow', 'Question f2In 6 days', 'Question f3Later today',
     ])
-    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ nextReviewDate: '2026-04-06T00:00:00Z' }))
-
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('1 / 2')).toBeInTheDocument()
-    })
-
-    // Answer and grade first question
-    fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Hard/))
-
-    // Should advance to question 2
-    expect(screen.getByText('2 / 2')).toBeInTheDocument()
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('aria-label'))).toEqual(['Right', 'Wrong', 'Right'])
+    expect(screen.queryByRole('button', { name: /flashcard/ })).not.toBeInTheDocument()
+    expect(pill(/^Questions$/)).toBeInTheDocument()
   })
 
   it('says so when loading flags fails', async () => {
     vi.mocked(api.getFlags).mockRejectedValue(new Error('Network error'))
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load your reviews")
     })
-    expect(screen.queryByText('No reviews due today!')).not.toBeInTheDocument()
-  })
-
-  it('shows SM2 info in grading panel', async () => {
-    const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
-
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-
-    fireEvent.click(screen.getByText('Mock Answer'))
-
-    expect(screen.getByText('Ease: 2.50')).toBeInTheDocument()
-    expect(screen.getByText('Interval: 1d')).toBeInTheDocument()
-    expect(screen.getByText('Reps: 0')).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing to review/)).not.toBeInTheDocument()
   })
 
   // ── Backend hydration & sync (Package H, items 7 & 8) ─────────
-
-  it('displays SM-2 values from backend-sourced flag columns', async () => {
-    // Flags carry durable SM-2 columns (V8) — no localStorage entries exist.
-    const backendFlag = {
-      id: 'f1',
-      userId: 'u1',
-      topic: 'Test',
-      question: {},
-      category: 'REVIEW' as const,
-      notes: null,
-      createdAt: '',
-      updatedAt: '',
-      questionId: 'q-bank-1',
-      easinessFactor: 1.9,
-      repetitionCount: 4,
-      intervalDays: 12,
-      nextReviewDate: '2020-01-01T00:00:00Z',
-      lastReviewedAt: '2026-05-01T00:00:00Z',
-    }
-    vi.mocked(api.getFlags).mockResolvedValue([backendFlag])
-
-    // The mocked getDueItems stands in for resolveSM2Data — its return reflects what the
-    // real service would hydrate from the backend columns (not the SM2 defaults of 2.5/0/0).
-    const backendDerivedItem = {
-      ...makeReviewItem('f1'),
-      sm2: {
-        easeFactor: backendFlag.easinessFactor,
-        interval: backendFlag.intervalDays,
-        repetitions: backendFlag.repetitionCount,
-        nextReviewDate: backendFlag.nextReviewDate,
-        lastReviewDate: backendFlag.lastReviewedAt,
-        lastGrade: 0,
-      },
-    }
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([backendDerivedItem])
-
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-
-    // getDueItems was driven from the backend-flag-bearing array (post-reconciliation refetch)
-    expect(spacedRepetitionService.getDueItems).toHaveBeenCalledWith([backendFlag])
-
-    fireEvent.click(screen.getByText('Mock Answer'))
-
-    expect(screen.getByText('Ease: 1.90')).toBeInTheDocument()
-    expect(screen.getByText('Interval: 12d')).toBeInTheDocument()
-    expect(screen.getByText('Reps: 4')).toBeInTheDocument()
-  })
-
-  it('does not display the SM-2 default ease value when backend columns are present', async () => {
-    const backendFlag = {
-      id: 'f1',
-      userId: 'u1',
-      topic: 'Test',
-      question: {},
-      category: 'REVIEW' as const,
-      notes: null,
-      createdAt: '',
-      updatedAt: '',
-      questionId: 'q-bank-1',
-      easinessFactor: 1.9,
-      repetitionCount: 4,
-      intervalDays: 12,
-      nextReviewDate: '2020-01-01T00:00:00Z',
-      lastReviewedAt: '2026-05-01T00:00:00Z',
-    }
-    vi.mocked(api.getFlags).mockResolvedValue([backendFlag])
-
-    const backendDerivedItem = {
-      ...makeReviewItem('f1'),
-      sm2: {
-        easeFactor: backendFlag.easinessFactor,
-        interval: backendFlag.intervalDays,
-        repetitions: backendFlag.repetitionCount,
-        nextReviewDate: backendFlag.nextReviewDate,
-        lastReviewDate: backendFlag.lastReviewedAt,
-        lastGrade: 0,
-      },
-    }
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([backendDerivedItem])
-
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-
-    fireEvent.click(screen.getByText('Mock Answer'))
-
-    expect(screen.queryByText('Ease: 2.50')).not.toBeInTheDocument()
-  })
 
   it('calls reconcileWithBackend before getDueItems on mount', async () => {
     const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
@@ -337,11 +282,9 @@ describe('ReviewQueue', () => {
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
     vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ interval: 3 }))
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
+    await ready()
 
     expect(spacedRepetitionService.reconcileWithBackend).toHaveBeenCalledTimes(1)
     expect(spacedRepetitionService.reconcileWithBackend).toHaveBeenCalledWith(flags)
@@ -349,24 +292,6 @@ describe('ReviewQueue', () => {
     const reconcileOrder = vi.mocked(spacedRepetitionService.reconcileWithBackend).mock.invocationCallOrder[0]
     const getDueItemsOrder = vi.mocked(spacedRepetitionService.getDueItems).mock.invocationCallOrder[0]
     expect(reconcileOrder).toBeLessThan(getDueItemsOrder)
-  })
-
-  it('syncs a grading decision through spacedRepetitionService.reviewQuestion', async () => {
-    const flags = [{ id: 'f1', userId: 'u1', topic: 'Test', question: {}, category: 'REVIEW' as const, notes: null, createdAt: '', updatedAt: '' }]
-    vi.mocked(api.getFlags).mockResolvedValue(flags)
-    vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue([makeReviewItem('f1')])
-    vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ interval: 3 }))
-
-    render(<ReviewQueue />)
-
-    await waitFor(() => {
-      expect(screen.getByText('Spaced Review')).toBeInTheDocument()
-    })
-
-    fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Good/))
-
-    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('f1', 4, expect.objectContaining({ easeFactor: 2.5 }), undefined)
   })
 })
 
@@ -386,10 +311,11 @@ describe('ReviewQueue flashcards', () => {
     vi.mocked(api.getFlags).mockResolvedValue(flags)
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(items)
     render(<ReviewQueue />, { wrapper: MemoryRouter })
-    await screen.findByRole('tablist')
+    await screen.findByRole('heading', { name: 'Review' })
+    await waitFor(() => expect(screen.queryByText('Loading review queue...')).not.toBeInTheDocument())
   }
 
-  const tab = (name: RegExp) => screen.getByRole('tab', { name })
+  const show = () => grade('Show answer')
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -404,9 +330,9 @@ describe('ReviewQueue flashcards', () => {
     await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
     expect(api.findTextbookChapters).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: /Front c1/ }))
+    show()
 
-    expect(await screen.findByRole('button', { name: /Read: 1\.2 Basics/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /1\.2 Basics/ })).toBeInTheDocument()
     expect(api.findTextbookChapters).toHaveBeenCalledWith(expect.objectContaining({ text: 'Front c1\nBack c1' }))
   })
 
@@ -416,111 +342,159 @@ describe('ReviewQueue flashcards', () => {
     ])
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'))
     await renderWith([flag('q1', 'REVIEW'), flag('c2', 'FLASHCARD')], [makeReviewItem('q1'), cardItem('c2')])
-    fireEvent.click(tab(/Flashcards/))
-    fireEvent.click(screen.getByRole('button', { name: /Front c2/ }))
-    fireEvent.click(await screen.findByRole('button', { name: /Read: 1\.3 More/ }))
+    fireEvent.click(pill(/Flashcards/))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /1\.3 More/ }))
     expect(screen.getByRole('dialog', { name: /Textbook/ })).toBeInTheDocument()
 
-    fireEvent.click(tab(/Questions/))
+    fireEvent.click(pill(/Questions/))
     expect(screen.queryByRole('dialog', { name: /Textbook/ })).toBeNull()
   })
 
-  it('opens on Questions and keeps flashcards out of it, with one load for both tabs', async () => {
+  it('opens on Questions and keeps flashcards out of it, with one load for both', async () => {
     await renderWith(
       [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD')],
       [makeReviewItem('q1'), cardItem('c1')],
     )
 
-    expect(tab(/Questions \(1 due\)/)).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('1 / 1')).toBeInTheDocument()
+    expect(pill(/^Questions 1$/)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
     expect(screen.queryByText('Front c1')).not.toBeInTheDocument()
 
-    fireEvent.click(tab(/Flashcards \(1 due\)/))
+    fireEvent.click(pill(/^Flashcards 1$/))
     expect(screen.getByText('Front c1')).toBeInTheDocument()
+    expect(screen.getByText('Flashcard')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Voice' })).toBeNull()
     expect(api.getFlags).toHaveBeenCalledTimes(2) // the load and its post-reconcile refetch
     expect(spacedRepetitionService.reconcileWithBackend).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps each session when switching tabs, by click or arrow key', async () => {
+  it('keeps each session when switching, by click or arrow key', async () => {
     await renderWith(
       [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD')],
       [makeReviewItem('q1'), cardItem('c1')],
     )
     fireEvent.click(screen.getByText('Mock Answer'))
 
-    fireEvent.keyDown(tab(/Questions/), { key: 'a' })
-    expect(tab(/Questions/)).toHaveAttribute('aria-selected', 'true')
-    fireEvent.keyDown(tab(/Questions/), { key: 'ArrowRight' })
-    expect(tab(/Flashcards/)).toHaveAttribute('aria-selected', 'true')
-    expect(tab(/Flashcards/)).toHaveFocus()
-    fireEvent.keyDown(tab(/Flashcards/), { key: 'ArrowLeft' })
+    fireEvent.keyDown(pill(/Questions/), { key: 'a' })
+    expect(pill(/Questions/)).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.keyDown(pill(/Questions/), { key: 'ArrowRight' })
+    expect(pill(/Flashcards/)).toHaveAttribute('aria-pressed', 'true')
+    expect(pill(/Flashcards/)).toHaveFocus()
+    fireEvent.keyDown(pill(/Flashcards/), { key: 'ArrowLeft' })
 
     expect(screen.getByText('How well did you know this?')).toBeInTheDocument()
   })
 
-  it('opens on Flashcards when only they are due, grades after the flip and summarises as cards', async () => {
+  it('offers the flashcards once the questions are done', async () => {
+    await renderWith(
+      [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
+      [makeReviewItem('q1'), cardItem('c1'), cardItem('c2')],
+    )
+    fireEvent.click(screen.getByText('Mock Answer'))
+    grade('Knew it')
+
+    grade('Review 2 flashcards')
+
+    expect(pill(/^Flashcards 2$/)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Front c1')).toBeInTheDocument()
+  })
+
+  it('opens on Flashcards when only they are due, grades once shown and sums up as cards', async () => {
+    vi.mocked(spacedRepetitionService.reviewQuestion)
+      .mockReturnValueOnce(makeSM2({ nextReviewDate: inDays(6) }))
     await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
 
-    expect(tab(/Flashcards/)).toHaveAttribute('aria-selected', 'true')
+    expect(pill(/^Flashcards 1$/)).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText('How well did you know this?')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Front c1/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Back c1/ })) // flip back; grading stays
-    fireEvent.click(screen.getByText(/Good/))
+    show()
+    const group = screen.getByRole('group', { name: 'How well did you know this?' })
+    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(["Didn't know", 'Hard', 'Knew it'])
+    grade("Didn't know")
 
-    expect(screen.getByText('Card 1')).toBeInTheDocument()
-    expect(screen.getByText('4.0')).toBeInTheDocument()
-    expect(tab(/Flashcards \(0 due\)/)).toBeInTheDocument()
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('c1', 2, expect.anything(), undefined)
+    expect(screen.getByRole('heading', { name: 'Review done. 1 card reviewed.' })).toBeInTheDocument()
+    expect(screen.getByRole('listitem')).toHaveTextContent('Front c1In 6 days')
+    expect(pill(/^Flashcards$/)).toBeInTheDocument()
 
-    fireEvent.click(tab(/Questions/))
-    expect(screen.getByText('No reviews due today!')).toBeInTheDocument()
+    fireEvent.click(pill(/Questions/))
+    expect(screen.getByText('Nothing to review yet.')).toBeInTheDocument()
   })
 
-  it('shows an empty flashcard tab, with and without cards in the deck', async () => {
-    await renderWith([flag('c1', 'FLASHCARD')], [])
-    fireEvent.click(tab(/Flashcards/))
-    expect(screen.getByText(/You have 1 flashcard\./)).toBeInTheDocument()
-  })
-
-  it('uses the plural for more than one card or flagged question', async () => {
+  it('shows why one side is empty while the other has work', async () => {
     await renderWith(
-      [flag('q1', 'REVIEW'), flag('q2', 'REVIEW'), flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
+      [flag('q1', 'REVIEW'), flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
+      [makeReviewItem('q1')],
+    )
+    fireEvent.click(pill(/Flashcards/))
+    expect(screen.getByText('You have 2 flashcards coming back later.')).toBeInTheDocument()
+  })
+
+  it('names both kinds that are coming back later', async () => {
+    await renderWith(
+      [flag('q1', 'REVIEW'), flag('q2', 'REVIEW'), flag('c1', 'FLASHCARD')],
       [{ ...makeReviewItem('q1'), dueToday: false }, { ...makeReviewItem('q2'), dueToday: false }],
     )
-    expect(screen.getByText(/You have 2 flagged questions\./)).toBeInTheDocument()
-    fireEvent.click(tab(/Flashcards/))
-    expect(screen.getByText(/You have 2 flashcards\./)).toBeInTheDocument()
+    expect(screen.getByText('You have 2 questions and 1 flashcard coming back later.')).toBeInTheDocument()
   })
 
-  it('removes a card only after confirming, then moves on', async () => {
+  it('removes a card from the menu only after confirming, then moves on', async () => {
     vi.mocked(api.deleteFlag).mockResolvedValue(undefined)
     await renderWith(
       [flag('c1', 'FLASHCARD'), flag('c2', 'FLASHCARD')],
       [cardItem('c1'), cardItem('c2')],
     )
+    expect(screen.queryByRole('button', { name: 'Remove card' })).toBeNull()
 
-    fireEvent.click(screen.getByText('Remove card'))
-    fireEvent.click(screen.getByText('Cancel'))
+    openMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove card' }))
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    grade('Cancel')
+    expect(screen.getByRole('button', { name: 'More options' })).toHaveFocus()
     expect(api.deleteFlag).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByText('Remove card'))
-    fireEvent.click(screen.getByText('Yes'))
+    removeCurrent('Remove card')
     expect(await screen.findByText('Front c2')).toBeInTheDocument()
     expect(api.deleteFlag).toHaveBeenCalledWith('c1')
 
-    fireEvent.click(screen.getByText('Remove card'))
-    fireEvent.click(screen.getByText('Yes'))
-    expect(await screen.findByText('Add flashcards from any rationale to build your deck.')).toBeInTheDocument()
-    expect(tab(/Flashcards \(0 due\)/)).toBeInTheDocument()
+    removeCurrent('Remove card')
+    expect(await screen.findByText('Add flashcards from any explanation to build your deck.')).toBeInTheDocument()
+    expect(pill(/^Flashcards$/)).toBeInTheDocument()
     expect(screen.queryByText('NaN')).not.toBeInTheDocument()
+  })
+
+  it('closes the menu on Escape, on a press elsewhere and when focus leaves', async () => {
+    await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
+    const more = screen.getByRole('button', { name: 'More options' })
+    const item = () => screen.queryByRole('button', { name: 'Remove card' })
+
+    openMenu()
+    expect(item()).toHaveFocus()
+    fireEvent.keyDown(item()!, { key: 'a' })
+    fireEvent.keyDown(item()!, { key: 'Escape' })
+    expect(item()).toBeNull()
+    expect(more).toHaveFocus()
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+
+    openMenu()
+    fireEvent.pointerDown(item()!)
+    expect(item()).not.toBeNull()
+    fireEvent.pointerDown(document.body)
+    expect(item()).toBeNull()
+
+    openMenu()
+    fireEvent.blur(item()!, { relatedTarget: more })
+    expect(item()).not.toBeNull()
+    fireEvent.blur(item()!, { relatedTarget: screen.getByRole('button', { name: 'Show answer' }) })
+    expect(item()).toBeNull()
   })
 
   it('says so when a card cannot be removed and stays on it', async () => {
     vi.mocked(api.deleteFlag).mockRejectedValue(new Error('boom'))
     await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
 
-    fireEvent.click(screen.getByText('Remove card'))
-    fireEvent.click(screen.getByText('Yes'))
+    removeCurrent('Remove card')
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the card")
     expect(screen.getByText('Front c1')).toBeInTheDocument()
@@ -540,8 +514,8 @@ describe('ReviewQueue flagged questions', () => {
   async function renderWith(...items: Item[]) {
     vi.mocked(api.getFlags).mockResolvedValue([])
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(items)
-    render(<ReviewQueue />)
-    await screen.findByRole('tablist')
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
+    await ready()
   }
 
   beforeEach(() => {
@@ -564,25 +538,25 @@ describe('ReviewQueue flagged questions', () => {
     expect(screen.queryByText(/You flagged this/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Good/))
+    grade('Knew it')
 
     expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledTimes(1)
     expect(vi.mocked(spacedRepetitionService.reviewQuestion).mock.calls[0][0]).toBe('w1')
   })
 
   it.each([
-    ['Mock Answer', true],
-    ['Mock Wrong Answer', false],
-  ])('grades every due flag on the question (%s)', async (button, correct) => {
+    ['Mock Answer', 'Knew it', 5, true],
+    ['Mock Wrong Answer', 'Next', 2, false],
+  ])('grades every due flag on the question (%s)', async (button, choice, quality, correct) => {
     await renderWith(item([['w1', 'WRONG'], ['s1', 'REVIEW']]))
 
     fireEvent.click(screen.getByText(button))
-    fireEvent.click(screen.getByText(/Good/))
+    grade(choice)
 
-    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('w1', 4, expect.anything(), undefined)
+    expect(spacedRepetitionService.reviewQuestion).toHaveBeenCalledWith('w1', quality, expect.anything(), undefined)
     expect(spacedRepetitionService.reviewQuestion)
-      .toHaveBeenCalledWith('s1', 4, expect.anything(), { category: 'REVIEW', correct })
-    expect(screen.getByText(/^Next:/)).toBeInTheDocument()
+      .toHaveBeenCalledWith('s1', quality, expect.anything(), { category: 'REVIEW', correct })
+    expect(screen.getByRole('listitem')).toBeInTheDocument()
   })
 
   it('leaves a flag that is not due yet on its own schedule', async () => {
@@ -591,20 +565,19 @@ describe('ReviewQueue flagged questions', () => {
     await renderWith(both)
 
     fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Good/))
+    grade('Knew it')
 
     expect(vi.mocked(spacedRepetitionService.reviewQuestion).mock.calls.map(([id]) => id)).toEqual(['w1'])
   })
 
-  it('says Mastered in the summary when nothing is left to review', async () => {
+  it('says a question is done with when nothing is left to review', async () => {
     vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ repetitions: 3 }))
     await renderWith(item([['s1', 'GUESSED', 2]]))
 
     fireEvent.click(screen.getByText('Mock Answer'))
-    fireEvent.click(screen.getByText(/Good/))
+    grade('Knew it')
 
-    expect(screen.getByText('Mastered')).toBeInTheDocument()
-    expect(screen.queryByText(/^Next:/)).not.toBeInTheDocument()
+    expect(screen.getByText("Done, won't come back")).toBeInTheDocument()
   })
 
   it('removes every flag on the question, and any unsent one, after confirming', async () => {
@@ -614,11 +587,9 @@ describe('ReviewQueue flagged questions', () => {
       .mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }))
     await renderWith(item([['w1', 'WRONG'], ['s1', 'REVIEW']]))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove from review' }))
-    expect(screen.getByText('Remove from review?')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Yes'))
+    removeCurrent()
 
-    expect(await screen.findByText('No reviews due today!')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing to review yet.')).toBeInTheDocument()
     expect(vi.mocked(api.deleteFlag).mock.calls).toEqual([['w1'], ['s1']])
     expect(syncQueue.getQueue()).toEqual([])
   })
@@ -627,8 +598,7 @@ describe('ReviewQueue flagged questions', () => {
     vi.mocked(api.deleteFlag).mockRejectedValue(new Error('boom'))
     await renderWith(item([['s1', 'REVIEW']]))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove from review' }))
-    fireEvent.click(screen.getByText('Yes'))
+    removeCurrent()
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove the question")
     expect(screen.getByTestId('question-card')).toBeInTheDocument()
@@ -658,7 +628,7 @@ describe('ReviewQueue offline', () => {
     save()
     goOffline()
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     expect(await screen.findByRole('status')).toHaveTextContent(
       /^You're offline\. These reviews were saved on this device .*4.*\. Your grades will sync when you're back online\.$/
@@ -672,7 +642,7 @@ describe('ReviewQueue offline', () => {
     save()
     vi.mocked(api.getFlags).mockRejectedValue(new TypeError('Failed to fetch'))
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     expect(await screen.findByRole('status')).toHaveTextContent(/^Couldn't reach the server\. These reviews/)
   })
@@ -680,7 +650,7 @@ describe('ReviewQueue offline', () => {
   it('says nothing is saved yet when offline without a copy', async () => {
     goOffline()
 
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load your reviewsNothing is saved on this device yet. Open Review once while you're online."
@@ -688,9 +658,9 @@ describe('ReviewQueue offline', () => {
   })
 
   async function remove() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove from review' }))
-    fireEvent.click(screen.getByText('Yes'))
-    expect(await screen.findByText('No reviews due today!')).toBeInTheDocument()
+    await ready()
+    removeCurrent()
+    expect(await screen.findByText('Nothing to review yet.')).toBeInTheDocument()
   }
 
   const expectQueuedRemoval = () => {
@@ -702,7 +672,7 @@ describe('ReviewQueue offline', () => {
     save()
     syncQueue.enqueueFlagReview({ id: 'f1' })
     goOffline()
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     await remove()
 
@@ -714,10 +684,26 @@ describe('ReviewQueue offline', () => {
     save()
     vi.mocked(api.getFlags).mockRejectedValue(new TypeError('Failed to fetch'))
     vi.mocked(api.deleteFlag).mockRejectedValue(Object.assign(new Error('offline'), { status: 503 }))
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     await remove()
 
     expectQueuedRemoval()
+  })
+
+  it('queues a miss saved offline, once, and updates the saved copy', async () => {
+    save()
+    goOffline()
+    const { spacedRepetitionService: real } = await vi.importActual<typeof import('../../services/spaced-repetition')>('../../services/spaced-repetition')
+    vi.mocked(spacedRepetitionService.reviewQuestion).mockImplementation((...args) => real.reviewQuestion(...args))
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
+    await ready()
+
+    fireEvent.click(screen.getByText('Mock Wrong Answer'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    expect(syncQueue.getQueue().map((i) => [i.type, i.payload.id, i.payload.repetitionCount, i.payload.intervalDays]))
+      .toEqual([['flag_review', 'f1', 0, 1]])
+    expect(JSON.parse(localStorage.getItem(COPY_KEY)!).flags[0]).toMatchObject({ repetitionCount: 0, intervalDays: 1 })
   })
 })

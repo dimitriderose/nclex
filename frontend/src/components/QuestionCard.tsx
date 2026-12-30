@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
 import { DIFFICULTY_LABELS, NCJMM_STEPS, QUESTION_TYPE_LABELS } from '../types/content';
 import { questionService } from '../services/question-service';
@@ -18,6 +18,10 @@ interface QuestionCardProps {
   missNote?: (question: GeneratedQuestion) => string | undefined;
   /** Lets Voice answer the card. */
   voiceRef?: Ref<QuestionCardHandle>;
+  /** Review's layout: what the question is, in one quiet line, then small actions. */
+  quietFooter?: boolean;
+  /** At the end of the card, once answered. */
+  footer?: ReactNode;
 }
 
 export interface QuestionCardHandle {
@@ -36,6 +40,8 @@ export interface QuestionCardHandle {
 export interface AnswerResult {
   questionId: string;
   correct: boolean;
+  /** Set on an answer that counts as correct but is only partly right. */
+  partial?: boolean;
   score: number;
   selectedIds: string[];
   ncjmmStep: NCJMMStep;
@@ -65,7 +71,7 @@ function sataCounts(options: GeneratedQuestion['options'], selectedIds: string[]
   return `${parts.map(([n, word]) => `${n} ${word}`).join(', ')}.`;
 }
 
-export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, voiceRef }: QuestionCardProps) {
+export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, voiceRef, quietFooter, footer }: QuestionCardProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -100,9 +106,10 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   }
 
   function finish(answer: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
+    const partial = answer.correct && isSATA && sataCounts(question.options, answer.selectedIds) !== '';
     setOutcome({
       correct: answer.correct,
-      partial: answer.correct && isSATA && sataCounts(question.options, answer.selectedIds) !== '',
+      partial,
       gaveUp: answer.gaveUp,
       note: answer.correct ? undefined : missNote?.(question),
     });
@@ -110,6 +117,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     onAnswer({
       questionId: question.id,
       ...answer,
+      ...(partial && { partial }),
       ncjmmStep: question.ncjmmStep,
       topic: question.topic,
       questionType: question.type,
@@ -179,6 +187,18 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   }
 
   const ncjmmLabel = NCJMM_STEPS.find((s) => s.key === question.ncjmmStep)?.label || question.ncjmmStep;
+  const source = question.source
+    && `Source: ${question.source}${question.sourceKey !== question.topic ? ` (${question.sourceKey})` : ''}`;
+  const addFlashcard = (
+    <AddFlashcardButton
+      topic={question.topic}
+      rationale={question.rationale}
+      stem={question.stem}
+      source={question.source}
+      label={quietFooter ? 'Add to flashcards' : undefined}
+    />
+  );
+  const report = <ReportQuestion topic={question.topic} questionData={{ ...question }} short={quietFooter} />;
   const detail = [
     outcome?.gaveUp ? 'You gave up on this one.' : isSATA && submitted ? sataCounts(question.options, selectedIds) : '',
     outcome?.note,
@@ -280,6 +300,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
           subtopic={question.subtopic}
           text={`${question.stem}\n${question.rationale}`}
           source={question.source}
+          bare={quietFooter}
         />
       )}
 
@@ -288,32 +309,48 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
         <div className="rationale">
           <h4>Why</h4>
           <p>{question.rationale}</p>
-          <AddFlashcardButton topic={question.topic} rationale={question.rationale} stem={question.stem} source={question.source} />
+          {!quietFooter && addFlashcard}
         </div>
       )}
 
-      {/* Source attribution badge */}
-      {showRationale && question.source && (
-        <div className="source-attribution">
-          <span className="source-badge">
-            Source: {question.source}
-            {question.sourceKey !== question.topic ? ` (${question.sourceKey})` : ''}
-          </span>
-        </div>
+      {quietFooter ? (
+        submitted && (
+          <>
+            <p className="question-source">
+              {source && <span>{source}</span>}
+              <span>{`${QUESTION_TYPE_LABELS[question.type]} \u00B7 ${DIFFICULTY_LABELS[question.difficulty]} \u00B7 ${ncjmmLabel}`}</span>
+            </p>
+            <div className="question-actions">
+              {addFlashcard}
+              {report}
+            </div>
+          </>
+        )
+      ) : (
+        <>
+          {/* Source attribution badge */}
+          {showRationale && source && (
+            <div className="source-attribution">
+              <span className="source-badge">{source}</span>
+            </div>
+          )}
+
+          {/* Badges wait, so that nothing comes before the question. */}
+          {submitted && (
+            <div className="question-badges">
+              <span className="badge badge-type">{QUESTION_TYPE_LABELS[question.type]}</span>
+              <span className="badge badge-difficulty">{DIFFICULTY_LABELS[question.difficulty]}</span>
+              <span className="badge badge-ncjmm">{ncjmmLabel}</span>
+            </div>
+          )}
+
+          {allowFlag !== false && <FlagQuestion questionId={question.id} source={question.source} />}
+
+          {report}
+        </>
       )}
 
-      {/* Badges wait, so that nothing comes before the question. */}
-      {submitted && (
-        <div className="question-badges">
-          <span className="badge badge-type">{QUESTION_TYPE_LABELS[question.type]}</span>
-          <span className="badge badge-difficulty">{DIFFICULTY_LABELS[question.difficulty]}</span>
-          <span className="badge badge-ncjmm">{ncjmmLabel}</span>
-        </div>
-      )}
-
-      {allowFlag !== false && <FlagQuestion questionId={question.id} source={question.source} />}
-
-      <ReportQuestion topic={question.topic} questionData={{ ...question }} />
+      {submitted && footer}
     </div>
   );
 }

@@ -819,7 +819,8 @@ describe('student flags', () => {
   it.each([
     ['CONFUSED', 1],
     ['GUESSED', 3],
-    ['REVIEW', 7],
+    // Sooner than its own seven days, which a review the student knew keeps.
+    ['REVIEW', 3],
   ] as const)('a failed %s review starts again, whether answered wrongly or graded low', (category, first) => {
     const twice = { ...createInitialSM2(), repetitions: 2 }
     for (const sm2 of [review(category, twice, 5, false), review(category, twice, 2, true)]) {

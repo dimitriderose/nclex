@@ -12,9 +12,12 @@ function watchConnection(onChange: () => void) {
   }
 }
 
-type ReadChapterButtonProps = Pick<ChapterQuery, 'topic' | 'subtopic' | 'text' | 'source'>
+type ReadChapterButtonProps = Pick<ChapterQuery, 'topic' | 'subtopic' | 'text' | 'source'> & {
+  /** Just the section's title, without "Read:". */
+  bare?: boolean
+}
 
-export function ReadChapterButton({ topic, subtopic, text, source }: ReadChapterButtonProps) {
+export function ReadChapterButton({ topic, subtopic, text, source, bare }: ReadChapterButtonProps) {
   const online = useSyncExternalStore(watchConnection, () => navigator.onLine)
   const [chapter, setChapter] = useState<TextbookChapter | null>(null)
   const [open, setOpen] = useState(false)
@@ -44,7 +47,7 @@ export function ReadChapterButton({ topic, subtopic, text, source }: ReadChapter
             <path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14" />
           </svg>
           <span className="read-chapter-text">
-            <span>Read: {chapter.title}</span>
+            <span>{bare ? '' : 'Read: '}{chapter.title}</span>
             <small>{chapter.bookTitle}</small>
           </span>
         </button>

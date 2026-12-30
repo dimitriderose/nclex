@@ -8,9 +8,10 @@ interface AddFlashcardButtonProps {
   rationale: string;
   stem?: string;
   source?: string;
+  label?: string;
 }
 
-export function AddFlashcardButton({ topic, rationale, stem, source }: AddFlashcardButtonProps) {
+export function AddFlashcardButton({ topic, rationale, stem, source, label }: AddFlashcardButtonProps) {
   // Not useOnlineStatus: it starts timers and sync for every instance.
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [saving, setSaving] = useState(false);
@@ -65,7 +66,7 @@ export function AddFlashcardButton({ topic, rationale, stem, source }: AddFlashc
   return (
     <div className="add-flashcard">
       <button type="button" className="add-flashcard-btn" onClick={handleClick} disabled={saving || !isOnline}>
-        {saving ? 'Making flashcard...' : 'Add to flashcard +'}
+        {saving ? 'Making flashcard...' : label ? <><span aria-hidden="true">+ </span>{label}</> : 'Add to flashcard +'}
       </button>
       {!isOnline && <p className="add-flashcard-message" role="status">Needs an internet connection</p>}
       {error && <p className="add-flashcard-message add-flashcard-error" role="alert">{error}</p>}

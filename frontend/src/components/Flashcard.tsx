@@ -1,39 +1,55 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Flashcard as FlashcardContent } from '../types';
 import './Flashcard.css';
 
 interface FlashcardProps {
   card: FlashcardContent;
-  /** Called each time the back is turned up. */
+  /** Called when the answer is shown. */
   onReveal: () => void;
+  /** On the card, under the answer. */
+  children?: ReactNode;
 }
 
-export function Flashcard({ card, onReveal }: FlashcardProps) {
-  const [flipped, setFlipped] = useState(false);
+/** The question, then on request the answer under it. */
+export function Flashcard({ card, onReveal, children }: FlashcardProps) {
+  const [shown, setShown] = useState(false);
+  const answerRef = useRef<HTMLDivElement>(null);
 
-  function handleFlip() {
-    if (!flipped) onReveal();
-    setFlipped(!flipped);
-  }
+  // The button that had focus is gone.
+  useEffect(() => {
+    if (shown) answerRef.current?.focus();
+  }, [shown]);
 
-  // A native button, so Enter and Space flip it too. aria-hidden keeps the face that is
-  // turned away out of the accessible name.
   return (
     <>
-      <button type="button" className={`flashcard${flipped ? ' flipped' : ''}`} onClick={handleFlip}>
-        <span className="flashcard-inner">
-          <span className="flashcard-face flashcard-front" aria-hidden={flipped}>
-            <span className="flashcard-text">{card.front}</span>
-            <span className="flashcard-hint">Show answer</span>
-          </span>
-          <span className="flashcard-face flashcard-back" aria-hidden={!flipped}>
-            <span className="flashcard-text">{card.back}</span>
-            {card.source && <span className="flashcard-source">Source: {card.source}</span>}
-            <span className="flashcard-hint">Show question</span>
-          </span>
-        </span>
-      </button>
-      <span className="flashcard-announcer" role="status">{flipped ? 'Answer shown' : ''}</span>
+      <div className={`flashcard${shown ? ' shown' : ''}`}>
+        {!shown && <span className="flashcard-label">Question</span>}
+        <p className="flashcard-question">{card.front}</p>
+        {shown && (
+          <>
+            <div ref={answerRef} className="flashcard-answer" tabIndex={-1}>
+              <h3 className="flashcard-label">Answer</h3>
+              <p>{card.back}</p>
+              {card.source && <p className="flashcard-source">Source: {card.source}</p>}
+            </div>
+            {children}
+          </>
+        )}
+      </div>
+      {!shown && (
+        <button
+          type="button"
+          className="flashcard-show"
+          onClick={() => {
+            setShown(true);
+            onReveal();
+          }}
+        >
+          Show answer
+        </button>
+      )}
+      <span className="flashcard-announcer" role="status">{shown ? 'Answer shown' : ''}</span>
     </>
   );
 }

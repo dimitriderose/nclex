@@ -22,9 +22,14 @@ function calculateStudentReview(
   category: StudentFlagCategory,
   correct: boolean
 ): SM2Data {
-  const repetitions = correct && grade >= 3 ? current.repetitions + 1 : 0;
+  const passed = correct && grade >= 3;
+  const repetitions = passed ? current.repetitions + 1 : 0;
   const steps = STUDENT_FLAG_STEPS[category];
-  const interval = steps[Math.min(repetitions, steps.length - 1)];
+  // A miss, or a lucky guess, comes back no later than a flagged guess would: otherwise
+  // "Review later" would return in the same seven days as an answer the student knew.
+  const interval = passed
+    ? steps[Math.min(repetitions, steps.length - 1)]
+    : Math.min(steps[0], STUDENT_FLAG_STEPS.GUESSED[0]);
   const nextReviewDate = new Date();
   nextReviewDate.setDate(nextReviewDate.getDate() + interval);
   // Due all day, like the first review, whatever time this one was done.
