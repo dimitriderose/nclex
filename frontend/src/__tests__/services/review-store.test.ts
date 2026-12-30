@@ -5,8 +5,11 @@ vi.mock('../../services/api', () => ({
 }))
 
 import { api } from '../../services/api'
-import { loadReviewFlags, patchReviewCopy, refreshReviewCopy } from '../../services/review-store'
-import { spacedRepetitionService } from '../../services/spaced-repetition'
+import {
+  addMissToReviewCopy, loadReviewFlags, patchReviewCopy, patchReviewCopyChoice, refreshReviewCopy, savedReviewFlags,
+} from '../../services/review-store'
+import { questionService } from '../../services/question-service'
+import { createInitialSM2, spacedRepetitionService } from '../../services/spaced-repetition'
 import { syncQueue } from '../../services/sync-queue'
 import { clearUserStudyData, setStudyDataUser } from '../../services/user-study-data'
 import type { FlaggedQuestion } from '../../types'
@@ -465,4 +468,84 @@ it("saving a copy removes other students' copies, and nothing else of theirs", a
   expect(localStorage.getItem('nclex:review_flags:user:u2')).toBeNull()
   expect(localStorage.getItem('nclex:sync_queue:user:u2')).toBe('[]')
   expect(stored().flags).toHaveLength(1)
+})
+
+describe('a question missed before the server has it', () => {
+  const miss = {
+    questionId: 'q9', correct: false, attemptedAt: PAST,
+    question: { id: 'q9', topic: 'Test', stem: 'Missed stem?', options: [], type: 'mc', rationale: 'Why.' } as never,
+  }
+  const due = () => spacedRepetitionService.getDueCount(savedReviewFlags()!)
+  /** As Practice does it. */
+  const recordMiss = () => {
+    syncQueue.enqueue('attempt_record', miss)
+    addMissToReviewCopy(miss)
+  }
+  const goOnline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+
+  beforeEach(async () => {
+    serve(flag('a'))
+    await loadReviewFlags()
+    goOffline()
+    vi.mocked(api.deleteFlag).mockReset().mockResolvedValue(undefined)
+    vi.spyOn(questionService, 'recordAttempt').mockResolvedValue(undefined)
+  })
+
+  it('counts at once, is in Review, and stays once the attempt is sent', async () => {
+    recordMiss()
+    expect(due()).toBe(2)
+    const { flags } = await loadReviewFlags()
+    expect(ids(flags).sort()).toEqual(['a', 'missed:q9'])
+    // Sent, with the fresh copy not yet fetched.
+    syncQueue.saveQueue([])
+    expect(due()).toBe(2)
+  })
+
+  it('counts once, and not for a right answer or a question already there', () => {
+    syncQueue.enqueue('attempt_record', { ...miss, correct: true })
+    expect(due()).toBe(1)
+    recordMiss()
+    recordMiss()
+    expect(due()).toBe(2)
+  })
+
+  it('is graded offline, and the grade reaches the flag the server then makes', async () => {
+    recordMiss()
+    spacedRepetitionService.reviewQuestion('missed:q9', 3, createInitialSM2())
+    expect(due()).toBe(1)
+    goOnline()
+    serve(flag('a'), flag('real', { questionId: 'q9' }))
+    await syncQueue.flush()
+    expect(api.updateFlagReview).toHaveBeenCalledWith('real', expect.objectContaining({ repetitionCount: 1 }))
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('keeps a grade until the attempt has been sent', async () => {
+    recordMiss()
+    spacedRepetitionService.reviewQuestion('missed:q9', 3, createInitialSM2())
+    goOnline()
+    vi.mocked(questionService.recordAttempt).mockRejectedValue(new TypeError('Failed to fetch'))
+    await syncQueue.flush()
+    expect(syncQueue.getQueue().map((i) => i.type)).toEqual(['attempt_record', 'flag_review'])
+  })
+
+  it('drops the removal of a flag the server never made', async () => {
+    recordMiss()
+    syncQueue.saveQueue([])
+    syncQueue.enqueue('flag_delete', { id: 'missed:q9' })
+    goOnline()
+    await syncQueue.flush()
+    expect(api.deleteFlag).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+})
+
+describe('patchReviewCopyChoice', () => {
+  it('puts a flag the student has just removed or changed out of the count', async () => {
+    serve(flag('a', { questionId: 'q1', category: 'GUESSED' }), flag('b', { questionId: 'q2', category: 'CONFUSED' }))
+    await loadReviewFlags()
+    patchReviewCopyChoice('q1', null)
+    patchReviewCopyChoice('q2', 'REVIEW')
+    expect(spacedRepetitionService.getDueCount(savedReviewFlags()!)).toBe(0)
+  })
 })

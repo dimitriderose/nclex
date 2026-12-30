@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { refreshReviewCopy } from '../services/review-store'
 import type { ReactNode } from 'react'
 import { examApi } from '../services/exam-api'
 import type {
@@ -95,6 +96,12 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
+
+  // The server adds what was missed to Review, so its count is fetched as the exam is left.
+  useEffect(() => {
+    if (phase !== 'exam') return
+    return () => { refreshReviewCopy() }
+  }, [phase])
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)

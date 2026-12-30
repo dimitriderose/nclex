@@ -9,7 +9,7 @@ import { api } from './api';
 import { patchReviewCopy } from './review-store';
 import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
-import { isSignedInAs, syncQueue } from './sync-queue';
+import { isPendingMiss, isSignedInAs, syncQueue } from './sync-queue';
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
@@ -161,6 +161,11 @@ async function sendReview(flagId: string, columns: ReturnType<typeof toColumns>)
     console.warn('Could not queue the review:', e);
   }
   if (!navigator.onLine) return;
+  // Sent after the miss itself, which only the queue does in order.
+  if (isPendingMiss(flagId)) {
+    syncQueue.flush().catch(() => {});
+    return;
+  }
   if (older) {
     // A flush may be sending the older review, and it must not land last.
     await syncQueue.settled(student).catch(() => {});
@@ -248,7 +253,8 @@ export const spacedRepetitionService = {
       ? calculateStudentReview(from, grade, student.category, student.correct)
       : calculateSM2(from, grade);
     try {
-      this.saveSM2Data(flagId, updated);
+      // A stand-in's id does not last; the saved copy holds its schedule.
+      if (!isPendingMiss(flagId)) this.saveSM2Data(flagId, updated);
     } catch (e) {
       console.warn('Could not save the review on this device:', e);
     }

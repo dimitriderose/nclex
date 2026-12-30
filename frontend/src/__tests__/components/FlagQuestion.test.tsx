@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 
 vi.mock('../../components/FlagQuestion.css', () => ({}))
-vi.mock('../../services/review-store', () => ({ refreshReviewCopy: vi.fn() }))
+vi.mock('../../services/review-store', () => ({ refreshReviewCopy: vi.fn(), patchReviewCopyChoice: vi.fn() }))
 vi.mock('../../services/api', () => ({
   api: { getQuestionFlag: vi.fn(), setQuestionFlag: vi.fn(), clearQuestionFlag: vi.fn(), getMe: vi.fn() },
 }))

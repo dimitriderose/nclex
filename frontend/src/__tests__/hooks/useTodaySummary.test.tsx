@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { useTodaySummary } from '../../hooks/useTodaySummary'
+import { patchReviewCopy } from '../../services/review-store'
 import { startViewing, stopViewing } from '../../services/session'
 import { syncQueue } from '../../services/sync-queue'
 import { setStudyDataUser } from '../../services/user-study-data'
@@ -65,6 +66,12 @@ describe('useTodaySummary due count and the saved copy', () => {
     vi.restoreAllMocks()
     stopViewing()
     setStudyDataUser(null)
+  })
+
+  it('follows a change to the copy, as the bar does', async () => {
+    await renderSummary()
+    act(() => patchReviewCopy('a', null))
+    expect(due()).toHaveTextContent('1 due for review')
   })
 
   it('counts from the copy saved on the device when offline', async () => {

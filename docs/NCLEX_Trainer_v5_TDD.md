@@ -312,6 +312,8 @@ Three passes clear a flagged question. A miss or a lucky guess starts again at t
 
 After a right answer the student picks "Guessed", "Hard" or "Knew it" (on a flashcard, "Didn't know" for the first), saved as SM-2 quality 2, 3 or 5. A wrong or partly right answer is not graded: "Next" saves it as 2. Leaving before that saves nothing, so the question stays due. Only the schedule is stored, not the quality. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
 
+The number due (on the Review tab and Today) is counted from the copy of the flags saved on the device, with unsent changes laid over it. A miss in Practice counts, and can be reviewed, before the server has it: its queued attempt carries the question, under a stand-in id that is swapped for the server's flag when a grade or removal is sent.
+
 Claude writes flashcards from a question's rationale. A student gets at most one card per rationale. When an admin withdraws a rationale, its cards are hidden.
 
 ### 9.6 Readiness score
@@ -396,7 +398,7 @@ Speech recognition runs in the browser, and speech output by default on the app'
 
 **Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. While the text box holds something not yet sent, the mic stays closed.
 
-With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review, hands-free still offers the six grades 0 to 5 after a right answer, and only "Next question" after a miss; either reads the next question. The card stays behind it, and Voice acts on the card.
+With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review, hands-free offers the same grades as the screen after a right answer (9.5), and after a miss only "We'll bring this back soon." and "Next"; either reads the next question. Grades are tapped, not spoken. The card stays behind it, and Voice acts on the card.
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 

@@ -15,6 +15,11 @@ const QUEUE_KEY = 'nclex:sync_queue';
 const MAX_RETRIES = 3;
 const CHECK_TIMEOUT_MS = 90_000;
 
+/** Stands in for the id of the flag the server will make for a miss it has yet to hear of. */
+const PENDING_MISS = 'missed:';
+export const pendingMissId = (questionId: string) => `${PENDING_MISS}${questionId}`;
+export const isPendingMiss = (flagId: string) => flagId.startsWith(PENDING_MISS);
+
 const inFlight = new Map<string, Promise<{ success: number; failed: number }>>();
 
 /**
@@ -206,6 +211,17 @@ export const syncQueue = {
     return { success, failed };
   },
 
+  /** The server's id for a flag graded or removed before the server had heard of the miss. */
+  async serverFlagId(id: string): Promise<string> {
+    if (!isPendingMiss(id)) return id;
+    const questionId = id.slice(PENDING_MISS.length);
+    const flag = (await api.getFlags()).find((f) => f.questionId === questionId && f.category === 'WRONG');
+    if (flag) return flag.id;
+    const unsent = this.getQueue().some((i) => i.type === 'attempt_record' && i.payload.questionId === questionId);
+    // Waits for the attempt; with none left to send, there is no flag to change.
+    throw unsent ? new TypeError('The miss has not been sent') : Object.assign(new Error('No such flag'), { status: 404 });
+  },
+
   /**
    * Process a single queue item
    */
@@ -223,11 +239,11 @@ export const syncQueue = {
         break;
       }
       case 'flag_delete':
-        await api.deleteFlag(item.payload.id as string);
+        await api.deleteFlag(await this.serverFlagId(item.payload.id as string));
         break;
       case 'flag_review': {
         const { id, ...data } = item.payload as { id: string } & Parameters<typeof api.updateFlagReview>[1];
-        await api.updateFlagReview(id, data);
+        await api.updateFlagReview(await this.serverFlagId(id), data);
         break;
       }
       case 'history_append':

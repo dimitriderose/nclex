@@ -5,7 +5,7 @@ import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategor
 import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { loadReviewFlags, patchReviewCopy } from '../services/review-store';
-import { isTransient, syncQueue } from '../services/sync-queue';
+import { isPendingMiss, isTransient, syncQueue } from '../services/sync-queue';
 import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
@@ -14,6 +14,7 @@ import { Flashcard } from './Flashcard';
 import { closeChapterDrawer } from './ChapterDrawer';
 import { PillNav } from './PillNav';
 import { ReadChapterButton } from './ReadChapterButton';
+import { CARD_GRADES, NOT_KNOWN, QUESTION_GRADES } from './voice/grades';
 import './ReviewQueue.css';
 
 type Tab = 'questions' | 'flashcards';
@@ -22,12 +23,6 @@ const TABS: { id: Tab; label: string; one: string; many: string }[] = [
   { id: 'questions', label: 'Questions', one: 'question', many: 'questions' },
   { id: 'flashcards', label: 'Flashcards', one: 'flashcard', many: 'flashcards' },
 ];
-
-/** The quality SM-2 is given for each choice, after a right answer or a card's answer. */
-const HARD = 3;
-const KNEW_IT = 5;
-/** A lucky guess or a card not known. Also what a wrong answer is saved as, without asking. */
-const NOT_KNOWN = 2;
 
 const FLAG_LABELS: Record<StudentFlagCategory, string> = {
   GUESSED: 'Guessed',
@@ -59,7 +54,8 @@ async function deleteIfPresent(flagId: string) {
 async function removeFromReview(flagId: string) {
   const student = getStudyDataUser();
   const cleared = watchForStudyDataClear();
-  let queue = !navigator.onLine;
+  // A miss the server has yet to hear of has no id to delete there; the queue finds it.
+  let queue = !navigator.onLine || isPendingMiss(flagId);
   if (!queue) {
     try {
       await deleteIfPresent(flagId);
@@ -72,6 +68,7 @@ async function removeFromReview(flagId: string) {
   if (queue) syncQueue.enqueue('flag_delete', { id: flagId }, student);
   syncQueue.removeFlagReview(flagId, student);
   patchReviewCopy(flagId, null, student);
+  if (isPendingMiss(flagId) && navigator.onLine) syncQueue.flush().catch(() => {});
 }
 
 const SAVED_TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
@@ -420,12 +417,8 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
   const grading = answer !== null && !missed && (
     <div className="review-grading" role="group" aria-label="How well did you know this?">
       <p aria-hidden="true">How well did you know this?</p>
-      {[
-        [isCards ? "Didn't know" : 'Guessed', NOT_KNOWN] as const,
-        ['Hard', HARD] as const,
-        ['Knew it', KNEW_IT] as const,
-      ].map(([label, grade]) => (
-        <button key={label} type="button" disabled={removing} onClick={() => handleGrade(grade)}>
+      {(isCards ? CARD_GRADES : QUESTION_GRADES).map(({ label, value }) => (
+        <button key={label} type="button" disabled={removing} onClick={() => handleGrade(value)}>
           {label}
         </button>
       ))}
