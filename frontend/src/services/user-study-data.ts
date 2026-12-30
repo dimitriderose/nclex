@@ -9,8 +9,9 @@
  *
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
  * annotation sync time of each book, spaced-repetition progress, the flags saved for offline review, each book's highlights and
- * bookmarks, and the study-plan practice counts in sessionStorage. (Reading positions, exam
- * and NGN progress are not stored in the browser.)
+ * bookmarks, whether the first sign-in questions were answered or skipped, and the study-plan
+ * practice counts in sessionStorage. (Reading positions, exam and NGN progress are not stored
+ * in the browser.)
  *
  * Data saved before keys named a student is moved to the student whom the page load finds
  * still signed in. Where they already have data of their own under a key, that stays and the
@@ -36,6 +37,7 @@ const KEYS = [
   'nclex:sm2_data',
   'nclex:sm2_reconciled',
   'nclex:review_flags',
+  'nclex:welcomed',
 ]
 const KEY_PREFIXES = ['reader-highlights-', 'reader-bookmarks-']
 
@@ -64,6 +66,24 @@ export function studyKey(base: string, userId: string | null = currentUser): str
 /** True for the `nclex:` keys that hold study data, not content. */
 export function isStudyDataKey(key: string): boolean {
   return key === SIGNED_IN_KEY || key === SAVED_LOGIN_KEY || KEYS.some((base) => key === base || key.startsWith(base + USER_MARK))
+}
+
+/** Whether the signed-in student has answered or skipped the first sign-in questions here. */
+export function wasWelcomed(): boolean {
+  try {
+    return localStorage.getItem(studyKey('nclex:welcomed')) !== null
+  } catch (e) {
+    console.warn('Could not read whether the welcome was seen:', e)
+    return false
+  }
+}
+
+export function noteWelcomed(userId: string | null = currentUser): void {
+  try {
+    localStorage.setItem(studyKey('nclex:welcomed', userId), 'true')
+  } catch (e) {
+    console.warn('Could not save that the welcome was seen:', e)
+  }
 }
 
 /** `freshSignIn`: with the login form, not a login that the page load found. */

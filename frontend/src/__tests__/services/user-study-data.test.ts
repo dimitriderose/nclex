@@ -22,6 +22,7 @@ const PERSONAL = [
   'nclex:last_annotation_sync',
   'nclex:sm2_data',
   'nclex:sm2_reconciled',
+  'nclex:welcomed',
   'reader-highlights-book-1',
   'reader-bookmarks-book-1',
 ]

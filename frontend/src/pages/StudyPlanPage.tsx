@@ -9,7 +9,7 @@ import { examHeadline } from '../services/dates'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
-const STUDY_MINUTES = [15, 30, 60, 90]
+export const STUDY_MINUTES = [15, 30, 60, 90]
 
 const LEVEL_LABELS: Record<StudyPlanLevel, string> = {
   PRIORITY: 'Priority',

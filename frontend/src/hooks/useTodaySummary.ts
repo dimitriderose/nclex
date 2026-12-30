@@ -80,5 +80,5 @@ export function useTodaySummary(saves: number) {
 
   const today = plan ? plan.answeredToday + queued : 0
 
-  return { plan, failed, today, due, dueCards }
+  return { plan, setPlan, failed, today, due, dueCards }
 }

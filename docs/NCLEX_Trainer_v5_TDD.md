@@ -244,6 +244,8 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 
 Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. On `HomeSummary` the goal disappears once reached.
 
+At first sign-in `TodayPage` shows `WelcomePage` instead: an exam date (optional, today or later) and the daily study time, saved as the study preferences, then practice on the new plan's first item (Today if there is none). "Skip for now" goes to Today. It is shown only when the first plan load succeeds with `examStatus` `NOT_SET`, `firstAnsweredOn` null and no answers today, the browser is online, no admin is viewing the student, and this student has not answered or skipped it in this browser (`nclex:welcomed`, removed with their other study data when the account is deleted). A student who starts on the NGN cases sees it on first opening Today.
+
 Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones.
 
 ## 9. Features

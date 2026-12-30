@@ -518,10 +518,12 @@ body {
 
   /* While a planned question or a case study is up, the screen is the question's. */
   body:has(.practice-page.planned-question),
+  body:has(.welcome-page),
   .case-in-progress body {
     --tabbar-height: env(safe-area-inset-bottom);
   }
 
+  body:has(.welcome-page) .tab-bar,
   .case-in-progress .tab-bar {
     display: none;
   }
