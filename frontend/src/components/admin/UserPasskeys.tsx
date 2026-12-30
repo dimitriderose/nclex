@@ -4,7 +4,14 @@ import { errorMessage } from '../../services/form-helpers'
 import { ConfirmDialog } from './ConfirmDialog'
 import type { Passkey } from '../../types'
 
-export function UserPasskeys({ userId, email }: { userId: string; email: string }) {
+interface Props {
+  userId: string
+  email: string
+  /** Said by the page, as this may be gone by the time a revoke fails. */
+  onRevokeFailed: (message: string) => void
+}
+
+export function UserPasskeys({ userId, email, onRevokeFailed }: Props) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [error, setError] = useState('')
   const [revoking, setRevoking] = useState(false)
@@ -18,12 +25,12 @@ export function UserPasskeys({ userId, email }: { userId: string; email: string 
 
   const handleRevoke = async () => {
     setRevoking(true)
-    setError('')
+    onRevokeFailed('')
     try {
       await adminApi.revokePasskeys(userId)
       setPasskeys([])
     } catch (err) {
-      setError(errorMessage(err, 'Could not revoke the passkeys.'))
+      onRevokeFailed(`Could not revoke the passkeys for ${email}. ${errorMessage(err, '')}`.trim())
     } finally {
       setRevoking(false)
     }

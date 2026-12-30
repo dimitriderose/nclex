@@ -506,6 +506,66 @@ describe('AdminDashboard', () => {
     })
   })
 
+  describe('report list when the choice changes', () => {
+    const answer = (id: string) => ({ reports: [report(id, 1)], totalPages: 1, totalElements: 1 })
+    const choose = (status: string) =>
+      fireEvent.change(screen.getByLabelText('Report status'), { target: { value: status } })
+
+    const openReports = async () => {
+      vi.mocked(adminApi.getReports).mockResolvedValue(answer('old'))
+      render(<AdminDashboard />)
+      fireEvent.click(screen.getByText('Reports'))
+      await screen.findByText('Topic old')
+    }
+
+    it('drops the old list, says it is loading, and offers Retry if that fails', async () => {
+      await openReports()
+      let fail: (reason: Error) => void = () => {}
+      vi.mocked(adminApi.getReports).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+
+      choose('REVIEWED')
+      expect(screen.queryByText('Topic old')).not.toBeInTheDocument()
+      expect(screen.getByText('Loading...')).toBeInTheDocument()
+
+      await act(async () => fail(new Error('down')))
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not load the reports.')
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
+      expect(screen.queryByText('No reports here.')).not.toBeInTheDocument()
+
+      vi.mocked(adminApi.getReports).mockResolvedValue(answer('new'))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      expect(await screen.findByText('Topic new')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('drops the old list on a filter change too', async () => {
+      await openReports()
+      vi.mocked(adminApi.getReports).mockReturnValue(new Promise(() => {}))
+
+      fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+      fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Safety' } })
+
+      expect(screen.queryByText('Topic old')).not.toBeInTheDocument()
+      expect(screen.getByText('Loading...')).toBeInTheDocument()
+    })
+
+    it('ignores a late failure for an older choice', async () => {
+      await openReports()
+      let fail: (reason: Error) => void = () => {}
+      vi.mocked(adminApi.getReports)
+        .mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+        .mockResolvedValue(answer('fixed'))
+
+      choose('REVIEWED')
+      choose('FIXED')
+      await screen.findByText('Topic fixed')
+      await act(async () => fail(new Error('late')))
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText('Topic fixed')).toBeInTheDocument()
+    })
+  })
+
   it('handles loadStatus error gracefully', async () => {
     vi.mocked(adminApi.getContentCacheStatus).mockRejectedValue(new Error('network'))
     const { logger } = await import('../../services/logger')

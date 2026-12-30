@@ -226,6 +226,15 @@
   overflow-wrap: anywhere;
 }
 
+/* With the panel open, the address takes the width the other columns can give up. */
+.users-split.open .users-table td:first-child {
+  width: 100%;
+}
+
+.users-split.open .users-table th.num {
+  white-space: normal;
+}
+
 .users-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -747,6 +756,23 @@
 .admin-error {
   margin-bottom: 12px;
   color: #b42318;
+}
+
+.adm-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+}
+
+.adm-load-error .admin-error {
+  margin: 0;
+}
+
+/* Long unbroken text in a table cell, such as an address, must not widen the page. */
+.wrap-cell {
+  overflow-wrap: anywhere;
 }
 
 /* Correction form */

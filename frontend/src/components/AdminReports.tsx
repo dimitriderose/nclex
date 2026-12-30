@@ -25,12 +25,14 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
   const [dismissing, setDismissing] = useState<QuestionReportDto | null>(null)
   const [pulling, setPulling] = useState<QuestionReportDto | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState('')
   // State updates too late to stop a second click in the same tick.
   const inFlight = useRef(false)
   const latestLoad = useRef(0)
 
   const loadReports = useCallback(async () => {
     const load = ++latestLoad.current
+    setLoadError('')
     try {
       // Days are sent as instants of the admin's time zone; `to` is the first one left out.
       const data = await adminApi.getReports(status, page, {
@@ -48,6 +50,9 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
       setTotalPages(data.totalPages)
       setLoaded(true)
     } catch (err) {
+      // An older choice failing says nothing about the one now shown.
+      if (load !== latestLoad.current) return
+      setLoadError('Could not load the reports.')
       logger.error('Failed to load reports', { error: String(err) })
     }
   }, [status, page, filters])
@@ -76,10 +81,18 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
     return failure
   }
 
+  // The list shown belongs to the old choice, so it goes before the new one is asked for.
+  const startOver = () => {
+    setReports([])
+    setTotalPages(0)
+    setPage(0)
+    setLoaded(false)
+    setActionError('')
+  }
+
   const filter = (name: keyof typeof NO_FILTERS, value: string) => {
     setFilters((current) => ({ ...current, [name]: value }))
-    setPage(0)
-    setActionError('')
+    startOver()
   }
 
   const act = async (change: () => Promise<unknown>) => {
@@ -100,7 +113,7 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
           <select
             aria-label="Report status"
             value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(0); setLoaded(false); setActionError('') }}
+            onChange={(e) => { setStatus(e.target.value); startOver() }}
           >
             <option value="PENDING">Pending</option>
             <option value="REVIEWED">Reviewed</option>
@@ -141,6 +154,12 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
         </FiltersMenu>
       </div>
       {actionError && <p className="admin-error" role="alert">{actionError}</p>}
+      {loadError && (
+        <div className="adm-load-error">
+          <p className="admin-error" role="alert">{loadError}</p>
+          <button type="button" className="adm-btn" onClick={loadReports}>Retry</button>
+        </div>
+      )}
       {reports.map((r) => (
         <ReportCard
           key={r.id}
@@ -155,7 +174,7 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
       ))}
       {loaded && reports.length === 0 && <p className="adm-empty">No reports here.</p>}
       <div className="adm-pager">
-        <span role="status">{`Page ${page + 1} of ${totalPages || 1}`}</span>
+        <span role="status">{!loaded && !loadError ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
         <button type="button" className="adm-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
         <button type="button" className="adm-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
       </div>

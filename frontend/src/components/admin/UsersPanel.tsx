@@ -242,6 +242,7 @@ export function UsersPanel({ userId }: { userId?: string }) {
             onEdit={() => setEditing(selected)}
             onStats={() => setStatsFor(selected)}
             onTemporaryPassword={() => setResetting(selected)}
+            onRevokeFailed={setActionError}
           />
         )}
       </div>

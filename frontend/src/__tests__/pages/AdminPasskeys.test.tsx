@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, act } from '@testing-library/react'
 
 const adminApi = vi.hoisted(() => ({
   listUsers: vi.fn(),
@@ -63,11 +63,23 @@ describe('AdminDashboard passkeys', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke all' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Revoke failed')
+    expect(await screen.findByRole('alert')).toHaveTextContent('for a@b.com. Revoke failed')
 
     adminApi.listPasskeys.mockRejectedValue(new Error('User not found'))
     fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
     fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('User not found'))
+    expect(await screen.findByText('User not found')).toBeInTheDocument()
+  })
+
+  it('reports a failed revoke by name after the panel has closed', async () => {
+    let fail: (reason: Error) => void = () => {}
+    adminApi.revokePasskeys.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    await openPasskeys()
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    await act(async () => fail(new Error('Server down')))
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not revoke the passkeys for a@b.com. Server down')
   })
 })

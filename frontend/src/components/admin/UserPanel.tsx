@@ -18,11 +18,13 @@ interface Props {
   onEdit: () => void
   onStats: () => void
   onTemporaryPassword: () => void
+  onRevokeFailed: (message: string) => void
 }
 
 /** One user, beside the list: who they are and everything an admin can do for them. */
 export function UserPanel({
   user, own, onClose, onRole, onDeactivate, onReactivate, onDelete, onEdit, onStats, onTemporaryPassword,
+  onRevokeFailed,
 }: Props) {
   const [passkeys, setPasskeys] = useState(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -84,7 +86,7 @@ export function UserPanel({
             Passkeys
           </button>
         </div>
-        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} /></div>}
+        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} onRevokeFailed={onRevokeFailed} /></div>}
       </div>
       <div className="user-group" role="group" aria-label="Account">
         <h3>Account</h3>
