@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // A second history entry for the page, so that Back has somewhere to go without leaving it.
 const GUARD = 'leaveGuard'
@@ -13,8 +13,28 @@ export function useLeaveGuard(active: boolean, onBack: (steps: number) => void):
   onBackRef.current = onBack
   const leavingRef = useRef<() => void>()
   const wasActive = useRef(false)
+  const activeOnMount = useRef(active)
+  // A reload keeps the extra entry but not what it was guarding: one Back would seem to do nothing.
+  const droppingRef = useRef(false)
+  const [dropped, setDropped] = useState(false)
 
   useEffect(() => {
+    // Once, though StrictMode runs this twice.
+    if (activeOnMount.current || droppingRef.current || !window.history.state?.[GUARD]) return
+    droppingRef.current = true
+    const onDropped = (e: PopStateEvent) => {
+      e.stopImmediatePropagation()
+      window.removeEventListener('popstate', onDropped, true)
+      droppingRef.current = false
+      setDropped(true)
+    }
+    window.addEventListener('popstate', onDropped, true)
+    window.history.back()
+  }, [])
+
+  useEffect(() => {
+    // The old entry is still on its way out. This runs again once it has gone.
+    if (droppingRef.current) return
     if (!active) {
       // Finished on the page: the extra entry has nothing left to do.
       if (wasActive.current && window.history.state?.[GUARD]) window.history.back()
@@ -46,7 +66,7 @@ export function useLeaveGuard(active: boolean, onBack: (steps: number) => void):
     }
     window.addEventListener('popstate', onPopState, true)
     return () => window.removeEventListener('popstate', onPopState, true)
-  }, [active])
+  }, [active, dropped])
 
   return useCallback((then: () => void) => {
     if (!window.history.state?.[GUARD]) {
