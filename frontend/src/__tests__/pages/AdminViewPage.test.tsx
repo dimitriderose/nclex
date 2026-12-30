@@ -85,7 +85,9 @@ describe('view as student', () => {
     const session = Object.keys(sessionStorage).sort()
     open()
 
-    expect(await screen.findByText('Hi, stu')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'New Question' })).toBeInTheDocument()
+    // The admin's own places are in the app's bar; the student's pages have no pills of their own.
+    expect(screen.queryByRole('navigation', { name: 'Practice pages' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Student view' })).toHaveTextContent(
       /Viewing as stu@test\.com\. Read-only\. Ends at .+\./)
     expect(calls('/api/admin/users/stu/view-as')).toHaveLength(1)
@@ -113,7 +115,7 @@ describe('view as student', () => {
     expect(syncQueue.getQueue()).toMatchObject([{ type: 'stats_update', retries: 0 }])
 
     expect(seen.filter((s) => s.method !== 'GET' && !s.path.startsWith('/api/admin'))).toEqual([])
-    for (const path of ['/api/study-plan', '/api/progress', '/api/flags']) {
+    for (const path of ['/api/study-plan', '/api/progress']) {
       expect(calls(path).length).toBeGreaterThan(0)
       expect(calls(path).every((s) => s.view === 'view-token')).toBe(true)
     }
@@ -129,19 +131,11 @@ describe('view as student', () => {
     expect(calls('/api/stats').pop()?.view).toBeNull()
   })
 
-  it("leaves the admin's own unsent answers out of the student's daily goal", async () => {
-    setStudyDataUser('123')
-    syncQueue.enqueue('history_append', { timestamp: new Date().toISOString() })
-    open()
-
-    expect(await screen.findByText('0 of 20 questions today')).toBeInTheDocument()
-  })
-
   it("does not save the student's flags as the admin's own offline copy", async () => {
     setStudyDataUser('123')
     server.use(http.get('/api/flags', () => HttpResponse.json({ content: [], last: true })))
     open()
-    await screen.findByText('Hi, stu')
+    await screen.findByRole('button', { name: 'New Question' })
 
     await act(() => refreshReviewCopy()) // as when the admin comes back to the tab
     expect(Object.keys(localStorage).filter((key) => key.startsWith('nclex:review_flags'))).toEqual([])
@@ -151,13 +145,13 @@ describe('view as student', () => {
     expiresIn = 30
     open()
     expect(await screen.findByRole('alert')).toHaveTextContent('This view has ended')
-    expect(screen.queryByText('Hi, stu')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Question' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }))
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin$/)
   })
 
   it('ends when the server says so', async () => {
-    server.use(http.get('/api/study-plan', () => HttpResponse.json({ error: 'ViewAsExpired' }, { status: 403 })))
+    server.use(http.get('/api/questions/subtopics', () => HttpResponse.json({ error: 'ViewAsExpired' }, { status: 403 })))
     open()
     expect(await screen.findByText(/This view has ended/)).toBeInTheDocument()
   })

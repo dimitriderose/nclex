@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { FormEvent } from 'react'
 import { NGNCaseStudyComponent } from '../components/NGNCaseStudy'
+import { PlaceHeader } from '../components/PlaceHeader'
 import type { CaseQuestionResult } from '../components/NGNCaseStudy'
 import type { NGNCaseStudy } from '../types/content'
 import { apiFetch } from '../services/session'
@@ -190,10 +191,10 @@ export function NGNCasePage() {
 
   return (
     <div className="ngn-page">
+      {!caseStudy && <PlaceHeader place="practice" />}
       {!caseStudy && (
         <div className="ngn-controls">
           <div>
-            <h2>NGN Case Studies</h2>
             <p>
               Practice Next Generation NCLEX clinical judgment scenarios. They count toward your progress,
               with partial credit. Repeating the same case doesn't count again.

@@ -491,7 +491,7 @@
     display: flex;
     gap: 20px;
     position: sticky;
-    top: 56px;
+    top: var(--nav-height);
     z-index: 50;
     margin: 0 -16px 16px;
     padding: 0 16px;
@@ -730,6 +730,6 @@
 
   /* Keeps a focused control out from under the sticky bars. */
   html.case-in-progress {
-    scroll-padding: 108px 0 90px;
+    scroll-padding: calc(var(--nav-height) + 52px) 0 90px;
   }
 }

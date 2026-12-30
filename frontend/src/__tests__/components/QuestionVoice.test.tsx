@@ -704,6 +704,7 @@ describe('QuestionVoice', () => {
   it('is absent from the exam', () => {
     render(<ExamPage />, { wrapper: MemoryRouter })
     expect(screen.queryByRole('button', { name: /voice|read question|listen/i })).not.toBeInTheDocument()
-    expect(screen.queryByText(/voice/i)).not.toBeInTheDocument()
+    // The Voice pill on the start screen is a link to the Voice page, not Voice itself.
+    expect(screen.queryByText(/voice/i, { ignore: '.pill' })).not.toBeInTheDocument()
   })
 })

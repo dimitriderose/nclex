@@ -43,7 +43,7 @@ describe('forced password change', () => {
     server.use(me(true))
     open('/progress')
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
     expect(screen.getByText('An admin set a temporary password for this account. Enter it, then choose your own.'))
       .toBeInTheDocument()
     expect(screen.getByText("Don't have it? Ask the admin, or log out and use Forgot password.")).toBeInTheDocument()
@@ -60,7 +60,7 @@ describe('forced password change', () => {
 
     server.use(http.put('/api/account/password', () => HttpResponse.json({ message: 'ok' })))
     fill('temp-pass-123', 'brand-new-pass')
-    expect(await screen.findByRole('navigation')).toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument()
     await waitFor(() => expect(contentSetup.runFullSetup).toHaveBeenCalled())
     expect(localStorage.getItem('nclex:saved_login')).toContain('s@test.com')
   })
@@ -75,6 +75,7 @@ describe('forced password change', () => {
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
     expect(localStorage.getItem('nclex:saved_login')).toBeNull()
 
+    // The new password page has its own button.
     fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
     expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
   })
@@ -83,7 +84,7 @@ describe('forced password change', () => {
     server.use(me(false), http.get('/api/stats', () =>
       HttpResponse.json({ error: 'PasswordChangeRequired', message: 'Choose a new password' }, { status: 403 })))
     open('/guides')
-    await screen.findByRole('navigation')
+    await screen.findByRole('navigation', { name: 'Main' })
     expect(localStorage.getItem('nclex:saved_login')).not.toBeNull()
     await expect(api.getStats()).rejects.toMatchObject({ status: 403 })
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
@@ -103,7 +104,7 @@ describe('forced password change', () => {
     try {
       open('/guides')
       await vi.advanceTimersByTimeAsync(5_000)
-      await screen.findByRole('navigation')
+      await screen.findByRole('navigation', { name: 'Main' })
       answer()
       expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
       expect(localStorage.getItem('nclex:saved_login')).toBeNull()
@@ -121,7 +122,7 @@ describe('forced password change', () => {
     open(path.split('#')[0])
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Choose a new password' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
   })
 
   it('leaves the cancel-deletion link usable', async () => {
@@ -135,7 +136,7 @@ describe('forced password change', () => {
     server.use(me(true))
     open(path)
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
   })
 
   it('signs out after a password reset, keeping its confirmation on screen', async () => {

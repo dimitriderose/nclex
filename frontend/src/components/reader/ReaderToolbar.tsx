@@ -74,7 +74,7 @@ export function ReaderToolbar({
   return (
     <div className="reader-toolbar">
       <button className="tb-toggle" onClick={onClose} aria-label="Library">
-        ← Library
+        ‹ Textbooks
       </button>
 
       <span className="tb-divider" />
