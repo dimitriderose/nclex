@@ -467,8 +467,20 @@
 @media (max-width: 640px) {
   /* Undoes most of .main-content's padding: a case needs the width. */
   .ngn-case-study {
-    margin: -24px -24px 0;
+    margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) 0;
     padding: 16px 16px 0;
+  }
+
+  /* So that the second tap of a double tap on "Go to question" can't pick or submit an answer. */
+  .case-question-area {
+    animation: ignore-taps 0.35s;
+  }
+
+  @keyframes ignore-taps {
+    from,
+    99% {
+      pointer-events: none;
+    }
   }
 
   .ngn-case-study.in-progress {
