@@ -134,8 +134,8 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 
 | Source | Host | Subjects | Kept for |
 |---|---|---|---|
-| `fda_labels` | `api.fda.gov` | 40 drugs | 90 days |
-| `rxnorm` | `rxnav.nlm.nih.gov` | The same 40 drugs | 180 days |
+| `fda_labels` | `api.fda.gov` | The drugs in `content-drugs.json` | 90 days |
+| `rxnorm` | `rxnav.nlm.nih.gov` | The same drugs, less those marked `noClass` | 180 days |
 | `medlineplus` | `wsearch.nlm.nih.gov` | 50 health topics | 30 days |
 
 - The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content Cache tab.

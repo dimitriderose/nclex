@@ -21,6 +21,11 @@ class FakeContentSources {
     @Volatile
     var override: (Request) -> Reply? = { null }
 
+    // Without this each request waits some 40 ms on TCP, and a refresh makes hundreds.
+    init {
+        System.setProperty("sun.net.httpserver.nodelay", "true")
+    }
+
     private val executor = Executors.newCachedThreadPool()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also {
         it.createContext("/", ::handle)
@@ -59,8 +64,11 @@ class FakeContentSources {
 
     private fun normalReply(request: Request): Reply = when (request.path) {
         "/drug/label.json" -> {
-            val drug = quoted(request.query.getValue("search"))
-            Reply(body = labels(label("${drug.uppercase()} TARTRATE")))
+            // A label that answers the search: every ingredient asked for, by the route asked for.
+            val search = request.query.getValue("search")
+            val names = Regex("generic_name:\"([^\"]+)\"").findAll(search).map { it.groupValues[1].uppercase() }.toList()
+            val route = Regex("route:\"([^\"]+)\"").find(search)?.groupValues?.get(1)
+            Reply(body = labels(label(names.joinToString(" AND ") { "$it TARTRATE" }, names, routes = listOfNotNull(route))))
         }
         "/REST/rxclass/class/byDrugName.json" ->
             Reply(body = classes(drugClass("beta-Adrenergic Blocker", request.query.getValue("drugName"))))
@@ -79,12 +87,14 @@ class FakeContentSources {
             sections: Map<String, List<String>> = mapOf(
                 "indications_and_usage" to listOf("1 INDICATIONS AND USAGE Treatment of hypertension."),
                 "warnings_and_cautions" to listOf("5.1 Abrupt cessation can cause angina.")
-            )
+            ),
+            routes: List<String> = emptyList()
         ): Map<String, Any> = sections + mapOf(
             "effective_time" to "20240115",
             "openfda" to mapOf(
                 "generic_name" to listOf(genericName),
                 "substance_name" to substances,
+                "route" to routes,
                 "product_type" to listOf("HUMAN PRESCRIPTION DRUG")
             )
         )
