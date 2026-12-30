@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe('a practice suggestion tapped from Practice', () => {
   // The second address is the one already open, after another topic was picked there.
-  it.each(['/', '/?topic=Management+of+Care'])('switches to its topic from %s', async (start) => {
+  it.each(['/practice', '/?topic=Management+of+Care'])('switches to its topic from %s', async (start) => {
     vi.mocked(questionService.generate).mockResolvedValue(question)
     vi.mocked(questionService.generateBatch).mockResolvedValue([])
     vi.mocked(questionService.getSubtopics).mockResolvedValue([])

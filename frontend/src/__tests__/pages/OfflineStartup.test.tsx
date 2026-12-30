@@ -5,6 +5,7 @@ import App from '../../App'
 import { endSession } from '../../services/session'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => null,
   SyncStatusIndicator: () => null,
@@ -37,7 +38,7 @@ async function start() {
 }
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const goOnline = () => act(async () => { window.dispatchEvent(new Event('online')) })
-const signedIn = () => screen.queryByText('PracticePage') !== null
+const signedIn = () => screen.queryByText('TodayPage') !== null
 const loginShown = () => screen.queryByPlaceholderText('Email') !== null
 
 let online: boolean

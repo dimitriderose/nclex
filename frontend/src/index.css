@@ -122,10 +122,21 @@ body {
   display: none;
 }
 
+.tab-bar {
+  display: none;
+}
+
 /* Tighter links keep the full bar on laptop screens. */
 @media (max-width: 1399px) {
   .nav-link {
     padding: 8px;
+  }
+}
+
+/* The email gives way, so that the links stay on one line. */
+@media (min-width: 1280px) and (max-width: 1399px) {
+  .nav-email {
+    display: none;
   }
 }
 
@@ -221,17 +232,142 @@ body {
 }
 
 /* Practice page */
-.practice-planned {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  margin-bottom: 16px;
-  border: 1px solid #bfdbfe;
-  border-radius: 8px;
-  background: #eff6ff;
+.planned-line,
+.planned-actions {
+  max-width: 720px;
+  margin: 0 auto;
   font-size: 14px;
+}
+
+.planned-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  /* Under the nav. */
+  top: 56px;
+  z-index: 5;
+  min-height: 52px;
+  /* Room for a button at the end of the line. */
+  padding-right: 72px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.planned-stop {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  color: #1e293b;
+}
+
+.planned-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.planned-bar > div {
+  height: 100%;
+  background: #2563eb;
+}
+
+.planned-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.planned-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+
+.planned-actions .practice-quiet {
+  padding: 0;
+}
+
+.planned-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0 12px;
+  margin-left: auto;
+}
+
+.planned-status a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #1d4ed8;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.practice-question {
+  /* Below the nav and the plan's progress line when scrolled to. */
+  scroll-margin-top: 64px;
+}
+
+.practice-page:has(.planned-line) .practice-question,
+.practice-page:has(.planned-line) .question-result {
+  scroll-margin-top: 120px;
+}
+
+.practice-next {
+  display: flex;
+  justify-content: center;
+  max-width: 720px;
+  margin: 12px auto 0;
+}
+
+.practice-next button:not(.practice-quiet) {
+  width: 100%;
+  min-height: 48px;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.practice-next button:not(.practice-quiet):disabled {
+  background: #94a3b8;
+}
+
+.practice-quiet {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: none;
+  background: none;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.practice-loading {
+  color: #52607a;
+  text-align: center;
 }
 
 .practice-greeting {
@@ -291,6 +427,19 @@ body {
   margin-bottom: 16px;
 }
 
+.practice-error button {
+  display: block;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 20px;
+  border: 1px solid #b91c1c;
+  border-radius: 8px;
+  background: #fff;
+  color: #b91c1c;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .practice-empty {
   text-align: center;
   padding: 60px 20px;
@@ -300,6 +449,98 @@ body {
 .practice-empty h2 {
   margin-bottom: 8px;
   color: #1e293b;
+}
+
+/* Phones: the bottom tab bar, and what has to stay clear of it. */
+@media (max-width: 640px) {
+  body {
+    --tabbar-height: calc(60px + env(safe-area-inset-bottom));
+  }
+
+  .tab-bar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--tabbar-height);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid #e2e8f0;
+    background: #fff;
+  }
+
+  .tab {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 44px;
+    border: none;
+    background: none;
+    color: #52607a;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .tab.active {
+    color: #1d4ed8;
+  }
+
+  .main-nav .nav-menu {
+    max-height: calc(100vh - 56px - var(--tabbar-height));
+    max-height: calc(100dvh - 56px - var(--tabbar-height));
+  }
+
+  .main-content {
+    padding: 16px 16px calc(16px + var(--tabbar-height));
+  }
+
+  .practice-next.answered {
+    position: sticky;
+    bottom: var(--tabbar-height);
+    z-index: 3;
+    margin: 12px -16px 0;
+    padding: 12px 16px;
+    border-top: 1px solid #e2e8f0;
+    background: #fff;
+  }
+
+  /* A textbook sheet covers the lower part of the screen. */
+  body:has(.chapter-drawer) .tab-bar {
+    display: none;
+  }
+
+  /* While a planned question is up, the screen is the question's. */
+  body:has(.practice-page.planned-question) {
+    --tabbar-height: env(safe-area-inset-bottom);
+  }
+
+  body:has(.practice-page.planned-question) .main-nav {
+    display: none;
+  }
+
+  .planned-question .planned-line {
+    top: 0;
+    /* Over the page's side padding, so that nothing shows past it. */
+    margin: -16px -16px 0;
+    padding: 0 88px 0 8px;
+    background: #fff;
+  }
+
+  .planned-question .planned-stop {
+    display: inline-flex;
+  }
+
+  .practice-page:has(.planned-line) .practice-question,
+  .practice-page:has(.planned-line) .question-result {
+    scroll-margin-top: 64px;
+  }
 }
 
 /* NGN page */

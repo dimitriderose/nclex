@@ -51,6 +51,12 @@ interface Selection {
   ncjmmStep?: NCJMMStep
 }
 
+/** What the card says under a miss. Only questions from the bank go to Review. */
+function missNote({ id }: GeneratedQuestion) {
+  if (!UUID.test(id)) return undefined
+  return navigator.onLine ? 'Saved to Review.' : "It will be saved to Review when you're back online."
+}
+
 const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
 
 // With a sub-topic or step the bank is usually thin, so each question may have to be written,
@@ -351,24 +357,68 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     }
   }, [planned?.topic, progress])
 
+  // From the plan, the filters are folded away and the first question comes by itself.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  useEffect(() => {
+    if (!planned || plannedRef.current >= planned.count) return
+    // Deferred, so that StrictMode's trial run of the effects neither asks twice nor drops the answer.
+    const timer = setTimeout(generateQuestion)
+    return () => clearTimeout(timer)
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Each new question starts at its top. The plan's first one is already there.
+  const questionTopRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showing > (planned ? 1 : 0)) questionTopRef.current?.scrollIntoView?.({ block: 'start' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showing])
+
+  const onPlan = planned && planned.topic === selectedTopic ? planned : undefined
+  const planDone = !!onPlan && plannedAnswered >= onPlan.count
+
   return (
-    <div className="practice-page">
-      {planned && planned.topic === selectedTopic && (
-        <div className="practice-planned" role="status">
-          <span>
-            {plannedAnswered >= planned.count
-              ? `Done: ${plannedAnswered} ${planned.topic} questions answered.`
-              : `Study plan: ${plannedAnswered} of ${planned.count} ${planned.topic} questions`}
+    <div className={`practice-page${onPlan && (question || loading) ? ' planned-question' : ''}`}>
+      {onPlan && (
+        <div className="planned-line">
+          <Link to="/" className="planned-stop" aria-label="Stop and go back to Today">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </Link>
+          <div className="planned-bar" aria-hidden="true">
+            <div style={{ width: `${Math.min(1, plannedAnswered / onPlan.count) * 100}%` }} />
+          </div>
+          <span className="planned-count" aria-hidden="true">
+            {Math.min(plannedAnswered, onPlan.count)} of {onPlan.count}
           </span>
-          <Link to="/plan">{plannedAnswered >= planned.count ? 'See your updated plan' : 'Back to plan'}</Link>
         </div>
       )}
 
-      {greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
+      {!planned && greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
 
-      <HomeSummary saves={saves} />
+      {!planned && <HomeSummary saves={saves} />}
 
-      <div className="practice-controls">
+      {planned && (
+        <div className="planned-actions">
+          <button type="button" className="practice-quiet" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+            Change topic
+          </button>
+          {onPlan && (
+            <div className="planned-status" role="status">
+              <span className={planDone ? undefined : 'sr-only'}>
+                {planDone
+                  ? `Done: ${plannedAnswered} ${onPlan.topic} questions answered.`
+                  : `Study plan: ${plannedAnswered} of ${onPlan.count} ${onPlan.topic} questions`}
+              </span>
+              <Link to="/plan">{planDone ? 'See your updated plan' : 'Back to plan'}</Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(!planned || filtersOpen) && <div className="practice-controls">
         <select
           aria-label="Topic"
           value={selectedTopic}
@@ -400,12 +450,19 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
           {loading ? 'Generating...' : 'New Question'}
         </button>
         <span className="questions-count">{questionsAnswered} answered this session</span>
-      </div>
+      </div>}
 
-      {error && <div className="practice-error">{error.message}</div>}
+      {error && (
+        <div className="practice-error">
+          {error.message}
+          {planned && <button type="button" onClick={generateQuestion}>Try again</button>}
+        </div>
+      )}
+
+      {planned && loading && <p className="practice-loading">Loading your question...</p>}
 
       {question && (
-        <>
+        <div ref={questionTopRef} className="practice-question">
           {missingType && (
             <p role="status">No more saved {missingType} questions for this topic, so here's another type.</p>
           )}
@@ -413,14 +470,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
             key={showing}
             question={question}
             onAnswer={handleAnswer}
+            missNote={missNote}
             voiceRef={cardRef}
           />
-          <div className="practice-next">
-            <button onClick={generateQuestion} disabled={loading}>
-              {loading ? 'Generating...' : 'Next Question'}
+          <div className={`practice-next${result ? ' answered' : ''}`}>
+            <button type="button" className={result ? undefined : 'practice-quiet'} onClick={generateQuestion} disabled={loading}>
+              {loading ? 'Generating...' : result ? 'Next Question' : 'Skip'}
             </button>
           </div>
-        </>
+        </div>
       )}
 
       <QuestionVoice
@@ -432,7 +490,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         loadError={error}
       />
 
-      {!question && !loading && !error && (
+      {!planned && !question && !loading && !error && (
         <div className="practice-empty">
           <h2>Ready to Practice?</h2>
           <p>Select a topic and question type, then click "New Question" to start.</p>

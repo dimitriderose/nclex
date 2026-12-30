@@ -83,7 +83,7 @@ describe('PracticePage voice', () => {
     await finishSpeaking()
 
     vi.mocked(questionService.generate).mockRejectedValue(new Error('offline'))
-    await act(async () => { fireEvent.click(screen.getByText('Next Question')) })
+    await act(async () => { fireEvent.click(screen.getByText('Skip')) })
     expect(said()).toBe(failure)
     await finishSpeaking()
 

@@ -10,6 +10,7 @@ import { VoiceAssistant } from '../../components/VoiceAssistant'
 import { apiFetch } from '../../services/session'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
+vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
 vi.mock('../../components/OfflineBanner', () => ({
   OfflineBanner: () => null,
   SyncStatusIndicator: () => null,
@@ -60,7 +61,7 @@ describe('an expired login in the app', () => {
     expired = true
     renderApp()
 
-    expect(await screen.findByText('PracticePage')).toBeInTheDocument()
+    expect(await screen.findByText('TodayPage')).toBeInTheDocument()
   })
 
   it('shows login without the notice when the app starts with a finished login', async () => {
@@ -73,7 +74,7 @@ describe('an expired login in the app', () => {
 
   it('says the session ended until the next sign-in, and not after a logout', async () => {
     renderApp()
-    await screen.findByText('PracticePage')
+    await screen.findByText('TodayPage')
 
     expire()
     await request()
@@ -83,7 +84,7 @@ describe('an expired login in the app', () => {
     fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
     fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Login' }))
-    await screen.findByText('PracticePage')
+    await screen.findByText('TodayPage')
 
     fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
     expire()
@@ -99,7 +100,7 @@ describe('an expired login in the app', () => {
       return HttpResponse.json({})
     }))
     renderApp()
-    await screen.findByText('PracticePage')
+    await screen.findByText('TodayPage')
 
     localStorage.setItem('nclex:logout_pending', '1')
     act(() => { window.dispatchEvent(new Event('online')) })
@@ -110,7 +111,7 @@ describe('an expired login in the app', () => {
 
   it('goes to login when another tab has logged out but could not tell the server', async () => {
     renderApp()
-    await screen.findByText('PracticePage')
+    await screen.findByText('TodayPage')
 
     localStorage.setItem('nclex:logout_pending', '1')
     expired = true
@@ -126,7 +127,7 @@ describe('an expired login in the app', () => {
       return HttpResponse.json({})
     }))
     renderApp()
-    await screen.findByText('PracticePage')
+    await screen.findByText('TodayPage')
 
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))

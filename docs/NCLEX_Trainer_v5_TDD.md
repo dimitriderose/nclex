@@ -78,7 +78,8 @@ nginx and the backend are separate containers. nginx serves the built app and th
 
 | Route | Screen |
 |---|---|
-| `/` | Practice. Links can preset it: `/?topic=&subtopic=&step=&count=` |
+| `/` | Today: the daily goal, the next part of the study plan, reviews due and what to read. With `?topic=`, `subtopic=` or `step=` it is practice: `/?topic=&subtopic=&step=&count=` |
+| `/practice` | Practice, with its filters |
 | `/plan` | Study plan |
 | `/ngn` | Next Generation NCLEX case studies |
 | `/review` | Review Queue: missed questions, flagged questions and flashcards |
@@ -241,7 +242,9 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
 - Each topic has a textbook section to read: one on its weakest sub-topic that the books cover, or an introduction to the topic.
 
-The top of the practice screen (`HomeSummary`) shows the exam countdown and the daily goal from the plan, and the number of items due in the Review Queue. The goal counts answers still in the sync queue, and disappears once reached.
+Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. On `HomeSummary` the goal disappears once reached.
+
+Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones.
 
 ## 9. Features
 
