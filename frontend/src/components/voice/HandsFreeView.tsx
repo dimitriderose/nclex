@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { confirmChoice, confirmDosage, spokenVerdict } from '../../services/question-speech'
 import type { GeneratedQuestion } from '../../types/content'
 import type { AnswerResult } from '../QuestionCard'
-import { GRADES } from './grades'
+import { QUESTION_GRADES } from './grades'
 import { Icon } from './icons'
 import type { Message } from './suggestions'
 import { useModal } from './useModal'
@@ -30,6 +30,8 @@ interface Props {
   onRepeat: () => void
   onWait: () => void
   onNext?: () => void
+  /** On Review, where `onNext` after an answer means it was missed. */
+  inReview?: boolean
   /** On Review, once answered: grades the question, which brings the next. */
   onGrade?: (grade: number) => void
   onExit: () => void
@@ -54,7 +56,7 @@ function saidLine({ question, result, picked, heard, lastMessage, status }: Prop
 export function HandsFreeView(props: Props) {
   const {
     question, questionNumber, result, picked, status, loadError, notice, canListen,
-    onPick, onDosage, onSubmit, onTalk, onStopSpeaking, onRepeat, onWait, onNext, onGrade, onExit,
+    onPick, onDosage, onSubmit, onTalk, onStopSpeaking, onRepeat, onWait, onNext, onGrade, onExit, inReview,
   } = props
   const viewRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -171,15 +173,16 @@ export function HandsFreeView(props: Props) {
               Tap to talk
             </button>
           )}
+          {result && onNext && inReview && <p className="hf-said">We'll bring this back soon.</p>}
           {result && onNext && (
-            <button type="button" className="hf-btn hf-primary" onClick={onNext}>Next question</button>
+            <button type="button" className="hf-btn hf-primary" onClick={onNext}>{inReview ? 'Next' : 'Next question'}</button>
           )}
           {result && onGrade && (
             <div className="hf-grades" role="group" aria-label="How well did you know this?">
               <p aria-hidden="true">How well did you know this?</p>
-              {GRADES.map((label, grade) => (
-                <button key={label} type="button" className="hf-btn" onClick={() => onGrade(grade)}>
-                  {grade} {label}
+              {QUESTION_GRADES.map(({ label, value }) => (
+                <button key={label} type="button" className="hf-btn" onClick={() => onGrade(value)}>
+                  {label}
                 </button>
               ))}
             </div>

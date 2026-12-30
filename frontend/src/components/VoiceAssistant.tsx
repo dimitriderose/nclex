@@ -16,6 +16,7 @@ import type { GeneratedQuestion } from '../types/content';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { ChapterDrawer } from './ChapterDrawer';
 import { HandsFreeView } from './voice/HandsFreeView';
+import { QUESTION_GRADES } from './voice/grades';
 import { Icon } from './voice/icons';
 import { toSuggestions } from './voice/suggestions';
 import type { Message, Suggestion } from './voice/suggestions';
@@ -308,7 +309,9 @@ export function VoiceAssistant({
         break;
       case 'next':
         if (onNext) onNext();
-        else respond('Grade yourself on the screen to move on.');
+        else respond(inReview
+          ? `Choose ${QUESTION_GRADES.map((g) => g.label).join(', ').replace(/, ([^,]*)$/, ' or $1')} on the screen to move on.`
+          : 'Grade yourself on the screen to move on.');
         break;
       case 'repeat':
         pendingRef.current = pending;
@@ -793,6 +796,7 @@ export function VoiceAssistant({
           onRepeat={readAgain}
           onWait={wait}
           onGrade={onGrade}
+          inReview={inReview}
           onNext={onNext}
           onExit={() => toggleHandsFree(false)}
         />

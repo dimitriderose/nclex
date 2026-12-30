@@ -4,11 +4,12 @@
  */
 
 import type { FlaggedQuestion, StudentFlagCategory } from '../types';
-import type { SyncQueueItem } from '../types/content';
+import type { GeneratedQuestion, SyncQueueItem } from '../types/content';
 import { api } from './api';
 import { isViewingStudent } from './session';
+import { regrade, type StandInGrade } from './sm2';
 import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
-import { syncQueue } from './sync-queue';
+import { isPendingMiss, pendingMissId, syncQueue } from './sync-queue';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
 const COPY_KEY = 'nclex:review_flags';
@@ -29,6 +30,10 @@ interface SavedCopy {
 interface GradeChange {
   id: string;
   columns: ReviewColumns | null;
+  // For a stand-in's grade.
+  grades?: StandInGrade[];
+  // For the removal of a WRONG flag: a miss queued before it must not bring the question back.
+  removedMiss?: string;
 }
 
 // The student's own flag on a bank question, set or removed (null).
@@ -38,10 +43,33 @@ interface FlagChange {
   changedAt: string;
 }
 
-type Change = GradeChange | FlagChange;
+// A missed bank question, which the server will put in Review.
+interface MissChange {
+  missed: FlaggedQuestion;
+}
+
+type Change = GradeChange | FlagChange | MissChange;
+
+/** What a queued attempt carries so that a miss counts, and can be reviewed, before it is sent. */
+export interface MissedQuestion {
+  questionId: string;
+  attemptedAt: string;
+  question: GeneratedQuestion;
+}
+
+function missedFlag({ questionId, attemptedAt, question }: MissedQuestion): FlaggedQuestion {
+  return {
+    id: pendingMissId(questionId),
+    questionId,
+    category: 'WRONG',
+    topic: question.topic,
+    question: question as unknown as FlaggedQuestion['question'],
+    createdAt: attemptedAt,
+  } as FlaggedQuestion;
+}
 
 // For each fetch in flight: what was changed since it began, even if already sent and dequeued.
-const watchers = new Set<{ student: string | null; changes: GradeChange[] }>();
+const watchers = new Set<{ student: string | null; changes: Change[] }>();
 
 interface Refresh {
   done: Promise<void>;
@@ -73,10 +101,17 @@ function queuedChanges(queue: SyncQueueItem[]): Change[] {
       const { questionId, category } = item.payload as Omit<FlagChange, 'changedAt'>;
       return [{ questionId, category, changedAt: item.createdAt }];
     }
-    if (item.type === 'flag_delete') return [{ id: item.payload.id as string, columns: null }];
+    if (item.type === 'attempt_record') {
+      const { correct, question } = item.payload;
+      return correct === false && question ? [{ missed: missedFlag(item.payload as unknown as MissedQuestion) }] : [];
+    }
+    if (item.type === 'flag_delete') {
+      const { id, questionId } = item.payload as { id: string; questionId?: string };
+      return [{ id, columns: null, removedMiss: questionId }];
+    }
     if (item.type !== 'flag_review') return [];
-    const { id, ...columns } = item.payload as { id: string } & ReviewColumns;
-    return [{ id, columns }];
+    const { id, grades, ...columns } = item.payload as { id: string; grades?: StandInGrade[] } & ReviewColumns;
+    return [{ id, columns, grades }];
   });
 }
 
@@ -96,6 +131,12 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
   // The server replaces a changed flag, so a grade for the old one no longer counts.
   const replaced = new Set<string>();
   return changes.reduce((result, change) => {
+    if ('missed' in change) {
+      // One flag per question, as on the server.
+      const { questionId } = change.missed;
+      const known = result.some((f) => f.questionId === questionId && f.category === 'WRONG');
+      return known ? result : [...result, change.missed];
+    }
     if ('questionId' in change) {
       const { questionId, category, changedAt } = change;
       return result.flatMap((f) => {
@@ -105,12 +146,18 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
         return [restarted(f, category, changedAt)];
       });
     }
-    const { id, columns } = change;
-    if (!columns) return result.filter((f) => f.id !== id);
+    const { id, columns, grades, removedMiss } = change;
+    // A stand-in's id also means the flag the server has since made for that miss.
+    const isMiss = (f: FlaggedQuestion) =>
+      f.category === 'WRONG' && !!f.questionId &&
+      ((isPendingMiss(id) && pendingMissId(f.questionId) === id) || f.questionId === removedMiss);
+    if (!columns) return result.filter((f) => f.id !== id && !isMiss(f));
     if (replaced.has(id)) return result;
-    return result.map((f) =>
-      f.id === id && !isOlder(columns.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...columns } : f
-    );
+    return result.map((f) => {
+      if (f.id !== id && !isMiss(f)) return f;
+      const next = f.id === id ? columns : regrade(f, columns, grades);
+      return next && !isOlder(next.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...next } : f;
+    });
   }, flags);
 }
 
@@ -150,7 +197,7 @@ function writeCopy(flags: FlaggedQuestion[], savedAt: string, student: string): 
 
 async function fetchFlags(student: string | null): Promise<FlaggedQuestion[]> {
   const cleared = watchForStudyDataClear();
-  const watcher = { student, changes: [] as GradeChange[] };
+  const watcher = { student, changes: [] as Change[] };
   watchers.add(watcher);
   try {
     // Read before and after: a flush may send an item while an older answer is in flight.
@@ -226,12 +273,41 @@ export function refreshReviewCopy(): Promise<void> {
   return run.done;
 }
 
-/** After a grade, or a removal (null), so that going offline does not undo it. Never throws. */
-export function patchReviewCopy(id: string, columns: ReviewColumns | null, student = getStudyDataUser()): void {
-  const change: GradeChange = { id, columns };
+function patch(change: Change, student: string | null): void {
   watchers.forEach((watcher) => {
     if (watcher.student === student) watcher.changes.push(change);
   });
   const copy = readCopy(student);
   if (copy && student !== null) writeCopy(apply(copy.flags, [change]), copy.savedAt, student);
+}
+
+/** After a grade, or a removal (null), so that going offline does not undo it. Never throws. */
+export function patchReviewCopy(
+  id: string, columns: ReviewColumns | null, student = getStudyDataUser(),
+  more?: Pick<GradeChange, 'grades' | 'removedMiss'>
+): void {
+  patch({ id, columns, ...more }, student);
+}
+
+/**
+ * Sends a change to a stand-in, after the miss it depends on. Then fetches the flags again, so
+ * that the saved copy holds the server's flag in the stand-in's place.
+ */
+export async function sendQueuedMiss(student: string | null): Promise<void> {
+  // A flush already running may have begun before the change was queued.
+  await syncQueue.settled(student).catch(() => {});
+  await syncQueue.flush().catch(() => {});
+  await refreshReviewCopy();
+}
+
+/** After a miss, so that it counts as due at once, offline too. Never throws. */
+export function addMissToReviewCopy(miss: MissedQuestion, student = getStudyDataUser()): void {
+  patch({ missed: missedFlag(miss) }, student);
+}
+
+/** After the student sets or removes (null) their own flag, so that the count follows at once. */
+export function patchReviewCopyChoice(
+  questionId: string, category: StudentFlagCategory | null, student = getStudyDataUser()
+): void {
+  patch({ questionId, category, changedAt: new Date().toISOString() }, student);
 }

@@ -8,7 +8,7 @@ import { PlaceHeader } from '../components/PlaceHeader'
 import './PracticePage.css'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
-import { refreshReviewCopy } from '../services/review-store'
+import { addMissToReviewCopy, refreshReviewCopy } from '../services/review-store'
 import { syncQueue } from '../services/sync-queue'
 import { trackAnswerSave } from '../services/answer-saves'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
@@ -461,12 +461,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     // Records the attempt server-side (attempt history and auto-flagging of wrong answers).
     // Queued before sending, so that closing the tab does not lose it.
     const attempt = { questionId: result.questionId, correct: result.correct, attemptedAt: historyEntry.timestamp }
+    // A miss carries its question, so that it counts in Review before the server has it.
+    const missed = !result.correct && question && result.questionId ? { ...attempt, question } : null
     let queued: string | undefined
     try {
-      queued = syncQueue.enqueue('attempt_record', attempt, student)
+      queued = syncQueue.enqueue('attempt_record', missed ?? attempt, student)
     } catch {
       // Storage is full: it can still be sent.
     }
+    if (missed) addMissToReviewCopy(missed, student)
     const dequeue = () => {
       if (queued && !cleared()) syncQueue.remove(queued, student)
     }
@@ -478,7 +481,11 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt).then(recorded, (e) => {
       // Refused for good, e.g. the question has no bank id. Otherwise it stays queued.
       const status = (e as { status?: number } | undefined)?.status
-      if (status === 400 || status === 404) dequeue()
+      if (status === 400 || status === 404) {
+        dequeue()
+        // It will never be in Review, so the server's answer replaces the stand-in.
+        if (missed) refreshReviewCopy()
+      }
     })
 
     const queueHistory = () => {
@@ -499,7 +506,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     }
     // selection is rebuilt on every render; replenishIfLow only needs what queueKey covers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planned?.topic, progress, queueKey, replenishIfLow])
+  }, [planned?.topic, progress, queueKey, replenishIfLow, question])
 
   // From the plan, the filters are folded away and the first question comes by itself.
   const [filtersOpen, setFiltersOpen] = useState(false)

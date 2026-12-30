@@ -308,7 +308,11 @@ The first admin is made with SQL (see the [README](../README.md#make-yourself-an
 | "Guessed" flag | 3, 7 and 7 days |
 | "Review" flag | 7, 7 and 7 days |
 
-Three passes clear a flagged question. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
+Three passes clear a flagged question. A miss or a lucky guess starts again at the first step, or after 3 days if that is sooner.
+
+After a right answer the student picks "Guessed", "Hard" or "Knew it" (on a flashcard, "Didn't know" for the first), saved as SM-2 quality 2, 3 or 5. A wrong or partly right answer is not graded: it is saved as 2 as soon as it is submitted, so leaving before "Next" keeps it. A next review is due from local midnight of its day. "Next" ignores taps for half a second, so a double tap on "Submit" doesn't skip the explanation. Only the schedule is stored, not the quality. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
+
+The number due (on the Review tab and Today) is counted from the copy of the flags saved on the device, with unsent changes laid over it. A miss in Practice counts, and can be reviewed, before the server has it: its queued attempt carries the question, under a stand-in id that is swapped for the server's flag when a grade or removal is sent. If that flag already has a schedule, the grade is worked out again from it.
 
 Claude writes flashcards from a question's rationale. A student gets at most one card per rationale. When an admin withdraws a rationale, its cards are hidden.
 
@@ -364,7 +368,7 @@ Up to 85 questions, plus every built-in case study that has not been pulled, in 
 
 When the tab is hidden, a signed-in student's bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. An admin viewing a student does not refill it. Each group is saved as it arrives, and old questions stay until the refill is done. When the server refuses a group, the refill moves on to the next row of the table, and a second refusal in a row ends it. A row also ends once all its topics have given nothing new. Old questions are kept for any type that came up short. If the bank is still due afterwards, that student's next refill waits an hour. A lost connection or a change of student stops the refill without that wait. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
 
-The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and after a missed or flagged question. The copy holds the items due soonest, up to about 1 MB. Questions missed while offline join the queue once they sync.
+The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and after a missed or flagged question. The copy holds the items due soonest, up to about 1 MB. A question missed while offline is in the queue at once (section 9.5).
 
 #### 9.8.4 Serving questions offline
 
@@ -394,7 +398,7 @@ Speech recognition runs in the browser, and speech output by default on the app'
 
 **Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. While the text box holds something not yet sent, the mic stays closed.
 
-With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review the six grades are offered there too, and grading reads the next question. The card stays behind it, and Voice acts on the card.
+With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review, hands-free offers the same grades as the screen after a right answer (9.5), and after a miss only "We'll bring this back soon." and "Next"; either reads the next question. Grades are tapped, not spoken. The card stays behind it, and Voice acts on the card.
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 

@@ -1,214 +1,586 @@
 .review-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   max-width: 720px;
   margin: 0 auto;
-  padding: 24px;
-}
-
-.review-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.review-header h3 {
-  margin: 0;
-  font-size: 20px;
   color: #1e293b;
 }
 
-.review-tabs {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 20px;
-  border-bottom: 2px solid #e2e8f0;
+.review-queue section[hidden] {
+  display: none;
 }
 
-.review-tab {
-  padding: 8px 12px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
-  background: none;
-  color: #64748b;
-  font-weight: 600;
+.review-header h2 {
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.review-header p {
+  margin-top: 4px;
+  color: #52607a;
+  font-size: 15px;
+}
+
+.review-loading {
+  padding: 40px 0;
+  text-align: center;
+}
+
+.review-saved {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: #fef3c7;
+  color: #713f12;
+  font-size: 15px;
+}
+
+.review-saved svg {
+  flex-shrink: 0;
+}
+
+/* "1 of 3" and why it is here, with Voice and the menu. */
+.review-session {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-position {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  scroll-margin-top: 72px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.review-position span {
+  color: #52607a;
+}
+
+.review-position:focus,
+.review-summary h3:focus {
+  outline: none;
+}
+
+.review-row .question-voice {
+  margin: 0;
+}
+
+.review-row .question-voice-toggle,
+.review-more > button {
+  min-height: 44px;
+  border: 1.5px solid #d3dcea;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 15px;
   cursor: pointer;
 }
 
-.review-tab[aria-selected='true'] {
-  border-bottom-color: #1e293b;
-  color: #1e293b;
-}
+/* With the textbook open, Voice sits in the page, on a line of its own. */
+@media (min-width: 900px) {
+  body:has(.chapter-drawer) .review-row .question-voice {
+    display: contents;
+  }
 
-.review-progress {
-  margin-bottom: 12px;
-  text-align: right;
-  font-size: 14px;
-  color: #64748b;
-  font-weight: 600;
-}
-
-.review-loading, .review-empty {
-  text-align: center;
-  padding: 40px;
-}
-
-.review-empty h3 {
-  color: #1e293b;
-  margin-bottom: 8px;
-}
-
-.review-empty p {
-  color: #64748b;
-  font-size: 14px;
-}
-
-.review-reason {
-  max-width: 720px;
-  margin: 0 auto 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #64748b;
-}
-
-/* Grading panel */
-.grading-panel {
-  margin-top: 20px;
-  padding: 20px;
-  background: #f8fafc;
-  border-radius: 12px;
-  text-align: center;
-}
-
-.grading-panel p {
-  margin: 0 0 16px;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.grade-buttons {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
-}
-
-/* Six across is wider than a phone, which zooms the page out behind the hands-free view. */
-@media (max-width: 480px) {
-  .grade-buttons {
-    grid-template-columns: repeat(3, 1fr);
+  body:has(.chapter-drawer) .review-row .question-voice .voice-panel {
+    order: 1;
+    flex-basis: 100%;
   }
 }
 
-.grade-btn {
-  padding: 12px 8px;
-  border: 2px solid #e2e8f0;
-  border-radius: 8px;
+.review-more {
+  position: relative;
+}
+
+.review-more > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+}
+
+.review-menu {
+  position: absolute;
+  top: 50px;
+  right: 0;
+  z-index: 5;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
   background: #fff;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: pre-line;
-  text-align: center;
-  transition: all 0.15s;
+  box-shadow: 0 16px 44px #0f172a33;
 }
 
-.grade-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-}
-
-.grade-0 { border-color: #ef4444; color: #ef4444; }
-.grade-1 { border-color: #f97316; color: #f97316; }
-.grade-2 { border-color: #f59e0b; color: #f59e0b; }
-.grade-3 { border-color: #eab308; color: #eab308; }
-.grade-4 { border-color: #22c55e; color: #22c55e; }
-.grade-5 { border-color: #059669; color: #059669; }
-
-.sm2-info {
+.review-menu button {
   display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: #94a3b8;
+  align-items: center;
+  gap: 13px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  color: #1e293b;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-/* Removing a card or question */
-.remove-card {
+.review-confirm {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   align-items: center;
   gap: 8px;
-  margin-top: 16px;
-  font-size: 13px;
-  color: #1e293b;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  font-size: 15px;
 }
 
-.remove-card button {
-  padding: 6px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
+.review-confirm strong {
+  flex: 1;
+}
+
+.review-confirm button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: #475569;
+  font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.remove-card p {
+.review-confirm .review-yes {
+  padding: 0 20px;
+  border-color: #c3d2f7;
+  color: #1d4ed8;
+}
+
+.review-error {
+  color: #a02318;
+  font-size: 15px;
+}
+
+.review-queue button:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* The question card, as Review shows it. */
+.review-queue .question-card {
   width: 100%;
-  margin: 0;
-  text-align: center;
-  color: #ef4444;
+  padding: 18px;
+  border-radius: 18px;
+  box-shadow: none;
+  overflow-wrap: break-word;
 }
 
-/* Summary */
-.review-summary {
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 32px;
-  text-align: center;
-}
-
-.review-summary h2 {
-  margin: 0 0 24px;
-  color: #1e293b;
-}
-
-.summary-stats {
+.review-queue .question-card .question-result {
   display: flex;
-  justify-content: center;
-  gap: 32px;
-  margin-bottom: 32px;
-}
-
-.summary-stat .stat-value {
-  display: block;
-  font-size: 36px;
-  font-weight: 700;
-  color: #1e293b;
-}
-
-.summary-stat .stat-label {
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.summary-details {
-  text-align: left;
-}
-
-.summary-row {
-  display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 8px 0;
-  border-bottom: 1px solid #f1f5f9;
+  column-gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  font-size: 15px;
+}
+
+.review-queue .question-card .question-result::before {
+  content: '\2713' / '';
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.review-queue .question-card .question-result.right::before {
+  color: #166534;
+}
+
+.review-queue .question-card .question-result.wrong::before {
+  content: '\2715' / '';
+  color: #a02318;
+}
+
+.review-queue .question-card .question-result.partial::before {
+  content: '!' / '';
+  color: #92400e;
+}
+
+.review-queue .question-card .question-topic {
+  color: #52607a;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.review-queue .question-card .question-stem {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.review-queue .question-card .question-options {
+  gap: 10px;
+}
+
+.review-queue .question-card .question-option {
+  min-height: 52px;
+  padding: 11px 14px;
+  border: 1.5px solid #d3dcea;
+  border-radius: 16px;
+  font-size: 16px;
+}
+
+.review-queue .question-card .question-option.selected {
+  border-color: #1d4ed8;
+  background: #f3f6ff;
+}
+
+.review-queue .question-card .question-option.selected .option-letter {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.review-queue .question-card .question-option.correct,
+.review-queue .question-card .question-option.missed {
+  border-color: #15803d;
+}
+
+.review-queue .question-card .question-option.correct .option-letter {
+  background: #15803d;
+  color: #fff;
+}
+
+.review-queue .question-card .question-option.incorrect {
+  border-color: #c2362b;
+}
+
+.review-queue .question-card .question-option.incorrect .option-letter {
+  background: #c2362b;
+  color: #fff;
+}
+
+.review-queue .question-card .option-letter,
+.review-queue .question-card .option-mark {
   font-size: 14px;
 }
 
-.grade-pass { color: #22c55e; font-weight: 600; }
-.grade-fail { color: #ef4444; font-weight: 600; }
+.review-queue .question-card .submit-btn {
+  min-height: 48px;
+  border-radius: 999px;
+  background: #1d4ed8;
+}
 
-.next-review {
-  font-size: 12px;
-  color: #94a3b8;
+.review-queue .question-card .submit-btn:disabled {
+  background: #94a3b8;
+}
+
+/* The textbook link: an icon in a circle beside the section and the book. */
+.review-queue .read-chapter,
+.review-queue .question-card .read-chapter {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: #1d4ed8;
+  font-size: 15px;
+}
+
+.review-queue .read-chapter svg {
+  box-sizing: content-box;
+  width: 21px;
+  height: 21px;
+  padding: 11.5px;
+  border-radius: 50%;
+  background: #e0e9ff;
+}
+
+.review-queue .read-chapter small,
+.review-queue .question-card .read-chapter small {
+  color: #52607a;
+  font-size: 15px;
+}
+
+.review-queue .question-card .rationale h4 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.review-queue .question-card .rationale > p {
+  font-size: 16px;
+}
+
+.review-queue .question-source {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  color: #52607a;
+  font-size: 15px;
+}
+
+.review-queue .question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  margin-top: 8px;
+}
+
+.review-queue .question-actions > * {
+  margin: 0;
+}
+
+.review-queue .question-actions > .add-flashcard:has(dl),
+.review-queue .question-actions > .report-confirmation {
+  flex-basis: 100%;
+}
+
+.review-queue .question-actions > .report-question {
+  margin-left: auto;
+}
+
+.review-queue .question-actions .add-flashcard-btn,
+.review-queue .question-actions .report-trigger {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-queue .question-actions .add-flashcard-btn {
+  color: #1d4ed8;
+}
+
+.review-queue .question-actions .report-trigger {
+  color: #52607a;
+}
+
+.review-queue .add-flashcard-message,
+.review-queue .add-flashcard-preview,
+.review-queue .add-flashcard-preview dt {
+  font-size: 14px;
+}
+
+.review-grading {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.review-queue .question-card .review-grading {
+  margin-top: 10px;
+}
+
+.review-grading p {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.review-grading button {
+  min-height: 48px;
+  padding: 0 6px;
+  border: 1.5px solid #c3d2f7;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-primary {
+  width: 100%;
+  min-height: 48px;
+  border: none;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-next {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Next appears where Submit was: a double tap on Submit must not skip the explanation. Only
+   pointers are ignored; the button looks the same and still takes focus and Enter. */
+.review-next button {
+  animation: review-ignore-taps 0.5s;
+}
+
+@keyframes review-ignore-taps {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}
+
+/* Finished */
+.review-summary {
+  padding: 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.review-summary h3 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.review-summary h4 {
+  margin: 18px 0 8px;
+  font-size: 17px;
+}
+
+.review-summary ul {
+  list-style: none;
+}
+
+.review-summary li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 12px 0;
+  border-top: 1px solid #e2e8f0;
+  font-size: 16px;
+}
+
+.review-summary li svg {
+  flex-shrink: 0;
+  color: #52607a;
+}
+
+.review-mark {
+  display: flex;
+}
+
+.review-summary li .review-mark.right svg {
+  color: #15803d;
+}
+
+.review-summary li .review-mark.wrong svg {
+  color: #c2362b;
+}
+
+.review-what {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.review-when {
+  max-width: 40%;
+  color: #52607a;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.review-summary .review-primary {
+  margin-top: 12px;
+}
+
+/* Nothing to do */
+.review-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 48px 16px;
+  text-align: center;
+}
+
+.review-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #e0e9ff;
+  color: #1d4ed8;
+}
+
+.review-empty-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.review-empty h3 {
+  font-size: 20px;
+}
+
+.review-empty p {
+  color: #52607a;
+  font-size: 15px;
+}
+
+@media (max-width: 640px) {
+  /* The drawing's 16px sides. */
+  .review-queue {
+    margin: -6px calc(16px - var(--page-gutter)) 0;
+  }
+
+  .review-queue .question-card {
+    padding: 16px;
+  }
+
+  /* Like Submit, stays at the foot of the screen, above the tab bar. */
+  .review-next {
+    position: sticky;
+    bottom: var(--tabbar-height, 0px);
+    z-index: 2;
+    margin: 0 -16px;
+    padding: 12px 16px;
+    border-top: 1px solid #e2e8f0;
+    background: #fff;
+  }
+}
+
+/* Buttons do not take the page's font by themselves. */
+.review-queue button {
+  font-family: inherit;
 }

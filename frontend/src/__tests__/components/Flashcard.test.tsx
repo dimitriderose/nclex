@@ -6,19 +6,26 @@ vi.mock('../../components/Flashcard.css', () => ({}))
 import { Flashcard } from '../../components/Flashcard'
 
 describe('Flashcard', () => {
-  it('is a button that only exposes the side facing up', () => {
+  it('shows the answer under the question, once, and what follows it', () => {
     const onReveal = vi.fn()
-    render(<Flashcard card={{ front: 'Front', back: 'Back', source: 'Saunders' }} onReveal={onReveal} />)
-    const card = screen.getByRole('button')
+    render(
+      <Flashcard card={{ front: 'Front', back: 'Back', source: 'Saunders' }} onReveal={onReveal}>
+        <p>Grades</p>
+      </Flashcard>
+    )
+    expect(screen.getByText('Front')).toBeInTheDocument()
+    expect(screen.queryByText('Back')).not.toBeInTheDocument()
+    expect(screen.queryByText('Grades')).not.toBeInTheDocument()
 
-    expect(card).toHaveAccessibleName('Front Show answer')
+    fireEvent.click(screen.getByRole('button', { name: 'Show answer' }))
 
-    fireEvent.click(card)
-    expect(card).toHaveAccessibleName('Back Source: Saunders Show question')
+    expect(screen.getByText('Front')).toBeInTheDocument()
+    expect(screen.getByText('Back')).toBeInTheDocument()
+    expect(screen.getByText('Source: Saunders')).toBeInTheDocument()
+    expect(screen.getByText('Grades')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Answer shown')
-
-    fireEvent.click(card)
-    expect(card).toHaveAccessibleName('Front Show answer')
+    expect(screen.getByText('Back').parentElement).toHaveFocus()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(onReveal).toHaveBeenCalledTimes(1)
   })
 })

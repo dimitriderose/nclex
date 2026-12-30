@@ -5,8 +5,11 @@ vi.mock('../../services/api', () => ({
 }))
 
 import { api } from '../../services/api'
-import { loadReviewFlags, patchReviewCopy, refreshReviewCopy } from '../../services/review-store'
-import { spacedRepetitionService } from '../../services/spaced-repetition'
+import {
+  addMissToReviewCopy, loadReviewFlags, patchReviewCopy, patchReviewCopyChoice, refreshReviewCopy, savedReviewFlags,
+} from '../../services/review-store'
+import { questionService } from '../../services/question-service'
+import { createInitialSM2, spacedRepetitionService } from '../../services/spaced-repetition'
 import { syncQueue } from '../../services/sync-queue'
 import { clearUserStudyData, setStudyDataUser } from '../../services/user-study-data'
 import type { FlaggedQuestion } from '../../types'
@@ -465,4 +468,211 @@ it("saving a copy removes other students' copies, and nothing else of theirs", a
   expect(localStorage.getItem('nclex:review_flags:user:u2')).toBeNull()
   expect(localStorage.getItem('nclex:sync_queue:user:u2')).toBe('[]')
   expect(stored().flags).toHaveLength(1)
+})
+
+describe('a question missed before the server has it', () => {
+  const miss = {
+    questionId: 'q9', correct: false, attemptedAt: PAST,
+    question: { id: 'q9', topic: 'Test', stem: 'Missed stem?', options: [], type: 'mc', rationale: 'Why.' } as never,
+  }
+  const due = () => spacedRepetitionService.getDueCount(savedReviewFlags()!)
+  /** As Practice does it. */
+  const recordMiss = () => {
+    syncQueue.enqueue('attempt_record', miss)
+    addMissToReviewCopy(miss)
+  }
+  const goOnline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+
+  beforeEach(async () => {
+    serve(flag('a'))
+    await loadReviewFlags()
+    goOffline()
+    vi.mocked(api.deleteFlag).mockReset().mockResolvedValue(undefined)
+    vi.spyOn(questionService, 'recordAttempt').mockResolvedValue(undefined)
+  })
+
+  it('counts at once, is in Review, and stays once the attempt is sent', async () => {
+    recordMiss()
+    expect(due()).toBe(2)
+    const { flags } = await loadReviewFlags()
+    expect(ids(flags).sort()).toEqual(['a', 'missed:q9'])
+    // Sent, with the fresh copy not yet fetched.
+    syncQueue.saveQueue([])
+    expect(due()).toBe(2)
+  })
+
+  it('counts once, and not for a right answer or a question already there', () => {
+    syncQueue.enqueue('attempt_record', { ...miss, correct: true })
+    expect(due()).toBe(1)
+    recordMiss()
+    recordMiss()
+    expect(due()).toBe(2)
+  })
+
+  it('is graded offline, and the grade reaches the flag the server then makes', async () => {
+    recordMiss()
+    spacedRepetitionService.reviewQuestion('missed:q9', 3, createInitialSM2())
+    expect(due()).toBe(1)
+    goOnline()
+    serve(flag('a'), flag('real', { questionId: 'q9', repetitionCount: 0 }))
+    await syncQueue.flush()
+    expect(api.updateFlagReview).toHaveBeenCalledWith('real', expect.objectContaining({ repetitionCount: 1 }))
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('keeps a grade until the attempt has been sent', async () => {
+    recordMiss()
+    spacedRepetitionService.reviewQuestion('missed:q9', 3, createInitialSM2())
+    goOnline()
+    vi.mocked(questionService.recordAttempt).mockRejectedValue(new TypeError('Failed to fetch'))
+    await syncQueue.flush()
+    expect(syncQueue.getQueue().map((i) => i.type)).toEqual(['attempt_record', 'flag_review'])
+  })
+
+  it('drops the removal of a flag the server never made', async () => {
+    recordMiss()
+    syncQueue.saveQueue([])
+    syncQueue.enqueue('flag_delete', { id: 'missed:q9' })
+    goOnline()
+    await syncQueue.flush()
+    expect(api.deleteFlag).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+})
+
+describe("a stand-in once the server's flag has taken its place", () => {
+  const miss = {
+    questionId: 'q9', correct: false, attemptedAt: PAST,
+    question: { id: 'q9', topic: 'Test', stem: 'Missed stem?', options: [], type: 'mc', rationale: 'Why.' } as never,
+  }
+  const real = (overrides: Partial<FlaggedQuestion> = {}) =>
+    flag('real', { questionId: 'q9', repetitionCount: 0, ...overrides })
+  // As the server has it after reviews on another device.
+  const progress = { repetitionCount: 4, intervalDays: 60, easinessFactor: 2.5, lastReviewedAt: PAST }
+  const due = () => spacedRepetitionService.getDueCount(savedReviewFlags()!)
+  const sent = () => vi.mocked(api.updateFlagReview).mock.calls
+  const goOnline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const missOffline = () => {
+    goOffline()
+    syncQueue.enqueue('attempt_record', miss)
+    addMissToReviewCopy(miss)
+  }
+  const grade = (value: number) => spacedRepetitionService.reviewQuestion('missed:q9', value, createInitialSM2())
+
+  beforeEach(async () => {
+    serve()
+    await loadReviewFlags()
+    vi.mocked(api.deleteFlag).mockReset().mockResolvedValue(undefined)
+    vi.spyOn(questionService, 'recordAttempt').mockResolvedValue(undefined)
+  })
+
+  it.each([
+    ['graded', () => patchReviewCopy('missed:q9', later), 0],
+    ['removed', () => patchReviewCopy('missed:q9', null), 0],
+  ])('is still found when %s', async (_name, act, count) => {
+    serve(real())
+    await loadReviewFlags()
+    expect(due()).toBe(1)
+    act()
+    expect(due()).toBe(count)
+  })
+
+  it("is swapped for the server's flag in the saved copy after a grade online", async () => {
+    missOffline()
+    goOnline()
+    serve(real())
+    grade(4)
+    await vi.waitFor(() => expect(ids(stored().flags)).toEqual(['real']))
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('sends a grade given while an earlier sync is running', async () => {
+    let release!: () => void
+    goOffline()
+    syncQueue.enqueue('attempt_record', miss)
+    vi.mocked(questionService.recordAttempt).mockImplementationOnce(
+      () => new Promise((resolve) => { release = () => resolve(undefined) })
+    )
+    goOnline()
+    serve(real())
+    const running = syncQueue.flush()
+    await vi.waitFor(() => expect(questionService.recordAttempt).toHaveBeenCalled())
+    grade(4)
+    release()
+    await running
+    await vi.waitFor(() => expect(sent()).toHaveLength(1))
+  })
+
+  it.each([
+    ['a pass builds on', 4, { repetitionCount: 5, intervalDays: 150 }],
+    ['a miss resets', 2, { repetitionCount: 0, intervalDays: 1 }],
+  ])("%s the server's progress", async (_name, value, expected) => {
+    missOffline()
+    grade(value)
+    goOnline()
+    serve(real(progress))
+    expect((await loadReviewFlags()).flags[0]).toMatchObject(expected)
+    await syncQueue.flush()
+    expect(sent()).toEqual([['real', expect.objectContaining(expected)]])
+    expect(sent()[0][1]).not.toHaveProperty('grades')
+  })
+
+  it('keeps an earlier miss when a later grade replaces it in the queue', async () => {
+    missOffline()
+    grade(2)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    grade(4)
+    goOnline()
+    serve(real(progress))
+    await syncQueue.flush()
+    expect(sent()[0][1]).toMatchObject({ repetitionCount: 1, intervalDays: 1 })
+  })
+
+  it('does not apply a grade the server already has', async () => {
+    missOffline()
+    grade(4)
+    const { lastReviewedAt } = syncQueue.getQueue()[1].payload as { lastReviewedAt: string }
+    goOnline()
+    serve(real({ ...progress, lastReviewedAt }))
+    await syncQueue.flush()
+    expect(sent()).toEqual([])
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('does not come back when a question with a server flag is missed again and then removed', async () => {
+    serve(real())
+    await loadReviewFlags()
+    missOffline()
+    syncQueue.enqueue('flag_delete', { id: 'real', questionId: 'q9' })
+    patchReviewCopy('real', null, undefined, { removedMiss: 'q9' })
+    expect(savedReviewFlags()).toEqual([])
+    expect((await loadReviewFlags()).flags).toEqual([])
+  })
+
+  it.each([
+    ['has a flag', [real({ userId: 'u2' })]],
+    ['has none', []],
+  ])('waits, changing nothing, when another student who %s has signed in', async (_name, answer) => {
+    goOffline()
+    syncQueue.enqueue('flag_delete', { id: 'missed:q9' })
+    goOnline()
+    serve(...answer)
+    vi.mocked(api.getMe).mockResolvedValueOnce({ authenticated: true, userId: 'u1' })
+      .mockResolvedValue({ authenticated: true, userId: 'u2' })
+
+    expect(await syncQueue.flush()).toEqual({ success: 0, failed: 1 })
+
+    expect(api.deleteFlag).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue('u1')).toMatchObject([{ retries: 0 }])
+  })
+})
+
+describe('patchReviewCopyChoice', () => {
+  it('puts a flag the student has just removed or changed out of the count', async () => {
+    serve(flag('a', { questionId: 'q1', category: 'GUESSED' }), flag('b', { questionId: 'q2', category: 'CONFUSED' }))
+    await loadReviewFlags()
+    patchReviewCopyChoice('q1', null)
+    patchReviewCopyChoice('q2', 'REVIEW')
+    expect(spacedRepetitionService.getDueCount(savedReviewFlags()!)).toBe(0)
+  })
 })

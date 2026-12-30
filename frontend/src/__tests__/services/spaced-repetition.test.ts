@@ -104,6 +104,26 @@ describe('calculateSM2', () => {
     expect(new Date(result.nextReviewDate).getTime()).toBeGreaterThan(Date.now() - 1000)
   })
 
+  // Clocks go forward on 8 March 2026 and back on 1 November 2026 in New York.
+  it.each([
+    ['an evening', '2026-04-10T21:00:00', '2026-04-11T04:00:00.000Z'],
+    ['the night before clocks go forward', '2026-03-07T21:00:00', '2026-03-08T05:00:00.000Z'],
+    ['the day clocks go forward', '2026-03-08T21:00:00', '2026-03-09T04:00:00.000Z'],
+    ['the night before clocks go back', '2026-10-31T21:00:00', '2026-11-01T04:00:00.000Z'],
+    ['the day clocks go back', '2026-11-01T21:00:00', '2026-11-02T05:00:00.000Z'],
+  ])('makes the next review due from local midnight, graded on %s', (_, gradedAt, midnight) => {
+    vi.stubEnv('TZ', 'America/New_York')
+    vi.useFakeTimers({ now: new Date(gradedAt) })
+    try {
+      const result = calculateSM2(createInitialSM2(), 5)
+      expect(result.nextReviewDate).toBe(midnight)
+      expect(result.lastReviewDate).toBe(new Date().toISOString())
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('sets lastReviewDate to approximately now', () => {
     const before = Date.now()
     const result = calculateSM2(createInitialSM2(), 3)
@@ -819,7 +839,8 @@ describe('student flags', () => {
   it.each([
     ['CONFUSED', 1],
     ['GUESSED', 3],
-    ['REVIEW', 7],
+    // Sooner than its own seven days, which a review the student knew keeps.
+    ['REVIEW', 3],
   ] as const)('a failed %s review starts again, whether answered wrongly or graded low', (category, first) => {
     const twice = { ...createInitialSM2(), repetitions: 2 }
     for (const sm2 of [review(category, twice, 5, false), review(category, twice, 2, true)]) {

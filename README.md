@@ -17,7 +17,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 
 **Review**
 
-- **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule
+- **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule. After a right answer you say how well you knew it; a miss comes back without asking
 - **Study plan**: what to work on today and which textbook section to read, based on your answers, your exam date and your daily study time
 - **Progress**: how many questions you got right, which topics to work on, and how much you practice by week, session and question type, as plain counts with the detail folded away
 

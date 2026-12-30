@@ -437,15 +437,42 @@ describe('hands-free practice', () => {
     await click(await screen.findByRole('button', { name: 'Voice' }))
     await click(screen.getByRole('checkbox'))
     const dialog = () => within(screen.getByRole('dialog'))
-    expect(dialog().queryByRole('button', { name: '4 Good' })).not.toBeInTheDocument()
+    expect(dialog().queryByRole('button', { name: 'Knew it' })).not.toBeInTheDocument()
     await click(dialog().getByRole('button', { name: /Digoxin/ }))
     await click(dialog().getByRole('button', { name: 'Submit answer' }))
     expect(dialog().queryByText(/Exit to grade/)).not.toBeInTheDocument()
+    const grades = within(dialog().getByRole('group')).getAllByRole('button')
+    expect(grades.map((b) => b.textContent)).toEqual(['Guessed', 'Hard', 'Knew it'])
     spoken = []
-    await click(dialog().getByRole('button', { name: '4 Good' }))
+    await click(dialog().getByRole('button', { name: 'Knew it' }))
     expect(dialog().getByText('Stem 2?')).toBeInTheDocument()
     expect(said()).toContain('Stem 2?')
     expect(dialog().queryByRole('group')).not.toBeInTheDocument()
+  })
+
+  it('offers Next, not grades, hands-free after a missed Review question', async () => {
+    const flag = (n: number) => ({
+      id: `f${n}`, questionId: `q${n}`, category: 'WRONG', createdAt: '2026-01-01T00:00:00Z',
+      question: { ...question, id: `q${n}`, stem: `Stem ${n}?` },
+      nextReviewDate: '2026-01-01T00:00:00Z', easeFactor: 2.5, interval: 1, repetitions: 0,
+    })
+    vi.mocked(loadReviewFlags).mockResolvedValue({ flags: [flag(1), flag(2)] as never, savedAt: '2026-01-01T00:00:00Z' })
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
+    await click(await screen.findByRole('button', { name: 'Voice' }))
+    await click(screen.getByRole('checkbox'))
+    const dialog = () => within(screen.getByRole('dialog'))
+    await click(dialog().getByRole('button', { name: /Furosemide/ }))
+    await click(dialog().getByRole('button', { name: 'Submit answer' }))
+    expect(dialog().queryByRole('button', { name: /Guessed|Hard|Knew it/ })).not.toBeInTheDocument()
+    expect(dialog().getByText("We'll bring this back soon.")).toBeInTheDocument()
+    // Sent already, before Next.
+    const reviews = () => fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/review'))
+    expect(reviews()).toEqual(['/api/flags/f1/review'])
+    spoken = []
+    await click(dialog().getByRole('button', { name: 'Next' }))
+    expect(dialog().getByText('Stem 2?')).toBeInTheDocument()
+    expect(said()).toContain('Stem 2?')
+    expect(reviews()).toHaveLength(1)
   })
 
   it('marks a wrong pick and the right answer, and moves on', async () => {

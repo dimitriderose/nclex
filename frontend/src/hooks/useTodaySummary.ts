@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { answersSaved } from '../services/answer-saves'
 import { api } from '../services/api'
 import { logger } from '../services/logger'
-import { loadReviewFlags } from '../services/review-store'
+import { loadReviewFlags, onReviewCopyChange, savedReviewFlags } from '../services/review-store'
 import { isViewingStudent } from '../services/session'
 import { spacedRepetitionService } from '../services/spaced-repetition'
 import { syncQueue } from '../services/sync-queue'
 import { getStudyDataUser } from '../services/user-study-data'
-import type { StudyPlan } from '../types'
+import type { FlaggedQuestion, StudyPlan } from '../types'
 
 /** Today's practice answers that the server does not have yet. */
 const queuedToday = () => {
@@ -66,6 +66,20 @@ export function useTodaySummary() {
     return () => { stale = true }
   }, [returns])
 
+  const countDue = useCallback((flags: FlaggedQuestion[]) => {
+    setDue(spacedRepetitionService.getDueCount(flags))
+    setDueCards(spacedRepetitionService.getDueCount(flags.filter((f) => f.category === 'FLASHCARD')))
+  }, [])
+
+  // As the bar does, so that the two numbers agree.
+  useEffect(() => {
+    if (isViewingStudent()) return
+    return onReviewCopyChange(() => {
+      const flags = savedReviewFlags()
+      if (flags) countDue(flags)
+    })
+  }, [countDue])
+
   useEffect(() => {
     let stale = false
     // The saved copy stands in offline. While an admin views a student it is left alone: the
@@ -73,13 +87,11 @@ export function useTodaySummary() {
     const load = isViewingStudent() ? api.getFlags() : loadReviewFlags().then((saved) => saved.flags)
     load
       .then((flags) => {
-        if (stale) return
-        setDue(spacedRepetitionService.getDueCount(flags))
-        setDueCards(spacedRepetitionService.getDueCount(flags.filter((f) => f.category === 'FLASHCARD')))
+        if (!stale) countDue(flags)
       })
       .catch((err) => logger.warn('Failed to load flagged questions', { error: String(err) }))
     return () => { stale = true }
-  }, [returns])
+  }, [returns, countDue])
 
   const today = plan ? plan.answeredToday + queued : 0
 

@@ -1,26 +1,27 @@
-import { Fragment, useState, useEffect, useRef } from 'react';
-import type { KeyboardEvent } from 'react';
+import { Fragment, useState, useEffect, useId, useRef } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { ReviewFlag, ReviewItem } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
 import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
-import { loadReviewFlags, patchReviewCopy } from '../services/review-store';
-import { isTransient, syncQueue } from '../services/sync-queue';
+import { loadReviewFlags, patchReviewCopy, sendQueuedMiss } from '../services/review-store';
+import { isPendingMiss, isTransient, syncQueue } from '../services/sync-queue';
 import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
 import { closeChapterDrawer } from './ChapterDrawer';
-import { GRADES } from './voice/grades';
+import { PillNav } from './PillNav';
 import { ReadChapterButton } from './ReadChapterButton';
+import { CARD_GRADES, NOT_KNOWN, QUESTION_GRADES } from './voice/grades';
 import './ReviewQueue.css';
 
 type Tab = 'questions' | 'flashcards';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'questions', label: 'Questions' },
-  { id: 'flashcards', label: 'Flashcards' },
+const TABS: { id: Tab; label: string; one: string; many: string }[] = [
+  { id: 'questions', label: 'Questions', one: 'question', many: 'questions' },
+  { id: 'flashcards', label: 'Flashcards', one: 'flashcard', many: 'flashcards' },
 ];
 
 const FLAG_LABELS: Record<StudentFlagCategory, string> = {
@@ -49,11 +50,15 @@ async function deleteIfPresent(flagId: string) {
   }
 }
 
-/** Offline, or when the server can't be reached, the removal is queued. */
-async function removeFromReview(flagId: string) {
+/**
+ * Offline, or when the server can't be reached, the removal is queued. `missed` is the question's
+ * id when the flag is for a miss.
+ */
+async function removeFromReview(flagId: string, missed?: string) {
   const student = getStudyDataUser();
   const cleared = watchForStudyDataClear();
-  let queue = !navigator.onLine;
+  // A miss the server has yet to hear of has no id to delete there; the queue finds it.
+  let queue = !navigator.onLine || isPendingMiss(flagId);
   if (!queue) {
     try {
       await deleteIfPresent(flagId);
@@ -63,9 +68,10 @@ async function removeFromReview(flagId: string) {
     }
   }
   if (cleared()) return;
-  if (queue) syncQueue.enqueue('flag_delete', { id: flagId }, student);
+  if (queue) syncQueue.enqueue('flag_delete', { id: flagId, ...(missed && { questionId: missed }) }, student);
   syncQueue.removeFlagReview(flagId, student);
-  patchReviewCopy(flagId, null, student);
+  patchReviewCopy(flagId, null, student, { removedMiss: missed });
+  if (isPendingMiss(flagId) && navigator.onLine) sendQueuedMiss(student);
 }
 
 const SAVED_TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
@@ -130,31 +136,50 @@ export function ReviewQueue() {
     loadFlags();
   }, []);
 
-  if (loading) return <div className="review-loading">Loading review queue...</div>;
+  const header = (
+    <header className="review-header">
+      <h2>Review</h2>
+      <p>Questions you missed or flagged, and your flashcards.</p>
+    </header>
+  );
+
+  if (loading) {
+    return (
+      <div className="review-queue">
+        {header}
+        <p className="review-loading">Loading review queue...</p>
+      </div>
+    );
+  }
 
   if (loadFailed) {
     return (
-      <div className="review-empty" role="alert">
-        <h3>Couldn't load your reviews</h3>
-        <p>
-          {loadFailed === 'offline'
-            ? 'Nothing is saved on this device yet. Open Review once while you\'re online.'
-            : 'Check your connection and reload the page.'}
-        </p>
+      <div className="review-queue">
+        {header}
+        <div className="review-empty" role="alert">
+          <h3>Couldn't load your reviews</h3>
+          <p>
+            {loadFailed === 'offline'
+              ? 'Nothing is saved on this device yet. Open Review once while you\'re online.'
+              : 'Check your connection and reload the page.'}
+          </p>
+        </div>
       </div>
     );
   }
 
   const cardIds = new Set(flags.filter((f) => f.category === 'FLASHCARD').map((f) => f.id));
   const dueItems = allItems.filter((i) => i.dueToday);
+  const isCardItem = (i: ReviewItem) => cardIds.has(i.flagId);
   const itemsFor: Record<Tab, ReviewItem[]> = {
-    questions: dueItems.filter((i) => !cardIds.has(i.flagId)),
-    flashcards: dueItems.filter((i) => cardIds.has(i.flagId)),
+    questions: dueItems.filter((i) => !isCardItem(i)),
+    flashcards: dueItems.filter(isCardItem),
   };
   const totals: Record<Tab, number> = {
-    questions: allItems.filter((i) => !cardIds.has(i.flagId)).length,
+    questions: allItems.filter((i) => !isCardItem(i)).length,
     flashcards: cardIds.size,
   };
+  const left = (tab: Tab) => itemsFor[tab].length - done[tab];
 
   function selectTab(tab: Tab) {
     if (tab !== activeTab) closeChapterDrawer();
@@ -162,52 +187,62 @@ export function ReviewQueue() {
     setVisited((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
   }
 
-  function handleTabKey(e: KeyboardEvent) {
+  function handlePillKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const next: Tab = activeTab === 'questions' ? 'flashcards' : 'questions';
     selectTab(next);
-    document.getElementById(`review-tab-${next}`)?.focus();
+    e.currentTarget.querySelectorAll('button')[TABS.findIndex((t) => t.id === next)]?.focus();
+  }
+
+  const savedNote = saved && (
+    <p className="review-saved" role="status">
+      <Icon path={OFFLINE_ICON} />
+      <span>
+        {saved.offline ? "You're offline." : "Couldn't reach the server."} These reviews were saved on this device{' '}
+        {new Date(saved.at).toLocaleString(undefined, SAVED_TIME)}. Your grades will sync when you're back online.
+      </span>
+    </p>
+  );
+
+  // Nothing due at all: one message for the page, with nothing to switch between.
+  if (dueItems.length === 0) {
+    const later = TABS.filter(({ id }) => totals[id] > 0)
+      .map(({ id, one, many }) => `${totals[id]} ${totals[id] === 1 ? one : many}`);
+    return (
+      <div className="review-queue">
+        {header}
+        {savedNote}
+        {flags.length === 0 ? (
+          <Empty title="Nothing to review yet." icon={FLAG_ICON}>Questions you miss or flag come here.</Empty>
+        ) : (
+          <Empty title="Nothing to review today." icon={CHECK_ICON}>
+            {later.length > 0 && `You have ${later.join(' and ')} coming back later.`}
+          </Empty>
+        )}
+      </div>
+    );
   }
 
   return (
     <div className="review-queue">
-      <div className="review-header">
-        <h3>Spaced Review</h3>
+      {header}
+
+      <div onKeyDown={handlePillKey}>
+        <PillNav
+          label="What to review"
+          pills={TABS.map(({ id, label }) => ({
+            label,
+            count: left(id) > 0 ? left(id) : undefined,
+            active: activeTab === id,
+            onClick: () => selectTab(id),
+          }))}
+        />
       </div>
 
-      {saved && (
-        <p className="review-saved" role="status">
-          {saved.offline ? "You're offline." : "Couldn't reach the server."} These reviews were saved on this device{' '}
-          {new Date(saved.at).toLocaleString(undefined, SAVED_TIME)}. Your grades will sync when you're back online.
-        </p>
-      )}
+      {savedNote}
 
-      <div className="review-tabs" role="tablist" onKeyDown={handleTabKey}>
-        {TABS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`review-tab-${id}`}
-            aria-selected={activeTab === id}
-            aria-controls={`review-panel-${id}`}
-            tabIndex={activeTab === id ? 0 : -1}
-            className="review-tab"
-            onClick={() => selectTab(id)}
-          >
-            {label} ({itemsFor[id].length - done[id]} due)
-          </button>
-        ))}
-      </div>
-
-      {TABS.map(({ id }) => (
-        <div
-          key={id}
-          role="tabpanel"
-          id={`review-panel-${id}`}
-          aria-labelledby={`review-tab-${id}`}
-          hidden={activeTab !== id}
-        >
+      {TABS.map(({ id, label }) => (
+        <section key={id} aria-label={label} hidden={activeTab !== id}>
           {visited.includes(id) && (
             <ReviewSession
               kind={id}
@@ -215,9 +250,11 @@ export function ReviewQueue() {
               items={itemsFor[id]}
               total={totals[id]}
               onDone={() => setDone((prev) => ({ ...prev, [id]: prev[id] + 1 }))}
+              cardsLeft={id === 'questions' ? left('flashcards') : 0}
+              onCards={() => selectTab('flashcards')}
             />
           )}
-        </div>
+        </section>
       ))}
     </div>
   );
@@ -230,24 +267,56 @@ interface ReviewSessionProps {
   /** All flags of this kind, due or not. */
   total: number;
   onDone: () => void;
+  /** Flashcards still due, offered once the questions are done. */
+  cardsLeft: number;
+  onCards: () => void;
 }
 
-function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionProps) {
+interface Result {
+  flagId: string;
+  label: string;
+  right: boolean;
+  /** Null once nothing on the question is left to review. */
+  nextReviewDate: string | null;
+}
+
+function whenBack(nextReviewDate: string | null): string {
+  if (!nextReviewDate) return "Done, won't come back";
+  const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0);
+  // Rounded, as a day is not always 24 hours.
+  const days = Math.round((midnight(new Date(nextReviewDate)) - midnight(new Date())) / 86_400_000);
+  if (days <= 0) return 'Later today';
+  return days === 1 ? 'Tomorrow' : `In ${days} days`;
+}
+
+function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards }: ReviewSessionProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
-  // Whether the answer shown was correct; null until answered or flipped.
+  // Whether the answer shown was wholly right; null until answered or shown.
   const [answer, setAnswer] = useState<boolean | null>(null);
   const [result, setResult] = useState<AnswerResult | null>(null);
   const cardRef = useRef<QuestionCardHandle>(null);
-  // nextReviewDate is null once nothing on the question is left to review.
-  const [results, setResults] = useState<{ flagId: string; grade: number; nextReviewDate: string | null }[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
   const [removedCount, setRemovedCount] = useState(0);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState(false);
+  // By flag id: when each saved question comes back, and which are behind us. So that two
+  // presses, or a press and a spoken "next", save one review and list it once.
+  const saved = useRef(new Map<string, string | null>());
+  const passed = useRef(new Set<string>());
+  const positionRef = useRef<HTMLDivElement>(null);
+  const doneRef = useRef<HTMLHeadingElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
 
   const isCards = kind === 'flashcards';
   const currentItem = items[currentIndex];
   const card = currentItem?.question as unknown as FlashcardContent;
+
+  // Moves focus to what is new, unless it is somewhere that is still there, such as Voice.
+  useEffect(() => {
+    if (currentIndex === 0 || document.activeElement !== document.body) return;
+    (positionRef.current ?? doneRef.current)?.focus();
+  }, [currentIndex]);
 
   function advance() {
     setAnswer(null);
@@ -255,10 +324,10 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
     setConfirmingRemove(false);
     setRemoveError(false);
     setCurrentIndex((prev) => prev + 1);
-    onDone();
   }
 
-  function handleGrade(grade: number) {
+  function save(grade: number, right: boolean) {
+    if (saved.current.has(currentItem.flagId)) return;
     const upcoming: string[] = [];
     for (const { id, category, sm2 } of activeFlags(currentItem)) {
       // Another flag on the question that isn't due yet keeps its own schedule.
@@ -266,23 +335,42 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
         upcoming.push(sm2.nextReviewDate);
         continue;
       }
-      const student = isStudentFlag(category) ? { category, correct: answer === true } : undefined;
+      const student = isStudentFlag(category) ? { category, correct: right } : undefined;
       const updated = spacedRepetitionService.reviewQuestion(id, grade, sm2, student);
       if (!isMastered(category, updated)) upcoming.push(updated.nextReviewDate);
     }
-    const nextReviewDate = upcoming.sort()[0] ?? null;
-    setResults((prev) => [...prev, { flagId: currentItem.flagId, grade, nextReviewDate }]);
+    saved.current.set(currentItem.flagId, upcoming.sort()[0] ?? null);
+    onDone();
+  }
+
+  /** Lists the saved question for the finish and goes to the next. */
+  function moveOn() {
+    const { flagId } = currentItem;
+    if (passed.current.has(flagId)) return;
+    passed.current.add(flagId);
+    const nextReviewDate = saved.current.get(flagId) ?? null;
+    const label = isCards ? card.front : currentItem.question.stem;
+    setResults((prev) => [...prev, { flagId, label, right: answer === true, nextReviewDate }]);
     advance();
+  }
+
+  function handleGrade(grade: number) {
+    save(grade, answer === true);
+    moveOn();
   }
 
   async function handleRemove() {
     setRemoving(true);
     setRemoveError(false);
     try {
-      for (const { id } of currentItem.flags) await removeFromReview(id);
+      for (const { id, category } of currentItem.flags) {
+        await removeFromReview(id, category === 'WRONG' ? currentItem.question.id : undefined);
+      }
       // Or an unsent flag would bring the question back.
       if (!isCards) syncQueue.removeQuestionFlag(currentItem.question.id);
       setRemovedCount((prev) => prev + 1);
+      // A miss was counted as done when it was saved.
+      if (!saved.current.has(currentItem.flagId)) onDone();
       advance();
     } catch (e) {
       console.warn('Failed to remove from review:', e);
@@ -296,138 +384,226 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
   // Nothing was due, or every due card was removed without grading any.
   if (!currentItem && results.length === 0) {
     const remaining = total - removedCount;
-    if (isCards) {
-      return (
-        <div className="review-empty">
-          <h3>No flashcards due today!</h3>
-          <p>
-            {remaining > 0
-              ? remaining === 1
-                ? "You have 1 flashcard. Its next review will appear when it's due."
-                : `You have ${remaining} flashcards. Next reviews will appear when they're due.`
-              : 'Add flashcards from any rationale to build your deck.'}
-          </p>
-        </div>
-      );
+    const { one, many } = TABS.find((t) => t.id === kind)!;
+    if (remaining === 0 && isCards) {
+      return <Empty title="Nothing to review yet." icon={FLAG_ICON}>Add flashcards from any explanation to build your deck.</Empty>;
+    }
+    if (remaining === 0) {
+      return <Empty title="Nothing to review yet." icon={FLAG_ICON}>Questions you miss or flag come here.</Empty>;
     }
     return (
-      <div className="review-empty">
-        <h3>No reviews due today!</h3>
-        <p>
-          {remaining > 0
-            ? remaining === 1
-              ? "You have 1 flagged question. Its next review will appear when it's due."
-              : `You have ${remaining} flagged questions. Next reviews will appear when they're due.`
-            : 'Flag questions during practice to build your review queue.'}
-        </p>
-      </div>
+      <Empty title="Nothing to review today." icon={CHECK_ICON}>
+        {`You have ${remaining} ${remaining === 1 ? one : many} coming back later.`}
+      </Empty>
     );
   }
 
   if (!currentItem) {
-    const avgGrade = results.reduce((s, r) => s + r.grade, 0) / results.length;
+    const count = results.length;
+    const right = results.filter((r) => r.right).length;
     return (
       <div className="review-summary">
-        <h2>Review Complete!</h2>
-        <div className="summary-stats">
-          <div className="summary-stat">
-            <span className="stat-value">{results.length}</span>
-            <span className="stat-label">Reviewed</span>
-          </div>
-          <div className="summary-stat">
-            <span className="stat-value">{avgGrade.toFixed(1)}</span>
-            <span className="stat-label">Avg Grade</span>
-          </div>
-        </div>
-        <div className="summary-details">
-          {results.map((r, i) => (
-            <div key={r.flagId} className="summary-row">
-              <span>{isCards ? 'Card' : 'Question'} {i + 1}</span>
-              <span className={`grade grade-${r.grade >= 3 ? 'pass' : 'fail'}`}>Grade: {r.grade}</span>
-              <span className="next-review">
-                {r.nextReviewDate ? `Next: ${new Date(r.nextReviewDate).toLocaleDateString()}` : 'Mastered'}
-              </span>
-            </div>
+        <h3 ref={doneRef} tabIndex={-1}>
+          Review done. {isCards ? `${count} ${count === 1 ? 'card' : 'cards'} reviewed.` : `${right} of ${count} right.`}
+        </h3>
+        <h4>When you'll see them again</h4>
+        <ul>
+          {results.map((r) => (
+            <li key={r.flagId}>
+              {isCards ? (
+                <Icon path={CARD_ICON} />
+              ) : (
+                <span className={`review-mark ${r.right ? 'right' : 'wrong'}`} role="img" aria-label={r.right ? 'Right' : 'Wrong'}>
+                  <Icon path={r.right ? CHECK_ICON : CROSS_ICON} />
+                </span>
+              )}
+              <span className="review-what">{r.label}</span>
+              <span className="review-when">{whenBack(r.nextReviewDate)}</span>
+            </li>
           ))}
-        </div>
+        </ul>
+        {cardsLeft > 0 && (
+          <button type="button" className="review-primary" onClick={onCards}>
+            Review {cardsLeft} {cardsLeft === 1 ? 'flashcard' : 'flashcards'}
+          </button>
+        )}
       </div>
     );
   }
 
-  return (
-    <>
-      <div className="review-progress">{currentIndex + 1} / {items.length}</div>
+  // A wrong or partly right answer is not graded: it was saved when it was submitted.
+  const missed = !isCards && answer === false;
 
-      {!isCards && (
-        <QuestionVoice
-          question={currentItem.question}
-          questionKey={currentItem.flagId}
-          questionNumber={currentIndex + 1}
-          result={result}
-          card={cardRef}
-          active={visible}
-          inReview
-          onGrade={answer !== null && !removing ? handleGrade : undefined}
+  const grading = answer !== null && !missed && (
+    <div className="review-grading" role="group" aria-label="How well did you know this?">
+      <p aria-hidden="true">How well did you know this?</p>
+      {(isCards ? CARD_GRADES : QUESTION_GRADES).map(({ label, value }) => (
+        <button key={label} type="button" disabled={removing} onClick={() => handleGrade(value)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="review-session">
+      <div className="review-row">
+        <div ref={positionRef} className="review-position" tabIndex={-1}>
+          <strong>{currentIndex + 1} of {items.length}</strong>
+          {isCards
+            ? <span>Flashcard</span>
+            : reasons(activeFlags(currentItem)).map((line) => <span key={line}>{line}</span>)}
+        </div>
+
+        {!isCards && (
+          <QuestionVoice
+            question={currentItem.question}
+            questionKey={currentItem.flagId}
+            questionNumber={currentIndex + 1}
+            result={result}
+            card={cardRef}
+            active={visible}
+            inReview
+            onGrade={answer === true && !removing ? handleGrade : undefined}
+            onNext={missed && !removing ? moveOn : undefined}
+          />
+        )}
+
+        <MoreMenu
+          key={currentItem.flagId}
+          buttonRef={menuRef}
+          item={isCards ? 'Remove card' : 'Remove from review'}
+          onChoose={() => setConfirmingRemove(true)}
         />
+      </div>
+
+      {confirmingRemove && (
+        <div className="review-confirm" role="group" aria-label={isCards ? 'Remove this card?' : 'Remove from review?'}>
+          <strong>{isCards ? 'Remove this card?' : 'Remove from review?'}</strong>
+          <button type="button" className="review-yes" disabled={removing} onClick={handleRemove}>Yes</button>
+          <button
+            type="button"
+            autoFocus
+            disabled={removing}
+            onClick={() => {
+              setConfirmingRemove(false);
+              menuRef.current?.focus();
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {removeError && (
+        <p className="review-error" role="alert">Couldn't remove the {isCards ? 'card' : 'question'}. Please try again.</p>
       )}
 
       {isCards ? (
-        <Fragment key={currentItem.flagId}>
-          <Flashcard card={card} onReveal={() => setAnswer(true)} />
-          {/* Only once the back has been seen: the section name can give it away. */}
-          {answer !== null && (
-            <ReadChapterButton topic={currentItem.question.topic} text={`${card.front}\n${card.back}`} source={card.source} />
-          )}
-        </Fragment>
+        <Flashcard key={currentItem.flagId} card={card} onReveal={() => setAnswer(true)}>
+          {/* Only once the answer is shown: the section name can give it away. */}
+          <ReadChapterButton topic={currentItem.question.topic} text={`${card.front}\n${card.back}`} source={card.source} bare />
+          {grading}
+        </Flashcard>
       ) : (
         <Fragment key={currentItem.flagId}>
-          {reasons(activeFlags(currentItem)).map((line) => (
-            <p key={line} className="review-reason">{line}</p>
-          ))}
           <QuestionCard
             question={currentItem.question}
             onAnswer={(result) => {
-              setAnswer(result.correct);
+              const right = result.correct && !result.partial;
+              setAnswer(right);
               setResult(result);
+              // At once, so that leaving before Next doesn't lose the miss.
+              if (!right) save(NOT_KNOWN, false);
             }}
             allowFlag={false}
             voiceRef={cardRef}
+            quietFooter
+            footer={grading}
           />
         </Fragment>
       )}
 
-      {answer !== null && (
-        <div className="grading-panel">
-          <p>How well did you know this?</p>
-          <div className="grade-buttons">
-            {GRADES.map((label, grade) => (
-              <button key={label} className={`grade-btn grade-${grade}`} disabled={removing} onClick={() => handleGrade(grade)}>
-                {grade}{'\n'}{label}
-              </button>
-            ))}
-          </div>
-          <div className="sm2-info">
-            <span>Ease: {currentItem.sm2.easeFactor.toFixed(2)}</span>
-            <span>Interval: {currentItem.sm2.interval}d</span>
-            <span>Reps: {currentItem.sm2.repetitions}</span>
-          </div>
+      {missed && (
+        <div className="review-next">
+          <p role="status">We'll bring this back soon.</p>
+          <button type="button" className="review-primary" disabled={removing} onClick={moveOn}>Next</button>
         </div>
       )}
+    </div>
+  );
+}
 
-      <div className="remove-card">
-        {confirmingRemove ? (
-          <>
-            <span>{isCards ? 'Remove this card?' : 'Remove from review?'}</span>
-            <button type="button" disabled={removing} onClick={handleRemove}>Yes</button>
-            <button type="button" disabled={removing} onClick={() => setConfirmingRemove(false)}>Cancel</button>
-          </>
-        ) : (
-          <button type="button" onClick={() => setConfirmingRemove(true)}>
-            {isCards ? 'Remove card' : 'Remove from review'}
+/** The "…" button and its one choice. */
+function MoreMenu({ item, onChoose, buttonRef }: { item: string; onChoose: () => void; buttonRef: RefObject<HTMLButtonElement> }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    // Not blur alone: Safari does not focus a tapped button.
+    const onPointerDown = (e: Event) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className="review-more"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        setOpen(false);
+        buttonRef.current?.focus();
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button ref={buttonRef} type="button" aria-label="More options" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
+      </button>
+      {open && (
+        <div id={id} className="review-menu">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              setOpen(false);
+              onChoose();
+            }}
+          >
+            <Icon path={CROSS_ICON} />
+            {item}
           </button>
-        )}
-        {removeError && <p role="alert">Couldn't remove the {isCards ? 'card' : 'question'}. Please try again.</p>}
-      </div>
-    </>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CHECK_ICON = 'M5 13l4 4L19 7';
+const CROSS_ICON = 'M6 6l12 12M18 6L6 18';
+const FLAG_ICON = 'M5 21V4h13l-3 4.5 3 4.5H5';
+const CARD_ICON = 'M9 9h11v11H9zM5 15H4V4h11v1';
+const OFFLINE_ICON = 'M3 3l18 18M5 12.5a10 10 0 0 1 5-2.7M19 12.5a10 10 0 0 0-4-2.4M8.5 16a5 5 0 0 1 7 0M12 20h.01';
+
+function Icon({ path }: { path: string }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+function Empty({ title, icon, children }: { title: string; icon: string; children: ReactNode }) {
+  return (
+    <div className="review-empty">
+      <span className="review-empty-icon"><Icon path={icon} /></span>
+      <h3>{title}</h3>
+      <p>{children}</p>
+    </div>
   );
 }

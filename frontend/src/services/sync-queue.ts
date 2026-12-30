@@ -3,10 +3,11 @@
  * Queues stats/flags operations when offline, flushes on reconnect
  */
 
-import type { AuthUser } from '../types';
+import type { AuthUser, FlaggedQuestion } from '../types';
 import type { SyncQueueItem } from '../types/content';
 import type { StudentFlagCategory } from '../types';
 import { api } from './api';
+import { regrade, type StandInGrade, type toColumns } from './sm2';
 import { questionService } from './question-service';
 import { endSession, withTimeout } from './session';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
@@ -14,6 +15,11 @@ import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study
 const QUEUE_KEY = 'nclex:sync_queue';
 const MAX_RETRIES = 3;
 const CHECK_TIMEOUT_MS = 90_000;
+
+/** Stands in for the id of the flag the server will make for a miss it has yet to hear of. */
+const PENDING_MISS = 'missed:';
+export const pendingMissId = (questionId: string) => `${PENDING_MISS}${questionId}`;
+export const isPendingMiss = (flagId: string) => flagId.startsWith(PENDING_MISS);
 
 const inFlight = new Map<string, Promise<{ success: number; failed: number }>>();
 
@@ -169,7 +175,7 @@ export const syncQueue = {
       if (replaceable && !this.getQueue(student).some((q) => q.id === item.id)) continue;
 
       try {
-        await this.processItem(item);
+        await this.processItem(item, student);
         success++;
         done.add(item.id);
       } catch (e) {
@@ -206,10 +212,28 @@ export const syncQueue = {
     return { success, failed };
   },
 
+  /** The server's flag for a miss that was graded or removed before the server had heard of it. */
+  async serverMissFlag(id: string, student: string | null): Promise<FlaggedQuestion> {
+    const questionId = id.slice(PENDING_MISS.length);
+    const flags = await api.getFlags();
+    // Bank questions are shared, so another student may have a flag on this one.
+    const theirs = flags.every((f) => !f.userId || f.userId === student);
+    const changed = () => new TypeError('The student has changed');
+    if (getStudyDataUser() !== student || !theirs) throw changed();
+    const flag = flags.find((f) => f.questionId === questionId && f.category === 'WRONG');
+    if (flag) return flag;
+    const unsent = this.getQueue(student).some((i) => i.type === 'attempt_record' && i.payload.questionId === questionId);
+    // Waits for the attempt; with none left to send, there is no flag to change.
+    if (unsent) throw new TypeError('The miss has not been sent');
+    // An empty answer may be another student's, with no flags to give them away.
+    if (student === null || !(await isSignedInAs(student))) throw changed();
+    throw Object.assign(new Error('No such flag'), { status: 404 });
+  },
+
   /**
    * Process a single queue item
    */
-  async processItem(item: SyncQueueItem): Promise<void> {
+  async processItem(item: SyncQueueItem, student = getStudyDataUser()): Promise<void> {
     switch (item.type) {
       case 'stats_update':
         await api.updateStats(item.payload);
@@ -222,12 +246,21 @@ export const syncQueue = {
         await api.updateFlag(id, data);
         break;
       }
-      case 'flag_delete':
-        await api.deleteFlag(item.payload.id as string);
+      case 'flag_delete': {
+        const id = item.payload.id as string;
+        await api.deleteFlag(isPendingMiss(id) ? (await this.serverMissFlag(id, student)).id : id);
         break;
+      }
       case 'flag_review': {
-        const { id, ...data } = item.payload as { id: string } & Parameters<typeof api.updateFlagReview>[1];
-        await api.updateFlagReview(id, data);
+        const { id, grades, ...data } = item.payload as
+          { id: string; grades?: StandInGrade[] } & ReturnType<typeof toColumns>;
+        if (!isPendingMiss(id)) {
+          await api.updateFlagReview(id, data);
+          break;
+        }
+        const flag = await this.serverMissFlag(id, student);
+        const columns = regrade(flag, data, grades);
+        if (columns) await api.updateFlagReview(flag.id, columns);
         break;
       }
       case 'history_append':

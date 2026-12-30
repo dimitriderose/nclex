@@ -11,9 +11,11 @@ const QUEUED = "You're offline. Your report is saved and will be sent when you'r
 interface ReportQuestionProps {
   topic: string;
   questionData: Record<string, unknown>;
+  /** The quiet one-word button. */
+  short?: boolean;
 }
 
-export function ReportQuestion({ topic, questionData }: ReportQuestionProps) {
+export function ReportQuestion({ topic, questionData, short }: ReportQuestionProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
@@ -93,8 +95,8 @@ export function ReportQuestion({ topic, questionData }: ReportQuestionProps) {
 
   return (
     <div className="report-question">
-      <button type="button" className="report-trigger" onClick={handleOpen}>
-        <span aria-hidden="true">{'\u26A0\uFE0F'}</span> Report question
+      <button type="button" className="report-trigger" onClick={handleOpen} aria-label={short ? 'Report question' : undefined}>
+        {short ? 'Report' : <><span aria-hidden="true">{'\u26A0\uFE0F'}</span> Report question</>}
       </button>
 
       <dialog

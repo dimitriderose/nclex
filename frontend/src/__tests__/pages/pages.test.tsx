@@ -86,6 +86,9 @@ vi.mock('../../services/api', () => ({
 const { refreshReviewCopy } = vi.hoisted(() => ({ refreshReviewCopy: vi.fn() }))
 vi.mock('../../services/review-store', () => ({
   refreshReviewCopy,
+  addMissToReviewCopy: vi.fn(),
+  onReviewCopyChange: () => () => {},
+  savedReviewFlags: () => null,
   loadReviewFlags: async () => ({ flags: await (await import('../../services/api')).api.getFlags(), savedAt: null }),
 }))
 
