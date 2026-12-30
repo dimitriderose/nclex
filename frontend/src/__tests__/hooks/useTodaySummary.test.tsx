@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
-import { HomeSummary } from '../../components/HomeSummary'
+import { useTodaySummary } from '../../hooks/useTodaySummary'
 import { startViewing, stopViewing } from '../../services/session'
 import { syncQueue } from '../../services/sync-queue'
 import { setStudyDataUser } from '../../services/user-study-data'
@@ -33,14 +32,26 @@ const plan = (overrides: Partial<StudyPlan> = {}) => ({
 
 const flag = (id: string) => ({ id, category: 'CONFUSED', question: {}, topic: 't' }) as unknown as FlaggedQuestion
 
+function Summary() {
+  const { plan, today, due } = useTodaySummary()
+  return (
+    <>
+      {plan && <p>{today} of {plan.dailyQuestionGoal} questions today, {plan.daysToExam} days left</p>}
+      {due > 0 && <p>{due} due for review</p>}
+    </>
+  )
+}
+
+const comeBack = () => fireEvent(document, new Event('visibilitychange'))
+
 async function renderSummary() {
-  const view = render(<HomeSummary saves={0} />, { wrapper: MemoryRouter })
+  const view = render(<Summary />)
   await settle()
   return view
 }
 
-describe('HomeSummary due count and the saved copy', () => {
-  const due = () => screen.queryByRole('link', { name: /due for review/ })
+describe('useTodaySummary due count and the saved copy', () => {
+  const due = () => screen.queryByText(/due for review/)
   const copy = () => localStorage.getItem('nclex:review_flags:user:s1')
 
   beforeEach(() => {
@@ -69,63 +80,24 @@ describe('HomeSummary due count and the saved copy', () => {
     expect(mockGetFlags).not.toHaveBeenCalled()
   })
 
-  it('leaves the copy alone while an admin views a student', async () => {
+  it("leaves the copy and the admin's unsent answers out while they view a student", async () => {
+    syncQueue.enqueue('history_append', { timestamp: new Date().toISOString() })
+    mockGetPlan.mockResolvedValue(plan())
     startViewing('token', () => {})
     await renderSummary()
+
+    expect(screen.getByText(/23 of 30 questions today/)).toBeInTheDocument()
 
     expect(due()).toHaveTextContent('2 due for review')
     expect(copy()).toBeNull()
   })
 })
 
-describe('HomeSummary', () => {
+describe('useTodaySummary', () => {
   beforeEach(() => {
     mockGetPlan.mockReset().mockResolvedValue(plan())
     mockGetFlags.mockReset().mockResolvedValue([])
     localStorage.clear()
-  })
-
-  it('shows the countdown with time gone by, the daily goal and what is due', async () => {
-    mockGetFlags.mockResolvedValue([flag('a'), flag('b')])
-    const { container } = await renderSummary()
-
-    expect(screen.getByText('14 days to your NCLEX')).toBeInTheDocument()
-    expect(container.querySelector('.exam-bar > div')).toHaveStyle({ width: '50%' })
-    expect(screen.getByRole('progressbar', { name: 'Daily goal' })).toHaveAttribute('aria-valuenow', '23')
-    expect(screen.getByText('23 of 30 questions today')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '2 due for review' })).toHaveAttribute('href', '/review')
-  })
-
-  it('drops the goal once it is reached', async () => {
-    const { rerender } = await renderSummary()
-    mockGetPlan.mockResolvedValue(plan({ answeredToday: 30 }))
-    rerender(<HomeSummary saves={1} />)
-    await settle()
-
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
-    expect(screen.getByText('14 days to your NCLEX')).toBeInTheDocument()
-  })
-
-  it('has no bar without a first answered day, as from an older backend', async () => {
-    mockGetPlan.mockResolvedValue(plan({ firstAnsweredOn: undefined }))
-    const { container } = await renderSummary()
-
-    expect(screen.getByText('14 days to your NCLEX')).toBeInTheDocument()
-    expect(container.querySelector('.exam-bar')).not.toBeInTheDocument()
-  })
-
-  it('wishes luck on the day', async () => {
-    mockGetPlan.mockResolvedValue(plan({ examStatus: 'TODAY', daysToExam: 0 }))
-    await renderSummary()
-
-    expect(screen.getByText('Your NCLEX is today. Good luck!')).toBeInTheDocument()
-  })
-
-  it('renders nothing when there is nothing to show', async () => {
-    mockGetPlan.mockResolvedValue(plan({ examStatus: 'PAST', answeredToday: 30 }))
-    const { container } = await renderSummary()
-
-    expect(container).toBeEmptyDOMElement()
   })
 
   it('leaves out only the part that fails to load', async () => {
@@ -133,30 +105,30 @@ describe('HomeSummary', () => {
     mockGetFlags.mockResolvedValue([flag('a')])
     await renderSummary()
 
-    expect(screen.getByRole('link', { name: '1 due for review' })).toBeInTheDocument()
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByText('1 due for review')).toBeInTheDocument()
+    expect(screen.queryByText(/questions today/)).not.toBeInTheDocument()
   })
 
   it('keeps the plan when flags fail to load', async () => {
     mockGetFlags.mockRejectedValue(new Error('offline'))
     await renderSummary()
 
-    expect(screen.getByText('23 of 30 questions today')).toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.getByText(/23 of 30 questions today/)).toBeInTheDocument()
+    expect(screen.queryByText(/due for review/)).not.toBeInTheDocument()
   })
 
   it("adds today's unsent answers, also while the server can't be reached", async () => {
-    const { rerender } = await renderSummary()
+    await renderSummary()
     mockGetPlan.mockRejectedValue(new Error('offline'))
     const yesterday = new Date()
     yesterday.setDate(yesterday.getDate() - 1)
     syncQueue.enqueue('history_append', { timestamp: new Date().toISOString() })
     syncQueue.enqueue('history_append', { timestamp: yesterday.toISOString() })
     syncQueue.enqueue('attempt_record', { attemptedAt: new Date().toISOString() })
-    rerender(<HomeSummary saves={1} />)
+    comeBack()
     await settle()
 
-    expect(screen.getByText('24 of 30 questions today')).toBeInTheDocument()
+    expect(screen.getByText(/24 of 30 questions today/)).toBeInTheDocument()
   })
 
   it('waits for a running sync before counting', async () => {
@@ -171,18 +143,17 @@ describe('HomeSummary', () => {
     await settle()
     settled.mockRestore()
 
-    expect(screen.getByText('23 of 30 questions today')).toBeInTheDocument()
+    expect(screen.getByText(/23 of 30 questions today/)).toBeInTheDocument()
   })
 
   it('loads again when the student comes back, as on the next day', async () => {
     await renderSummary()
     mockGetPlan.mockResolvedValue(plan({ answeredToday: 0, daysToExam: 13 }))
     mockGetFlags.mockResolvedValue([flag('a')])
-    fireEvent(document, new Event('visibilitychange'))
+    comeBack()
     await settle()
 
-    expect(screen.getByText('0 of 30 questions today')).toBeInTheDocument()
-    expect(screen.getByText('13 days to your NCLEX')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '1 due for review' })).toBeInTheDocument()
+    expect(screen.getByText('0 of 30 questions today, 13 days left')).toBeInTheDocument()
+    expect(screen.getByText('1 due for review')).toBeInTheDocument()
   })
 })

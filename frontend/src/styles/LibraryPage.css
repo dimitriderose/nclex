@@ -1,7 +1,8 @@
 .library-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  /* The page's gutter is around the title and pills above. */
+  padding: 0;
 }
 
 .library-header {
@@ -178,8 +179,8 @@
 
 /* One linked section: fills the screen under the nav and scrolls inside. */
 .library-chapter {
-  height: calc(100vh - 56px - var(--tabbar-height, 0px));
-  height: calc(100dvh - 56px - var(--tabbar-height, 0px));
+  height: calc(100vh - var(--nav-height) - var(--tabbar-height, 0px));
+  height: calc(100dvh - var(--nav-height) - var(--tabbar-height, 0px));
   margin: calc(-1 * var(--page-gutter));
 }
 

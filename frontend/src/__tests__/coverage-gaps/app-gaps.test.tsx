@@ -85,7 +85,7 @@ describe('App — setup progress overlay', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByText('test@test.com')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Account: test@test.com' })).toBeInTheDocument()
     })
 
     // Setup overlay should be gone
@@ -99,7 +99,7 @@ describe('App — setup progress overlay', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByText('test@test.com')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Account: test@test.com' })).toBeInTheDocument()
     })
     expect(mockRunFullSetup).not.toHaveBeenCalled()
   })
@@ -213,10 +213,11 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByText('Logout')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Account:/ })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByText('Logout'))
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
 
     await waitFor(() => {
       expect(mockLogout).toHaveBeenCalled()
@@ -230,7 +231,8 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByText('Admin')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+      expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument()
     })
   })
 })

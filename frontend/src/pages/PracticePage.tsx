@@ -1,9 +1,11 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, useId } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
 import type { AnswerResult, QuestionCardHandle } from '../components/QuestionCard'
 import { QuestionVoice } from '../components/QuestionVoice'
-import { HomeSummary } from '../components/HomeSummary'
+import { BackChevron } from '../components/BackChevron'
+import { PlaceHeader } from '../components/PlaceHeader'
+import './PracticePage.css'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { refreshReviewCopy } from '../services/review-store'
@@ -116,12 +118,11 @@ interface PracticePageProps {
   planned?: { topic: string; count: number }
   filter?: PracticeFilter
   initialType?: PracticeType
-  greetingName?: string
   /** Set by "Practice hands-free" on the Voice screen. */
   handsFree?: boolean
 }
 
-export function PracticePage({ planned, filter, initialType = 'mc', greetingName, handsFree = false }: PracticePageProps) {
+export function PracticePage({ planned, filter, initialType = 'mc', handsFree = false }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   // A new object for each failure, so that Voice says it again when a retry fails too.
@@ -132,7 +133,6 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
   const [selectedType, setSelectedType] = useState<PracticeType>(initialType)
   const [questionsAnswered, setQuestionsAnswered] = useState(0)
-  const [saves, setSaves] = useState(0)
   const [result, setResult] = useState<AnswerResult | null>(null)
   // Counts questions shown: the same one can come up again, and must start unanswered.
   const [showing, setShowing] = useState(0)
@@ -406,6 +406,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey, replenishIfLow, startFill, excludeIds, show])
 
+  // The request a change of filter has yet to make.
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+
   // On a new selection, discard what was queued for the previous one (it no longer matches)
   // and prefetch so the first "New Question" is quick. A student who had asked for a question
   // gets a matching one by itself.
@@ -416,17 +419,18 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     setMissingType(null)
     startFill(selection, !isNarrow(selection))
     // These are still what they were before this change.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    if (question || loading || error) {
+    // After a failure the filters are what the student is using: they wait for New Question.
+    // From the plan they stay on the page, so there it tries again by itself.
+    if (question || loading || (error && planned)) {
       setQuestion(null)
       setResult(null)
       setLoading(true)
-      timer = setTimeout(() => generateQuestion(true), FILTER_DEBOUNCE_MS)
+      debounceRef.current = setTimeout(() => generateQuestion(true), FILTER_DEBOUNCE_MS)
     }
     // On leaving the selection or the page: a question that arrives afterwards must not be shown
     // or start a fill, the fill sends nothing more, and a student waiting on it is released.
     return () => {
-      clearTimeout(timer)
+      clearTimeout(debounceRef.current)
       requestRef.current = null
       const fill = fillRef.current
       fillRef.current = null
@@ -487,7 +491,6 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       // Tracked, so that Today can wait for it when the student leaves straight after answering.
       await trackAnswerSave(api.appendHistory(historyEntry).then(() => {}, queueHistory))
     }
-    setSaves((n) => n + 1)
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
     if (result.topic === planned?.topic) {
       plannedRef.current += 1
@@ -528,9 +531,34 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     // Not after a change of filter: the student is still using the filters.
     if (quietRef.current) return
     if (showing > (planned ? 1 : 0)) questionTopRef.current?.scrollIntoView?.({ block: 'start' })
+    // The button that asked for it has gone, so focus moves to the question.
+    if (showing > 0 && document.activeElement === document.body) questionTopRef.current?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showing])
 
+  // A question from Practice has the screen to itself, with a way back to choosing.
+  const open = !planned && (question !== null || loading)
+  const newQuestionRef = useRef<HTMLButtonElement>(null)
+  const [closed, setClosed] = useState(0)
+  useEffect(() => {
+    if (closed > 0) newQuestionRef.current?.focus()
+  }, [closed])
+
+  const closeQuestion = () => {
+    clearTimeout(debounceRef.current)
+    requestRef.current = null
+    const fill = fillRef.current
+    fill?.waiting?.(null)
+    if (fill) fill.waiting = undefined
+    setQuestion(null)
+    setResult(null)
+    setLoading(false)
+    setError(null)
+    setMissingType(null)
+    setClosed((n) => n + 1)
+  }
+
+  const id = useId()
   const onPlan = planned && planned.topic === selectedTopic ? planned : undefined
   const planDone = !!onPlan && plannedAnswered >= onPlan.count
 
@@ -552,9 +580,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         </div>
       )}
 
-      {!planned && greetingName && <h2 className="practice-greeting">Hi, {greetingName}</h2>}
+      {!planned && !open && <PlaceHeader place="practice" />}
 
-      {!planned && <HomeSummary saves={saves} />}
+      {open && (
+        <div className="practice-back">
+          <button type="button" className="back-link" onClick={closeQuestion}>
+            <BackChevron />Questions
+          </button>
+        </div>
+      )}
 
       {planned && (
         <div className="planned-actions">
@@ -574,38 +608,50 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         </div>
       )}
 
-      {(!planned || filtersOpen) && <div className="practice-controls">
-        <select
-          aria-label="Topic"
-          value={selectedTopic}
-          onChange={(e) => { setSelectedTopic(e.target.value); setSelectedSubtopic('') }}
-        >
-          {[...PRACTICE_TOPICS, ANY_TOPIC].map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <select
-          aria-label="Sub-topic"
-          value={selectedSubtopic}
-          onChange={(e) => setSelectedSubtopic(e.target.value)}
-          disabled={selectedTopic === ANY_TOPIC}
-        >
-          <option value="">All sub-topics</option>
-          {subtopicOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <select
-          aria-label="Clinical judgment step"
-          value={selectedStep}
-          onChange={(e) => setSelectedStep(e.target.value as NCJMMStep | '')}
-        >
-          <option value="">All steps</option>
-          {NCJMM_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
-        <select aria-label="Question type" value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
-          {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-        </select>
-        <button onClick={generateQuestion} disabled={loading}>
+      {(planned ? filtersOpen : !open) && <div className="practice-controls">
+        <div>
+          <label htmlFor={`${id}-topic`}>Topic</label>
+          <select
+            id={`${id}-topic`}
+            value={selectedTopic}
+            onChange={(e) => { setSelectedTopic(e.target.value); setSelectedSubtopic('') }}
+          >
+            {[...PRACTICE_TOPICS, ANY_TOPIC].map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${id}-subtopic`}>Sub-topic</label>
+          <select
+            id={`${id}-subtopic`}
+            value={selectedSubtopic}
+            onChange={(e) => setSelectedSubtopic(e.target.value)}
+            disabled={selectedTopic === ANY_TOPIC}
+          >
+            <option value="">All sub-topics</option>
+            {subtopicOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${id}-step`}>Clinical judgment step</label>
+          <select
+            id={`${id}-step`}
+            value={selectedStep}
+            onChange={(e) => setSelectedStep(e.target.value as NCJMMStep | '')}
+          >
+            <option value="">All steps</option>
+            {NCJMM_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${id}-type`}>Question type</label>
+          <select id={`${id}-type`} value={selectedType} onChange={(e) => setSelectedType(e.target.value as PracticeType)}>
+            {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </div>
+        <button ref={newQuestionRef} type="button" onClick={generateQuestion} disabled={loading}>
           {loading ? 'Generating...' : 'New Question'}
         </button>
-        <span className="questions-count">{questionsAnswered} answered this session</span>
+        {questionsAnswered > 0 && <span className="questions-count">{questionsAnswered} answered this session</span>}
       </div>}
 
       {error && (
@@ -617,9 +663,10 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
 
       {loading && <p className="practice-loading" role="status">Loading your question...</p>}
 
-      <div ref={questionTopRef} className="practice-question">
+      <div ref={questionTopRef} className="practice-question" tabIndex={-1}>
         {/* Always here, so that hands-free carries on between questions. */}
         <QuestionVoice
+          key={closed}
           question={question}
           questionKey={String(showing)}
           questionNumber={showing}
@@ -627,7 +674,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
           card={cardRef}
           onNext={() => { if (!loading) generateQuestion() }}
           loadError={error}
-          startHandsFree={startHandsFree}
+          // Not after "‹ Questions", which mounts it afresh.
+          startHandsFree={startHandsFree && closed === 0}
         />
 
         {question && (
@@ -641,22 +689,18 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
               onAnswer={handleAnswer}
               missNote={missNote}
               voiceRef={cardRef}
+              onSkip={result ? undefined : generateQuestion}
             />
-            <div className={`practice-next${result ? ' answered' : ''}`}>
-              <button type="button" className={result ? undefined : 'practice-quiet'} onClick={generateQuestion} disabled={loading}>
-                {loading ? 'Generating...' : result ? 'Next Question' : 'Skip'}
-              </button>
-            </div>
+            {result && (
+              <div className="practice-next answered">
+                <button type="button" onClick={generateQuestion} disabled={loading}>
+                  {loading ? 'Generating...' : 'Next Question'}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
-
-      {(!planned || filtersOpen) && !question && !loading && !error && (
-        <div className="practice-empty">
-          <h2>Ready to Practice?</h2>
-          <p>Select a topic and question type, then click "New Question" to start.</p>
-        </div>
-      )}
     </div>
   )
 }

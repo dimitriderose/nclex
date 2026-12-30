@@ -10,7 +10,7 @@ import type { StudyPlan } from '../types'
 import './TodayPage.css'
 
 export function TodayPage({ greetingName }: { greetingName: string }) {
-  const { plan, setPlan, failed, today, due, dueCards } = useTodaySummary(0)
+  const { plan, setPlan, failed, today, due, dueCards } = useTodaySummary()
   // Decided by the first load, so that a later one doesn't put the welcome over a page already
   // in use. Null until then.
   const [welcome, setWelcome] = useState<boolean | null>(null)

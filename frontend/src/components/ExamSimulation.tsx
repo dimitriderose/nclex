@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import type { ReactNode } from 'react'
 import { examApi } from '../services/exam-api'
 import type {
   ExamStartResponse,
@@ -63,7 +64,8 @@ type CurrentExamCheck =
   | { status: 'failed'; message: string }
   | { status: 'loaded'; exam: CurrentExam | null }
 
-export function ExamSimulation() {
+/** `header` sits above the start screen only. */
+export function ExamSimulation({ header }: { header?: ReactNode }) {
   const [phase, setPhase] = useState<'start' | 'exam' | 'results' | 'review' | 'history'>('start')
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [currentQuestion, setCurrentQuestion] = useState<ExamQuestion | null>(null)
@@ -93,6 +95,10 @@ export function ExamSimulation() {
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
+  // The last question is often answered from far down the page.
+  useEffect(() => {
+    if (phase === 'results') document.documentElement.scrollTop = 0
+  }, [phase])
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)
@@ -402,9 +408,6 @@ export function ExamSimulation() {
             </label>
           ))}
         </div>
-        <p className="exam-length-hint">
-          Adaptive stops on its own, like the real exam. A set length always runs to that number.
-        </p>
       </fieldset>
     )
     // The facts above describe the exam in progress until a new one is being chosen.
@@ -521,28 +524,13 @@ export function ExamSimulation() {
 
     return (
       <div className="exam-container">
+        {header}
         <div className="exam-start-card">
-          <h2>NCLEX-RN Exam Simulation</h2>
-          <div className="exam-info">
-            <div className="info-item">
-              <span className="info-label">Questions</span>
-              <span className="info-value">
-                {shownLength === null ? `${ADAPTIVE_RANGE} (CAT)` : shownLength}
-              </span>
-            </div>
-            <div className="info-item">
-              <span className="info-label">Time Limit</span>
-              <span className="info-value">5 hours</span>
-            </div>
-            <div className="info-item">
-              <span className="info-label">Algorithm</span>
-              <span className="info-value">Adaptive</span>
-            </div>
-          </div>
+          <h2>Practice exam</h2>
           <p className="exam-description">
             {shownLength === null
-              ? `This simulation mirrors the real NCLEX-RN exam. Questions adapt to your ability level. The exam runs between ${MIN_QUESTIONS} and ${MAX_QUESTIONS} questions, depending on your answers.`
-              : `This practice exam has a set length. Questions adapt to your ability level. The exam runs to ${shownLength} questions.`}
+              ? 'Adapts to your answers, like the real NCLEX-RN. You have 5 hours.'
+              : `Adapts to your answers. It runs to ${shownLength} questions. You have 5 hours.`}
           </p>
           {notice && <p className="exam-notice" role="alert">{notice}</p>}
           {error && <p className="exam-error" role="alert">{error}</p>}

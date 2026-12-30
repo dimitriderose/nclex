@@ -261,13 +261,21 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
 - Each topic has a textbook section to read: one on its weakest sub-topic that the books cover, or an introduction to the topic.
 
-Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. The reviews due are counted from the saved Review copy when the server can't be reached (not while an admin views a student). On `HomeSummary` the goal disappears once reached.
+Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. It reads them through `useTodaySummary`, whose count includes answers still in the sync queue. The reviews due are counted from the saved Review copy when the server can't be reached (not while an admin views a student).
 
 At first sign-in `TodayPage` shows `WelcomePage` instead: an exam date (optional, today or later) and the daily study time, saved as the study preferences, then practice on the new plan's first item (Today if there is none). "Skip for now" goes to Today. It is shown only when the first plan load succeeds with `examStatus` `NOT_SET`, `firstAnsweredOn` null and no answers today, the browser is online, no admin is viewing the student, and this student has not answered or skipped it in this browser (`nclex:welcomed`, removed with their other study data when the account is deleted). A student who starts on the NGN cases sees it on first opening Today.
 
-Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones, and More opens the menu without those four pages; the top Menu button shows only where the tab bar is hidden.
+Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen.
 
-Changing a practice filter while a question is shown, loading or has failed fetches a matching one by itself after half a second, without scrolling.
+### 8.2 Navigation
+
+`NavBar` has five places: Today, Practice (`/practice`, `/ngn`, `/exam`, `/voice`), Study (`/library`, `/guides`, `/plan`), Review and Progress. Below 900px they are tabs along the bottom. The Practice and Study pages share a title and a row of pills (`PlaceHeader`), hidden while a question, chapter or guide is open. Settings, Admin and Log out are in the account menu. "Offline" shows only without a connection.
+
+Review carries the number of questions and flashcards due (`useDueCount`). It is worked out from the saved Review copy and unsent changes, and again when either changes, so it needs no requests of its own.
+
+During an exam or a case study (`usePlaceHold`) the bar is the logo, the name of what is under way, and Leave. The logo, Leave and the browser's Back ask first. The app uses `BrowserRouter`, which cannot block navigation, so `useLeaveGuard` adds a second history entry and catches the `popstate` before the router. Reload and closing the tab are not asked about, and signing out or an expired session is never held up.
+
+While a question from Practice is open the filters are hidden, behind "‹ Questions". Changing a practice filter while a planned question is shown or loading, or after a failure, fetches a matching one by itself after half a second, without scrolling.
 
 ## 9. Features
 

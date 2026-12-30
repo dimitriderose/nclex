@@ -48,7 +48,7 @@ describe('first sign-in', () => {
     signIn()
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/bundled-content.json'))
-    await screen.findByText('new@test.com')
+    await screen.findByRole('button', { name: 'Account: new@test.com' })
     await waitFor(() => expect(overlay()).not.toBeInTheDocument())
     expect(localStorageManager.getMeta()?.phase1Complete).toBe(true)
 
@@ -66,7 +66,7 @@ describe('first sign-in', () => {
     signIn()
 
     await warned('bundled-content.json is not there')
-    expect(screen.getByText('new@test.com')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account: new@test.com' })).toBeInTheDocument()
     expect(overlay()).not.toBeInTheDocument()
     expect(indexedDBStore.bulkPut).not.toHaveBeenCalled()
   })
@@ -78,7 +78,7 @@ describe('first sign-in', () => {
     signIn()
 
     await warned('Content setup failed')
-    expect(screen.getByText('new@test.com')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account: new@test.com' })).toBeInTheDocument()
     await waitFor(() => expect(overlay()).not.toBeInTheDocument())
   })
 })

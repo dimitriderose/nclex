@@ -36,11 +36,11 @@ describe('GuidesPage', () => {
   it('lists every guide once, under its category', () => {
     renderAt('/guides')
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Study Guides' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Study' })).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(
       GUIDE_GROUPS.map((g) => g.title),
     )
-    const links = screen.getAllByRole('link').map((a) => a.getAttribute('href'))
+    const links = screen.getAllByRole('link').filter((a) => !a.closest('.pill-nav')).map((a) => a.getAttribute('href'))
     expect(links.sort()).toEqual(ids.map((id) => `/guides/${id}`).sort())
     const safety = screen.getByRole('heading', { name: 'Safety and Infection Control' }).closest('section')!
     expect(within(safety).getByRole('link', { name: 'Infection Control & Precautions' })).toBeInTheDocument()
@@ -51,8 +51,8 @@ describe('GuidesPage', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Critical Lab Values' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Critical Lab Values' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('link', { name: /All study guides/ }))
-    expect(screen.getByRole('heading', { level: 1, name: 'Study Guides' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Guides' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Study' })).toBeInTheDocument()
   })
 })
 
@@ -74,7 +74,7 @@ describe('GuidePage', () => {
   it.each(['nothing', 'constructor'])('says when there is no guide called %s', (id) => {
     renderAt(`/guides/${id}`)
     expect(screen.getByRole('heading', { name: 'Guide not found' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /All study guides/ })).toHaveAttribute('href', '/guides')
+    expect(screen.getByRole('link', { name: 'Guides' })).toHaveAttribute('href', '/guides')
   })
 
   it('searches the labs by name', async () => {
