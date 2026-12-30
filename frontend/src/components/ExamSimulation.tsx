@@ -13,6 +13,7 @@ import { DIFFICULTY_LABELS, NCJMM_STEPS } from '../types/content'
 import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
+import { usePlaceHold } from '../hooks/usePlaceHold'
 
 const MIN_QUESTIONS = 85
 const MAX_QUESTIONS = 150
@@ -91,6 +92,7 @@ export function ExamSimulation() {
   const [confirmingEnd, setConfirmingEnd] = useState(false)
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
+  usePlaceHold('exam-in-progress', phase === 'exam')
   // The timer can end an exam while another request for it is still on its way.
   const attemptRef = useRef(0)
   const requestRef = useRef(0)

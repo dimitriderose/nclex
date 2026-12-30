@@ -32,6 +32,7 @@ import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner, SyncStatusIndicator } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { useIsPlaceHeld } from './hooks/usePlaceHold'
 import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
 import { PracticePage } from './pages/PracticePage'
 import { TodayPage } from './pages/TodayPage'
@@ -385,6 +386,8 @@ function AuthenticatedApp({
 }) {
   const location = useLocation()
   const isAdmin = user.role === 'ADMIN'
+  // A case study or exam is under way, so a stray tap on the app's name must not leave it.
+  const placeHeld = useIsPlaceHeld()
   // Small screens only: the stylesheet shows the links in the bar on wide ones.
   const [menuOpen, setMenuOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
@@ -459,7 +462,11 @@ function AuthenticatedApp({
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false)
         }}
       >
-        <div className="nav-brand">NCLEX Trainer v5</div>
+        {placeHeld ? (
+          <div className="nav-brand">NCLEX Trainer v5</div>
+        ) : (
+          <Link to="/" className="nav-brand" aria-label="NCLEX Trainer v5, home">NCLEX Trainer v5</Link>
+        )}
         <SyncStatusIndicator />
         <button
           ref={toggleRef}

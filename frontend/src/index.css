@@ -44,10 +44,20 @@ body {
 }
 
 .nav-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 18px;
   font-weight: 700;
   color: #1e293b;
+  text-decoration: none;
   white-space: nowrap;
+}
+
+a.nav-brand:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Lets .nav-links and .nav-right sit in the bar's own row. */

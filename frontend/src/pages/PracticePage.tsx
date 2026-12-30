@@ -65,8 +65,9 @@ function missNote({ id }: GeneratedQuestion) {
 const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
 
 // With a sub-topic or step the bank is usually thin, so each question may have to be written,
-// against an hourly limit. Those are only written ahead once the student has asked for one;
-// saved ones are free, and are fetched straight away.
+// against an hourly limit. Those are only written ahead once the student has asked for one or
+// answered one; saved ones are free, and are fetched straight away. A question loaded by a change
+// of filter is not asked for: the student may only be passing through.
 const isNarrow = (s: Selection) => Boolean(s.subtopic || s.ncjmmStep)
 
 /** One round of fetching ahead, for one selection. */
@@ -203,8 +204,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     const { waiting } = fill
     if (waiting) {
       fill.waiting = undefined
-      // The student has now had a question of this selection, so more may be written.
-      fill.write = true
+      // The student has now had a question of this selection, so more may be written,
+      // unless it came by itself after a change of filter.
+      if (!quietRef.current) fill.write = true
       waiting(fresh.shift()!)
     }
     queueRef.current = [...queueRef.current, ...fresh]
@@ -324,13 +326,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const generateQuestion = useCallback(async (quiet?: unknown) => {
     quietRef.current = quiet === true
     setError(null)
+    // Loading by itself, for a narrow selection: this one question and no more.
+    const onlyThis = quiet === true && isNarrow(selection)
 
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
     if (queued) {
       setLoading(false)
       show(queued)
-      replenishIfLow(selection)
+      if (!onlyThis) replenishIfLow(selection)
       return
     }
 
@@ -355,7 +359,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         })
         if (requestRef.current !== request) return
         if (arrived) {
-          replenishIfLow(selection)
+          if (!onlyThis) replenishIfLow(selection)
           return
         }
       }
@@ -371,7 +375,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       if (requestRef.current !== request) return
       show(q)
       // So that the next one is ready.
-      startFill(selection, true)
+      if (!onlyThis) startFill(selection, true)
     } catch {
       if (requestRef.current !== request) return
       // Try offline bank
@@ -432,6 +436,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
   const handleAnswer = useCallback(async (result: AnswerResult) => {
     setResult(result)
     setQuestionsAnswered((prev) => prev + 1)
+    // Nothing was written ahead of a question that came by itself. Answering it starts that.
+    if (quietRef.current && isNarrow(selection)) replenishIfLow(selection)
 
     const historyEntry = {
       topic: result.topic,
@@ -486,7 +492,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       setPlannedAnswered(plannedRef.current)
       progress.save(plannedRef.current)
     }
-  }, [planned?.topic, progress])
+    // selection is rebuilt on every render; replenishIfLow only needs what queueKey covers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planned?.topic, progress, queueKey, replenishIfLow])
 
   // From the plan, the filters are folded away and the first question comes by itself.
   const [filtersOpen, setFiltersOpen] = useState(false)

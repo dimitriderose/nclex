@@ -292,6 +292,74 @@ describe('PracticePage after a change of filter', () => {
     vi.restoreAllMocks()
   })
 
+  /** Requests that may write a question: single ones, and batches not limited to saved ones. */
+  const written = () => [
+    ...asked(),
+    ...vi.mocked(questionService.generateBatch).mock.calls.map(([options]) => options).filter((o) => !o.savedOnly),
+  ]
+
+  it('writes only the one question for a narrow selection until the student asks for more', async () => {
+    await open()
+    await press('New Question')
+    await choose('Clinical judgment step', 'take_action')
+    vi.mocked(questionService.generate).mockClear()
+    vi.mocked(questionService.generateBatch).mockClear()
+    await pause(1000)
+
+    expect(screen.getByText('Pharmacological Therapies question')).toBeInTheDocument()
+    expect(written()).toHaveLength(1)
+
+    await press('Skip')
+    // The one asked for, and writing ahead.
+    expect(asked()).toHaveLength(2)
+    expect(written().length).toBeGreaterThan(2)
+  })
+
+  it('starts writing ahead for a narrow selection once the student answers', async () => {
+    await open()
+    await press('New Question')
+    await choose('Clinical judgment step', 'take_action')
+    await pause(500)
+    vi.mocked(questionService.generateBatch).mockClear()
+
+    await answer('Digoxin')
+    await pause(10)
+
+    const batches = vi.mocked(questionService.generateBatch).mock.calls.map(([options]) => options)
+    expect(batches.some((o) => !o.savedOnly && o.ncjmmStep === 'take_action')).toBe(true)
+  })
+
+  it('writes one question for each sub-topic the student passes through', async () => {
+    vi.mocked(questionService.getSubtopics).mockResolvedValue(['Delegation', 'Triage'])
+    await open()
+    await press('New Question')
+    await choose('Sub-topic', 'Delegation')
+    vi.mocked(questionService.generate).mockClear()
+    vi.mocked(questionService.generateBatch).mockClear()
+    await pause(1000)
+    await choose('Sub-topic', 'Triage')
+    await pause(1000)
+
+    expect(written().map((o) => o.subtopic)).toEqual(['Delegation', 'Triage'])
+  })
+
+  it('writes nothing ahead when a narrow selection gets its question from the saved ones', async () => {
+    await open()
+    await press('New Question')
+    vi.mocked(questionService.generate).mockClear()
+    let arrive!: (batch: GeneratedQuestion[]) => void
+    vi.mocked(questionService.generateBatch).mockClear().mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
+
+    await choose('Clinical judgment step', 'take_action')
+    // The saved ones are still on their way when the pause ends.
+    await pause(600)
+    await act(async () => { arrive([{ ...question('00000000-0000-4000-8000-000000000099'), stem: 'A saved one' }]) })
+    await pause(10)
+
+    expect(screen.getByText('A saved one')).toBeInTheDocument()
+    expect(written()).toHaveLength(0)
+  })
+
   it('asks for nothing once the student has left', async () => {
     const view = await open()
     await press('New Question')
