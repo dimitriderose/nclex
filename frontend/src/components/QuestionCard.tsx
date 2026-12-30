@@ -1,6 +1,6 @@
 import { useImperativeHandle, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import type { GeneratedQuestion, NCJMMStep } from '../types/content';
+import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
 import { NCJMM_STEPS } from '../types/content';
 import { questionService } from '../services/question-service';
 import { AddFlashcardButton } from './AddFlashcardButton';
@@ -36,6 +36,7 @@ export interface AnswerResult {
   selectedIds: string[];
   ncjmmStep: NCJMMStep;
   topic: string;
+  questionType: QuestionType;
   timeTaken: number;
   dosageAnswer?: string;
   gaveUp?: boolean;
@@ -74,6 +75,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       ...outcome,
       ncjmmStep: question.ncjmmStep,
       topic: question.topic,
+      questionType: question.type,
       timeTaken: Math.round((Date.now() - startTime) / 1000),
     });
   }

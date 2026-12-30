@@ -4,6 +4,7 @@ import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
 import { errorMessage } from '../services/form-helpers'
 import { formatScore } from '../services/format-score'
+import { examHeadline } from '../services/dates'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
@@ -14,19 +15,6 @@ const LEVEL_LABELS: Record<StudyPlanLevel, string> = {
   EXPLORE: 'Get started',
   REINFORCE: 'Reinforce',
   REVIEW: 'Review',
-}
-
-function examHeadline(plan: StudyPlan): string {
-  switch (plan.examStatus) {
-    case 'NOT_SET':
-      return 'Set your exam date to see a countdown.'
-    case 'PAST':
-      return 'Your exam date has passed. Set a new one if you are testing again.'
-    case 'TODAY':
-      return 'Your NCLEX is today. Good luck!'
-    case 'UPCOMING':
-      return `${plan.daysToExam} ${plan.daysToExam === 1 ? 'day' : 'days'} to your NCLEX`
-  }
 }
 
 export function StudyPlanPage() {

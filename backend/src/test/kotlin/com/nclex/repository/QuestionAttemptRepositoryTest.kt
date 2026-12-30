@@ -186,6 +186,7 @@ class QuestionAttemptRepositoryTest {
         assertThat(newest.topic).isEqualTo("Pharmacology")
         assertThat(newest.stem).startsWith("Stem ")
         assertThat(newest.ncjmmStep).isNull()
+        assertThat(newest.questionType).isEqualTo("mc")
         assertThat(newest.correct).isTrue()
         assertThat(newest.attemptedAt).isEqualTo(start.plusSeconds(2 * 86_400L))
         assertThat(questionAttemptRepository.findRecentWithQuestion(UUID.randomUUID(), PageRequest.of(0, 2))).isEmpty()
@@ -207,6 +208,7 @@ class QuestionAttemptRepositoryTest {
         val answers = StudentAnswersLoader(questionAttemptRepository, ngnResultRepository).load(UserStats(userId = userId))
 
         assertThat(answers.all.map { it.credit }).containsExactly(1.0)
+        assertThat(answers.all.map { it.questionType }).containsExactly("mc")
         assertThat(answers.attempts).hasSize(1000).allMatch { it.source == "practice" }
     }
 

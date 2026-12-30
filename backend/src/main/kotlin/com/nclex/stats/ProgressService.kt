@@ -5,6 +5,7 @@ import com.nclex.question.QuestionGenerationService
 import com.nclex.repository.UserStatsRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -16,6 +17,14 @@ data class StepProgress(val step: String, val correct: Double, val total: Int)
 
 data class DayActivity(val date: LocalDate, val count: Int, val correct: Double)
 
+data class TypeProgress(val type: String, val correct: Double, val total: Int)
+
+/** The groups of PRD 5.13; pharmacology questions are drug-focused multiple choice. */
+private val TYPE_GROUPS = listOf("mc", "sata", CASE_TYPE, "dosage")
+
+/** A longer break than this between answers starts a new session. */
+private val SESSION_BREAK = Duration.ofMinutes(30)
+
 data class Progress(
     val questionsAnswered: Int,
     val streak: Int,
@@ -23,7 +32,9 @@ data class Progress(
     val ncjmmSteps: List<StepProgress>,
     val activity: List<DayActivity>,
     val today: LocalDate,
-    val examDate: LocalDate?
+    val examDate: LocalDate?,
+    val questionTypes: List<TypeProgress>,
+    val sessions: Int
 )
 
 @Service
@@ -39,6 +50,7 @@ class ProgressService(
         val today = now.atZone(zone).toLocalDate()
         val perDay = answers.groupBy { it.answeredAt.atZone(zone).toLocalDate() }
         val byStep = answers.groupBy { it.ncjmmStep }
+        val byType = answers.groupBy { if (it.questionType == "pharmacology") "mc" else it.questionType }
 
         return Progress(
             questionsAnswered = answers.size,
@@ -54,8 +66,18 @@ class ProgressService(
                 .toSortedMap()
                 .map { (date, onDay) -> DayActivity(date, onDay.size, onDay.sumOf { it.credit }) },
             today = today,
-            examDate = stats.examDate
+            examDate = stats.examDate,
+            questionTypes = TYPE_GROUPS.map { type ->
+                val ofType = byType[type].orEmpty()
+                TypeProgress(type, ofType.sumOf { it.credit }, ofType.size)
+            },
+            sessions = sessions(answers.map { it.answeredAt })
         )
+    }
+
+    private fun sessions(times: List<Instant>): Int {
+        if (times.isEmpty()) return 0
+        return 1 + times.sorted().zipWithNext().count { (a, b) -> Duration.between(a, b) > SESSION_BREAK }
     }
 
     /** Still running if the last answer was yesterday: today isn't over. */
