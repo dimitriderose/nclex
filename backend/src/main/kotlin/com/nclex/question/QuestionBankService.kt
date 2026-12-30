@@ -97,6 +97,8 @@ class QuestionBankService(
      * Claude calls are cut off at [deadline], and no generation starts too close to it;
      * bank rows are served regardless. No question in [excludeIds] is returned.
      * Every question returned matches [focus]. Throws [ValidationException] for an unknown sub-topic.
+     * With [savedOnly], the list holds bank rows alone, up to [count], and may be empty: there is no
+     * cap on the bank's share and Claude is never called.
      */
     fun getQuestions(
         topic: String,
@@ -107,7 +109,8 @@ class QuestionBankService(
         deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET),
         excludeIds: List<UUID> = emptyList(),
         focus: QuestionFocus = QuestionFocus(),
-        background: Boolean = false
+        background: Boolean = false,
+        savedOnly: Boolean = false
     ): List<GeneratedQuestionResponse> {
         val known = withKnownSubtopic(topic, focus)
         val effectiveCount = count.coerceAtLeast(1)
@@ -115,7 +118,11 @@ class QuestionBankService(
         // e.g. count=1 -> ceil(0.7)=1 (bank-first still applies to the single-question flow,
         // which is the whole point of Phase 1), count=5 -> ceil(3.5)=4, count=20 -> 14. The cap
         // still guarantees >=30% fresh generation per batch once counts grow past a couple.
-        val maxFromBank = kotlin.math.ceil(effectiveCount * MAX_BANK_FRACTION).toInt().coerceAtMost(effectiveCount)
+        val maxFromBank = if (savedOnly) {
+            effectiveCount
+        } else {
+            kotlin.math.ceil(effectiveCount * MAX_BANK_FRACTION).toInt().coerceAtMost(effectiveCount)
+        }
 
         val bankRows = if (maxFromBank > 0) {
             findInBank(topic, questionType, difficulty, userId, maxFromBank, excludeIds, known)
@@ -131,7 +138,7 @@ class QuestionBankService(
         results.addAll(bankRows.map { it.toResponse(topic, known) })
 
         val shortfall = effectiveCount - results.size
-        if (shortfall > 0) {
+        if (shortfall > 0 && !savedOnly) {
             val taken = excludeIds.toSet() + bankRows.map { it.id }
             results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken, known, background))
         }
@@ -298,8 +305,8 @@ class QuestionBankService(
                 question?.let { generated.add(it) }
             } catch (e: Exception) {
                 logger.warn("Failed to generate/persist bank question $i for topic='$category': ${e.message}")
-                // The rest would be refused too.
-                if (background && e is RateLimitException) break
+                // The rest would be refused, or fail the same way, too.
+                if (e is ClaudeUnavailableException || background && e is RateLimitException) break
             }
         }
 
