@@ -1,0 +1,222 @@
+package com.nclex.textbook
+
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.nclex.question.subtopicKey
+import com.nclex.stats.practiceTopicName
+import org.springframework.stereotype.Service
+import java.util.zip.GZIPInputStream
+import kotlin.math.ln
+import kotlin.random.Random
+
+data class TextbookChapter(val bookKey: String, val bookTitle: String, val title: String, val href: String)
+
+data class TextbookPassage(val chapter: TextbookChapter, val text: String)
+
+internal data class ChapterRow(
+    val book: String,
+    val href: String,
+    val title: String,
+    val part: String,
+    val kind: String,
+    val text: String
+)
+
+internal data class TopicRefs(val overview: List<String>, val subtopics: Map<String, List<String>>)
+
+private val BOOK_TITLES = mapOf(
+    "pharmacology" to "Nursing Pharmacology",
+    "fundamentals" to "Nursing Fundamentals 2e",
+    "skills" to "Nursing Skills 2e",
+    "mentalhealth" to "Nursing: Mental Health and Community Concepts 2e",
+    "management" to "Nursing Management and Professional Concepts 2e",
+    "advancedskills" to "Nursing Advanced Skills"
+)
+
+// A heading word counts for this much more than a word of the student's question.
+private const val SUBTOPIC_BOOST = 2.5
+private const val MIN_SCENARIO_CHARS = 500
+private const val MAX_HEADING_CHARS = 70
+
+/** Finds the parts of the bundled textbooks that cover a question or sub-topic. */
+@Service
+class TextbookService {
+    private class Section(val chapter: TextbookChapter, val part: String, text: String) {
+        // UTF-8 takes half the memory of a String here, and only the few sections quoted are decoded.
+        private val bytes = text.toByteArray()
+        val text: String get() = String(bytes)
+    }
+
+    private val sections: List<Section>
+    private val scenarios: List<Section>
+    private val index: TextbookIndex
+    private val overviews: Map<String, List<Int>>
+    private val subtopics: Map<String, Map<String, List<Int>>>
+
+    init {
+        val mapper = jacksonObjectMapper()
+        val rows = GZIPInputStream(resource("chapters.jsonl.gz")).bufferedReader().useLines { lines ->
+            lines.map { mapper.readValue<ChapterRow>(it) }.toList()
+        }
+        fun section(row: ChapterRow) = Section(
+            TextbookChapter(row.book, BOOK_TITLES.getValue(row.book), row.title, row.href), row.part, row.text
+        )
+        val teaching = rows.filter { it.kind == "section" }
+        sections = teaching.map(::section)
+        scenarios = rows.filter { it.kind == "scenario" }.map(::section)
+        index = TextbookIndex(teaching.map { it.title }, teaching.map { it.part }, teaching.asSequence().map { it.text })
+
+        val byRef = sections.indices.associateBy {
+            val chapter = sections[it].chapter
+            "${chapter.bookKey} ${chapter.title.substringBefore(' ')}"
+        }
+        val topics: Map<String, TopicRefs> = mapper.readValue(resource("topics.json"))
+        fun resolve(refs: List<String>) = refs.map {
+            checkNotNull(byRef[it]) { "textbook/topics.json refers to \"$it\", which is not a section of the books" }
+        }
+        overviews = topics.mapValues { resolve(it.value.overview) }
+        subtopics = topics.mapValues { (_, refs) ->
+            refs.subtopics.entries.associate { subtopicKey(it.key) to resolve(it.value) }
+        }
+    }
+
+    fun findChapters(text: String = "", topic: String? = null, subtopic: String? = null, limit: Int = 3): List<TextbookChapter> =
+        find(text, topic, subtopic, limit).map { sections[it].chapter }
+
+    fun findPassages(
+        text: String = "",
+        topic: String? = null,
+        subtopic: String? = null,
+        limit: Int = 3,
+        maxChars: Int = 1500
+    ): List<TextbookPassage> {
+        val query = query(text, subtopic)
+        return find(text, topic, subtopic, limit).map {
+            val section = sections[it]
+            TextbookPassage(section.chapter, passage(section, query, maxChars))
+        }
+    }
+
+    /** A client scenario or exercise from the chapter that [chapter] is in. */
+    fun scenarioFor(chapter: TextbookChapter, maxChars: Int = 1500): TextbookPassage? {
+        val section = sections.firstOrNull { it.chapter == chapter } ?: return null
+        val scenario = scenarios
+            .filter { it.chapter.bookKey == chapter.bookKey && it.part == section.part && it.text.length >= MIN_SCENARIO_CHARS }
+            .randomOrNull() ?: return null
+        // From the start, where the client is introduced.
+        return TextbookPassage(scenario.chapter, window(scenario.text.split('\n'), 0, maxChars))
+    }
+
+    fun overview(topic: String): List<TextbookChapter> =
+        overviews[practiceTopicName(topic)].orEmpty().map { sections[it].chapter }
+
+    /** The section a question's source line names by book and section title. */
+    fun findCited(source: String): TextbookChapter? = sections.asSequence()
+        .map { it.chapter }
+        .filter { source.contains(it.bookTitle) && names(source, it.title) }
+        .maxByOrNull { it.title.length }
+
+    // "6.1 Introduction" must not be found inside "16.1 Introduction".
+    private fun names(source: String, title: String): Boolean {
+        val at = source.indexOf(title)
+        return at >= 0 && source.getOrNull(at - 1)?.isDigit() != true &&
+            source.getOrNull(at + title.length)?.isLetterOrDigit() != true
+    }
+
+    private fun find(text: String, topic: String?, subtopic: String?, limit: Int): List<Int> {
+        if (limit <= 0) return emptyList()
+        val mapped = subtopic?.let { mapped(topic, it) }
+        if (mapped != null) return bestFirst(mapped, text).take(limit)
+        val query = query(text, subtopic)
+        if (query.isEmpty()) {
+            return if (text.isBlank() && subtopic.isNullOrBlank() && topic != null) {
+                overviews[practiceTopicName(topic)].orEmpty().take(limit)
+            } else emptyList()
+        }
+        return index.search(query, limit)
+    }
+
+    private fun mapped(topic: String?, subtopic: String): List<Int>? {
+        val key = subtopicKey(subtopic)
+        val category = topic?.let { subtopics[practiceTopicName(it)] }
+        return if (category != null) category[key] else subtopics.values.firstNotNullOfOrNull { it[key] }
+    }
+
+    private fun bestFirst(refs: List<Int>, text: String): List<Int> {
+        if (refs.size < 2 || text.isBlank()) return refs
+        val scores = index.scores(query(text, null), refs)
+        val best = scores.indices.maxBy { scores[it] }
+        // The map's order stands unless the text clearly points elsewhere.
+        return if (scores[best] > scores[0] * 1.1) listOf(refs[best]) + (refs - refs[best]) else refs
+    }
+
+    private fun query(text: String, subtopic: String?): List<QueryTerm> {
+        val inSubtopic = termsOf(subtopic.orEmpty()).toSet()
+        val counts = (termsOf(subtopic.orEmpty()) + termsOf(text)).groupingBy { it }.eachCount()
+        return counts.map { (term, count) ->
+            val repeats = 1 + ln(count.toDouble())
+            QueryTerm(term, if (term in inSubtopic) SUBTOPIC_BOOST * repeats else repeats, count)
+        }
+    }
+
+    private fun passage(section: Section, query: List<QueryTerm>, maxChars: Int): String {
+        val paragraphs = section.text.split('\n')
+        // Words of the title are all over the section, so they can't tell one part of it from another.
+        val ofTitle = termsOf(section.chapter.title).toSet()
+        val wanted = query.filter { it.term !in ofTitle }.associate { it.term to it.boost * index.idf(it.term) }
+        if (wanted.isNotEmpty()) {
+            val terms = paragraphs.map { paragraph -> termsOf(paragraph).filter { it in wanted } }
+            val best = paragraphs.indices.maxBy { start ->
+                val counts = HashMap<String, Int>()
+                for (i in start until end(paragraphs, start, maxChars)) {
+                    terms[i].forEach { counts.merge(it, 1, Int::plus) }
+                }
+                // Several different words beat one word many times.
+                val score = counts.entries.sumOf { wanted.getValue(it.key) * it.value / (it.value + 1.0) }
+                if (isHeading(paragraphs[start])) score * 1.15 else score
+            }
+            if (terms.subList(best, end(paragraphs, best, maxChars)).any { it.isNotEmpty() }) {
+                return window(paragraphs, best, maxChars)
+            }
+        }
+        return window(paragraphs, randomStart(paragraphs, maxChars), maxChars)
+    }
+
+    private fun randomStart(paragraphs: List<String>, maxChars: Int): Int {
+        // Leaves out starts so near the end that little would be quoted.
+        var left = 0
+        var last = paragraphs.lastIndex
+        while (last > 0 && left + paragraphs[last].length < maxChars / 2) left += paragraphs[last--].length + 1
+        val starts = (0..last).toList()
+        return starts.filter { isHeading(paragraphs[it]) }.ifEmpty { starts }.random(Random)
+    }
+
+    private fun isHeading(line: String) =
+        line.length <= MAX_HEADING_CHARS && '|' !in line && line.lastOrNull() !in listOf('.', ':', '?', '!', ',', ';')
+
+    /** The end, exclusive, of the whole paragraphs from [start] that fit; at least one. */
+    private fun end(paragraphs: List<String>, start: Int, maxChars: Int): Int {
+        var length = paragraphs[start].length
+        var end = start + 1
+        while (end < paragraphs.size && length + 1 + paragraphs[end].length <= maxChars) {
+            length += 1 + paragraphs[end++].length
+        }
+        return end
+    }
+
+    private fun window(paragraphs: List<String>, start: Int, maxChars: Int): String {
+        var last = end(paragraphs, start, maxChars)
+        // A heading with nothing under it teaches nothing.
+        while (last - 1 > start && isHeading(paragraphs[last - 1])) last--
+        val text = paragraphs.subList(start, last).joinToString("\n")
+        // A heading followed by a paragraph too long to fit: quote into that paragraph.
+        val whole = if (isHeading(text) && start + 1 < paragraphs.size) "$text\n${paragraphs[start + 1]}" else text
+        if (whole.length <= maxChars) return whole
+        val cut = whole.take(maxChars)
+        val sentence = maxOf(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "))
+        return if (sentence > 0) cut.take(sentence + 1) else cut.substringBeforeLast(' ')
+    }
+
+    private fun resource(name: String) =
+        checkNotNull(javaClass.getResourceAsStream("/textbook/$name")) { "textbook/$name is missing" }
+}
