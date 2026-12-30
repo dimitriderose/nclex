@@ -225,6 +225,54 @@ describe('ProgressDashboard', () => {
     expect(screen.getByText('December 22: 7 questions, part of your current streak')).toBeInTheDocument()
     expect(texts('.progress-dashboard > section:last-child h3')).toEqual(['Study Calendar'])
   })
+  describe('question volume', () => {
+    const volume = () => screen.getByRole('region', { name: 'Question volume' })
+    const types = [
+      { type: 'mc' as const, correct: 52, total: 80 },
+      { type: 'sata' as const, correct: 6.5, total: 20 },
+      { type: 'ngn' as const, correct: 0, total: 0 },
+      { type: 'dosage' as const, correct: 0, total: 0 },
+    ]
+    // 2026-12-22 is a Tuesday, so the week so far is the 20th to the 22nd.
+    const days = (...entries: [string, number][]) => entries.map(([date, count]) => ({ date, count, correct: 0 }))
+
+    it('compares this week with the same days of last week', async () => {
+      await renderProgress(makeProgress({
+        questionsAnswered: 101,
+        questionTypes: types,
+        sessions: 4,
+        // The 16th is after "this day" last week, so it doesn't count.
+        activity: days(['2026-12-12', 9], ['2026-12-13', 3], ['2026-12-15', 2], ['2026-12-16', 50], ['2026-12-20', 10], ['2026-12-22', 7]),
+      }))
+
+      expect(within(volume()).getByText('17')).toBeInTheDocument()
+      expect(volume()).toHaveTextContent('▲ 12 more than by this day last week')
+      expect(within(volume()).getByText('25')).toBeInTheDocument()
+      expect(volume()).toHaveTextContent('4 sessions. A 30-minute break starts a new one.')
+      expect(volume()).toHaveTextContent('Multiple choice80 answered, 52 right')
+      expect(volume()).toHaveTextContent('Select all that apply20 answered, 6.5 right')
+      expect(volume()).toHaveTextContent('Case study (NGN)None yet')
+      expect(volume()).toHaveTextContent('Dosage calculationNone yet')
+      expect(volume()).toHaveTextContent('1 earlier question has no type recorded.')
+    })
+
+    it.each([
+      [days(['2026-12-15', 5], ['2026-12-22', 2]), '▼ 3 fewer than by this day last week'],
+      [days(['2026-12-15', 2], ['2026-12-22', 2]), 'Same as by this day last week'],
+    ])('says how the week is going', async (activity, line) => {
+      await renderProgress(makeProgress({ activity, questionTypes: types, sessions: 1, questionsAnswered: 100 }))
+
+      expect(volume()).toHaveTextContent(line)
+      expect(volume()).toHaveTextContent('1 session.')
+      expect(volume()).not.toHaveTextContent('no type recorded')
+    })
+
+    it('is left out when an older backend does not send the fields', async () => {
+      await renderProgress(makeProgress())
+
+      expect(screen.queryByText('Question volume')).not.toBeInTheDocument()
+    })
+  })
 })
 
 describe('ProgressDashboard with an older backend', () => {
@@ -312,4 +360,5 @@ describe('ProgressDashboard flagged questions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your flagged questions.')
     expect(screen.getByText('Progress Dashboard')).toBeInTheDocument()
   })
+
 })
