@@ -216,9 +216,12 @@ class AdminService(
 
     // ── Question Reports ─────────────────────────────────────────────
 
+    private fun reportStatus(value: String): ReportStatus =
+        ReportStatus.entries.find { it.name == value.uppercase() } ?: throw ValidationException("Unknown report status")
+
     fun getReports(status: String, page: Int, size: Int, filters: ReportFilters = ReportFilters()): Map<String, Any> {
         val rankedPage = questionReportRepository.findRankedByStatus(
-            ReportStatus.valueOf(status.uppercase()).name,
+            reportStatus(status).name,
             filters.reason,
             filters.topic,
             filters.created.start,
@@ -249,7 +252,7 @@ class AdminService(
     fun updateReport(reportId: UUID, status: String, reviewNotes: String?): Map<String, Any> {
         val report = questionReportRepository.findById(reportId)
             .orElseThrow { NotFoundException("Report not found: $reportId") }
-        val newStatus = ReportStatus.valueOf(status.uppercase())
+        val newStatus = reportStatus(status)
         // "Fixed" must not leave the question being served.
         if (newStatus == ReportStatus.FIXED && reportedQuestionService.mayStillBeServed(report)) {
             throw ConflictException("Pull or correct the question instead")
