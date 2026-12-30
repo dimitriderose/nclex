@@ -56,7 +56,7 @@ describe('a practice suggestion tapped from Practice', () => {
       status: 200,
       json: () => Promise.resolve({
         answer: 'Try this.',
-        suggestions: [{ kind: 'PRACTICE', title: 'Practice Management of Care', detail: 'Not practised yet', url: '/?topic=Management+of+Care' }],
+        suggestions: [{ kind: 'PRACTICE', title: 'Practice Management of Care', detail: 'Not practiced yet', url: '/?topic=Management+of+Care' }],
       }),
     }))
 
