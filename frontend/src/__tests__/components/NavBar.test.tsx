@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
+import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { NavBar } from '../../components/NavBar'
 import { api } from '../../services/api'
@@ -109,5 +110,39 @@ describe('the Offline sign', () => {
     act(() => { window.dispatchEvent(new Event('offline')) })
 
     expect(screen.getByRole('status')).toHaveTextContent('Offline')
+  })
+})
+
+describe('the account menu', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  // Without act, as in a browser: a passive effect runs after the menu is already on screen.
+  it('stays open when pressed as soon as it appears', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    // Makes React think each slice of work ran long, so it always yields before a passive effect.
+    let time = performance.now()
+    vi.spyOn(performance, 'now').mockImplementation(() => (time += 10))
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    const drawn = new Promise<void>((resolve) => {
+      new MutationObserver((_, observer) => { observer.disconnect(); resolve() })
+        .observe(host, { childList: true })
+    })
+    root.render(
+      <MemoryRouter>
+        <NavBar user={user} current="/" held={null} onAsk={() => {}} onLogout={() => {}} />
+      </MemoryRouter>
+    )
+    await drawn
+    const button = host.querySelector<HTMLButtonElement>('.account-button')!
+    button.click()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    root.unmount()
+    host.remove()
   })
 })
