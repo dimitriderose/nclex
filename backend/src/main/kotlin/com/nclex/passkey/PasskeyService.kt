@@ -7,6 +7,7 @@ import com.nclex.account.showsNothing
 import com.nclex.auth.AuthService
 import com.nclex.exception.NotFoundException
 import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.UnknownPasskeyException
 import com.nclex.exception.ValidationException
 import com.nclex.model.User
 import com.nclex.model.WebAuthnCredential
@@ -39,13 +40,14 @@ private const val DEFAULT_LABEL = "Passkey"
 // The longest WebAuthn allows; much longer would not fit the database index.
 private const val MAX_CREDENTIAL_ID_BYTES = 1023
 private const val WRONG_PASSWORD = "Current password is incorrect"
-private const val TOO_MANY = "You can have up to $MAX_PASSKEYS passkeys. Remove one to add another."
-private const val NOT_ADDED = "Couldn't add passkey. Please try again."
+private const val TOO_MANY = "You can have up to $MAX_PASSKEYS passkeys. Delete one to create another."
+private const val NOT_ADDED = "Couldn't create a passkey. Please try again."
 // One message for every failure, so it says nothing about which check it was.
 private const val SIGN_IN_FAILED = "Could not sign in with that passkey."
 
 data class CeremonyOptions(val ceremonyId: String, val publicKey: JsonNode)
 
+/** As an admin sees one. */
 data class PasskeyDto(val id: UUID, val label: String, val createdAt: Instant, val lastUsedAt: Instant?) {
     companion object {
         fun from(credential: WebAuthnCredential) = PasskeyDto(
@@ -57,8 +59,27 @@ data class PasskeyDto(val id: UUID, val label: String, val createdAt: Instant, v
     }
 }
 
+/** The student's own, with the [credentialId] their device knows it by, to say when it is deleted. */
+data class OwnPasskeyDto(
+    val id: UUID,
+    val label: String,
+    val createdAt: Instant,
+    val lastUsedAt: Instant?,
+    val credentialId: String
+) {
+    companion object {
+        fun from(credential: WebAuthnCredential) = OwnPasskeyDto(
+            credential.id,
+            credential.deviceName ?: DEFAULT_LABEL,
+            credential.createdAt,
+            credential.lastUsedAt,
+            credential.credentialId
+        )
+    }
+}
+
 /** [email] is where the notice of the new passkey goes. */
-data class AddedPasskey(val passkey: PasskeyDto, val email: String)
+data class AddedPasskey(val passkey: OwnPasskeyDto, val email: String)
 
 /**
  * Passkeys: adding, listing and removing them, and signing in with one. Changes lock the user
@@ -74,8 +95,8 @@ class PasskeyService(
     private val objectMapper: ObjectMapper
 ) {
 
-    fun list(userId: UUID): List<PasskeyDto> =
-        credentials.findByUserIdOrderByCreatedAt(userId).map(PasskeyDto::from)
+    fun list(userId: UUID): List<OwnPasskeyDto> =
+        credentials.findByUserIdOrderByCreatedAt(userId).map(OwnPasskeyDto::from)
 
     /** Needs the password: a passkey added from a stolen session would outlive it. */
     fun startRegistration(userId: UUID, currentPassword: String, label: String?): CeremonyOptions {
@@ -128,14 +149,14 @@ class PasskeyService(
                 deviceName = name
             )
         )
-        return AddedPasskey(PasskeyDto.from(saved), user.email)
+        return AddedPasskey(OwnPasskeyDto.from(saved), user.email)
     }
 
     @Transactional
-    fun rename(userId: UUID, passkeyId: UUID, label: String?): PasskeyDto {
+    fun rename(userId: UUID, passkeyId: UUID, label: String?): OwnPasskeyDto {
         val credential = lockOwned(userId, passkeyId)
         credential.deviceName = cleanLabel(label)
-        return PasskeyDto.from(credentials.save(credential))
+        return OwnPasskeyDto.from(credentials.save(credential))
     }
 
     // No "last way to sign in" check: every account has a password.
@@ -147,7 +168,7 @@ class PasskeyService(
     /** For an admin. */
     fun listOf(userId: UUID): List<PasskeyDto> {
         if (!users.existsById(userId)) throw NotFoundException("User not found: $userId")
-        return list(userId)
+        return credentials.findByUserIdOrderByCreatedAt(userId).map(PasskeyDto::from)
     }
 
     /** For an admin, as after a lost device, which may well be signed in too. */
@@ -177,6 +198,9 @@ class PasskeyService(
         val request = ceremonies.takeSignIn(ceremonyId) ?: throw UnauthorizedException(SIGN_IN_FAILED)
         // A JSON null parses to null rather than failing, hence the check.
         val response = verified { checkNotNull(PublicKeyCredential.parseAssertionResponseJson(json(credential))) }
+        // Checked against the stored ids alone: the app has the device drop a passkey refused this way.
+        // Not loaded: the read after the lock would get this same copy back, stale.
+        if (!credentials.existsByCredentialId(response.id.base64Url)) throw UnknownPasskeyException()
         // Locked before the stored counter is read, so two uses of it cannot both pass.
         val user = response.response.userHandle.map { userIdOf(it) }.orElse(null)
             ?.let { users.findByIdForUpdate(it) }

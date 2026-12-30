@@ -212,7 +212,7 @@ class AuthController(
         jwtUtil.clearRefreshCookie(response)
         auditLogger.log("AUTH_PASSWORD_RESET", user.id, ipAddress = resolveClientIp(httpRequest))
         return ResponseEntity.ok(AuthResponse(
-            "Password reset. Sign in with your new password. Any passkeys were removed; you can add them again in Settings."
+            "Password reset. Sign in with your new password. Any passkeys were deleted; you can create them again in Settings."
         ))
     }
 

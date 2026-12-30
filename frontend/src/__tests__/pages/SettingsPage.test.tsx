@@ -549,7 +549,7 @@ describe('SettingsPage passkeys', () => {
     fillPasswords('old-password', 'new-password', 'new-password')
 
     expect(await screen.findByText(/Password changed/)).toHaveTextContent(
-      "Password changed. Other devices have been signed out. Your passkeys still work. Remove any you don't recognise under Passkeys.",
+      "Password changed. Other devices have been signed out. Your passkeys still work. Delete any you don't recognise under Passkeys.",
     )
     browser.remove()
   })

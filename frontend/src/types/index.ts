@@ -261,6 +261,8 @@ export interface Passkey {
   label: string
   createdAt: string
   lastUsedAt: string | null
+  // Only for the student's own passkeys, to tell the device when one is deleted.
+  credentialId?: string
 }
 
 /** WebAuthn options as the server sends them: binary values are base64url text. */

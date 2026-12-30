@@ -7,7 +7,7 @@ import type { Passkey } from '../../types'
 interface Props {
   userId: string
   email: string
-  /** Said by the page, as this may be gone by the time a revoke fails. */
+  /** Said by the page, as this may be gone by the time a deletion fails. */
   onRevokeFailed: (message: string) => void
 }
 
@@ -30,7 +30,7 @@ export function UserPasskeys({ userId, email, onRevokeFailed }: Props) {
       await adminApi.revokePasskeys(userId)
       setPasskeys([])
     } catch (err) {
-      onRevokeFailed(`Could not revoke the passkeys for ${email}. ${errorMessage(err, '')}`.trim())
+      onRevokeFailed(`Could not delete the passkeys for ${email}. ${errorMessage(err, '')}`.trim())
     } finally {
       setRevoking(false)
     }
@@ -51,12 +51,12 @@ export function UserPasskeys({ userId, email, onRevokeFailed }: Props) {
               </li>
             ))}
           </ul>
-          <button type="button" className="adm-btn red" onClick={() => setAsking(true)} disabled={revoking}>Revoke all</button>
+          <button type="button" className="adm-btn red" onClick={() => setAsking(true)} disabled={revoking}>Delete all</button>
         </>
       )}
       {asking && (
-        <ConfirmDialog title="Revoke all passkeys?" confirmLabel="Revoke all" onConfirm={handleRevoke} onClose={() => setAsking(false)}>
-          Revoke all passkeys for {email}? This also signs them out on every device.
+        <ConfirmDialog title="Delete all passkeys?" confirmLabel="Delete all" onConfirm={handleRevoke} onClose={() => setAsking(false)}>
+          Delete all passkeys for {email}? This also signs them out on every device.
         </ConfirmDialog>
       )}
     </div>

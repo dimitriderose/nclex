@@ -81,7 +81,7 @@ describe('ResetPasswordPage', () => {
     submit('new-password')
 
     expect(await screen.findByText(/Your password has been reset\./)).toHaveTextContent(
-      'Any passkeys were removed; you can add them again in Settings.',
+      'Any passkeys were deleted; you can create them again in Settings.',
     )
     expect(mockReset).toHaveBeenCalledWith('abc123', 'new-password')
     expect(onReset).toHaveBeenCalled()

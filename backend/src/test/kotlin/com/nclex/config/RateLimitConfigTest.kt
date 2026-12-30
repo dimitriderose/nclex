@@ -21,7 +21,7 @@ class RateLimitConfigTest {
         flashcardRefillMinutes = 60,
         passkeyLoginCapacity = 5,
         passkeyLoginRefillMinutes = 15,
-        passkeyOptionsCapacity = 20,
+        passkeyOptionsCapacity = 60,
         passkeyOptionsRefillMinutes = 15,
         speechCapacity = 900,
         speechRefillMinutes = 60

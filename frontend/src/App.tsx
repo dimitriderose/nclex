@@ -29,7 +29,7 @@ import { NavBar } from './components/NavBar'
 import { AskFirst } from './components/AskFirst'
 import { useHeldPlace, type PlaceHold } from './hooks/usePlaceHold'
 import { useLeaveGuard } from './hooks/useLeaveGuard'
-import { AddPasskeyPrompt } from './components/AddPasskeyPrompt'
+import { CreatePasskeyPrompt } from './components/CreatePasskeyPrompt'
 import { LoginPage } from './pages/LoginPage'
 import { PracticePage } from './pages/PracticePage'
 import { TodayPage } from './pages/TodayPage'
@@ -79,7 +79,8 @@ function App() {
   // Opened with the saved login, which the server has yet to confirm.
   const [unconfirmed, setUnconfirmed] = useState(false)
 
-  // The password just signed in with, while a passkey is offered. Held in memory only.
+  // The password just signed in with, while a passkey is offered. Held in memory only, and
+  // empty once used, while the offer says how it went.
   const [passkeyOffer, setPasskeyOffer] = useState<string | null>(null)
 
   // Changes to the profile made since sign-in, here or in another tab. An answer from the
@@ -300,7 +301,11 @@ function App() {
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
         ) : user && !mustChangePassword && passkeyOffer !== null ? (
           // In place of the routes, so that Back cannot bring up the login form.
-          <AddPasskeyPrompt password={passkeyOffer} onDone={() => setPasskeyOffer(null)} />
+          <CreatePasskeyPrompt
+            password={passkeyOffer}
+            onPasswordUsed={() => setPasskeyOffer('')}
+            onDone={() => setPasskeyOffer(null)}
+          />
         ) : (
           // One set of routes with or without a temporary password, so that a page opened
           // from an emailed link is not remounted when that changes.

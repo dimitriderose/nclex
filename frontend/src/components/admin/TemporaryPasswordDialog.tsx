@@ -71,7 +71,7 @@ export function TemporaryPasswordDialog({ userId, email, onIssued, onClose }: Pr
             This signs them out on every device. They must choose a new password the next time they sign in.
           </p>
           <p>
-            Their passkeys keep working. If someone else may have got into the account, revoke them under Passkeys.
+            Their passkeys keep working. If someone else may have got into the account, delete them under Passkeys.
           </p>
         </>
       )}

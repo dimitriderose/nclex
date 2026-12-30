@@ -3,15 +3,28 @@
  * lacks PublicKeyCredential.parseCreationOptionsFromJSON and toJSON.
  */
 
-import { api } from './api'
-import type { Passkey, PasskeyCreationOptions, PasskeyCredentialJson, PasskeyRequestOptions } from '../types'
+import { api, UNKNOWN_PASSKEY } from './api'
+import type { Passkey, PasskeyCeremony, PasskeyCreationOptions, PasskeyCredentialJson, PasskeyRequestOptions } from '../types'
 
 // Not "nclex:", which a content reset clears. Neither says who the student is.
 const USED_KEY = 'passkeys:used_here'
 const DISMISSED_KEY = 'passkeys:prompt_dismissed'
 
-const ALREADY_ADDED = 'This device already has a passkey for your account.'
-const ADD_FAILED = "Couldn't add passkey. Please try again or use your password."
+export const PASSKEY_INTRO = 'Sign in with your face, fingerprint or device PIN instead of your password.'
+export const PASSKEY_NOT_CREATED = 'No passkey was created. Try again, or create one later in Settings.'
+export const PASSKEY_ALREADY_HERE = 'This device already has a passkey for your account.'
+const CREATE_FAILED = "Couldn't create a passkey. Please try again or use your password."
+// How long sign-in waits to hear whether this device can hold a passkey.
+const DEVICE_CHECK_MS = 1000
+// Short: Safari opens its passkey sheet only shortly after the tap, which waits for the name.
+const NAMES_WAIT_MS = 1000
+
+/** The promise's answer, or `late` if none has come after `ms`. */
+export function answerWithin<T>(ms: number, promise: Promise<T>, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tooLate = new Promise<T>((resolve) => { timer = setTimeout(resolve, ms, late) })
+  return Promise.race([promise, tooLate]).finally(() => clearTimeout(timer))
+}
 
 export function isPasskeySupported(): boolean {
   return typeof window.PublicKeyCredential === 'function' && !!navigator.credentials
@@ -33,14 +46,47 @@ function setFlag(key: string): void {
   }
 }
 
-/** Whether this browser has added or used a passkey here. */
+/** Whether this browser has created or used a passkey here. */
 export const hasUsedPasskey = () => readFlag(USED_KEY)
+
+/** After the last passkey is deleted, so that one can be offered again. */
+export function forgetPasskeyUse(): void {
+  try {
+    localStorage.removeItem(USED_KEY)
+  } catch (e) {
+    console.warn('Could not save the passkey setting:', e)
+  }
+}
 
 export const dismissPasskeyPrompt = () => setFlag(DISMISSED_KEY)
 
 export const shouldOfferPasskey = () => isPasskeySupported() && !hasUsedPasskey() && !readFlag(DISMISSED_KEY)
 
-/** A first guess at what to call this device's passkey; the student can change it. */
+/** Whether to offer a passkey: only where this device itself can hold one. */
+export async function canOfferPasskey(): Promise<boolean> {
+  if (!shouldOfferPasskey()) return false
+  try {
+    const check = window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+    return await answerWithin(DEVICE_CHECK_MS, check, false)
+  } catch {
+    return false
+  }
+}
+
+/** Tells the device to stop offering a passkey the server no longer has, where the browser can. */
+export function forgetPasskeyOnDevice(credentialId: string, rpId: string = window.location.hostname): void {
+  try {
+    const browser = window.PublicKeyCredential as unknown as {
+      signalUnknownCredential?: (passkey: { rpId: string; credentialId: string }) => Promise<void>
+    } | undefined
+    // Best effort, so nothing waits for it.
+    browser?.signalUnknownCredential?.({ rpId, credentialId }).catch(() => {})
+  } catch (e) {
+    console.warn('Could not tell the device about a deleted passkey:', e)
+  }
+}
+
+/** What this device's passkey is called; the student can rename it. */
 export function deviceLabel(userAgent = navigator.userAgent, touchPoints = navigator.maxTouchPoints): string {
   if (/iPhone/.test(userAgent)) return 'iPhone'
   // iPadOS calls itself a Mac, but Macs have no touch screen.
@@ -51,6 +97,23 @@ export function deviceLabel(userAgent = navigator.userAgent, touchPoints = navig
   if (/CrOS/.test(userAgent)) return 'Chromebook'
   if (/Linux/.test(userAgent)) return 'Linux PC'
   return 'Passkey'
+}
+
+/** The device's name, numbered if the account already has a passkey called that. */
+export function unusedLabel(taken: Pick<Passkey, 'label'>[], base = deviceLabel()): string {
+  const names = new Set(taken.map((passkey) => passkey.label.toLowerCase()))
+  let label = base
+  for (let n = 2; names.has(label.toLowerCase()); n++) label = `${base} ${n}`
+  return label
+}
+
+/** Never rejects, nor waits long: a repeated name is better than no passkey. */
+export async function newPasskeyLabel(): Promise<string> {
+  try {
+    return await answerWithin(NAMES_WAIT_MS, api.listPasskeys().then((taken) => unusedLabel(taken)), deviceLabel())
+  } catch {
+    return deviceLabel()
+  }
 }
 
 export function toBase64url(buffer: ArrayBuffer): string {
@@ -88,8 +151,12 @@ export async function createCredential(options: PasskeyCreationOptions): Promise
   })
 }
 
-export async function getCredential(options: PasskeyRequestOptions): Promise<PasskeyCredentialJson> {
+export async function getCredential(
+  options: PasskeyRequestOptions,
+  request?: Pick<CredentialRequestOptions, 'mediation' | 'signal'>
+): Promise<PasskeyCredentialJson> {
   const credential = (await navigator.credentials.get({
+    ...request,
     publicKey: {
       ...options,
       challenge: fromBase64url(options.challenge),
@@ -112,19 +179,27 @@ export function isPasskeyCancelled(err: unknown): boolean {
   return errorName(err) === 'NotAllowedError' || errorName(err) === 'AbortError'
 }
 
-/** What to tell a student whose passkey was not added; nothing if they cancelled. */
-export function addPasskeyProblem(err: unknown): string {
+/** What to tell a student whose passkey was not created; nothing if they cancelled. */
+export function createPasskeyProblem(err: unknown): string {
   if (isPasskeyCancelled(err)) return ''
-  if (errorName(err) === 'InvalidStateError') return ALREADY_ADDED
+  if (errorName(err) === 'InvalidStateError') return PASSKEY_ALREADY_HERE
   // The server's own words, such as a wrong password.
-  return errorName(err) === 'ApiError' ? (err as Error).message : ADD_FAILED
+  return errorName(err) === 'ApiError' ? (err as Error).message : CREATE_FAILED
 }
 
-export async function addPasskey(password: string, label: string): Promise<Passkey> {
+/** With `thisDeviceOnly`, the browser goes straight to this device, not to a phone or security key. */
+export async function createPasskey(
+  password: string,
+  label: string,
+  { thisDeviceOnly = false } = {}
+): Promise<Passkey> {
   const { ceremonyId, publicKey } = await api.passkeyRegistrationOptions(password, label)
+  const options: PasskeyCreationOptions = thisDeviceOnly
+    ? { ...publicKey, authenticatorSelection: { ...publicKey.authenticatorSelection, authenticatorAttachment: 'platform' } }
+    : publicKey
   let credential: PasskeyCredentialJson
   try {
-    credential = await createCredential(publicKey)
+    credential = await createCredential(options)
   } catch (err) {
     // The device holds one already, so there is no need to offer it again.
     if (errorName(err) === 'InvalidStateError') setFlag(USED_KEY)
@@ -135,8 +210,29 @@ export async function addPasskey(password: string, label: string): Promise<Passk
   return passkey
 }
 
-export async function signInWithPasskey(): Promise<void> {
-  const { ceremonyId, publicKey } = await api.passkeyLoginOptions()
-  await api.passkeyLogin(ceremonyId, await getCredential(publicKey))
+/** Sends what the device signed. */
+export async function finishPasskeySignIn(
+  { ceremonyId, publicKey }: PasskeyCeremony<PasskeyRequestOptions>,
+  credential: PasskeyCredentialJson
+): Promise<void> {
+  try {
+    await api.passkeyLogin(ceremonyId, credential)
+  } catch (err) {
+    // Only for this code: any other refusal may be of a passkey that still works.
+    if ((err as { code?: string }).code === UNKNOWN_PASSKEY) forgetPasskeyOnDevice(credential.id, publicKey.rpId)
+    throw err
+  }
   setFlag(USED_KEY)
+}
+
+/** Once `wanted` says no, as when the student has left the page, nothing more is asked or sent. */
+export async function signInWithPasskey(wanted: () => boolean = () => true): Promise<void> {
+  const stopIfUnwanted = () => {
+    if (!wanted()) throw new DOMException('Passkey sign-in abandoned', 'AbortError')
+  }
+  const ceremony = await api.passkeyLoginOptions()
+  stopIfUnwanted()
+  const credential = await getCredential(ceremony.publicKey)
+  stopIfUnwanted()
+  await finishPasskeySignIn(ceremony, credential)
 }

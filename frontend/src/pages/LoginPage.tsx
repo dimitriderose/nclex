@@ -1,19 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ApiError } from '../services/api'
-import {
-  hasUsedPasskey,
-  isPasskeyCancelled,
-  isPasskeySupported,
-  shouldOfferPasskey,
-  signInWithPasskey,
-} from '../services/passkeys'
+import { api, ApiError, UNKNOWN_PASSKEY } from '../services/api'
+import { canOfferPasskey, isPasskeyCancelled, isPasskeySupported, signInWithPasskey } from '../services/passkeys'
+import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
 import { AuthError } from '../components/AuthError'
 import { AuthLayout } from '../components/AuthLayout'
 import type { AuthUser } from '../types'
 
 const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign in.'
 const PASSKEY_FAILED = 'Could not sign in with that passkey.'
+const PASSKEY_UNUSED = 'No passkey was used. Try again, or sign in with your password.'
 
 export function LoginPage({ onLogin, sessionEnded }: {
   /** With `offerPassword`, a passkey is offered next. */
@@ -27,6 +23,20 @@ export function LoginPage({ onLogin, sessionEnded }: {
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [passkeyBusy, setPasskeyBusy] = useState(false)
+  const [passwordBusy, setPasswordBusy] = useState(false)
+  // Set while the button's passkey request is under way, which autofill must not open beside.
+  const buttonAsking = useRef(false)
+
+  // The button's prompt was closed, which is not a failure.
+  const [passkeyUnused, setPasskeyUnused] = useState(false)
+
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  const autofill = usePasskeyAutofill(!isRegister, (prove) => completePasskeySignIn(prove))
 
   const clearPendingDeletion = () => {
     if (pendingDeletion) {
@@ -35,35 +45,71 @@ export function LoginPage({ onLogin, sessionEnded }: {
     }
   }
 
+  const clearMessages = () => {
+    setError('')
+    setPendingDeletion(false)
+    setPasskeyUnused(false)
+  }
+
   const signIn = async () => {
-    if (isRegister) {
-      await api.register(email, password)
-    } else {
-      await api.login(email, password)
+    autofill.stop()
+    setPasswordBusy(true)
+    let signedIn = false
+    try {
+      // Asked alongside, and answered before onLogin, so the app never shows ahead of the offer.
+      const offer = canOfferPasskey()
+      if (isRegister) {
+        await api.register(email, password)
+      } else {
+        await api.login(email, password)
+      }
+      const me = await api.getMe()
+      if (me.authenticated) {
+        const offerPassword = (await offer) ? password : undefined
+        signedIn = true
+        onLogin(me as unknown as AuthUser, offerPassword)
+      }
+    } finally {
+      // Signed in, this page is on its way out.
+      if (!signedIn) {
+        setPasswordBusy(false)
+        // A form can be submitted by script despite its disabled button.
+        if (!buttonAsking.current) autofill.resume()
+      }
     }
-    const me = await api.getMe()
-    if (me.authenticated) {
-      onLogin(me as unknown as AuthUser, shouldOfferPasskey() ? password : undefined)
+  }
+
+  /** From the button or from autofill: `prove` gets the passkey accepted. */
+  const completePasskeySignIn = async (prove: () => Promise<void>) => {
+    clearMessages()
+    setPasskeyBusy(true)
+    try {
+      await prove()
+      const me = await api.getMe()
+      // Even if the student has left this page: the cookies are set, and the app outlives it.
+      if (me.authenticated) onLogin(me as unknown as AuthUser)
+      else if (mounted.current) autofill.resume()
+    } catch (err: unknown) {
+      if (!mounted.current) return
+      if (isPasskeyCancelled(err)) setPasskeyUnused(true)
+      else setError(passkeyProblem(err))
+      autofill.resume()
+    } finally {
+      if (mounted.current) setPasskeyBusy(false)
     }
   }
 
   const handlePasskey = async () => {
-    setError('')
-    setPendingDeletion(false)
+    clearMessages()
     if (!navigator.onLine) {
       setError(PASSKEY_OFFLINE)
       return
     }
     setPasskeyBusy(true)
-    try {
-      await signInWithPasskey()
-      const me = await api.getMe()
-      if (me.authenticated) onLogin(me as unknown as AuthUser)
-    } catch (err: unknown) {
-      if (!isPasskeyCancelled(err)) setError(passkeyProblem(err))
-    } finally {
-      setPasskeyBusy(false)
-    }
+    buttonAsking.current = true
+    await autofill.stop()
+    await completePasskeySignIn(() => signInWithPasskey(() => mounted.current))
+    buttonAsking.current = false
   }
 
   const showError = (err: unknown) => {
@@ -79,8 +125,7 @@ export function LoginPage({ onLogin, sessionEnded }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setError('')
-    setPendingDeletion(false)
+    clearMessages()
     try {
       await signIn()
     } catch (err: unknown) {
@@ -109,34 +154,24 @@ export function LoginPage({ onLogin, sessionEnded }: {
     }
   }
 
-  // First where this browser has used one, otherwise below the form. Not when creating an account.
-  const passkeyFirst = hasUsedPasskey()
-  const passkeyButton = !isRegister && isPasskeySupported() && (
-    <button type="button" className={passkeyFirst ? 'acct-btn' : 'acct-btn outline'} onClick={handlePasskey} disabled={passkeyBusy}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M8 11a4 4 0 1 0 .01 0M11 13l9-9M16 8l3 3" />
-      </svg>
-      Sign in with passkey
-    </button>
-  )
-  const or = <div className="auth-or">or</div>
-
   return (
     <AuthLayout>
       <h2>{isRegister ? 'Create your account' : 'Sign in'}</h2>
       {sessionEnded && <p className="auth-note" role="status">Your session has ended. Please sign in again.</p>}
+      {passkeyUnused && <p className="auth-note" role="status">{PASSKEY_UNUSED}</p>}
       {error && <AuthError message={error} />}
       {pendingDeletion && (
         <button type="button" className="acct-btn outline" onClick={handleCancelDeletion} disabled={cancelling}>
           Cancel deletion
         </button>
       )}
-      {passkeyFirst && passkeyButton && <>{passkeyButton}{or}</>}
       <form onSubmit={handleSubmit}>
         <label className="acct-field">
           Email
           <input
             type="email"
+            // "webauthn" is where the browser hangs its passkey suggestion.
+            autoComplete={isRegister ? 'username' : 'username webauthn'}
             value={email}
             onChange={(e) => { setEmail(e.target.value); clearPendingDeletion() }}
             required
@@ -146,6 +181,7 @@ export function LoginPage({ onLogin, sessionEnded }: {
           Password
           <input
             type="password"
+            autoComplete={isRegister ? 'new-password' : 'current-password'}
             aria-describedby={isRegister ? 'password-rule' : undefined}
             value={password}
             onChange={(e) => { setPassword(e.target.value); clearPendingDeletion() }}
@@ -154,15 +190,25 @@ export function LoginPage({ onLogin, sessionEnded }: {
           />
         </label>
         {isRegister && <p id="password-rule" className="acct-help">At least 8 characters</p>}
-        <button type="submit" className={passkeyFirst && passkeyButton ? 'acct-btn outline' : 'acct-btn'} disabled={passkeyBusy}>
+        <button type="submit" className="acct-btn" disabled={passkeyBusy || passwordBusy || cancelling}>
           {isRegister ? 'Create account' : 'Sign in'}
         </button>
       </form>
       {!isRegister && <Link className="acct-link" to="/forgot-password">Forgot password?</Link>}
-      {!passkeyFirst && passkeyButton && <>{or}{passkeyButton}</>}
+      {!isRegister && isPasskeySupported() && (
+        <>
+          <div className="auth-or">or</div>
+          <button type="button" className="acct-btn outline" onClick={handlePasskey} disabled={passkeyBusy || passwordBusy || cancelling}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 11a4 4 0 1 0 .01 0M11 13l9-9M16 8l3 3" />
+            </svg>
+            Sign in with a passkey
+          </button>
+        </>
+      )}
       <p className="auth-switch">
         {isRegister ? 'Already have an account?' : 'New here?'}
-        <button type="button" className="acct-link" onClick={() => { setIsRegister(!isRegister); clearPendingDeletion() }}>
+        <button type="button" className="acct-link" onClick={() => { setIsRegister(!isRegister); setPasskeyUnused(false); clearPendingDeletion() }}>
           {isRegister ? 'Sign in' : 'Create an account'}
         </button>
       </p>
@@ -174,7 +220,7 @@ function passkeyProblem(err: unknown): string {
   if (!navigator.onLine) return PASSKEY_OFFLINE
   // A browser error or a lost connection; the server's answers are ApiErrors.
   if (!(err instanceof ApiError)) return `${PASSKEY_FAILED} Please try again or use your password.`
-  if (err.status === 401) return PASSKEY_FAILED
+  if (err.status === 401) return err.code === UNKNOWN_PASSKEY ? err.message : PASSKEY_FAILED
   // The "Cancel deletion" button needs a typed email and password, so it is not offered here.
   if (err.code === 'AccountPendingDeletionException') {
     return `${err.message} To cancel the deletion, sign in with your email and password.`

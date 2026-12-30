@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  addPasskey,
-  addPasskeyProblem,
+  canOfferPasskey,
   createCredential,
+  createPasskey,
+  createPasskeyProblem,
+  forgetPasskeyOnDevice,
+  forgetPasskeyUse,
+  newPasskeyLabel,
+  unusedLabel,
   deviceLabel,
   dismissPasskeyPrompt,
   fromBase64url,
@@ -60,6 +65,110 @@ describe('passkey support and flags', () => {
     get.mockRestore()
     set.mockRestore()
     warn.mockRestore()
+  })
+})
+
+describe('the offer', () => {
+  it('needs a device that can hold a passkey itself', async () => {
+    const check = browser.publicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable!
+    await expect(canOfferPasskey()).resolves.toBe(true)
+    check.mockResolvedValue(false)
+    await expect(canOfferPasskey()).resolves.toBe(false)
+    check.mockRejectedValue(new Error('no'))
+    await expect(canOfferPasskey()).resolves.toBe(false)
+    delete browser.publicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
+    await expect(canOfferPasskey()).resolves.toBe(false)
+  })
+
+  it('does not hold up sign-in for a browser that never answers', async () => {
+    vi.useFakeTimers()
+    browser.publicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable!.mockReturnValue(new Promise(() => {}))
+    const answer = canOfferPasskey()
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(answer).resolves.toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('can come back once the flag for a used passkey is cleared', () => {
+    localStorage.setItem('passkeys:used_here', '1')
+    expect(shouldOfferPasskey()).toBe(false)
+    forgetPasskeyUse()
+    expect(shouldOfferPasskey()).toBe(true)
+
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked') })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(() => forgetPasskeyUse()).not.toThrow()
+    remove.mockRestore()
+    warn.mockRestore()
+  })
+})
+
+describe('telling the device a passkey is gone', () => {
+  it('names the site and the passkey', () => {
+    const signal = (browser.publicKeyCredential.signalUnknownCredential = vi.fn().mockResolvedValue(undefined))
+    forgetPasskeyOnDevice('-_8')
+    expect(signal).toHaveBeenCalledWith({ rpId: window.location.hostname, credentialId: '-_8' })
+  })
+
+  it('never throws, with or without the browser being able to', async () => {
+    expect(() => forgetPasskeyOnDevice('-_8')).not.toThrow()
+    browser.publicKeyCredential.signalUnknownCredential = vi.fn().mockRejectedValue(new Error('no'))
+    expect(() => forgetPasskeyOnDevice('-_8')).not.toThrow()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    browser.publicKeyCredential.signalUnknownCredential = vi.fn(() => { throw new Error('no') })
+    expect(() => forgetPasskeyOnDevice('-_8')).not.toThrow()
+    warn.mockRestore()
+  })
+
+  it.each([
+    ['UnknownPasskeyException', 'That passkey is gone.', 1],
+    ['UnauthorizedException', 'Authentication required', 0],
+  ])('is done on sign-in only for that refusal (%s)', async (error, message, times) => {
+    const signal = (browser.publicKeyCredential.signalUnknownCredential = vi.fn().mockResolvedValue(undefined))
+    fetchMock
+      .mockResolvedValueOnce(reply({ ceremonyId: 'c1', publicKey: { challenge: 'AQID', rpId: 'nclex.test' } }))
+      .mockResolvedValueOnce(reply({ error, message: 'That passkey is gone.' }, 401))
+
+    await expect(signInWithPasskey()).rejects.toMatchObject({ status: 401, message })
+
+    expect(signal).toHaveBeenCalledTimes(times)
+    if (times) expect(signal).toHaveBeenCalledWith({ rpId: 'nclex.test', credentialId: '-_8' })
+  })
+})
+
+describe('names for new passkeys', () => {
+  const named = (...labels: string[]) => labels.map((label) => ({ label }))
+
+  it('numbers a name the account already has, whatever its case', () => {
+    expect(unusedLabel(named('Mac'), 'Windows PC')).toBe('Windows PC')
+    expect(unusedLabel(named('windows pc'), 'Windows PC')).toBe('Windows PC 2')
+    expect(unusedLabel(named('Windows PC', 'WINDOWS PC 2'), 'Windows PC')).toBe('Windows PC 3')
+  })
+
+  it('looks at the account, and settles for the device name if it cannot', async () => {
+    fetchMock.mockResolvedValueOnce(reply(named(deviceLabel())))
+    await expect(newPasskeyLabel()).resolves.toBe(`${deviceLabel()} 2`)
+    fetchMock.mockResolvedValue(reply({ message: 'no' }, 429))
+    await expect(newPasskeyLabel()).resolves.toBe(deviceLabel())
+  })
+})
+
+describe('a slow list of passkeys', () => {
+  it('is not waited for longer than a second', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockReturnValueOnce(new Promise(() => {}))
+      const label = vi.fn()
+      newPasskeyLabel().then(label)
+
+      await vi.advanceTimersByTimeAsync(999)
+      expect(label).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(label).toHaveBeenCalledWith(deviceLabel())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -132,27 +241,27 @@ describe('errors', () => {
   it('counts a closed or timed-out sheet as cancelled, not as a problem', () => {
     for (const name of ['NotAllowedError', 'AbortError']) {
       expect(isPasskeyCancelled(browserError(name))).toBe(true)
-      expect(addPasskeyProblem(browserError(name))).toBe('')
+      expect(createPasskeyProblem(browserError(name))).toBe('')
     }
     expect(isPasskeyCancelled(null)).toBe(false)
   })
 
   it('explains the others', () => {
-    expect(addPasskeyProblem(browserError('InvalidStateError'))).toBe('This device already has a passkey for your account.')
-    const general = "Couldn't add passkey. Please try again or use your password."
-    expect(addPasskeyProblem(browserError('SecurityError'))).toBe(general)
-    expect(addPasskeyProblem(new TypeError('Failed to fetch'))).toBe(general)
-    expect(addPasskeyProblem(new ApiError('Current password is incorrect', 400))).toBe('Current password is incorrect')
+    expect(createPasskeyProblem(browserError('InvalidStateError'))).toBe('This device already has a passkey for your account.')
+    const general = "Couldn't create a passkey. Please try again or use your password."
+    expect(createPasskeyProblem(browserError('SecurityError'))).toBe(general)
+    expect(createPasskeyProblem(new TypeError('Failed to fetch'))).toBe(general)
+    expect(createPasskeyProblem(new ApiError('Current password is incorrect', 400))).toBe('Current password is incorrect')
   })
 })
 
-describe('adding and signing in', () => {
+describe('creating and signing in', () => {
   const ceremony = { ceremonyId: 'c1', publicKey: creationOptions }
 
   it('asks for options with the password, then saves what the device made', async () => {
     fetchMock.mockResolvedValueOnce(reply(ceremony)).mockResolvedValueOnce(reply({ id: 'p1', label: 'Mac' }))
 
-    await expect(addPasskey('password123', 'Mac')).resolves.toMatchObject({ id: 'p1' })
+    await expect(createPasskey('password123', 'Mac')).resolves.toMatchObject({ id: 'p1' })
 
     expect(calls()).toEqual(['POST /api/account/passkeys/options', 'POST /api/account/passkeys'])
     expect(sent(0)).toEqual({ currentPassword: 'password123', label: 'Mac' })
@@ -160,11 +269,22 @@ describe('adding and signing in', () => {
     expect(hasUsedPasskey()).toBe(true)
   })
 
+  it.each([[true, 'platform'], [false, undefined]])('for this device only (%s) asks for attachment %s', async (thisDeviceOnly, attachment) => {
+    fetchMock
+      .mockResolvedValueOnce(reply({ ceremonyId: 'c1', publicKey: { ...creationOptions, authenticatorSelection: { residentKey: 'required' } } }))
+      .mockResolvedValueOnce(reply({ id: 'p1' }))
+
+    await createPasskey('password123', 'Mac', { thisDeviceOnly })
+
+    const { authenticatorSelection } = browser.create.mock.calls[0][0].publicKey
+    expect(authenticatorSelection).toEqual({ residentKey: 'required', ...(attachment && { authenticatorAttachment: attachment }) })
+  })
+
   it.each([['InvalidStateError', true], ['NotAllowedError', false]])('after %s remembers a passkey: %s', async (name, used) => {
     fetchMock.mockResolvedValueOnce(reply(ceremony))
     browser.create.mockRejectedValue(browserError(name))
 
-    await expect(addPasskey('password123', 'Mac')).rejects.toMatchObject({ name })
+    await expect(createPasskey('password123', 'Mac')).rejects.toMatchObject({ name })
 
     expect(calls()).toHaveLength(1)
     expect(hasUsedPasskey()).toBe(used)

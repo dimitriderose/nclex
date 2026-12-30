@@ -149,6 +149,6 @@ class EmailTest {
 
         every { sender.available } returns true
         emails.sendPasskeyAdded(UUID.randomUUID(), "a@b.com")
-        verify { sender.send("a@b.com", "A passkey was added to your NCLEX Trainer account", match { "Forgot password?" in it }) }
+        verify { sender.send("a@b.com", "A passkey was created for your NCLEX Trainer account", match { "Forgot password?" in it && "deletes all passkeys" in it }) }
     }
 }

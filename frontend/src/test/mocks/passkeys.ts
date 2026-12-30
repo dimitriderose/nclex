@@ -22,15 +22,27 @@ export const creationOptions = {
   pubKeyCredParams: [{ type: 'public-key' as const, alg: -7 }],
 }
 
+interface FakePublicKeyCredential {
+  (): void
+  isUserVerifyingPlatformAuthenticatorAvailable?: ReturnType<typeof vi.fn>
+  isConditionalMediationAvailable?: ReturnType<typeof vi.fn>
+  signalUnknownCredential?: ReturnType<typeof vi.fn>
+}
+
 /** Gives the browser passkey support; call the returned function to take it away. */
 export function fakePasskeySupport() {
   const create = vi.fn().mockResolvedValue(attestation)
   const get = vi.fn().mockResolvedValue(assertion)
   Object.defineProperty(navigator, 'credentials', { value: { create, get }, configurable: true })
-  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
+  // Autofill and the deletion signal are left out, as in an older browser; a test adds them.
+  const publicKeyCredential: FakePublicKeyCredential = Object.assign(function PublicKeyCredential() {}, {
+    isUserVerifyingPlatformAuthenticatorAvailable: vi.fn().mockResolvedValue(true),
+  })
+  vi.stubGlobal('PublicKeyCredential', publicKeyCredential)
   return {
     create,
     get,
+    publicKeyCredential,
     remove() {
       Reflect.deleteProperty(navigator, 'credentials')
       vi.unstubAllGlobals()

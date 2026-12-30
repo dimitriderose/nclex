@@ -10,6 +10,7 @@ import java.util.UUID
 interface WebAuthnCredentialRepository : JpaRepository<WebAuthnCredential, UUID> {
     fun findByUserIdOrderByCreatedAt(userId: UUID): List<WebAuthnCredential>
     fun findByCredentialId(credentialId: String): WebAuthnCredential?
+    fun existsByCredentialId(credentialId: String): Boolean
     fun findByIdAndUserId(id: UUID, userId: UUID): WebAuthnCredential?
     fun countByUserId(userId: UUID): Long
 

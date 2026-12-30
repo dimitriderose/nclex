@@ -22,7 +22,7 @@ class PasskeyControllerTest {
     @Test
     fun `the owner is told of a passkey once it has been added`() {
         val userId = UUID.randomUUID()
-        val passkey = PasskeyDto(UUID.randomUUID(), "Mac", Instant.now(), null)
+        val passkey = OwnPasskeyDto(UUID.randomUUID(), "Mac", Instant.now(), null, "abc")
         val request = MockHttpServletRequest().apply { setAttribute("userId", userId) }
         every { passkeyService.finishRegistration(userId, "c1", null, "Mac") } returns AddedPasskey(passkey, "a@b.com")
 

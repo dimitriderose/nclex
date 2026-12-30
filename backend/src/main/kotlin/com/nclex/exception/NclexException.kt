@@ -20,6 +20,13 @@ class UnauthorizedException(
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.UNAUTHORIZED, cause)
 
+/** A sign-in with a passkey that is not stored at all. The app then tells the device to drop it. */
+class UnknownPasskeyException(
+    message: String = "That passkey is no longer on your account. Sign in with your password, " +
+        "then create a new one in Settings.",
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.UNAUTHORIZED, cause)
+
 class ForbiddenException(
     message: String = "Access denied",
     cause: Throwable? = null

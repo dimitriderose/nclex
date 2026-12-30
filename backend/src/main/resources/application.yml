@@ -85,8 +85,8 @@ nclex:
     passkey-login:  # per IP, apart from password logins
       capacity: 5
       refill-minutes: 15
-    passkey-options:  # per IP
-      capacity: 20
+    passkey-options:  # per IP; opening the sign-in page uses one, for passkey autofill
+      capacity: 60
       refill-minutes: 15
     speech:  # sentences said aloud; a 20-question hands-free session is about 150
       capacity: 900

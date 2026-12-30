@@ -532,14 +532,14 @@ All user-specific data persists in Railway PostgreSQL and syncs across devices v
 - Requires HTTPS — works automatically on Railway deployment; not testable on plain http://localhost
 
 **Login screen priority:**
-1. If passkey registered on this device: show "Sign in with passkey" prominently, email/password below
-2. If no passkey: show email/password form with "Add a passkey after login" prompt on success
+1. The screen is always the same: email and password, then "Sign in with a passkey" below. Where the browser can, the email box also suggests the student's passkey
+2. After a password sign-in, on a device that can hold a passkey itself, offer "Create a passkey for faster sign-in?"
 
 **Passkey management (Settings screen):**
 - List all registered passkeys with label and last used date
-- Add new passkey (triggers WebAuthn registration ceremony)
-- Remove passkey (with confirmation — cannot remove last auth method if no password exists)
-- Labels: browser autofills device name ("iPhone 15", "MacBook Pro") — student can rename
+- Create a passkey (asks for the password, then triggers the WebAuthn registration ceremony)
+- Delete a passkey (with confirmation; every account keeps its password). The device is told to stop offering it, where the browser can
+- Labels: chosen automatically from the kind of device ("iPhone", "Windows PC") — student can rename
 
 - No OAuth for v5 — add Google/GitHub login in v6
 
@@ -1169,9 +1169,9 @@ A dedicated `/settings` route accessible from the home screen header. Sections:
 
 **Passkeys**
 - List of all registered passkeys: device label, last used date, registered date
-- "Add passkey on this device" button — triggers WebAuthn registration ceremony
-- Per-passkey remove button — confirmation dialog; blocked if this is the only remaining auth method (no password set, no other passkeys)
-- Device labels are auto-filled on registration (iPhone, MacBook, etc.) but student can rename
+- "Create a passkey" button — asks for the password, then triggers WebAuthn registration ceremony
+- Per-passkey delete button — confirmation dialog. Every account has a password, so the last passkey can be deleted
+- Device labels are chosen on registration (iPhone, Mac, etc.) but student can rename
 
 **Study Preferences**
 - Exam date — used by Study Plan Generator; shows countdown on home screen
