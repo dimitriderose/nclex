@@ -48,6 +48,7 @@ Claude writes the questions, using the textbooks, FDA drug labels, RxNorm and Me
 | Database | PostgreSQL 16 |
 | Frontend | React 18, TypeScript, Vite, nginx |
 | AI | Claude API (Anthropic): Sonnet 5.6, and Haiku 5.5 for flashcards |
+| Voice | Kokoro-82M on ONNX Runtime, run by the app (Node 20) |
 | Auth | JWT in HTTP-only cookies, passkeys (WebAuthn) |
 | Deployment | Docker, Railway |
 
@@ -74,6 +75,8 @@ docker compose up --build
 
 Open [http://localhost:3000](http://localhost:3000) to start studying.
 
+The Voice assistant speaks in a natural voice made by the `speech` service. Building it downloads the model (about 120 MB), and it uses about 0.7 GB of memory. Without it, Voice uses the device's own voices.
+
 ### Make yourself an admin
 
 Register in the app, then run this with your email and sign in again:
@@ -91,9 +94,12 @@ cd backend && ./gradlew test jacocoTestCoverageVerification
 
 # Frontend (Node 20)
 cd frontend && npm ci && npm run lint && npm run build && npm run test:coverage
+
+# Speech service (Node 20; no model needed)
+cd speech && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci && npm test
 ```
 
-Both need at least 90% coverage to pass in CI.
+The backend and frontend need at least 90% coverage to pass in CI.
 
 ### Deploy Your Own
 
@@ -126,6 +132,7 @@ nclex/
 │       ├── reader/          # Textbook reader
 │       ├── data/            # Study guide content
 │       └── types/
+├── speech/                  # Natural voice service for the Voice assistant
 ├── docs/                    # Product requirements, technical design, textbooks
 ├── scripts/                 # Content preparation
 ├── .github/workflows/       # CI
@@ -146,6 +153,8 @@ Want to add a new AI provider (OpenAI, Gemini, etc.)? See [CONTRIBUTING_LLM_PROV
 Educational content (OpenRN, OpenStax references, drug lists) is licensed under CC-BY 4.0. See [CONTENT_LICENSE.md](CONTENT_LICENSE.md).
 
 The application code is licensed under MIT. See [LICENSE](LICENSE).
+
+The speech service uses the Kokoro-82M model and voices and misaki pronunciation (Apache-2.0), ONNX Runtime (MIT) and the LAME encoder (LGPL, run as a separate program). See [speech/THIRD_PARTY_NOTICES.md](speech/THIRD_PARTY_NOTICES.md).
 
 ## Security
 

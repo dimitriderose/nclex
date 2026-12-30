@@ -23,6 +23,7 @@ vi.mock('../../hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: () => speech,
   speak: (...args: unknown[]) => speak(...args),
   stopSpeaking: () => stopSpeaking(),
+  unlockDeviceVoice: () => {},
 }))
 
 const practice = { kind: 'PRACTICE', title: 'Practice Pharmacology', detail: '12 of 20 right so far', url: '/?topic=Pharmacology' }
@@ -46,7 +47,8 @@ const fetchMock = vi.fn()
 const serve = (suggestions?: unknown) => fetchMock.mockResolvedValue({
   ok: true, status: 200, json: () => Promise.resolve({ answer: 'Here you go.', suggestions }),
 })
-const sent = () => JSON.parse(fetchMock.mock.calls[0][1].body)
+// The list of natural voices is also asked for.
+const sent = () => JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/voice/ask')![1].body)
 const send = () => act(async () => { fireEvent.click(screen.getByText('Send')) })
 const links = () => screen.queryAllByRole('link')
 

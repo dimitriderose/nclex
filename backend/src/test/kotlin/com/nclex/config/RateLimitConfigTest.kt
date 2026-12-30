@@ -22,7 +22,9 @@ class RateLimitConfigTest {
         passkeyLoginCapacity = 5,
         passkeyLoginRefillMinutes = 15,
         passkeyOptionsCapacity = 20,
-        passkeyOptionsRefillMinutes = 15
+        passkeyOptionsRefillMinutes = 15,
+        speechCapacity = 900,
+        speechRefillMinutes = 60
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────

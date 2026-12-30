@@ -1,4 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { setAudioSession } from '../services/beep';
+import {
+  deviceCanSpeak, naturalVoiceForSpeech, naturalVoiceURI, naturalVoicesLoading, restNaturalVoice,
+  retryNaturalVoices, sayNaturally, wakeNaturalVoice,
+} from '../services/natural-voice';
 import { bestLocalVoice, isOnline, voiceForSpeech } from '../services/speech-voices';
 
 // Web Speech API type declarations (not in all TS libs)
@@ -60,6 +65,7 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
     const recognition = recognitionRef.current;
     if (!recognition) return;
     recognitionRef.current = null;
+    setAudioSession('auto');
     try {
       if (recognition.abort) recognition.abort();
       else recognition.stop();
@@ -115,6 +121,7 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
     };
 
     recognitionRef.current = recognition;
+    setAudioSession('play-and-record');
     try {
       recognition.start();
     } catch (e) {
@@ -149,17 +156,20 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
 
 // Chrome stops an utterance after about 15 seconds, so text is queued in short pieces.
 const MAX_CHUNK = 200;
+// Shorter for the natural voice, which takes longer to make the longer the piece is.
+const MAX_NATURAL_CHUNK = 130;
+const SHORT_PIECE = 40;
 
-function splitSpeech(text: string): string[] {
+function splitSpeech(text: string, max = MAX_CHUNK): string[] {
   // A stop counts only before a space, so "2.5 mg" stays whole.
   const sentences = text.match(/\S[\s\S]*?(?:[.!?](?=\s)|$)/g) ?? [];
   return sentences.flatMap((sentence) => {
     const pieces: string[] = [];
     let rest = sentence.trim();
-    while (rest.length > MAX_CHUNK) {
-      const head = rest.slice(0, MAX_CHUNK);
+    while (rest.length > max) {
+      const head = rest.slice(0, max);
       const cut = Math.max(head.lastIndexOf(', ') + 1, head.lastIndexOf('; ') + 1) || head.lastIndexOf(' ');
-      const end = cut > 0 ? cut : MAX_CHUNK;
+      const end = cut > 0 ? cut : max;
       pieces.push(rest.slice(0, end).trim());
       rest = rest.slice(end).trim();
     }
@@ -167,26 +177,114 @@ function splitSpeech(text: string): string[] {
   });
 }
 
+// A short piece such as "Option A." goes with what follows, so that no gap is left while that
+// is made. Not the first, which is wanted as soon as it can be had.
+function naturalPieces(text: string): string[] {
+  return splitSpeech(text, MAX_NATURAL_CHUNK).reduce<string[]>((pieces, piece) => {
+    const last = pieces[pieces.length - 1];
+    if (pieces.length > 1 && last.length < SHORT_PIECE && last.length + piece.length < MAX_NATURAL_CHUNK) {
+      pieces[pieces.length - 1] = `${last} ${piece}`;
+    } else pieces.push(piece);
+    return pieces;
+  }, []);
+}
+
 // Changes on every speak and stop: some browsers fire onend for a cancelled utterance.
 let speechToken = 0;
 // Held so the utterances are not garbage collected before their events fire.
 let speechQueue: SpeechSynthesisUtterance[] = [];
+// Stops the natural voice.
+let natural: AbortController | null = null;
 // Says what is left of the current speech in the student's voice, if that has changed.
 let changeVoice: (() => void) | null = null;
+let deviceVoiceUnlocked = false;
 
 /** Call when the chosen voice changes, so that an online voice stops being sent text at once. */
 export function applyVoiceChange(): void {
+  wakeNaturalVoice();
   changeVoice?.();
 }
 
-export function speak(text: string, onEnd?: () => void): void {
-  const synth = window.speechSynthesis;
-  const chunks = synth ? splitSpeech(text) : [];
-  queueSpeech(chunks, synth ? voiceForSpeech() : undefined, onEnd);
+/** Ends whatever is being said, and returns the token for what comes next. */
+function cancelSpeech(): number {
+  // First, as cancelling may report the old speech as ended at once.
+  const token = ++speechToken;
+  speechQueue = [];
+  changeVoice = null;
+  if (natural) {
+    natural.abort();
+    natural = null;
+    setAudioSession('auto');
+  }
+  window.speechSynthesis?.cancel();
+  return token;
 }
 
-function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, onEnd?: () => void): void {
-  const token = ++speechToken;
+const voiceKey = () => {
+  const chosen = naturalVoiceForSpeech();
+  return chosen ? naturalVoiceURI(chosen) : voiceForSpeech()?.voiceURI;
+};
+
+/** `unsaid` is true when nothing here could say the text. */
+type SpeechEnd = (unsaid?: boolean) => void;
+
+export function speak(text: string, onEnd?: SpeechEnd): void {
+  retryNaturalVoices();
+  const loading = naturalVoicesLoading();
+  // With no device voice to use meanwhile, wait to hear whether there is a natural one.
+  if (loading && !window.speechSynthesis) {
+    const token = cancelSpeech();
+    void loading.then(() => {
+      if (token === speechToken) speak(text, onEnd);
+    });
+    return;
+  }
+  say(naturalVoiceForSpeech() ? naturalPieces(text) : splitSpeech(text), onEnd);
+}
+
+function say(chunks: string[], onEnd?: SpeechEnd): void {
+  const chosen = naturalVoiceForSpeech();
+  if (chosen && chunks.length > 0) queueNatural(chunks, chosen, onEnd);
+  else queueSpeech(chunks, voiceForSpeech(), onEnd);
+}
+
+/** Call from a tap: some phones let the device voice speak later only if it first spoke in one. */
+export function unlockDeviceVoice(): void {
+  if (deviceVoiceUnlocked || !window.speechSynthesis) return;
+  deviceVoiceUnlocked = true;
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+}
+
+function queueNatural(chunks: string[], voice: string, onEnd?: SpeechEnd): void {
+  const token = cancelSpeech();
+  setAudioSession('playback');
+  const controller = new AbortController();
+  natural = controller;
+  let current = 0;
+  changeVoice = () => {
+    if (voiceKey() !== naturalVoiceURI(voice)) say(chunks.slice(current), onEnd);
+  };
+  sayNaturally(chunks, voice, controller.signal, (i) => {
+    current = i;
+  }).then(
+    () => {
+      if (token !== speechToken) return;
+      changeVoice = null;
+      setAudioSession('auto');
+      onEnd?.();
+    },
+    () => {
+      if (token !== speechToken) return;
+      restNaturalVoice();
+      // The rest in a device voice, and never an online one the student did not pick.
+      if (deviceCanSpeak()) queueSpeech(chunks.slice(current), voiceForSpeech(), onEnd);
+      else queueSpeech([], undefined, () => onEnd?.(true));
+    }
+  );
+}
+
+function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, onEnd?: SpeechEnd): void {
+  const token = cancelSpeech();
   const synth = window.speechSynthesis;
   let finished = false;
   // The chunk being said.
@@ -199,9 +297,7 @@ function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, 
     onEnd?.();
   };
 
-  synth?.cancel();
-  changeVoice = null;
-  if (chunks.length === 0) {
+  if (!synth || chunks.length === 0) {
     setTimeout(finish, 0);
     return;
   }
@@ -230,15 +326,11 @@ function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, 
     return utterance;
   });
   changeVoice = () => {
-    const next = voiceForSpeech();
-    if (next?.voiceURI !== voice?.voiceURI) queueSpeech(chunks.slice(current), next, onEnd);
+    if (voiceKey() !== voice?.voiceURI) say(chunks.slice(current), onEnd);
   };
   speechQueue.forEach((utterance) => synth.speak(utterance));
 }
 
 export function stopSpeaking(): void {
-  speechToken++;
-  speechQueue = [];
-  changeVoice = null;
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  cancelSpeech();
 }

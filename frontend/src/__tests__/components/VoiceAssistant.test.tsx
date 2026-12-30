@@ -19,6 +19,8 @@ vi.mock('../../hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: (...args: any[]) => mockUseSpeechRecognition(...args),
   speak: vi.fn(),
   stopSpeaking: vi.fn(),
+  unlockDeviceVoice: vi.fn(),
+  applyVoiceChange: vi.fn(),
 }))
 
 describe('VoiceAssistant', () => {
