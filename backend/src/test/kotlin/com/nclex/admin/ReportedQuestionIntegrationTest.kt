@@ -315,7 +315,7 @@ class ReportedQuestionIntegrationTest {
         pull(report(mapOf("id" to second, "stem" to "s")))
         val answer = call(
             HttpMethod.POST, "/api/exam/${session.id}/answer", student,
-            mapOf("questionId" to second, "selectedAnswer" to "a", "timeSpentSeconds" to 5)
+            mapOf("questionId" to second, "selectedAnswers" to listOf("a"), "timeSpentSeconds" to 5)
         )
         assertThat(answer.status).describedAs(answer.body.toString()).isEqualTo(200)
         assertThat(answer.body["correct"].asBoolean()).isTrue()

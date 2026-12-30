@@ -38,6 +38,8 @@ export interface ExamStartResponse {
   currentQuestion: ExamQuestion
   totalQuestions: number
   currentDifficulty: number
+  /** Null for an adaptive exam. */
+  questionCount: number | null
 }
 
 export interface ExamQuestion {
@@ -47,8 +49,11 @@ export interface ExamQuestion {
   difficulty: number
   difficultyLabel: string
   stem: string
+  /** Empty for DOSAGE. */
   options: { id: string; text: string }[]
-  type: string
+  type: 'MC' | 'SATA' | 'DOSAGE'
+  /** DOSAGE only. */
+  unit?: string
   maxQuestions: number
   minQuestions: number
 }
@@ -64,9 +69,13 @@ export interface AnswerResponse {
   // Exam results fields (when examContinues is false)
   accuracy?: number
   topicBreakdown?: Record<string, { correct: number; total: number; accuracy: number }>
+  stepBreakdown?: StepBreakdown
   timeAnalysis?: { avgTimePerQuestion: number; totalTimeMinutes: number; remainingMinutes: number }
   questionReview?: QuestionReviewEntry[]
 }
+
+/** Keyed by NCJMM step, already in order. */
+export type StepBreakdown = Record<string, { correct: number; total: number }>
 
 // One entry per answered question on the post-exam "Review Answers" screen — sourced from
 // ExamSimulationService.buildQuestionReview. `correctAnswer` mirrors the bank's
@@ -77,8 +86,13 @@ export interface QuestionReviewEntry {
   correct: boolean
   stem: string
   options: { id: string; text: string }[]
-  selectedAnswer: string
-  correctAnswer: { correctOptionIds?: string[] } & Record<string, unknown>
+  type: 'MC' | 'SATA' | 'DOSAGE' | ''
+  /** Option ids, or the typed number for DOSAGE. */
+  selectedAnswers: string[]
+  correctAnswer: {
+    correctOptionIds?: string[]
+    calculation?: { formula: string; correctAnswer: number; unit: string; tolerance?: number }
+  } & Record<string, unknown>
   rationale: string
   topic: string
   ncjmmStep: string
@@ -93,6 +107,7 @@ export interface ExamResults {
   correctCount: number
   accuracy: number
   topicBreakdown: Record<string, { correct: number; total: number; accuracy: number }>
+  stepBreakdown?: StepBreakdown
   elapsedSeconds: number
   timeLimitMinutes: number
   timeAnalysis: { avgTimePerQuestion: number; totalTimeMinutes: number; remainingMinutes: number }
@@ -113,6 +128,7 @@ export interface CurrentExam {
   timeLimitMinutes: number
   startedAt: string
   expired: boolean
+  questionCount: number | null
 }
 
 interface ExamStateBase {
@@ -123,6 +139,7 @@ interface ExamStateBase {
   elapsedSeconds: number
   timeLimitMinutes: number
   startedAt: string
+  questionCount: number | null
 }
 
 export type ExamState =
@@ -141,20 +158,23 @@ export interface ExamHistoryItem {
 }
 
 export const examApi = {
-  async startExam(): Promise<ExamStartResponse> {
-    const res = await authedFetch('/exam/start', { method: 'POST' })
+  async startExam(questionCount: number | null): Promise<ExamStartResponse> {
+    const res = await authedFetch('/exam/start', {
+      method: 'POST',
+      body: JSON.stringify({ questionCount }),
+    })
     return res.json()
   },
 
   async submitAnswer(
     sessionId: string,
     questionId: string,
-    selectedAnswer: string,
+    selectedAnswers: string[],
     timeSpentSeconds: number
   ): Promise<AnswerResponse> {
     const res = await authedFetch(`/exam/${sessionId}/answer`, {
       method: 'POST',
-      body: JSON.stringify({ questionId, selectedAnswer, timeSpentSeconds }),
+      body: JSON.stringify({ questionId, selectedAnswers, timeSpentSeconds }),
     })
     return res.json()
   },

@@ -89,7 +89,7 @@ class ExamSimulationServiceTest {
     private fun answer(session: ExamSession, topic: String, correct: Boolean) {
         val id = UUID.randomUUID()
         every { generatedQuestionRepository.findById(id) } returns Optional.of(bankQuestion(id = id, topic = topic))
-        service.submitAnswer(userId, session.id, AnswerRequest(id.toString(), if (correct) "a" else "b", 30))
+        service.submitAnswer(userId, session.id, AnswerRequest(id.toString(), listOf(if (correct) "a" else "b"), 30))
     }
 
     @BeforeEach
@@ -250,7 +250,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
 
             assertThatThrownBy {
-                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
             }.isInstanceOf(ConflictException::class.java)
                 .hasMessageContaining("not in progress")
         }
@@ -264,7 +264,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             assertThat(result["status"]).isEqualTo("TIMED_OUT")
             assertThat(result["examContinues"]).isEqualTo(false)
@@ -286,7 +286,7 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("a"))
             )
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 30))
 
             assertThat(result["correct"]).isEqualTo(true)
             // Difficulty should increase but stay capped at MAX_DIFFICULTY (0.95)
@@ -307,7 +307,7 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("b"))
             )
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 30))
 
             assertThat(result["correct"]).isEqualTo(false)
             // Difficulty should decrease but stay floored at MIN_DIFFICULTY (0.1)
@@ -321,7 +321,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // Under 85 questions, CAT should return null -> exam continues
             assertThat(result["examContinues"]).isEqualTo(true)
@@ -333,11 +333,11 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             assertThat(session.questionHistory).hasSize(1)
             assertThat(session.questionHistory[0]["questionId"]).isEqualTo(knownId.toString())
-            assertThat(session.questionHistory[0]["selectedAnswer"]).isEqualTo("A")
+            assertThat(session.questionHistory[0]["selectedAnswers"]).isEqualTo(listOf("A"))
         }
     }
 
@@ -425,7 +425,7 @@ class ExamSimulationServiceTest {
             verify {
                 questionBankService.getQuestions(
                     topic = match { com.nclex.exam.ExamSimulationService.TOPIC_DISTRIBUTION.containsKey(it) },
-                    questionType = "mc",
+                    questionType = match { it in listOf("mc", "sata", "dosage") },
                     difficulty = "medium",
                     userId = session.userId,
                     count = 1,
@@ -687,7 +687,7 @@ class ExamSimulationServiceTest {
         )
 
         @Test
-        fun `selectedAnswer matching correctOptionIds grades correct`() {
+        fun `selectedAnswers matching correctOptionIds grades correct`() {
             val session = sessionFor()
             val questionId = UUID.randomUUID()
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -696,13 +696,13 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("b"))
             )
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "b", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("b"), 30))
 
             assertThat(result["correct"]).isEqualTo(true)
         }
 
         @Test
-        fun `selectedAnswer not in correctOptionIds grades incorrect`() {
+        fun `selectedAnswers not in correctOptionIds grades incorrect`() {
             val session = sessionFor()
             val questionId = UUID.randomUUID()
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -711,7 +711,7 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("b"))
             )
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 30))
 
             assertThat(result["correct"]).isEqualTo(false)
         }
@@ -726,7 +726,7 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId).copy(correctAnswer = mapOf("calculation" to mapOf("formula" to "x")))
             )
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 30))
 
             assertThat(result["correct"]).isEqualTo(false)
         }
@@ -755,7 +755,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
 
             for (id in listOf("not-a-uuid", UUID.randomUUID().toString())) {
-                assertThatThrownBy { service.submitAnswer(userId, session.id, AnswerRequest(id, "a", 30)) }
+                assertThatThrownBy { service.submitAnswer(userId, session.id, AnswerRequest(id, listOf("a"), 30)) }
                     .isInstanceOf(ConflictException::class.java)
             }
 
@@ -795,7 +795,7 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("a"))
             )
 
-            service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 30))
+            service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 30))
 
             verify(exactly = 1) {
                 questionAttemptRepository.save(
@@ -815,7 +815,7 @@ class ExamSimulationServiceTest {
                 val session = sessionFor()
                 every { examSessionRepository.findByIdForUpdate(session.id) } returns session
                 every { examSessionRepository.save(any()) } answers { firstArg() }
-                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), option, 30))
+                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf(option), 30))
             }
 
             answerWith("a")
@@ -855,15 +855,16 @@ class ExamSimulationServiceTest {
                 bankQuestion(id = questionId, correctOptionIds = listOf("a"))
             )
 
-            service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), "a", 45))
+            service.submitAnswer(userId, session.id, AnswerRequest(questionId.toString(), listOf("a"), 45))
 
             assertThat(session.questionHistory).hasSize(1)
             val entry = session.questionHistory[0]
             assertThat(entry["questionId"]).isEqualTo(questionId.toString())
-            assertThat(entry["selectedAnswer"]).isEqualTo("a")
+            assertThat(entry["selectedAnswers"]).isEqualTo(listOf("a"))
+            assertThat(entry["ncjmmStep"]).isEqualTo("take_action")
             assertThat(entry["correct"]).isEqualTo(true)
             // Only the join key + grading metadata is stored — no denormalized content fields.
-            assertThat(entry).doesNotContainKeys("stem", "options", "rationale", "correctAnswer", "topic", "ncjmmStep")
+            assertThat(entry).doesNotContainKeys("stem", "options", "rationale", "correctAnswer", "topic")
         }
     }
 
@@ -944,7 +945,7 @@ class ExamSimulationServiceTest {
                     mapOf("id" to "b", "text" to "Document the complaint")
                 )
             )
-            assertThat(resolvedEntry["selectedAnswer"]).isEqualTo("a")
+            assertThat(resolvedEntry["selectedAnswers"]).isEqualTo(listOf("a"))
             assertThat(resolvedEntry["correctAnswer"]).isEqualTo(mapOf("correctOptionIds" to listOf("a")))
             assertThat(resolvedEntry["rationale"]).isEqualTo(resolvableQuestion.rationale)
             assertThat(resolvedEntry["topic"]).isEqualTo("Physiological Adaptation")
@@ -1001,7 +1002,7 @@ class ExamSimulationServiceTest {
             assertThat(unresolvedEntry["correct"]).isEqualTo(false) // read straight from history, not re-derived
             assertThat(unresolvedEntry["stem"]).isEqualTo("")
             assertThat(unresolvedEntry["options"]).isEqualTo(emptyList<Map<String, String>>())
-            assertThat(unresolvedEntry["selectedAnswer"]).isEqualTo("c")
+            assertThat(unresolvedEntry["selectedAnswers"]).isEqualTo(listOf("c"))
             assertThat(unresolvedEntry["correctAnswer"]).isEqualTo(emptyMap<String, Any>())
             assertThat(unresolvedEntry["rationale"]).isEqualTo("")
             assertThat(unresolvedEntry["topic"]).isEqualTo("")
@@ -1101,7 +1102,8 @@ class ExamSimulationServiceTest {
                         mapOf("id" to "a", "text" to "Notify the provider immediately"),
                         mapOf("id" to "b", "text" to "Document the complaint")
                     ),
-                    "selectedAnswer" to "a",
+                    "type" to "MC",
+                    "selectedAnswers" to listOf("a"),
                     "correctAnswer" to mapOf("correctOptionIds" to listOf("a")),
                     "rationale" to resolvableQuestion.rationale,
                     "topic" to "Physiological Adaptation",
@@ -1129,7 +1131,8 @@ class ExamSimulationServiceTest {
                     "correct" to false,
                     "stem" to "",
                     "options" to emptyList<Map<String, String>>(),
-                    "selectedAnswer" to "c",
+                    "type" to "",
+                    "selectedAnswers" to listOf("c"),
                     "correctAnswer" to emptyMap<String, Any>(),
                     "rationale" to "",
                     "topic" to "",
@@ -1236,7 +1239,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
         }
@@ -1254,7 +1257,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // Under 85 questions -> exam continues regardless of confidence
             assertThat(result["examContinues"]).isEqualTo(true)
@@ -1285,7 +1288,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // With 96%+ correct at 100 questions, lower CI bound should be > 0 -> pass
             // The exam should finish
@@ -1318,7 +1321,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
             if (result["examContinues"] == false) {
@@ -1344,7 +1347,7 @@ class ExamSimulationServiceTest {
         private fun answer85th(correct: Int, right: Boolean): Pair<ExamSession, Map<String, Any?>> {
             val session = examWith(answered = 84, correct = if (right) correct - 1 else correct)
             val option = if (right) "a" else "b"
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), option, 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf(option), 30))
             assertThat(session.totalQuestions).isEqualTo(85)
             assertThat(session.correctCount).isEqualTo(correct)
             return session to result
@@ -1854,7 +1857,7 @@ class ExamSimulationServiceTest {
             val session = open(149, 74)
             session.questionHistory = List(149) { mapOf("questionId" to UUID.randomUUID().toString()) }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "a", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("a"), 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
             assertThat(session.currentDifficulty).isLessThan(0.5)
@@ -1907,7 +1910,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
             // At max questions with difficulty < 0.5, should fail
@@ -2397,7 +2400,7 @@ class ExamSimulationServiceTest {
             val session = openSession(breakdown)
 
             assertThatThrownBy {
-                service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), "A", 30))
+                service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), listOf("A"), 30))
             }.isInstanceOf(ConflictException::class.java)
 
             assertThat(session.totalQuestions).isEqualTo(0)
@@ -2417,7 +2420,8 @@ class ExamSimulationServiceTest {
             val draws = (0 until 1000).map { (it + 0.5) / 1000 }
             mockkObject(kotlin.random.Random)
             try {
-                every { kotlin.random.Random.nextDouble() } returnsMany draws
+                // Each question takes a second draw, for its type.
+                every { kotlin.random.Random.nextDouble() } returnsMany draws.flatMap { listOf(it, 0.0) }
                 repeat(draws.size) { service.getNextQuestion(session) }
             } finally {
                 unmockkObject(kotlin.random.Random)
@@ -2464,7 +2468,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), "A", 30))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // With 2% correct at 100 questions, upper CI bound should be well below 0
             // This covers the `if (upperBound < PASSING_STANDARD) return false` branch
@@ -2690,7 +2694,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
 
             assertThatThrownBy {
-                service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), "a", 1))
+                service.submitAnswer(userId, session.id, AnswerRequest(UUID.randomUUID().toString(), listOf("a"), 1))
             }.isInstanceOf(ConflictException::class.java)
 
             assertThat(session.questionHistory).isEmpty()
@@ -2704,7 +2708,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
 
             assertThatThrownBy {
-                service.submitAnswer(userId, session.id, AnswerRequest("q1", "a", 1))
+                service.submitAnswer(userId, session.id, AnswerRequest("q1", listOf("a"), 1))
             }.isInstanceOf(ConflictException::class.java)
         }
 
@@ -2716,7 +2720,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.submitAnswer(userId, session.id, AnswerRequest(id.toString(), "a", 1))
+            service.submitAnswer(userId, session.id, AnswerRequest(id.toString(), listOf("a"), 1))
 
             assertThat(session.currentQuestionId).isNull()
             assertThat(session.questionHistory).hasSize(1)
@@ -2728,7 +2732,7 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            val result = service.submitAnswer(userId, session.id, AnswerRequest("stale", "a", 1))
+            val result = service.submitAnswer(userId, session.id, AnswerRequest("stale", listOf("a"), 1))
 
             assertThat(result["status"]).isEqualTo("TIMED_OUT")
         }
@@ -2909,6 +2913,252 @@ class ExamSimulationServiceTest {
 
             assertThat(state["expired"]).isEqualTo(false)
             assertThat(state).containsKey("nextQuestion")
+        }
+    }
+    // ================================================================
+    // question types
+    // ================================================================
+
+    @Nested
+    inner class QuestionTypes {
+
+        private val pharmacology = "Pharmacological and Parenteral Therapies"
+
+        private fun typesFor(topic: String): Map<String, Double> {
+            val random = kotlin.random.Random(1)
+            return List(20_000) { service.selectQuestionType(topic, random) }
+                .groupingBy { it }.eachCount().mapValues { it.value / 20_000.0 }
+        }
+
+        @Test
+        fun `pharmacology is given all three types by weight`() {
+            val shares = typesFor(pharmacology)
+
+            assertThat(shares.keys).containsExactlyInAnyOrder("mc", "sata", "dosage")
+            assertThat(shares["mc"]!!).isCloseTo(0.55, within(0.02))
+            assertThat(shares["sata"]!!).isCloseTo(0.25, within(0.02))
+            assertThat(shares["dosage"]!!).isCloseTo(0.20, within(0.02))
+        }
+
+        @Test
+        fun `no other topic is given a dosage question`() {
+            for (topic in ExamSimulationService.TOPIC_DISTRIBUTION.keys - pharmacology) {
+                val shares = typesFor(topic)
+
+                assertThat(shares).describedAs(topic).containsOnlyKeys("mc", "sata")
+                assertThat(shares["mc"]!!).isCloseTo(0.70, within(0.02))
+            }
+        }
+
+        private fun dosage() = bankQuestion().copy(
+            questionType = "dosage",
+            options = listOf(mapOf("id" to "a", "text" to "7.25 mL", "isCorrect" to true)),
+            correctAnswer = mapOf(
+                "correctOptionIds" to listOf("a"),
+                "calculation" to mapOf(
+                    "formula" to "dose / concentration", "correctAnswer" to 7.25, "unit" to "mL", "tolerance" to 0.05
+                )
+            )
+        )
+
+        @Test
+        fun `a dosage question is sent with its unit and nothing that gives the answer away`() {
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(dosage().toResponse())
+
+            val view = service.getNextQuestion(ExamSession(userId = userId))
+
+            assertThat(view["type"]).isEqualTo("DOSAGE")
+            assertThat(view["unit"]).isEqualTo("mL")
+            assertThat(view["options"]).isEqualTo(emptyList<Any>())
+            assertThat(view).doesNotContainKeys(
+                "calculation", "formula", "correctAnswer", "tolerance", "isCorrect", "rationale"
+            )
+            assertThat(view.toString()).doesNotContain("7.25", "dose / concentration", "0.05", "isCorrect")
+        }
+
+        @Test
+        fun `other types carry no unit and no marks on their options`() {
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(bankQuestion().copy(questionType = "sata").toResponse())
+
+            val view = service.getNextQuestion(ExamSession(userId = userId))
+
+            assertThat(view["type"]).isEqualTo("SATA")
+            assertThat(view).doesNotContainKey("unit")
+            assertThat(view["options"].toString()).doesNotContain("isCorrect")
+        }
+    }
+
+    // ================================================================
+    // chosen length
+    // ================================================================
+
+    @Nested
+    inner class ChosenLength {
+
+        private fun examWith(answered: Int, correct: Int, questionCount: Int?): ExamSession {
+            val session = ExamSession(
+                userId = userId,
+                totalQuestions = answered,
+                correctCount = correct,
+                questionCount = questionCount,
+                questionHistory = (1..answered).map { mapOf<String, Any>("questionId" to "q$it") }
+            )
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            return session
+        }
+
+        private fun answerOne(session: ExamSession) =
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("a"), 1))
+
+        @Test
+        fun `is saved on the exam`() {
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+
+            assertThat(service.startExam(userId, 100).questionCount).isEqualTo(100)
+            assertThat(service.startExam(userId).questionCount).isNull()
+        }
+
+        @Test
+        fun `a clear result does not end the exam early`() {
+            val session = examWith(answered = 84, correct = 84, questionCount = 100)
+
+            assertThat(answerOne(session)["examContinues"]).isEqualTo(true)
+        }
+
+        @Test
+        fun `the exam ends at exactly the chosen count, with a prediction kept from the student`() {
+            for (count in listOf(85, 120, 150)) {
+                // Too close to the pass line for an adaptive exam to stop.
+                val before = examWith(answered = count - 2, correct = count / 2, questionCount = count)
+                assertThat(answerOne(before)["examContinues"]).isEqualTo(true)
+
+                val last = examWith(answered = count - 1, correct = count / 2, questionCount = count)
+                val result = answerOne(last)
+
+                assertThat(result["examContinues"]).isEqualTo(false)
+                assertThat(last.status).isEqualTo(ExamStatus.COMPLETED)
+                assertThat(last.passPrediction).isNotNull()
+                assertNoVerdict(result)
+            }
+        }
+
+        @Test
+        fun `an adaptive exam still stops on a clear result`() {
+            val session = examWith(answered = 84, correct = 84, questionCount = null)
+
+            assertThat(answerOne(session)["examContinues"]).isEqualTo(false)
+        }
+
+        @Test
+        fun `is both the minimum and the maximum shown`() {
+            val chosen = service.getNextQuestion(ExamSession(userId = userId, questionCount = 100))
+            val adaptive = service.getNextQuestion(ExamSession(userId = userId))
+
+            assertThat(chosen["minQuestions"] to chosen["maxQuestions"]).isEqualTo(100 to 100)
+            assertThat(adaptive["minQuestions"] to adaptive["maxQuestions"]).isEqualTo(85 to 150)
+        }
+
+        @Test
+        fun `is reported for the current exam and its state`() {
+            val session = ExamSession(userId = userId, questionCount = 90)
+            every {
+                examSessionRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, ExamStatus.IN_PROGRESS)
+            } returns session
+            every { examSessionRepository.findById(session.id) } returns Optional.of(session)
+
+            @Suppress("UNCHECKED_CAST")
+            val current = service.getCurrentExam(userId)["exam"] as Map<String, Any?>
+
+            assertThat(current["questionCount"]).isEqualTo(90)
+            assertThat(service.getExamState(userId, session.id)["questionCount"]).isEqualTo(90)
+        }
+    }
+
+    // ================================================================
+    // results by clinical judgment step, and answers saved in the old format
+    // ================================================================
+
+    @Nested
+    inner class StepBreakdown {
+
+        private val steps = com.nclex.question.QuestionGenerationService.NCJMM_STEPS
+
+        private fun entry(step: String?, correct: Boolean, id: String = "gone"): Map<String, Any> =
+            listOfNotNull(step?.let { "ncjmmStep" to it }).toMap() +
+                mapOf("questionId" to id, "correct" to correct)
+
+        private fun results(vararg history: Map<String, Any>): Map<String, Any?> {
+            val session = ExamSession(
+                userId = userId, status = ExamStatus.COMPLETED,
+                totalQuestions = history.size, questionHistory = history.toList()
+            )
+            every { examSessionRepository.findById(session.id) } returns Optional.of(session)
+            return service.getExamState(userId, session.id)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun breakdown(vararg history: Map<String, Any>) =
+            results(*history)["stepBreakdown"] as Map<String, Map<String, Int>>
+
+        private fun row(correct: Int, total: Int) = mapOf("correct" to correct, "total" to total)
+
+        @Test
+        fun `with every step known, all are listed in order`() {
+            val result = breakdown(
+                entry("take_action", true), entry("take_action", false), entry("analyze_cues", true)
+            )
+
+            assertThat(result.keys.toList()).isEqualTo(steps)
+            assertThat(result["take_action"]).isEqualTo(row(1, 2))
+            assertThat(result["analyze_cues"]).isEqualTo(row(1, 1))
+            assertThat(result["recognize_cues"]).isEqualTo(row(0, 0))
+        }
+
+        @Test
+        fun `with a step unknown or not a step, empty ones are left out`() {
+            for (unknown in listOf(null, "guesswork")) {
+                val result = breakdown(entry("take_action", true), entry("analyze_cues", false), entry(unknown, true))
+
+                assertThat(result.keys.toList()).containsExactly("analyze_cues", "take_action")
+            }
+        }
+
+        @Test
+        fun `an exam with no answers gives an empty map`() {
+            assertThat(breakdown()).isEmpty()
+        }
+
+        @Test
+        fun `an entry without a step goes by the bank row, one with a step keeps it`() {
+            val question = bankQuestion(ncjmmStep = "evaluate_outcomes")
+            every { generatedQuestionRepository.findAllById(any<List<UUID>>()) } returns listOf(question)
+
+            val result = breakdown(
+                entry(null, true, question.id.toString()),
+                entry("take_action", false, question.id.toString())
+            )
+
+            assertThat(result["evaluate_outcomes"]).isEqualTo(row(1, 1))
+            assertThat(result["take_action"]).isEqualTo(row(0, 1))
+            verify(exactly = 1) { generatedQuestionRepository.findAllById(any<List<UUID>>()) }
+        }
+
+        @Test
+        fun `the review reads both answer formats`() {
+            @Suppress("UNCHECKED_CAST")
+            val review = results(
+                entry(null, true) + ("selectedAnswer" to "b"),
+                entry(null, true) + ("selectedAnswers" to listOf("a", "c")),
+                entry(null, false)
+            )["questionReview"] as List<Map<String, Any>>
+
+            assertThat(review.map { it["selectedAnswers"] })
+                .containsExactly(listOf("b"), listOf("a", "c"), emptyList<String>())
         }
     }
 }
