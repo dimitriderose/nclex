@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
+import { refreshReviewCopy } from '../services/review-store';
 import { STUDENT_FLAG_STEPS } from '../services/spaced-repetition';
 import { isTransient, syncQueue } from '../services/sync-queue';
 import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
@@ -83,6 +84,7 @@ function FlagButtons({ questionId }: { questionId: string }) {
           if (next) await api.setQuestionFlag(questionId, next);
           else await api.clearQuestionFlag(questionId);
           setMessage(savedMessage(next));
+          refreshReviewCopy();
           return;
         } catch (e) {
           if (!isTransient(e)) throw e;

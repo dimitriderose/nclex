@@ -128,6 +128,22 @@ class NGNCaseStudyControllerTest {
         }
     }
 
+    // ── getBuiltInCases ────────────────────────────────────────────
+
+    @Nested
+    inner class GetBuiltInCases {
+
+        @Test
+        fun `returns the built-in cases`() {
+            every { service.getBuiltInCases() } returns listOf(createCaseStudy())
+
+            val result = controller.getBuiltInCases()
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            assertThat(result.body!!.map { it.id }).containsExactly("cs-1")
+        }
+    }
+
     // ── getQuestionTypes ───────────────────────────────────────────
 
     @Nested

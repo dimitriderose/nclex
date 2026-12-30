@@ -488,8 +488,8 @@ describe('syncQueue', () => {
 
     it('still retries other types refused with a 404', async () => {
       syncQueue.clearQueue()
-      vi.mocked(api.deleteFlag).mockRejectedValueOnce(Object.assign(new Error('no'), { status: 404 }))
-      syncQueue.enqueue('flag_delete', { id: 'f1' })
+      vi.mocked(api.updateFlag).mockRejectedValueOnce(Object.assign(new Error('no'), { status: 404 }))
+      syncQueue.enqueue('flag_update', { id: 'f1' })
 
       await syncQueue.flush()
 

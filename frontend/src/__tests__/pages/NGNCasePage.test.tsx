@@ -303,3 +303,106 @@ describe('NGNCasePage', () => {
     })
   })
 })
+
+describe('NGNCasePage saved cases', () => {
+  const savedCases = [
+    { id: 'c1', title: 'Heart Case', topic: 'Heart Failure' },
+    { id: 'c2', title: 'Kidney Case', topic: 'Acute Kidney Injury' },
+  ]
+  const save = () => localStorage.setItem('nclex:offline_cases', JSON.stringify(savedCases))
+  let onLine: ReturnType<typeof vi.spyOn>
+  const connect = (online: boolean) => act(async () => {
+    onLine.mockReturnValue(online)
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  })
+  const savedPicker = () => screen.getByRole('combobox', { name: 'Choose a saved case study' })
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+
+  beforeEach(() => {
+    localStorage.clear()
+    mockFetch.mockReset()
+    onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('offers only the saved cases offline, and steps through them', async () => {
+    save()
+    onLine.mockReturnValue(false)
+    render(<NGNCasePage />)
+
+    expect(screen.getByRole('status')).toHaveTextContent("You're offline. These case studies are saved on this device.")
+    expect(screen.queryByText('Start Case Study')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Type your own topic')).not.toBeInTheDocument()
+
+    await click('Start Saved Case')
+    expect(screen.getByText('CaseStudy: Heart Case')).toBeInTheDocument()
+    await click('Another')
+
+    expect(savedPicker()).toHaveValue('c2')
+    expect(savedPicker()).toHaveFocus()
+    await click('Start Saved Case')
+    expect(screen.getByText('CaseStudy: Kidney Case')).toBeInTheDocument()
+    await click('Another')
+    expect(savedPicker()).toHaveValue('c1')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('starts the chosen saved case, and leaves it be when the connection returns', async () => {
+    save()
+    render(<NGNCasePage />)
+    await connect(false)
+    fireEvent.change(savedPicker(), { target: { value: 'c2' } })
+    await click('Start Saved Case')
+
+    await connect(true)
+    expect(screen.getByText('CaseStudy: Kidney Case')).toBeInTheDocument()
+    await click('Another')
+
+    expect(screen.getByRole('combobox', { name: 'Choose a topic' })).toHaveFocus()
+    expect(screen.queryByText('Start Saved Case')).not.toBeInTheDocument()
+  })
+
+  it('says so offline when none are saved', () => {
+    onLine.mockReturnValue(false)
+    render(<NGNCasePage />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Case studies need an internet connection. None are saved on this device yet.'
+    )
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a network error', () => mockFetch.mockRejectedValue(new TypeError('Failed to fetch'))],
+    ['the offline answer', () => mockFetch.mockResolvedValue(new Response('{"error":"offline"}', { status: 503 }))],
+  ])('offers the saved cases after %s', async (_name, arrange) => {
+    save()
+    arrange()
+    render(<NGNCasePage />)
+
+    await click('Start Case Study')
+
+    expect(screen.getByRole('status')).toHaveTextContent("Couldn't reach the server. These case studies")
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Start Case Study')).toBeInTheDocument()
+    await click('Start Saved Case')
+    await click('Another')
+    expect(savedPicker()).toHaveFocus()
+  })
+
+  it.each([
+    ['nothing is saved', () => mockFetch.mockRejectedValue(new TypeError('Failed to fetch')), false],
+    ['the server answered', () => mockFetch.mockResolvedValue(new Response('{"error":"busy"}', { status: 503 })), true],
+  ])('shows the usual error when %s', async (_name, arrange, saved) => {
+    if (saved) save()
+    arrange()
+    render(<NGNCasePage />)
+
+    await click('Start Case Study')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not generate case study')
+    expect(screen.queryByText('Start Saved Case')).not.toBeInTheDocument()
+  })
+})

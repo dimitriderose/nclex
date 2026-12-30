@@ -172,6 +172,20 @@ class QuestionGenerationControllerTest {
         }
 
         @Test
+        fun `a background batch is passed on as one`() {
+            mockAuth()
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any(), any(), background = true)
+            } returns emptyList()
+
+            controller.generateBatch(BatchGenerateRequest(topics = listOf("t"), count = 1, background = true), httpRequest)
+
+            verify {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any(), any(), background = true)
+            }
+        }
+
+        @Test
         fun `null difficulty defaults to medium`() {
             mockAuth()
             every {
