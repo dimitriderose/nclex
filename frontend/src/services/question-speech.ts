@@ -61,7 +61,7 @@ export function questionToSpeech(q: GeneratedQuestion): string {
   return parts.join(' ')
 }
 
-function verdict(q: GeneratedQuestion, result: AnswerResult): string {
+export function spokenVerdict(q: GeneratedQuestion, result: AnswerResult): string {
   if (result.gaveUp) return 'Counted as missed.'
   if (q.type !== 'sata') return result.correct ? 'Correct.' : 'Not quite.'
   // Spoken verdicts are exact, unlike the card's 80% mark for select all.
@@ -73,7 +73,7 @@ function verdict(q: GeneratedQuestion, result: AnswerResult): string {
 export function resultToSpeech(q: GeneratedQuestion, result: AnswerResult): string {
   const several = q.type !== 'dosage' && optionsOf(q).filter((o) => o.isCorrect).length > 1
   const answer = `The correct answer${several ? 's are' : ' is'} ${sentence(correctAnswerText(q))}`
-  return [verdict(q, result), answer, sentence(q.rationale ?? '')].filter(Boolean).join(' ')
+  return [spokenVerdict(q, result), answer, sentence(q.rationale ?? '')].filter(Boolean).join(' ')
 }
 
 /** The request's `currentQuestion`. The answer goes in only once the student has submitted. */

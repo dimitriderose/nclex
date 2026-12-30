@@ -114,7 +114,7 @@ describe('PracticePage voice', () => {
     await act(async () => { fireEvent.click(screen.getByText('New Question')) })
 
     fireEvent.click(screen.getByRole('button', { name: 'Voice' }))
-    const panel = screen.getByText('NCLEX Voice Assistant')
+    const panel = screen.getByRole('region', { name: 'Voice assistant' })
     fireEvent.click(screen.getByText('Digoxin'))
     await act(async () => { fireEvent.click(screen.getByText('Submit Answer')) })
     expect(screen.getByRole('button', { name: 'Read explanation' })).toBeInTheDocument()
@@ -122,11 +122,11 @@ describe('PracticePage voice', () => {
     let resolve: (q: GeneratedQuestion) => void = () => {}
     vi.mocked(questionService.generate).mockReturnValue(new Promise((r) => { resolve = r }))
     fireEvent.click(screen.getByText('Next Question'))
-    expect(screen.getByText('NCLEX Voice Assistant')).toBe(panel)
+    expect(screen.getByRole('region', { name: 'Voice assistant' })).toBe(panel)
     expect(screen.queryByRole('button', { name: 'Read question' })).not.toBeInTheDocument()
 
     await act(async () => { resolve(question) })
-    expect(screen.getByText('NCLEX Voice Assistant')).toBe(panel)
+    expect(screen.getByRole('region', { name: 'Voice assistant' })).toBe(panel)
     expect(screen.getByText('Submit Answer')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Read explanation' })).not.toBeInTheDocument()
   })
