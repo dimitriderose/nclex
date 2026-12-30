@@ -16,6 +16,14 @@ export interface TextbookSearchResult extends TextbookChapter {
   matches: string[]
 }
 
+export interface TextbookSearch {
+  results: TextbookSearchResult[]
+  /** What was searched for instead, when the books lack some of the words typed. */
+  correctedTo: string | null
+  /** Those words, as typed. */
+  notFound: string[]
+}
+
 export interface ChapterQuery {
   topic?: string
   subtopic?: string | null

@@ -25,7 +25,7 @@ import type {
   PasskeyCredentialJson,
   PasskeyRequestOptions,
 } from '../types'
-import type { ChapterQuery, TextbookChapter, TextbookSearchResult } from './textbook'
+import type { ChapterQuery, TextbookChapter, TextbookSearch } from './textbook'
 import {
   apiFetch,
   isLogoutPending,
@@ -449,7 +449,7 @@ export const api = {
   },
 
   // The Library's search box, over all six books
-  async searchTextbooks(q: string): Promise<TextbookSearchResult[]> {
+  async searchTextbooks(q: string): Promise<TextbookSearch> {
     const res = await authedFetch(`/textbook/search?${new URLSearchParams({ q })}`)
     return res.json()
   },

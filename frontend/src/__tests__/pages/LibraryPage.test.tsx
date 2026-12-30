@@ -126,15 +126,18 @@ describe('LibraryPage', () => {
   })
 })
 
-const found = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({
+const found = (n: number, correctedTo: string | null = null, notFound: string[] = []) => ({
+  results: Array.from({ length: n }, (_, i) => ({
     bookKey: 'pharmacology',
     bookTitle: 'Nursing Pharmacology',
     title: `6.${i} Cardiac Glycosides`,
     href: `section-${i}.xhtml`,
     snippet: '…risk of Digoxin toxicity with beta-1 <b>drugs</b>…',
     matches: ['Digoxin', 'beta-1'],
-  }))
+  })),
+  correctedTo,
+  notFound,
+})
 
 describe('LibraryPage search', () => {
   const search = vi.mocked(api.searchTextbooks)
@@ -281,6 +284,51 @@ describe('LibraryPage search', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await wait(0)
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(status()).toBe('1 section found')
+  })
+
+  it.each([
+    ['digoxen', 'digoxin', ['digoxen'], `The books don't have "digoxen".`],
+    ['Digoxen toxcity', 'digoxin toxicity', ['Digoxen', 'toxcity'], `The books don't have "Digoxen" or "toxcity".`],
+  ])('says that %s was searched as %s, and keeps what was typed', async (typed, to, notFound, missing) => {
+    search.mockResolvedValue(found(1, to, notFound))
+    renderAt()
+    type(typed)
+    await wait()
+
+    expect(status()).toBe(`Showing results for "${to}". ${missing} 1 section found`)
+    expect(within(screen.getByRole('status')).getByText(to).tagName).toBe('STRONG')
+    expect(box()).toHaveValue(typed)
+    const link = screen.getByRole('link', { name: /Cardiac Glycosides/ })
+    expect(new URLSearchParams(link.getAttribute('href')!.split('?')[1]).get('q')).toBe(typed)
+  })
+
+  it('keeps the correction with its results until the next ones arrive', async () => {
+    search.mockResolvedValueOnce(found(1, 'digoxin', ['digoxen']))
+    search.mockReturnValueOnce(new Promise(() => {}))
+    search.mockRejectedValueOnce(new Error('failed'))
+    renderAt('/library?q=digoxen')
+    await wait(0)
+
+    type('heparin')
+    await wait()
+    expect(status()).toBe(`Showing results for "digoxin". The books don't have "digoxen". Searching…`)
+    expect(screen.getByRole('list', { name: 'Search results' })).toBeInTheDocument()
+
+    // A failure takes the results down, and the line with them.
+    type('insulin')
+    await wait()
+    expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull()
+    expect(status()).toBe('')
+  })
+
+  it('drops the correction once other results arrive', async () => {
+    search.mockResolvedValueOnce(found(1, 'digoxin', ['digoxen']))
+    renderAt('/library?q=digoxen')
+    await wait(0)
+    type('digoxin')
+    await wait()
+
     expect(status()).toBe('1 section found')
   })
 
