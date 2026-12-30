@@ -325,4 +325,27 @@ class RateLimitServiceTest {
         repeat(CLAUDE_CALLS_KEPT_FROM_BACKGROUND) { assertThat(service.tryConsumeClaude("user-a")).isTrue() }
         assertThat(service.tryConsumeClaude("user-a")).isFalse()
     }
+
+    @Test
+    fun `a refunded call is put back, never above capacity`() {
+        val service = RateLimitService(1, 1, 1, 1, 2, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+
+        assertThat(service.tryConsumeClaude("user-a")).isTrue()
+        repeat(2) { service.refundClaude("user-a") }
+
+        repeat(2) { assertThat(service.tryConsumeClaude("user-a")).isTrue() }
+        assertThat(service.tryConsumeClaude("user-a")).isFalse()
+    }
+
+    @Test
+    fun `refunds run out, so failing calls are limited too`() {
+        val service = RateLimitService(1, 1, 1, 1, 2, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+
+        repeat(4) {
+            assertThat(service.tryConsumeClaude("user-a")).isTrue()
+            service.refundClaude("user-a")
+        }
+
+        assertThat(service.tryConsumeClaude("user-a")).isFalse()
+    }
 }

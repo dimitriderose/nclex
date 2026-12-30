@@ -39,6 +39,7 @@ class RateLimitService(
     internal val loginBuckets = bucketCache(loginRefillMinutes)
     internal val registerBuckets = bucketCache(registerRefillMinutes)
     internal val claudeBuckets = bucketCache(claudeRefillMinutes)
+    private val claudeRefundBuckets = bucketCache(claudeRefillMinutes)
     internal val forgotPasswordIpBuckets = bucketCache(forgotPasswordRefillMinutes)
     internal val forgotPasswordEmailBuckets = bucketCache(forgotPasswordRefillMinutes)
     internal val passwordCheckBuckets = bucketCache(passwordCheckRefillMinutes)
@@ -58,6 +59,16 @@ class RateLimitService(
     /** For work the student didn't ask for. Not atomic: a race can dip into what is kept by a call or so. */
     fun tryConsumeBackgroundClaude(userId: String): Boolean =
         tryConsume(claudeBuckets, userId, claudeCapacity, claudeRefillMinutes, CLAUDE_CALLS_KEPT_FROM_BACKGROUND)
+
+    /**
+     * Gives back a call that Claude never served. The bucket never goes above its capacity, and
+     * refunds have a limit of their own, or nothing would stop repeated calls while Claude is down.
+     */
+    fun refundClaude(userId: String) {
+        if (!tryConsume(claudeRefundBuckets, userId, claudeCapacity, claudeRefillMinutes)) return
+        // A bucket that has been dropped is full anyway.
+        claudeBuckets.getIfPresent(userId)?.addTokens(1)
+    }
 
     fun tryConsumeForgotPasswordIp(ip: String): Boolean =
         tryConsume(forgotPasswordIpBuckets, ip, forgotPasswordCapacity, forgotPasswordRefillMinutes)
