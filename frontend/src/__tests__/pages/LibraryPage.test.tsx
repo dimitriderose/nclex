@@ -92,7 +92,7 @@ describe('LibraryPage', () => {
     expect(screen.getByTestId('content-reader')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Close Reader'))
     expect(screen.queryByTestId('content-reader')).toBeNull()
-    expect(screen.getByText('Textbook Library')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeInTheDocument()
   })
 
   it('shows a linked section, follows its links and goes back', () => {
@@ -104,8 +104,8 @@ describe('LibraryPage', () => {
     fireEvent.click(screen.getByText('Browser back'))
     expect(screen.getByText('section skills one.xhtml')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('link', { name: 'Back to Library' }))
-    expect(screen.getByText('Textbook Library')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Textbooks' }))
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeInTheDocument()
   })
 
   it('opens the whole book at the linked section', () => {
@@ -113,7 +113,7 @@ describe('LibraryPage', () => {
     expect(screen.getByTestId('content-reader')).toHaveAttribute('data-chapter', 'one.xhtml')
 
     fireEvent.click(screen.getByText('Close Reader'))
-    expect(screen.getByText('Textbook Library')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeInTheDocument()
   })
 
   it.each([
@@ -122,7 +122,7 @@ describe('LibraryPage', () => {
     'book=skills',
   ])('shows the plain library for %s', (query) => {
     renderAt(`/library?${query}`)
-    expect(screen.getByText('Textbook Library')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeInTheDocument()
   })
 })
 
@@ -232,7 +232,7 @@ describe('LibraryPage search', () => {
 
     fireEvent.click(screen.getByRole('link', { name: /Cardiac Glycosides/ }))
     fireEvent.click(screen.getByText('Follow link'))
-    fireEvent.click(screen.getByRole('link', { name: 'Back to Library' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Textbooks' }))
     await wait(0)
     expect(url()).toBe('?q=digoxin')
     expect(box()).toHaveValue('digoxin')

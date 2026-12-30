@@ -90,10 +90,8 @@ describe('ExamSimulation', () => {
 
   it('renders start screen with exam info', async () => {
     await renderChecked()
-    expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
-    expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
-    expect(screen.getByText(/5 hours/)).toBeInTheDocument()
-    expect(screen.getByText('Adaptive', { selector: '.info-value' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Practice exam' })).toBeInTheDocument()
+    expect(screen.getByText('Adapts to your answers, like the real NCLEX-RN. You have 5 hours.')).toBeInTheDocument()
   })
 
   it('has no report button during the timed exam', async () => {
@@ -318,8 +316,7 @@ describe('ExamSimulation', () => {
   it('states the exam length on the start card and marks it on the progress bar', async () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     await renderChecked()
-    expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
-    expect(screen.getByText(/runs between 85 and 150 questions, depending on your answers\./)).toBeInTheDocument()
+    expect(screen.getByText(/like the real NCLEX-RN/)).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/pass\/fail|confidence/i)
 
     await clickBegin()
@@ -684,7 +681,7 @@ describe('ExamSimulation', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /back/i }))
     })
-    expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Practice exam' })).toBeInTheDocument()
   })
 
   it('handles history load error', async () => {
@@ -1305,7 +1302,7 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /take another exam/i }))
 
       await waitFor(() => {
-        expect(screen.getByText('NCLEX-RN Exam Simulation')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Practice exam' })).toBeInTheDocument()
       })
     })
   })
@@ -1827,7 +1824,6 @@ describe('ExamSimulation', () => {
         'Adaptive (85–150)', '85 questions', '100 questions', '125 questions', '150 questions',
       ])
       expect(choice('Adaptive (85–150)')).toBeChecked()
-      expect(group).toHaveTextContent('A set length always runs to that number.')
     })
 
     it('keeps the card true for a set length and starts with it', async () => {
@@ -1835,8 +1831,7 @@ describe('ExamSimulation', () => {
       await renderChecked()
       fireEvent.click(choice('100 questions'))
 
-      expect(screen.getByText('100')).toHaveClass('info-value')
-      expect(screen.getByText(/The exam runs to 100 questions\./)).toBeInTheDocument()
+      expect(screen.getByText(/It runs to 100 questions\./)).toBeInTheDocument()
       expect(document.body).not.toHaveTextContent(/mirrors|depending on your answers|pass|fail/i)
 
       await start('Begin Exam')
@@ -1877,10 +1872,10 @@ describe('ExamSimulation', () => {
       mockGetCurrentExam.mockResolvedValue(inProgress)
       mockStartExam.mockResolvedValue({ ...mockExamStart, questionCount: 125 })
       await renderChecked()
-      expect(screen.getByText('100')).toHaveClass('info-value')
+      expect(screen.getByText('Length: 100 questions.')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Start a New Exam' }))
-      expect(screen.getByText('85–150 (CAT)')).toBeInTheDocument()
+      expect(screen.getByText(/like the real NCLEX-RN/)).toBeInTheDocument()
       fireEvent.click(choice('125 questions'))
       await start('End It and Start New')
 

@@ -6,11 +6,23 @@
   color: #1e293b;
 }
 
+.voice-route {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--nav-height) - var(--tabbar-height, 0px));
+  height: calc(100dvh - var(--nav-height) - var(--tabbar-height, 0px));
+}
+
+.voice-route .place-header {
+  width: 100%;
+  margin-bottom: 0;
+  padding: var(--page-gutter) var(--page-gutter) 0;
+}
+
 .voice-page {
+  flex: 1;
   display: flex;
   justify-content: center;
-  height: calc(100vh - 56px - var(--tabbar-height, 0px));
-  height: calc(100dvh - 56px - var(--tabbar-height, 0px));
   min-height: 24rem;
 }
 
@@ -20,7 +32,7 @@
 }
 
 /* The page reaches the edges, so the bar can sit at the bottom. */
-.main-content:has(> .voice-page) {
+.main-content:has(> .voice-route) {
   padding: 0;
 }
 

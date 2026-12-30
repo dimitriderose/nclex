@@ -52,6 +52,14 @@ interface Refresh {
 
 const refreshing = new Map<string, Refresh>();
 
+const copyListeners = new Set<() => void>();
+
+/** Told when the saved copy changes, on this tab. */
+export function onReviewCopyChange(listener: () => void): () => void {
+  copyListeners.add(listener);
+  return () => { copyListeners.delete(listener); };
+}
+
 /** In queue order. Of several choices for one question, only the last counts. */
 function queuedChanges(queue: SyncQueueItem[]): Change[] {
   const items = new Map<string, SyncQueueItem>();
@@ -137,6 +145,7 @@ function writeCopy(flags: FlaggedQuestion[], savedAt: string, student: string): 
   } catch (e) {
     console.warn('Could not save reviews for offline use:', e);
   }
+  copyListeners.forEach((listener) => listener());
 }
 
 async function fetchFlags(student: string | null): Promise<FlaggedQuestion[]> {
@@ -173,6 +182,13 @@ export async function loadReviewFlags(): Promise<{ flags: FlaggedQuestion[]; sav
   const copy = cleared() || getStudyDataUser() !== student ? null : readCopy(student);
   if (!copy) throw failure;
   return { flags: apply(copy.flags, queuedChanges(syncQueue.getQueue(student))), savedAt: copy.savedAt };
+}
+
+/** The copy on this device, with unsent changes. No request is made. Null when there is none. */
+export function savedReviewFlags(): FlaggedQuestion[] | null {
+  const student = getStudyDataUser();
+  const copy = readCopy(student);
+  return copy ? apply(copy.flags, queuedChanges(syncQueue.getQueue(student))) : null;
 }
 
 /**

@@ -61,7 +61,8 @@ describe('account flows', () => {
     mockApi.deleteAccount.mockResolvedValue({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false })
     renderApp('/')
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
     fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
@@ -83,11 +84,13 @@ describe('account flows', () => {
     mockApi.deleteAccount.mockResolvedValue({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false })
     renderApp('/')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     expect(localStorage.getItem('nclex:sync_queue:user:1')).toBe('[]')
 
     await logIn()
-    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
     fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
@@ -106,7 +109,8 @@ describe('account flows', () => {
     mockApi.deleteAccount.mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderApp('/')
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
     fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'user@test.com' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
@@ -138,14 +142,15 @@ describe('account flows', () => {
 
     // Sent at once for the student who is still signed in, which fails for now.
     await waitFor(() => expect(mockApi.submitReport).toHaveBeenCalled())
-    expect(await screen.findByText(/2 pending\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/2 pending sync items/)).toBeInTheDocument()
 
     mockApi.appendHistory.mockReset().mockResolvedValue({})
     mockApi.submitReport.mockReset().mockResolvedValue({})
     mockApi.getMe.mockResolvedValue(other)
-    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     await logIn()
-    await screen.findByText('other@test.com')
+    await screen.findByRole('button', { name: 'Account: other@test.com' })
 
     expect(screen.queryByText(/pending/)).not.toBeInTheDocument()
     expect(mockApi.appendHistory).not.toHaveBeenCalled()
@@ -153,7 +158,8 @@ describe('account flows', () => {
     expect(syncQueue.getQueue('1')).toHaveLength(2)
 
     mockApi.getMe.mockResolvedValue(me)
-    fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     await logIn()
 
     await waitFor(() => expect(syncQueue.getQueue('1')).toEqual([]))
@@ -172,7 +178,7 @@ describe('account flows', () => {
 
     mockApi.getMe.mockResolvedValue(me)
     await logIn()
-    await screen.findByText('user@test.com')
+    await screen.findByRole('button', { name: 'Account: user@test.com' })
 
     expect(localStorage.getItem('nclex:sync_queue')).toBeNull()
     expect(syncQueue.getQueue('1')).toEqual([])

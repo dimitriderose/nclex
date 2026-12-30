@@ -6,6 +6,8 @@ import { GuideDrugs } from '../components/guides/GuideDrugs'
 import { GuideLabs } from '../components/guides/GuideLabs'
 import { GuideReviewNote } from '../components/guides/GuideReviewNote'
 import { GuideSuffixes } from '../components/guides/GuideSuffixes'
+import { BackChevron } from '../components/BackChevron'
+import '../components/PlaceHeader.css'
 import '../styles/Guides.css'
 
 const VIEWS: Partial<Record<string, typeof GuideContent>> = {
@@ -20,7 +22,7 @@ export function GuidePage() {
   // The hub's scroll position would otherwise carry over.
   useEffect(() => { document.documentElement.scrollTop = 0 }, [guideId])
 
-  const back = <Link className="guide-back" to="/guides">← All study guides</Link>
+  const back = <Link className="back-link" to="/guides"><BackChevron />Guides</Link>
 
   if (!isGuideId(guideId)) {
     return (

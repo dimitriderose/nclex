@@ -20,11 +20,8 @@ const queuedToday = () => {
     .length
 }
 
-/**
- * The study plan, today's answered count and what is due for review.
- * `saves` goes up each time an answer on the page is saved, or queued for later.
- */
-export function useTodaySummary(saves: number) {
+/** The study plan, today's answered count and what is due for review. */
+export function useTodaySummary() {
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   // The latest request for the plan failed. An earlier plan is kept.
   const [failed, setFailed] = useState(false)
@@ -67,7 +64,7 @@ export function useTodaySummary(saves: number) {
     }
     load()
     return () => { stale = true }
-  }, [saves, returns])
+  }, [returns])
 
   useEffect(() => {
     let stale = false

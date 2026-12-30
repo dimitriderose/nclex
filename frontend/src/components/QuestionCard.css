@@ -259,6 +259,24 @@
   cursor: not-allowed;
 }
 
+.question-card .question-submit:has(.skip-btn) {
+  display: flex;
+  gap: 8px;
+}
+
+.question-card .skip-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  border: none;
+  background: none;
+  color: #475569;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .question-card .read-chapter {
   width: 100%;
   margin: 0;

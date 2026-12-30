@@ -3,11 +3,12 @@ import { useEffect, useSyncExternalStore } from 'react'
 // Whether the student is in the middle of something that leaving the page would lose their
 // place in. Each holder also puts its own class on <html>, for the stylesheets.
 
-let holds = 0
+export type PlaceHold = 'exam-in-progress' | 'case-in-progress'
+
+const holds: PlaceHold[] = []
 const listeners = new Set<() => void>()
 
-function change(by: number) {
-  holds += by
+function changed() {
   listeners.forEach((listener) => listener())
 }
 
@@ -17,19 +18,22 @@ function subscribe(listener: () => void) {
 }
 
 /** Holds the student's place while `active` and mounted. */
-export function usePlaceHold(className: string, active: boolean) {
+export function usePlaceHold(hold: PlaceHold, active: boolean) {
   useEffect(() => {
     if (!active) return
     const root = document.documentElement
-    root.classList.add(className)
-    change(1)
+    root.classList.add(hold)
+    holds.push(hold)
+    changed()
     return () => {
-      root.classList.remove(className)
-      change(-1)
+      root.classList.remove(hold)
+      holds.splice(holds.indexOf(hold), 1)
+      changed()
     }
-  }, [className, active])
+  }, [hold, active])
 }
 
-export function useIsPlaceHeld(): boolean {
-  return useSyncExternalStore(subscribe, () => holds > 0)
+/** What is holding the student's place, if anything. */
+export function useHeldPlace(): PlaceHold | null {
+  return useSyncExternalStore(subscribe, () => holds[holds.length - 1] ?? null)
 }

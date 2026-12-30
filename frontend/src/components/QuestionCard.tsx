@@ -16,6 +16,8 @@ interface QuestionCardProps {
   allowFlag?: boolean;
   /** Asked after a miss: what to say about the question being saved, where it is. */
   missNote?: (question: GeneratedQuestion) => string | undefined;
+  /** Adds a quiet Skip beside Submit Answer. */
+  onSkip?: () => void;
   /** Lets Voice answer the card. */
   voiceRef?: Ref<QuestionCardHandle>;
 }
@@ -65,7 +67,7 @@ function sataCounts(options: GeneratedQuestion['options'], selectedIds: string[]
   return `${parts.map(([n, word]) => `${n} ${word}`).join(', ')}.`;
 }
 
-export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, voiceRef }: QuestionCardProps) {
+export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, onSkip, voiceRef }: QuestionCardProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -270,6 +272,9 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
           >
             Submit Answer
           </button>
+          {onSkip && (
+            <button type="button" className="skip-btn" onClick={onSkip}>Skip</button>
+          )}
         </div>
       )}
 

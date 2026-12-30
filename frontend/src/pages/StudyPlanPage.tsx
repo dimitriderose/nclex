@@ -6,6 +6,7 @@ import { errorMessage } from '../services/form-helpers'
 import { formatScore } from '../services/format-score'
 import { chapterUrl } from '../services/textbook'
 import { examHeadline } from '../services/dates'
+import { PlaceHeader } from '../components/PlaceHeader'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
 
@@ -28,16 +29,27 @@ export function StudyPlanPage() {
       .catch((err) => setLoadError(errorMessage(err, 'Could not load your study plan.')))
   }, [])
 
-  if (loadError) return <div className="study-plan-message" role="alert">{loadError}</div>
-  if (!plan) return <div className="study-plan-message">Loading your study plan...</div>
+  if (!plan) {
+    return (
+      <>
+        <PlaceHeader place="study" />
+        {loadError
+          ? <div className="study-plan-message" role="alert">{loadError}</div>
+          : <div className="study-plan-message">Loading your study plan...</div>}
+      </>
+    )
+  }
 
   return (
-    <div className="study-plan">
-      <h2>Today's Plan</h2>
-      <p className="study-plan-exam">{examHeadline(plan)}</p>
-      <PreferencesForm plan={plan} onSaved={setPlan} />
-      <TodaysPlan plan={plan} />
-    </div>
+    <>
+      <PlaceHeader place="study" />
+      <div className="study-plan">
+        <h2>Today's Plan</h2>
+        <p className="study-plan-exam">{examHeadline(plan)}</p>
+        <PreferencesForm plan={plan} onSaved={setPlan} />
+        <TodaysPlan plan={plan} />
+      </div>
+    </>
   )
 }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { NGNCasePage } from '../../pages/NGNCasePage'
+import { MemoryRouter } from 'react-router-dom'
 import type { CaseQuestionResult } from '../../components/NGNCaseStudy'
 import { api } from '../../services/api'
 import { syncQueue } from '../../services/sync-queue'
@@ -48,18 +49,18 @@ describe('NGNCasePage', () => {
   })
 
   it('renders topic select and generate button', () => {
-    render(<NGNCasePage />)
-    expect(screen.getByText('NGN Case Studies')).toBeInTheDocument()
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
+    expect(screen.getByRole('heading', { name: 'Practice' })).toBeInTheDocument()
     expect(screen.getByText('Start Case Study')).toBeInTheDocument()
   })
 
   it('says how long a new case takes before it is asked for', () => {
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('Claude writes it for you. This takes a minute or two.')).toBeInTheDocument()
   })
 
   it('renders topic options', () => {
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     expect(screen.getByText('Heart Failure')).toBeInTheDocument()
     expect(screen.getByText('Diabetic Ketoacidosis')).toBeInTheDocument()
   })
@@ -71,7 +72,7 @@ describe('NGNCasePage', () => {
       json: () => Promise.resolve({ title: 'HF Case', scenario: 'test', tabs: [], questions: [] }),
     })
 
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('Start Case Study'))
 
     await waitFor(() => {
@@ -84,7 +85,7 @@ describe('NGNCasePage', () => {
   it('shows error on generation failure', async () => {
     mockFetch.mockResolvedValue({ ok: false })
 
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('Start Case Study'))
 
     await waitFor(() => {
@@ -97,7 +98,7 @@ describe('NGNCasePage', () => {
     const scrolled: Element[] = []
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ title: 'A Case' }) })
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     expect(screen.getByRole('combobox')).not.toHaveFocus()
 
     async function playCase() {
@@ -129,7 +130,7 @@ describe('NGNCasePage', () => {
     const reply = () => ({ ok: true, json: () => Promise.resolve({ title: 'My Case' }) })
 
     it('groups the listed topics', () => {
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       expect(screen.getByLabelText('Choose a topic')).toHaveValue('Heart Failure')
       expect(screen.getByRole('group', { name: 'Mental Health' })).toContainElement(
         screen.getByRole('option', { name: 'Suicidal Ideation' })
@@ -137,7 +138,7 @@ describe('NGNCasePage', () => {
     })
 
     it('cannot start a blank topic', () => {
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       expect(startMine()).toBeDisabled()
       type('   ')
       expect(startMine()).toBeDisabled()
@@ -149,7 +150,7 @@ describe('NGNCasePage', () => {
     it('starts the typed topic on submit, and leaves the select where it was', async () => {
       vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
       mockFetch.mockResolvedValue(reply())
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Sepsis' } })
       type('  Burns ')
       fireEvent.submit(input().closest('form')!)
@@ -164,7 +165,7 @@ describe('NGNCasePage', () => {
     it('keeps typed text when a listed topic is started', async () => {
       vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
       mockFetch.mockResolvedValue(reply())
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       type('Burns')
       fireEvent.click(screen.getByRole('button', { name: 'Start Case Study' }))
 
@@ -176,7 +177,7 @@ describe('NGNCasePage', () => {
     it('disables both starts and says it is working while loading', async () => {
       let finish!: (res: unknown) => void
       mockFetch.mockReturnValue(new Promise((resolve) => { finish = resolve }))
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       type('Burns')
       fireEvent.click(startMine())
 
@@ -190,7 +191,7 @@ describe('NGNCasePage', () => {
 
     it.each([400, 429, 502])('shows the server message for a %i and keeps the text', async (status) => {
       mockFetch.mockResolvedValue({ ok: false, status, json: () => Promise.resolve({ message: 'Try another.' }) })
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       type('Cooking')
       fireEvent.click(startMine())
 
@@ -203,7 +204,7 @@ describe('NGNCasePage', () => {
       ['an unreadable body', { ok: false, status: 502, json: () => Promise.reject(new SyntaxError()) }],
     ])('shows the generic text for %s', async (_name, response) => {
       mockFetch.mockResolvedValue(response)
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       type('Burns')
       fireEvent.click(startMine())
 
@@ -217,7 +218,7 @@ describe('NGNCasePage', () => {
       ok: true,
       json: () => Promise.resolve({ id: 'c', topic: 'Burns', category: 'Physiological Adaptation', title: 'T' }),
     })
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     fireEvent.click(screen.getByText('Start Case Study'))
     fireEvent.click(await screen.findByText('Answer'))
 
@@ -250,7 +251,7 @@ describe('NGNCasePage', () => {
     })
 
     async function startCase() {
-      render(<NGNCasePage />)
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
       fireEvent.click(screen.getByText('Start Case Study'))
       await screen.findByText('Answer')
       vi.useFakeTimers({ toFake: ['Date'] })
@@ -344,7 +345,7 @@ describe('NGNCasePage ready cases', () => {
   const row = (title: string) => screen.getByRole('button', { name: new RegExp(title) })
   const queryRow = (title: string) => screen.queryByRole('button', { name: new RegExp(title) })
   const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
-  const open = () => act(async () => { render(<NGNCasePage />) })
+  const open = () => act(async () => { render(<NGNCasePage />, { wrapper: MemoryRouter }) })
 
   beforeEach(() => {
     localStorage.clear()
@@ -357,7 +358,7 @@ describe('NGNCasePage ready cases', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('shows a loading line, then the cases by title and topic', async () => {
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     expect(screen.getByRole('status')).toHaveTextContent('Loading ready cases')
     expect(await screen.findByRole('button', { name: /Heart Case/ })).toHaveTextContent('Heart Failure')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -371,7 +372,7 @@ describe('NGNCasePage ready cases', () => {
     save()
     let finish!: (res: Response) => void
     mockBuiltIn.mockReturnValue(new Promise((resolve) => { finish = resolve }))
-    render(<NGNCasePage />)
+    render(<NGNCasePage />, { wrapper: MemoryRouter })
     expect(row('Kidney Case')).toBeInTheDocument()
 
     await act(async () => { finish(new Response(JSON.stringify([ready[0]]))) })
