@@ -37,12 +37,20 @@ class AdminService(
 
     // ── User Management ──────────────────────────────────────────────
 
-    fun listUsers(search: String?, page: Int, size: Int): Map<String, Any> {
+    fun listUsers(search: String?, page: Int, size: Int, filters: UserFilters = UserFilters()): Map<String, Any> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
-        val usersPage = if (search.isNullOrBlank()) {
+        val usersPage = if (search.isNullOrBlank() && filters == UserFilters()) {
             userRepository.findAll(pageable)
         } else {
-            userRepository.searchByEmail(search, pageable)
+            userRepository.findFiltered(
+                containsPattern(search?.takeIf { it.isNotBlank() } ?: ""),
+                filters.roles,
+                filters.created.start,
+                filters.created.end,
+                filters.minScore,
+                filters.maxScore,
+                pageable
+            )
         }
 
         val userIds = usersPage.content.map { it.id }
@@ -153,7 +161,8 @@ class AdminService(
         from: Instant?,
         to: Instant?,
         page: Int,
-        size: Int
+        size: Int,
+        email: String? = null
     ): Map<String, Any> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
         val fromDate = from ?: Instant.EPOCH
@@ -164,11 +173,13 @@ class AdminService(
             userId = userId,
             fromDate = fromDate,
             toDate = toDate,
+            emailPattern = emailPattern(email),
             pageable = pageable
         )
 
+        val emails = emailsOf(logsPage.content)
         return mapOf(
-            "logs" to logsPage.content,
+            "logs" to logsPage.content.map { AuditLogDto.from(it, emails) },
             "totalElements" to logsPage.totalElements,
             "totalPages" to logsPage.totalPages,
             "currentPage" to page
@@ -179,34 +190,56 @@ class AdminService(
         eventType: String?,
         userId: UUID?,
         from: Instant?,
-        to: Instant?
+        to: Instant?,
+        email: String? = null
     ): String {
         val fromDate = from ?: Instant.EPOCH
         val toDate = to ?: Instant.now()
-        val logs = auditLogRepository.findAllFiltered(eventType, userId, fromDate, toDate)
+        val logs = auditLogRepository.findAllFiltered(eventType, userId, fromDate, toDate, emailPattern(email))
+        val emails = emailsOf(logs)
 
         val sb = StringBuilder()
-        sb.appendLine("id,event_type,user_id,actor_id,ip_address,created_at,metadata")
+        sb.appendLine("id,event_type,user_id,actor_id,ip_address,created_at,metadata,user_email,actor_email")
         for (log in logs) {
             // Metadata can hold quotes and line breaks; JSON escapes the breaks, CSV doubles the quotes.
             val metadata = mapper.writeValueAsString(log.metadata).replace("\"", "\"\"")
-            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"$metadata\"")
+            sb.appendLine("${log.id},${log.eventType},${log.userId ?: ""},${log.actorId ?: ""},${log.ipAddress ?: ""},${log.createdAt},\"$metadata\"," +
+                "${csvCell(emails[log.userId] ?: "")},${csvCell(emails[log.actorId] ?: "")}")
         }
         return sb.toString()
     }
 
+    private fun emailPattern(email: String?) = if (email.isNullOrBlank()) "" else containsPattern(email.trim())
+
+    /** Addresses of everyone the rows name; a removed account has none. */
+    private fun emailsOf(logs: List<AuditLog>): Map<UUID?, String> =
+        logs.flatMap { listOfNotNull(it.userId, it.actorId) }
+            .distinct()
+            .chunked(1000) // a query takes only so many parameters
+            .flatMap { userRepository.findAllById(it) }
+            .associate { it.id to it.email }
+
     // ── Question Reports ─────────────────────────────────────────────
 
-    fun getReports(status: String, page: Int, size: Int): Map<String, Any> {
+    fun getReports(status: String, page: Int, size: Int, filters: ReportFilters = ReportFilters()): Map<String, Any> {
         val rankedPage = questionReportRepository.findRankedByStatus(
-            ReportStatus.valueOf(status.uppercase()).name, PageRequest.of(page, size)
+            ReportStatus.valueOf(status.uppercase()).name,
+            filters.reason,
+            filters.topic,
+            filters.created.start,
+            filters.created.end,
+            PageRequest.of(page, size)
         )
         val reportsById = questionReportRepository.findAllById(rankedPage.content.map { it.id })
             .associateBy { it.id }
         val targets = reportedQuestionService.targets(reportsById.values.toList())
+        val emails = userRepository.findAllById(reportsById.values.mapNotNull { it.userId }.distinct())
+            .associate { it.id to it.email }
         val reports = rankedPage.content.mapNotNull { ranked ->
             reportsById[ranked.id]?.let {
-                AdminReportDto.from(it, ranked.matchingReports, targets.getValue(it.id))
+                AdminReportDto.from(
+                    it, ranked.matchingReports, targets.getValue(it.id), emails[it.userId]?.let(::reporterLabel)
+                )
             }
         }
         return mapOf(

@@ -106,10 +106,11 @@ class ClaudeProxyController(
         auditLogger.log(
             "CLAUDE_CHAT",
             userId,
+            // The reply's own model name replaces the configured one when it says what it used.
             metadata = mapOf(
                 "messageCount" to request.messages.size,
                 "model" to model
-            )
+            ) + claudeUsageMetadata(response["model"], response["usage"])
         )
 
         return ResponseEntity.ok(response)

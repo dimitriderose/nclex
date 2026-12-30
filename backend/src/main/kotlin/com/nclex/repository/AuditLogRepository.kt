@@ -18,6 +18,9 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
         WHERE (:eventType IS NULL OR a.eventType = :eventType)
           AND (:userId IS NULL OR a.userId = :userId)
           AND a.createdAt BETWEEN :fromDate AND :toDate
+          AND (:emailPattern = ''
+              OR a.userId IN (SELECT u.id FROM User u WHERE LOWER(u.email) LIKE :emailPattern ESCAPE '\')
+              OR a.actorId IN (SELECT u.id FROM User u WHERE LOWER(u.email) LIKE :emailPattern ESCAPE '\'))
         ORDER BY a.createdAt DESC
     """)
     fun findFiltered(
@@ -25,6 +28,7 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
         userId: UUID?,
         fromDate: Instant,
         toDate: Instant,
+        emailPattern: String, // lower case, escaped with \; empty for any
         pageable: Pageable
     ): Page<AuditLog>
 
@@ -33,13 +37,17 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
         WHERE (:eventType IS NULL OR a.eventType = :eventType)
           AND (:userId IS NULL OR a.userId = :userId)
           AND a.createdAt BETWEEN :fromDate AND :toDate
+          AND (:emailPattern = ''
+              OR a.userId IN (SELECT u.id FROM User u WHERE LOWER(u.email) LIKE :emailPattern ESCAPE '\')
+              OR a.actorId IN (SELECT u.id FROM User u WHERE LOWER(u.email) LIKE :emailPattern ESCAPE '\'))
         ORDER BY a.createdAt DESC
     """)
     fun findAllFiltered(
         eventType: String?,
         userId: UUID?,
         fromDate: Instant,
-        toDate: Instant
+        toDate: Instant,
+        emailPattern: String
     ): List<AuditLog>
 
     fun countByEventTypeAndCreatedAtAfter(eventType: String, after: Instant): Long

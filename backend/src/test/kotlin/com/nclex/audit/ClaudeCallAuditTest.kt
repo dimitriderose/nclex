@@ -41,7 +41,8 @@ class ClaudeCallAuditTest {
             createContext("/") { exchange ->
                 exchange.requestBody.readBytes()
                 // The smallest case that is accepted, so that its safety review follows.
-                val body = """{"content": [{"type": "text", "text": "{\"tabs\": [{}], \"questions\": [{\"data\": {}}]}"}]}"""
+                val body = """{"model": "claude-test", "usage": {"input_tokens": 3, "output_tokens": 4},
+                    "content": [{"type": "text", "text": "{\"tabs\": [{}], \"questions\": [{\"data\": {}}]}"}]}"""
                     .toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, body.size.toLong())
@@ -87,7 +88,8 @@ class ClaudeCallAuditTest {
         assertThat(added).hasSize(2)
         assertThat(added).allSatisfy {
             assertThat(it.userId).isNull()
-            assertThat(it.metadata).isEmpty()
+            assertThat(it.metadata.keys)
+                .containsExactlyInAnyOrder("model", "inputTokens", "outputTokens")
         }
     }
 
@@ -112,7 +114,9 @@ class ClaudeCallAuditTest {
         assertThat(added).hasSize(2)
         assertThat(added).allSatisfy {
             assertThat(it.userId).isEqualTo(userId)
-            assertThat(it.metadata).isEqualTo(mapOf("path" to "/api/ngn/generate"))
+            assertThat(it.metadata).isEqualTo(
+                mapOf("path" to "/api/ngn/generate", "model" to "claude-test", "inputTokens" to 3, "outputTokens" to 4)
+            )
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.nclex.repository
 
 import com.nclex.model.User
+import com.nclex.model.UserRole
 import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -14,8 +15,29 @@ interface UserRepository : JpaRepository<User, UUID> {
     fun findByEmail(email: String): User?
     fun existsByEmail(email: String): Boolean
 
-    @Query("SELECT u FROM User u WHERE LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%'))")
-    fun searchByEmail(search: String, pageable: Pageable): Page<User>
+    /**
+     * Users matching a lower-case LIKE [pattern] (escaped with \) and the admin's filters. Scores are
+     * [minScore, maxScore), with no score counting as 0.
+     */
+    @Query(
+        """
+        SELECT u FROM User u
+        WHERE LOWER(u.email) LIKE :pattern ESCAPE '\'
+          AND u.role IN :roles
+          AND u.createdAt >= :createdFrom AND u.createdAt < :createdBefore
+          AND (SELECT COALESCE(MAX(s.readinessScore), 0.0) FROM UserStats s WHERE s.userId = u.id) >= :minScore
+          AND (SELECT COALESCE(MAX(s.readinessScore), 0.0) FROM UserStats s WHERE s.userId = u.id) < :maxScore
+        """
+    )
+    fun findFiltered(
+        pattern: String,
+        roles: Collection<UserRole>,
+        createdFrom: Instant,
+        createdBefore: Instant,
+        minScore: Double,
+        maxScore: Double,
+        pageable: Pageable
+    ): Page<User>
 
     fun countByCreatedAtAfter(after: Instant): Long
 

@@ -56,6 +56,11 @@ nclex:
       voice: ${CLAUDE_MODEL_VOICE:${nclex.claude.model-sonnet}}
       chat: ${CLAUDE_MODEL_CHAT:${nclex.claude.model}}
     max-tokens: ${CLAUDE_MAX_TOKENS:16000}  # chat; includes thinking tokens
+    # USD per million tokens, for the admin dashboard's estimate (checked 2026-12-30). Other models count as sonnet.
+    prices:
+      sonnet: { input: 2, output: 10 }
+      haiku: { input: 0.10, output: 0.50 }
+      opus: { input: 4, output: 20 }
   rate-limit:
     login:
       capacity: 5
