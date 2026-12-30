@@ -204,7 +204,8 @@ class ClaudeProxyControllerTest {
             val mockResponse = mapOf<String, Any>(
                 "id" to "msg_123",
                 "content" to listOf(mapOf("type" to "text", "text" to "Hello!")),
-                "model" to "claude-sonnet-5-6",
+                "model" to "claude-sonnet-5-6-served",
+                "usage" to mapOf("input_tokens" to 7, "output_tokens" to 9),
                 "role" to "assistant"
             )
 
@@ -240,7 +241,8 @@ class ClaudeProxyControllerTest {
                     any(),
                     any(),
                     match<Map<String, Any>> {
-                        it["messageCount"] == 1 && it["model"] == "claude-sonnet-5-6"
+                        it["messageCount"] == 1 && it["model"] == "claude-sonnet-5-6-served" &&
+                            it["inputTokens"] == 7L && it["outputTokens"] == 9L
                     }
                 )
             }

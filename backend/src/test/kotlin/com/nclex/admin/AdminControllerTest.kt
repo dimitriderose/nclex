@@ -25,12 +25,14 @@ class AdminControllerTest {
     private val principal: Principal = mockk()
     private val reportedQuestionService: ReportedQuestionService = mockk()
 
+    private val kpiService: KpiService = mockk()
+
     private lateinit var controller: AdminController
     private val adminId = UUID.randomUUID()
 
     @BeforeEach
     fun setUp() {
-        controller = AdminController(adminService, auditLogger, reportedQuestionService, mockk())
+        controller = AdminController(adminService, auditLogger, reportedQuestionService, mockk(), kpiService)
         every { principal.name } returns adminId.toString()
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
     }
@@ -344,6 +346,7 @@ class AdminControllerTest {
         fun `returns KPI dto`() {
             val kpi = KpiDto(100, 25, 200, 50, 3, 5, 10, 72.5, 2, 1, 4)
             every { adminService.getKpis() } returns kpi
+            every { kpiService.figures(any()) } returns mockk()
 
             val response = controller.getKpis()
 
@@ -388,7 +391,7 @@ class AdminControllerTest {
 
                     assertThat(json.fieldNames().asSequence().toList())
                         .containsExactlyInAnyOrderElementsOf(
-                            entityJson.fieldNames().asSequence().toList() + "matchingReports" + "target"
+                            entityJson.fieldNames().asSequence().toList() + "matchingReports" + "target" + "reporter"
                         )
                     entityJson.fieldNames().forEach { assertThat(json[it]).isEqualTo(entityJson[it]) }
                     assertThat(json["matchingReports"].isNumber).isTrue()
