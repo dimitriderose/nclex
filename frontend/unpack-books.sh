@@ -28,8 +28,11 @@ for epub in "$epubs"/*.epub; do
             exit 1
             ;;
     esac
+    # A book appears under its key only once it is whole, so an interrupted run can be finished.
+    [ -d "$dest/$key" ] && continue
     echo "Unpacking $name"
     tmp="$dest/.$key"
+    rm -rf "$tmp"
     # Every book keeps its content under EPUB/, and its pictures and videos under EPUB/assets/.
     unzip -q -o "$epub" 'EPUB/*.xhtml' 'EPUB/assets/*' -x '*.ttf' '*.otf' '*.woff' '*.woff2' '*.css' -d "$tmp"
     mv "$tmp/EPUB" "$dest/$key"

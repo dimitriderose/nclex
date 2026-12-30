@@ -76,7 +76,10 @@ class ContentSourceClient(
     private fun fdaLabel(name: String): Map<String, Any> {
         val drug = ContentCatalogue.drug(name)
         val terms = ingredients(drug).map { "openfda.generic_name:\"$it\"" } +
-            listOfNotNull(drug.route?.let { "openfda.route:\"$it\"" })
+            listOfNotNull(
+                drug.route?.let { "openfda.route:\"$it\"" },
+                drug.indication?.let { "indications_and_usage:\"$it\"" }
+            )
         val search = terms.joinToString(" AND ")
         // Prescription labels say the most; over-the-counter drugs only turn up without the filter.
         return bestLabel("$search AND openfda.product_type:\"HUMAN PRESCRIPTION DRUG\"", drug)

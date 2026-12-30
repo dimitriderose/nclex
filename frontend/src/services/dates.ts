@@ -26,6 +26,19 @@ export function examCaption(today: string, examDate: string) {
   return `Your exam is on ${date} (in ${away} ${away === 1 ? 'day' : 'days'})`
 }
 
+/**
+ * The instant the admin's own `day` starts, or the one `daysAfter` days later. Their time zone,
+ * unlike the rest of this file. Set field by field, as a day with a clock change isn't 24 hours.
+ */
+export function localDayStart(day: string, daysAfter = 0): string | undefined {
+  const date = new Date(`${day}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return undefined
+  date.setDate(date.getDate() + daysAfter)
+  // Where the clocks skip midnight, the first day's hour must not carry over.
+  date.setHours(0, 0, 0, 0)
+  return date.toISOString()
+}
+
 export function examHeadline(plan: StudyPlan): string {
   switch (plan.examStatus) {
     case 'NOT_SET':

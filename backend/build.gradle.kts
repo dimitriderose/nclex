@@ -77,6 +77,8 @@ tasks.withType<KotlinCompile> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Spring keeps every test context for the whole run, which outgrows Gradle's 512 MB.
+    maxHeapSize = "1536m"
 }
 
 jacoco { toolVersion = "0.8.12" }

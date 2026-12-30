@@ -268,13 +268,11 @@ class QuestionGenerationService(
     /** Only text on [subtopic] itself: none is better than text on another subject. */
     private fun subtopicContent(topic: String, subtopic: String): List<String> {
         // Some drug classes share a name with a condition, such as "Heart Failure".
-        val classDrugs = if (practiceTopicName(topic) == SubtopicCatalogue.PHARMACOLOGY) {
-            SubtopicCatalogue.drugsIn(subtopic)
+        val inClass = if (practiceTopicName(topic) == SubtopicCatalogue.PHARMACOLOGY) {
+            SubtopicCatalogue.catalogueDrugsIn(subtopic)
         } else {
             emptyList()
         }
-        // "insulin glargine" is in the class that lists "insulin".
-        val inClass = ContentCatalogue.DRUGS.filter { ContentCatalogue.subjectsNamedIn(it, classDrugs).isNotEmpty() }
         val subjects = (inClass + ContentCatalogue.subjectsNamedIn(subtopic)).distinct()
         return catalogueContent(subjects).map { it.second }.ifEmpty { searchedContent(subtopic) }
     }

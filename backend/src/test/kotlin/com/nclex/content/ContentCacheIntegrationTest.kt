@@ -240,7 +240,7 @@ class ContentCacheIntegrationTest {
         insert("medlineplus:Shock", "now() - interval '1 day'")
 
         assertThat(citedKeys(promptFor("heart failure"))).containsExactly("medlineplus:Heart Failure")
-        assertThat(promptFor("Psychosocial Integrity")).contains("No additional context available.")
+        assertThat(citedKeys(promptFor("Psychosocial Integrity"))).isEmpty()
         assertThat(citedKeys(promptFor("Physiological Adaptation"))).containsExactly("medlineplus:Heart Failure")
     }
 }

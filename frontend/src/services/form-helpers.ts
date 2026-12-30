@@ -18,3 +18,8 @@ export function newPasswordProblem(password: string, confirmation: string): stri
 export function emailPrefix(email: string): string {
   return email.split('@')[0]
 }
+
+/** The question type Practice opens with. From a link it is always multiple choice. */
+export function initialPracticeType(questionMode: string | undefined, fromLink: boolean): 'mc' | 'mixed' {
+  return !fromLink && questionMode === 'MIXED' ? 'mixed' : 'mc'
+}

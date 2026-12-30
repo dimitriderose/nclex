@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { daysBetween, examHeadline } from '../services/dates'
 import { logger } from '../services/logger'
+import { isViewingStudent } from '../services/session'
 import { spacedRepetitionService } from '../services/spaced-repetition'
 import { syncQueue } from '../services/sync-queue'
 import { getStudyDataUser } from '../services/user-study-data'
@@ -11,6 +12,8 @@ import './HomeSummary.css'
 
 /** Today's practice answers that the server does not have yet. */
 const queuedToday = () => {
+  // The queue is the admin's own while they view a student.
+  if (isViewingStudent()) return 0
   const today = new Date().toDateString()
   return syncQueue
     .getQueue()

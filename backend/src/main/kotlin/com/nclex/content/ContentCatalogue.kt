@@ -10,6 +10,8 @@ data class CatalogueDrug(
     val ingredients: List<String> = emptyList(),
     /** The openFDA route the label must have. */
     val route: String? = null,
+    /** Words the label's indications must have, for a drug sold under other labels for other uses. */
+    val indication: String? = null,
     /** What RxNorm calls it, where its classes are not found under [name]. */
     val rxNormName: String? = null,
     /** RxNorm has no class for it. */

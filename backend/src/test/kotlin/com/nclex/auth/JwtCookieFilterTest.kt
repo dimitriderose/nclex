@@ -1,7 +1,9 @@
 package com.nclex.auth
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.model.QuestionMode
 import com.nclex.model.User
+import com.nclex.model.UserRole
 import com.nclex.repository.UserRepository
 import io.jsonwebtoken.Claims
 import io.mockk.*
@@ -23,7 +25,7 @@ class JwtCookieFilterTest {
 
     private val jwtUtil: JwtUtil = mockk()
     private val userRepository: UserRepository = mockk()
-    private val filter = JwtCookieFilter(jwtUtil, userRepository)
+    private val filter = JwtCookieFilter(jwtUtil, userRepository, ObjectMapper())
 
     private lateinit var request: MockHttpServletRequest
     private lateinit var response: MockHttpServletResponse
@@ -287,6 +289,100 @@ class JwtCookieFilterTest {
 
             verify { filterChain.doFilter(request, response) }
             assertThat(SecurityContextHolder.getContext().authentication).isNull()
+        }
+    }
+
+    // ── Temporary password and view-as ─────────────────────────────
+
+    @Nested
+    inner class Restricted {
+        private val adminId = UUID.randomUUID()
+        private val admin = User(id = adminId, email = "admin@test.com", passwordHash = "h", role = UserRole.ADMIN)
+        private val student = User(email = "student@test.com", passwordHash = "h")
+
+        @BeforeEach
+        fun signedInAdmin() {
+            val claims: Claims = mockk(relaxed = true)
+            every { claims.subject } returns adminId.toString()
+            every { claims["tokenVersion", Integer::class.java] } returns null
+            every { claims["role", String::class.java] } returns "ADMIN"
+            every { claims["email", String::class.java] } returns "admin@test.com"
+            every { jwtUtil.validateToken("login") } returns claims
+            every { userRepository.findById(adminId) } returns Optional.of(admin)
+            every { userRepository.findById(student.id) } returns Optional.of(student)
+            request.setCookies(Cookie("nclex_token", "login"))
+            request.method = "GET"
+            request.requestURI = "/api/flags"
+        }
+
+        private fun viewing(token: String = "view") {
+            val claims: Claims = mockk()
+            every { claims.subject } returns student.id.toString()
+            every { claims["adminId"] } returns adminId.toString()
+            every { jwtUtil.validateViewAsToken("view") } returns claims
+            every { jwtUtil.validateViewAsToken("bad") } returns null
+            request.addHeader("X-View-As", token)
+        }
+
+        private fun assertRefused(error: String) {
+            filter.doFilter(request, response, filterChain)
+
+            assertThat(response.status).isEqualTo(403)
+            assertThat(response.contentAsString).contains("\"error\":\"$error\"")
+            assertThat(SecurityContextHolder.getContext().authentication).isNull()
+            verify(exactly = 0) { filterChain.doFilter(any(), any()) }
+        }
+
+        @Test
+        fun `a temporary password allows only choosing a new one`() {
+            admin.mustChangePassword = true
+            assertRefused("PasswordChangeRequired")
+        }
+
+        @Test
+        fun `a temporary password can be changed`() {
+            admin.mustChangePassword = true
+            request.method = "PUT"
+            request.requestURI = "/api/account/password"
+
+            filter.doFilter(request, response, filterChain)
+
+            verify { filterChain.doFilter(request, response) }
+            assertThat(request.getAttribute("mustChangePassword")).isEqualTo(true)
+        }
+
+        @Test
+        fun `view as runs the request as the student`() {
+            viewing()
+
+            filter.doFilter(request, response, filterChain)
+
+            verify { filterChain.doFilter(request, response) }
+            val auth = SecurityContextHolder.getContext().authentication
+            assertThat(auth.principal).isEqualTo(student.id)
+            assertThat(auth.authorities.map { it.authority }).containsExactly("ROLE_USER")
+            assertThat(request.getAttribute("userEmail")).isEqualTo("student@test.com")
+            assertThat(request.getAttribute("viewAsAdminId")).isEqualTo(adminId)
+        }
+
+        @Test
+        fun `view as refuses anything but reading`() {
+            viewing()
+            request.method = "POST"
+            assertRefused("ViewAsReadOnly")
+        }
+
+        @Test
+        fun `a bad view as token is refused rather than run as the admin`() {
+            viewing("bad")
+            assertRefused("ViewAsExpired")
+        }
+
+        @Test
+        fun `a failed student lookup is refused rather than run as the admin`() {
+            viewing()
+            every { userRepository.findById(student.id) } throws RuntimeException("database down")
+            assertRefused("ViewAsExpired")
         }
     }
 }

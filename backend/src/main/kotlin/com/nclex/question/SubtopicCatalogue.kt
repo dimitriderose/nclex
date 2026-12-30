@@ -62,12 +62,22 @@ object SubtopicCatalogue {
     /** Empty for a topic that is not a practice category. */
     fun namesFor(topic: String): List<String> = byCategory[practiceTopicName(topic)].orEmpty()
 
-    /** The drugs of the class named [subtopic], or none if it names no class. */
-    fun drugsIn(subtopic: String): List<String> =
-        drugsByClass.entries.firstOrNull { subtopicKey(it.key) == subtopicKey(subtopic) }?.value.orEmpty()
+    /** The class that lists [drug], as "insulin" does "insulin glargine". */
+    fun classOf(drug: String): String? = classesOf(drug).firstOrNull()
 
-    /** The class that lists [drug], as "insulin" does "insulin glargine". The fullest name wins for a combination. */
-    fun classOf(drug: String): String? = drugsByClass
-        .mapValues { (_, drugs) -> ContentCatalogue.subjectsNamedIn(drug, drugs).maxOfOrNull { it.length } ?: 0 }
-        .maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key
+    /** The drugs of the source catalogue in the class named [subtopic]. */
+    fun catalogueDrugsIn(subtopic: String): List<String> = ContentCatalogue.DRUGS.filter { drug ->
+        classesOf(drug).any { subtopicKey(it) == subtopicKey(subtopic) }
+    }
+
+    private fun classesOf(drug: String): List<String> {
+        // An antidote to the drug it is named after.
+        if (drug == "digoxin immune fab") return emptyList()
+        val matches = drugsByClass.mapValues { (_, drugs) ->
+            ContentCatalogue.subjectsNamedIn(drug, drugs).maxOfOrNull { it.length } ?: 0
+        }
+        // The fullest name wins: "diphenoxylate-atropine" does not belong with "atropine".
+        val fullest = matches.values.max()
+        return if (fullest == 0) emptyList() else matches.filterValues { it == fullest }.keys.toList()
+    }
 }

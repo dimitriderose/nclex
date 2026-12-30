@@ -228,6 +228,9 @@ class TextbookServiceTest {
         assertThat(SubtopicCatalogue.classOf("insulin glargine")).isEqualTo("Insulin")
         assertThat(SubtopicCatalogue.classOf("diphenoxylate-atropine")).isEqualTo("GI Tract")
         assertThat(SubtopicCatalogue.classOf("oxytocin")).isNull()
+        assertThat(SubtopicCatalogue.catalogueDrugsIn("antiarrhythmics"))
+            .containsExactlyInAnyOrder("amiodarone", "digoxin", "adenosine", "atropine", "lidocaine")
+        assertThat(SubtopicCatalogue.catalogueDrugsIn("Insulin")).contains("insulin glargine", "insulin lispro")
     }
 
     private companion object {

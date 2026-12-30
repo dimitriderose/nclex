@@ -36,6 +36,7 @@ class GlobalExceptionHandlerTest {
         handler = GlobalExceptionHandler(auditLogger, request)
 
         every { request.getAttribute("userId") } returns null
+        every { request.getAttribute("viewAsAdminId") } returns null
         every { request.getHeader("X-Real-IP") } returns null
         every { request.remoteAddr } returns "127.0.0.1"
         every { request.requestURI } returns "/api/test"
