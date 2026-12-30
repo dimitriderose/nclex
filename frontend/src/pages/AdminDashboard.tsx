@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { adminApi } from '../services/admin-api'
 import { logger } from '../services/logger'
+import { PillNav } from '../components/PillNav'
 import { AdminReports } from '../components/AdminReports'
 import { UsersPanel } from '../components/admin/UsersPanel'
 import { AuditLogPanel } from '../components/admin/AuditLogPanel'
@@ -29,30 +30,25 @@ export function AdminDashboard({ userId }: { userId?: string }) {
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'users', label: 'Users' },
-    { key: 'audit', label: 'Audit Log' },
     { key: 'reports', label: 'Reports' },
+    { key: 'audit', label: 'Audit log' },
     { key: 'content', label: 'Content' },
     { key: 'kpis', label: 'KPIs' },
   ]
 
   return (
     <div className="admin-dashboard">
-      <h1>Admin Dashboard</h1>
-      <div className="admin-tabs">
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            className={`admin-tab${activeTab === tab.key ? ' active' : ''}`}
-            onClick={() => setActiveTab(tab.key)}
-          >
-            {tab.label}
-            {tab.key === 'reports' && unreviewed > 0 && (
-              <> <span className="admin-tab-badge">{unreviewed} unreviewed</span></>
-            )}
-          </button>
-        ))}
-      </div>
-      <div className="admin-panel">
+      <h1>Admin</h1>
+      <PillNav
+        label="Admin sections"
+        pills={tabs.map(({ key, label }) => ({
+          label,
+          count: key === 'reports' && unreviewed > 0 ? unreviewed : undefined,
+          active: activeTab === key,
+          onClick: () => setActiveTab(key),
+        }))}
+      />
+      <div className={activeTab === 'users' || activeTab === 'reports' ? undefined : 'adm-card admin-panel'}>
         {activeTab === 'users' && <UsersPanel userId={userId} />}
         {activeTab === 'audit' && <AuditLogPanel />}
         {activeTab === 'reports' && <AdminReports onUpdated={loadUnreviewed} />}

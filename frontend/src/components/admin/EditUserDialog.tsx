@@ -64,8 +64,8 @@ export function EditUserDialog({ user, onSaved, onClose }: Props) {
         </label>
         {error && <p className="correct-error" role="alert">{error}</p>}
         <div className="correct-dialog-actions">
-          <button type="button" className="btn-sm" onClick={() => dialogRef.current?.close()} disabled={saving}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+          <button type="button" className="adm-btn" onClick={() => dialogRef.current?.close()} disabled={saving}>Cancel</button>
+          <button type="submit" className="adm-btn filled" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
         </div>
       </form>
     </dialog>

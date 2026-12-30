@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 const adminApi = vi.hoisted(() => ({
@@ -26,7 +27,8 @@ const show = async (...users: ReturnType<typeof person>[]) => {
   render(<MemoryRouter><AdminDashboard userId="me" /></MemoryRouter>)
   await screen.findByText(users[0].email, { exact: false })
 }
-const more = () => fireEvent.click(screen.getByRole('button', { name: 'More' }))
+const openUser = (email: string) => fireEvent.click(screen.getByRole('button', { name: email }))
+const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^Filters/ }))
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
 beforeEach(() => {
@@ -38,13 +40,15 @@ afterEach(() => vi.restoreAllMocks())
 describe('admin users tab', () => {
   it('sends the filters and ignores an answer for an older filter', async () => {
     await show(person('first'))
+    openFilters()
     let answerOld = (_: unknown) => {}
     adminApi.listUsers.mockReturnValueOnce(new Promise((resolve) => { answerOld = resolve }))
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'USER' } })
     adminApi.listUsers.mockResolvedValue({ users: [person('newest', { readinessBand: 'High', readinessScore: 80 })], totalPages: 1 })
     fireEvent.change(screen.getByLabelText('Readiness'), { target: { value: 'High' } })
     expect(await screen.findByText('newest@test.com')).toBeInTheDocument()
-    expect(screen.getByText('(High)')).toBeInTheDocument()
+    // A closed card still says that filters are in use.
+    expect(screen.getByRole('button', { name: 'Filters (2)' })).toBeInTheDocument()
 
     await act(async () => answerOld({ users: [person('outdated')], totalPages: 9 }))
     expect(screen.queryByText('outdated@test.com')).not.toBeInTheDocument()
@@ -58,31 +62,67 @@ describe('admin users tab', () => {
     }))
   })
 
-  it('keeps an admin from changing their own role or viewing themselves or another admin', async () => {
-    await show(person('me', { role: 'ADMIN' }))
-    expect(screen.getByLabelText('Role for me@test.com')).toBeDisabled()
-    more()
-    expect(screen.queryByRole('link', { name: 'View as student' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Temporary password' })).not.toBeInTheDocument()
-  })
-
-  it('opens More as a group that Escape closes', async () => {
+  it('closes the filters on Escape and on a click elsewhere', async () => {
     await show(person('ann'))
-    const button = screen.getByRole('button', { name: 'More' })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    more()
-    const group = screen.getByRole('group', { name: 'More actions for ann@test.com' })
-    expect(within(group).getByRole('link', { name: 'View as student' })).toHaveAttribute('href', '/admin/view/ann')
-    fireEvent.keyDown(group, { key: 'a' })
+    const button = screen.getByRole('button', { name: 'Filters' })
+    openFilters()
     expect(button).toHaveAttribute('aria-expanded', 'true')
-    fireEvent.keyDown(group, { key: 'Escape' })
+    fireEvent.pointerDown(screen.getByLabelText('Role'))
+    fireEvent.keyDown(button, { key: 'a' })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(screen.getByLabelText('Role'), { key: 'Escape' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button).toHaveFocus()
-    fireEvent.keyDown(button, { key: 'Escape' })
+    openFilters()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByLabelText('Role')).not.toBeInTheDocument()
+  })
+
+  it('opens a row from the keyboard into a panel that Escape and Close put away', async () => {
+    const user = userEvent.setup()
+    await show(person('ann'), person('bea'))
+    const row = screen.getByRole('button', { name: 'ann@test.com' })
+    row.focus()
+    await user.keyboard('{Enter}')
+    const panel = screen.getByRole('complementary', { name: 'ann@test.com' })
+    expect(within(panel).getByRole('heading', { name: 'ann@test.com' })).toHaveFocus()
+    expect(row).toHaveAttribute('aria-current', 'true')
+    expect(within(panel).getByRole('link', { name: 'View as student' })).toHaveAttribute('href', '/admin/view/ann')
+    await user.keyboard('a{Escape}')
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(row).toHaveFocus()
+
+    await user.keyboard(' ')
+    click('Close')
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(row).toHaveFocus()
+  })
+
+  it('closes the panel of someone who leaves the list', async () => {
+    await show(person('ann'))
+    openUser('ann@test.com')
+    adminApi.listUsers.mockResolvedValue({ users: [], totalPages: 0 })
+    fireEvent.change(screen.getByLabelText('Search by email'), { target: { value: 'zzz' } })
+    expect(await screen.findByText('No users found.')).toBeInTheDocument()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  })
+
+  it('offers no Role, Temporary password or View as student on your own account', async () => {
+    await show(person('me', { role: 'ADMIN' }), person('other', { role: 'ADMIN' }))
+    openUser('me@test.com')
+    for (const name of ['Role', 'Temporary password']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('link', { name: 'View as student' })).not.toBeInTheDocument()
+    openUser('other@test.com')
+    expect(screen.getByRole('button', { name: 'Role' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Temporary password' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View as student' })).not.toBeInTheDocument()
   })
 
   it('edits the email and exam date, showing why a save failed', async () => {
     await show(person('ann', { examDate: '2027-03-01' }))
+    openUser('ann@test.com')
     click('Edit')
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByLabelText('Exam date')).toHaveValue('2027-03-01')
@@ -129,7 +169,7 @@ describe('admin users tab', () => {
 
   it('confirms before a temporary password, shows it once and copies it', async () => {
     await show(person('ann'))
-    more()
+    openUser('ann@test.com')
     click('Temporary password')
     const dialog = () => screen.getByRole('dialog')
     expect(dialog()).toHaveTextContent('signs them out on every device')
@@ -187,6 +227,7 @@ describe('admin users tab', () => {
       },
     })
     await show(person('ann'))
+    openUser('ann@test.com')
     click('View stats')
     const panel = within(await screen.findByRole('region', { name: 'Stats for ann@test.com' }))
     expect(await panel.findByText('62.0 (Borderline)')).toBeInTheDocument()
@@ -211,6 +252,7 @@ describe('admin users tab', () => {
       flags: { counts: {}, recent: [] },
     })
     await show(person('ann'))
+    openUser('ann@test.com')
     click('View stats')
     for (const text of ['No topic scores yet.', 'No clinical judgment figures yet.', 'No questions answered yet.',
       'No exams yet.', 'Nothing flagged yet.', 'Not set', 'Not yet']) {

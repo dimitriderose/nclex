@@ -153,7 +153,7 @@ export function AuditLogPanel() {
           To
           <input type="date" value={filters.to} onChange={(e) => filter('to', e.target.value)} />
         </label>
-        <button className="btn-primary" onClick={handleExport}>Export CSV</button>
+        <button className="adm-btn filled" onClick={handleExport}>Export CSV</button>
         <span className="admin-count">{loading ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
       </div>
       {exportError && <p className="admin-error" role="alert">{exportError}</p>}
@@ -182,8 +182,8 @@ export function AuditLogPanel() {
         </tbody>
       </table>
       <div className="admin-pagination">
-        <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
-        <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
+        <button className="adm-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
+        <button className="adm-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
       </div>
     </div>
   )

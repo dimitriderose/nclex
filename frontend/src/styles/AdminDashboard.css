@@ -1,49 +1,583 @@
-/* Admin Dashboard Styles */
+/* Admin: laptop first, and nothing scrolls sideways as a page on a phone. */
 .admin-dashboard {
-  max-width: 1400px;
+  max-width: 1152px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .admin-dashboard h1 {
-  margin-bottom: 20px;
-  font-size: 24px;
+  font-size: 28px;
+  line-height: 1.2;
 }
 
-.admin-tabs {
+/* Buttons */
+.adm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1.5px solid #c3d2f7;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.adm-btn.filled {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.adm-btn.red {
+  border-color: #f0bdb6;
+  color: #b42318;
+}
+
+.adm-btn.quiet {
+  border-color: transparent;
+  background: none;
+  color: #475569;
+}
+
+.adm-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-dashboard :focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Headings that only take focus so that a screen reader starts there. */
+.admin-dashboard [tabindex="-1"]:focus {
+  outline: none;
+}
+
+.adm-card {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+}
+
+/* Form parts */
+.admin-dashboard select,
+.admin-dashboard input[type="text"],
+.admin-dashboard input[type="search"],
+.admin-dashboard input[type="date"],
+.filters-card select,
+.filters-card input {
+  min-width: 0;
+  max-width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.adm-toolbar {
+  position: relative;
   display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  border-bottom: 2px solid #e2e8f0;
-  padding-bottom: 0;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
-.admin-tab {
-  padding: 10px 20px;
+.adm-search {
+  position: relative;
+  flex: 1;
+  min-width: 180px;
+}
+
+.adm-search svg {
+  position: absolute;
+  top: 15px;
+  left: 16px;
+  color: #52607a;
+}
+
+.adm-search input[type="search"] {
+  width: 100%;
+  padding-left: 44px;
+}
+
+.adm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.adm-field select {
+  width: 230px;
+}
+
+.admin-dashboard .filters-button {
+  min-height: 48px;
+}
+
+.admin-dashboard .filters-button.open {
+  border-color: #e0e9ff;
+  background: #e0e9ff;
+}
+
+.admin-dashboard .filters-card {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 10px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px 14px;
+  width: min(470px, 100%);
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
+  box-shadow: 0 16px 44px rgba(15, 23, 42, 0.2);
+}
+
+.adm-toolbar.end .filters-card {
+  right: 0;
+}
+
+.adm-toolbar.start .filters-card {
+  left: 0;
+}
+
+.admin-dashboard .filters-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.admin-dashboard .filters-card select,
+.filters-card input {
+  width: 100%;
+}
+
+/* Users: the list, and beside it whoever is open */
+.users-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.users-list {
+  min-width: 0;
+}
+
+.users-scroll {
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+
+.users-table th {
+  padding: 13px 14px;
+  background: #f6f8fc;
+  color: #475569;
+  font-size: 15px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.users-table thead td {
+  background: #f6f8fc;
+}
+
+.users-table td {
+  height: 54px;
+  padding: 0 14px;
+  border-top: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+/* A long address wraps, so that it can't push the other columns out of sight. */
+.users-table td:first-child {
+  min-width: 14em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* With the panel open, the address takes the width the other columns can give up. */
+.users-split.open .users-table td:first-child {
+  width: 100%;
+}
+
+.users-split.open .users-table th.num {
+  white-space: normal;
+}
+
+.users-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.users-table .chevron {
+  width: 1%;
+  padding-left: 0;
+  color: #8492aa;
+}
+
+.users-table thead td {
+  height: auto;
+  border-top: none;
+}
+
+.users-table .chevron svg {
+  display: block;
+}
+
+.users-table tbody tr {
+  cursor: pointer;
+}
+
+.users-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.users-table tbody tr.selected {
+  background: #eef3ff;
+}
+
+.row-open {
+  min-height: 44px;
+  min-width: 44px;
   border: none;
   background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
+}
+
+.selected .row-open {
+  color: #1d4ed8;
+}
+
+.admin-dashboard .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-dashboard .tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 99px;
   font-size: 14px;
-  font-weight: 500;
-  color: #64748b;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
-  transition: all 0.15s;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.admin-tab:hover {
-  color: #1e293b;
+.admin-dashboard .tag.green { background: #e9f9ef; color: #166534; }
+.admin-dashboard .tag.amber { background: #fef0cd; color: #7a4a05; }
+.admin-dashboard .tag.grey { background: #e8edf5; color: #475569; }
+.admin-dashboard .tag.red { background: #fdeeec; color: #a02318; }
+.admin-dashboard .tag.blue { background: #eaf0fb; color: #334e86; }
+
+.adm-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
 }
 
-.admin-tab.active {
-  color: #3b82f6;
-  border-bottom-color: #3b82f6;
+.adm-pager span {
+  flex: 1;
+  color: #52607a;
+  font-size: 15px;
 }
 
-.admin-panel {
-  background: #fff;
-  border-radius: 8px;
+.adm-empty {
+  padding: 24px;
+  color: #52607a;
+  text-align: center;
+}
+
+.user-panel {
   padding: 20px;
-  border: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+.user-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.user-panel-head h2 {
+  margin-bottom: 8px;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.adm-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid #d3dcea;
+  border-radius: 50%;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+}
+
+.user-panel dl {
+  margin: 12px 0;
+}
+
+.user-panel dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 15px;
+}
+
+.user-panel dt {
+  color: #52607a;
+}
+
+.user-panel dd {
+  font-weight: 600;
+  text-align: right;
+}
+
+.user-group {
+  margin-bottom: 12px;
+}
+
+.user-group h3 {
+  margin-bottom: 6px;
+  color: #52607a;
+  font-size: 15px;
+}
+
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.user-actions .adm-btn {
+  flex: 1 1 130px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.user-danger {
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.admin-passkeys {
+  margin: 10px 0 8px;
+  padding-left: 18px;
+}
+
+@media (min-width: 1000px) {
+  .users-split.open {
+    grid-template-columns: minmax(0, 1fr) 374px;
+  }
+}
+
+@media (max-width: 999px) {
+  /* Above the list, where opening it can be seen. */
+  .user-panel {
+    order: -1;
+  }
+}
+
+/* Reports: a card each */
+.report-card {
+  display: grid;
+  grid-template-columns: minmax(0, 350px) minmax(0, 1fr);
+  gap: 0 28px;
+  margin-bottom: 22px;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+
+.report-card h2 {
+  margin: 8px 0 2px;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.report-meta {
+  color: #52607a;
+  font-size: 15px;
+}
+
+.report-note,
+.rq-case {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f6f8fc;
+}
+
+.report-note {
+  margin-top: 14px;
+}
+
+.report-note span,
+.rq-case > span {
+  color: #52607a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reported-question + .reported-question {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.reported-question p {
+  margin-bottom: 8px;
+}
+
+.reported-question h3 {
+  margin-bottom: 6px;
+  color: #52607a;
+  font-size: 15px;
+}
+
+.reported-question .rq-stem {
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.rq-options {
+  margin: 0 0 8px;
+  list-style: none;
+}
+
+.rq-options li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+
+.rq-options li.correct {
+  background: #e9f9ef;
+  color: #166534;
+  font-weight: 600;
+}
+
+.rq-id {
+  min-width: 14px;
+}
+
+.rq-text {
+  flex: 1;
+  min-width: 140px;
+}
+
+.rq-mark {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.reported-question .rq-why {
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.rq-step {
+  color: #52607a;
+  font-size: 14px;
+}
+
+.rq-case summary {
+  display: list-item;
+  min-height: 44px;
+  padding: 10px 0;
+  color: #1d4ed8;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reported-question pre {
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+
+.report-card-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.report-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+@media (max-width: 799px) {
+  .report-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .report-card-actions {
+    margin-top: 0;
+  }
+}
+
+/* Audit log, content and figures */
+.admin-panel {
+  padding: 20px;
 }
 
 .admin-toolbar {
@@ -54,70 +588,41 @@
   flex-wrap: wrap;
 }
 
-.admin-search {
-  padding: 8px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  font-size: 14px;
+.admin-dashboard .admin-search {
   min-width: 250px;
 }
 
 .admin-count {
-  font-size: 13px;
-  color: #94a3b8;
+  font-size: 15px;
+  color: #52607a;
   margin-left: auto;
 }
 
 .admin-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .admin-table th {
   text-align: left;
-  padding: 8px 12px;
-  background: #f8fafc;
-  border-bottom: 2px solid #e2e8f0;
+  padding: 13px 12px;
+  background: #f6f8fc;
   font-weight: 600;
   color: #475569;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .admin-table td {
   padding: 8px 12px;
-  border-bottom: 1px solid #f1f5f9;
+  height: 54px;
+  border-top: 1px solid #e2e8f0;
   vertical-align: middle;
-}
-
-.admin-table tbody tr:hover {
-  background: #f8fafc;
-}
-
-.admin-table select {
-  padding: 4px 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-.row-deleted {
-  opacity: 0.5;
-  background: #fef2f2 !important;
-}
-
-.uuid-cell {
-  font-family: monospace;
-  font-size: 12px;
-  color: #94a3b8;
 }
 
 .meta-cell {
   font-family: monospace;
-  font-size: 11px;
-  color: #64748b;
+  font-size: 14px;
+  color: #475569;
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -126,73 +631,29 @@
 
 .empty-cell {
   text-align: center;
-  color: #94a3b8;
+  color: #52607a;
   padding: 24px !important;
-}
-
-.admin-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 190px;
-}
-
-/* The less common actions, on a line of their own under Edit, View stats and More. */
-.admin-more {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.admin-more a {
-  display: inline-flex;
-  align-items: center;
-  color: inherit;
-  text-decoration: none;
 }
 
 .admin-filter {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 15px;
   color: #475569;
-}
-
-.admin-toolbar input[type="date"],
-.admin-toolbar select {
-  padding: 6px 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #fff;
-  font: inherit;
-  font-size: 13px;
 }
 
 .admin-pagination {
   display: flex;
   gap: 8px;
-  justify-content: center;
+  justify-content: flex-end;
   margin-top: 16px;
 }
 
-.admin-pagination button {
-  padding: 6px 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.admin-pagination button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Buttons */
+/*
+ * These three are also used by the exam and question pages, which have always picked them up from
+ * here. Left as they were; admin's own buttons are .adm-btn.
+ */
 .btn-primary {
   padding: 6px 14px;
   border: none;
@@ -202,16 +663,6 @@
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
-}
-
-.btn-warn {
-  padding: 4px 10px;
-  border: none;
-  border-radius: 4px;
-  background: #f59e0b;
-  color: #fff;
-  cursor: pointer;
-  font-size: 12px;
 }
 
 .btn-danger {
@@ -224,26 +675,6 @@
   font-size: 12px;
 }
 
-.btn-success {
-  padding: 4px 10px;
-  border: none;
-  border-radius: 4px;
-  background: #22c55e;
-  color: #fff;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.btn-sm {
-  padding: 4px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-/* Badges */
 .badge {
   display: inline-block;
   padding: 2px 8px;
@@ -251,6 +682,12 @@
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
+}
+
+/* Audit log events */
+.admin-dashboard .badge {
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .badge-user_login { background: #dbeafe; color: #1d4ed8; }
@@ -273,10 +710,6 @@
 .badge-admin_password_reset,
 .badge-admin_impersonate,
 .badge-admin_passkey_revoke { background: #e0e7ff; color: #3730a3; }
-.badge-pending { background: #fef3c7; color: #92400e; }
-.badge-reviewed { background: #dbeafe; color: #1d4ed8; }
-.badge-dismissed { background: #f1f5f9; color: #475569; }
-.badge-fixed { background: #dcfce7; color: #15803d; }
 
 .text-warn { color: #f59e0b; font-weight: 600; }
 
@@ -315,77 +748,29 @@
 }
 
 .kpi-label {
-  font-size: 13px;
-  color: #64748b;
+  font-size: 14px;
+  color: #52607a;
   font-weight: 500;
 }
 
 .admin-error {
-  text-align: center;
-  color: #ef4444;
-  padding: 40px;
+  margin-bottom: 12px;
+  color: #b42318;
 }
 
-/* Question reports */
-.admin-tab-badge {
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.admin-table tbody tr.row-reports-repeat {
-  background: #fef3c7;
-}
-
-.admin-table tbody tr.row-reports-high {
-  background: #fecaca;
-}
-
-.report-count {
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.reported-question {
-  max-width: 420px;
-  overflow-wrap: anywhere;
-}
-
-.reported-question summary {
-  cursor: pointer;
-}
-
-.reported-question pre {
-  white-space: pre-wrap;
-  font-size: 11px;
-}
-
-.report-actions-cell {
+.adm-load-error {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 12px;
 }
 
-.report-actions-cell button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.adm-load-error .admin-error {
+  margin: 0;
 }
 
-.report-target-state {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.report-target-note {
-  font-size: 12px;
-  color: #64748b;
-}
-
+/* Long unbroken text in a table cell, such as an address, must not widen the page. */
 .wrap-cell {
   overflow-wrap: anywhere;
 }
@@ -397,8 +782,10 @@
   max-height: 90dvh;
   margin: auto;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 20px;
+  border-radius: 26px;
+  padding: 24px;
+  color: #1e293b;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.33);
   overflow-wrap: anywhere;
 }
 
@@ -413,8 +800,8 @@
 .correct-dialog label {
   display: block;
   margin-bottom: 12px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .correct-dialog fieldset {
@@ -431,8 +818,8 @@
   width: 100%;
   margin-top: 4px;
   padding: 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
   font: inherit;
   font-size: 16px;
   font-weight: 400;
@@ -454,34 +841,28 @@
   margin-top: 12px;
 }
 
-.correct-dialog-actions button {
-  min-height: 40px;
+.confirm-dialog {
+  width: min(420px, 94vw);
+}
+
+.confirm-dialog p {
+  margin-bottom: 20px;
+  color: #475569;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confirm-actions .adm-btn {
+  min-height: 48px;
 }
 
 .correct-error {
   color: #b91c1c;
-  font-size: 13px;
-}
-
-.admin-passkeys {
-  margin: 0 0 8px;
-  padding-left: 18px;
-  overflow-wrap: anywhere;
-}
-
-/* The exam page's stylesheet restyles these two everywhere, at exam size. */
-.admin-dashboard .btn-primary,
-.admin-dashboard .btn-danger {
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.admin-dashboard .btn-danger {
-  border: none;
-  background: #dc2626;
-  color: #fff;
+  font-size: 14px;
 }
 
 .temporary-password {
@@ -516,7 +897,7 @@
 .kpi-updated,
 .kpi-loading,
 .stat-empty {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -551,14 +932,14 @@
 
 .kpi-chart h4 {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .admin-bars {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .admin-bars li {
@@ -621,7 +1002,7 @@
   justify-content: space-between;
   gap: 8px;
   margin: 4px 0 8px;
-  font-size: 11px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -638,7 +1019,7 @@
 }
 
 .stat-tile dt {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -665,16 +1046,36 @@
 
 .stat-list {
   padding-left: 18px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* Otherwise these two take the page's size, larger than the text around them. */
 .flag-counts,
 .kpi-chart summary {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* View as student */
+.admin-tab {
+  padding: 10px 20px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  background: none;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.admin-tab:hover {
+  color: #1e293b;
+}
+
+.admin-tab.active {
+  color: #3b82f6;
+  border-bottom-color: #3b82f6;
+}
 .view-as-banner {
   position: sticky;
   top: 0;
@@ -709,34 +1110,19 @@
   text-align: center;
 }
 
-/* The tables don't fit below this: each row becomes a card. */
+/* The wider tables don't fit below this: each row becomes a card. */
 @media (max-width: 1199px) {
+  .admin-tab {
+    min-height: 40px;
+  }
+
   .admin-panel {
     padding: 12px;
   }
 
-  .admin-tabs {
-    flex-wrap: wrap;
-  }
-
-  .admin-search {
+  .admin-dashboard .admin-search {
     min-width: 0;
     width: 100%;
-  }
-
-  .admin-toolbar select {
-    max-width: 100%;
-  }
-
-  .admin-tab,
-  .admin-toolbar input,
-  .admin-toolbar select,
-  .admin-toolbar button,
-  .admin-filter input,
-  .admin-table button,
-  .admin-table select,
-  .admin-pagination button {
-    min-height: 40px;
   }
 
   .admin-table,
@@ -752,15 +1138,17 @@
 
   .admin-table tr {
     border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    border-radius: 14px;
     margin-bottom: 12px;
     padding: 4px 0;
   }
 
   .admin-table td {
     position: relative;
+    height: auto;
     min-height: 32px;
-    padding-left: 128px;
+    padding-left: 136px;
+    border-top: none;
     overflow-wrap: anywhere;
   }
 
@@ -768,19 +1156,10 @@
     content: attr(data-label);
     position: absolute;
     left: 12px;
-    width: 108px;
-    font-size: 11px;
+    width: 116px;
+    font-size: 14px;
     font-weight: 600;
-    text-transform: uppercase;
     color: #475569;
-  }
-
-  .admin-actions {
-    min-width: 0;
-  }
-
-  .admin-more a {
-    min-height: 40px;
   }
 
   .admin-filter {
@@ -795,13 +1174,5 @@
   .meta-cell {
     max-width: none;
     white-space: normal;
-  }
-
-  .reported-question {
-    max-width: none;
-  }
-
-  .reported-question summary {
-    padding: 8px 0;
   }
 }

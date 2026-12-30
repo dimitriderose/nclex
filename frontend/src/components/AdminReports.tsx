@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { adminApi } from '../services/admin-api'
 import { localDayStart } from '../services/dates'
 import { logger } from '../services/logger'
-import { ReportedQuestion } from './ReportedQuestion'
+import { ReportCard } from './ReportCard'
+import { ConfirmDialog } from './admin/ConfirmDialog'
+import { FiltersMenu } from './admin/FiltersMenu'
 import { CorrectQuestionDialog } from './CorrectQuestionDialog'
 import { REPORT_REASONS } from '../services/report-reasons'
 import { NGN_TOPICS } from '../services/ngn-topics'
@@ -20,12 +22,17 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [correcting, setCorrecting] = useState<QuestionReportDto | null>(null)
+  const [dismissing, setDismissing] = useState<QuestionReportDto | null>(null)
+  const [pulling, setPulling] = useState<QuestionReportDto | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState('')
   // State updates too late to stop a second click in the same tick.
   const inFlight = useRef(false)
   const latestLoad = useRef(0)
 
   const loadReports = useCallback(async () => {
     const load = ++latestLoad.current
+    setLoadError('')
     try {
       // Days are sent as instants of the admin's time zone; `to` is the first one left out.
       const data = await adminApi.getReports(status, page, {
@@ -41,7 +48,11 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
       }
       setReports(data.reports)
       setTotalPages(data.totalPages)
+      setLoaded(true)
     } catch (err) {
+      // An older choice failing says nothing about the one now shown.
+      if (load !== latestLoad.current) return
+      setLoadError('Could not load the reports.')
       logger.error('Failed to load reports', { error: String(err) })
     }
   }, [status, page, filters])
@@ -70,10 +81,18 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
     return failure
   }
 
+  // The list shown belongs to the old choice, so it goes before the new one is asked for.
+  const startOver = () => {
+    setReports([])
+    setTotalPages(0)
+    setPage(0)
+    setLoaded(false)
+    setActionError('')
+  }
+
   const filter = (name: keyof typeof NO_FILTERS, value: string) => {
     setFilters((current) => ({ ...current, [name]: value }))
-    setPage(0)
-    setActionError('')
+    startOver()
   }
 
   const act = async (change: () => Promise<unknown>) => {
@@ -81,136 +100,106 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
     setActionError(await run(change))
   }
 
-  const handleUpdate = async (reportId: string, newStatus: string) => {
-    let notes: string | null = null
-    if (newStatus === 'DISMISSED') {
-      notes = prompt('Dismissal reason (optional):')
-      if (notes === null) return
-    }
-    await act(() => adminApi.updateReport(reportId, newStatus, notes || undefined))
-  }
+  const update = (reportId: string, newStatus: string, notes?: string) =>
+    act(() => adminApi.updateReport(reportId, newStatus, notes || undefined))
 
-  const handlePull = async (report: QuestionReportDto) => {
-    const what = report.target.kind === 'CASE' ? 'case study' : 'question'
-    if (!confirm(`Pull this ${what} from use? Students will stop getting it. You can put it back later. Copies already saved for offline practice can last up to a day.`)) return
-    await act(() => adminApi.pullReported(report.id))
-  }
+  const what = pulling?.target.kind === 'CASE' ? 'case study' : 'question'
 
   return (
     <div>
-      <div className="admin-toolbar">
-        <select
-          aria-label="Report status"
-          value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(0); setActionError('') }}
-        >
-          <option value="PENDING">Pending</option>
-          <option value="REVIEWED">Reviewed</option>
-          <option value="DISMISSED">Dismissed</option>
-          <option value="FIXED">Fixed</option>
-        </select>
-        <select aria-label="Reason" value={filters.reason} onChange={(e) => filter('reason', e.target.value)}>
-          <option value="">All reasons</option>
-          {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        {/* Free text, as a case study's topic can be anything the student typed. */}
-        <input
-          type="text"
-          list="report-topics"
-          className="admin-search"
-          aria-label="Topic"
-          placeholder="All topics"
-          value={filters.topic}
-          onChange={(e) => filter('topic', e.target.value)}
-        />
-        <datalist id="report-topics">
-          {[...PRACTICE_TOPICS, ...NGN_TOPICS].map((t) => <option key={t} value={t} />)}
-        </datalist>
-        <label className="admin-filter">
-          From
-          <input type="date" value={filters.from} onChange={(e) => filter('from', e.target.value)} />
+      <div className="adm-toolbar start">
+        <label className="adm-field">
+          Status
+          <select
+            aria-label="Report status"
+            value={status}
+            onChange={(e) => { setStatus(e.target.value); startOver() }}
+          >
+            <option value="PENDING">Pending</option>
+            <option value="REVIEWED">Reviewed</option>
+            <option value="DISMISSED">Dismissed</option>
+            <option value="FIXED">Fixed</option>
+          </select>
         </label>
-        <label className="admin-filter">
-          To
-          <input type="date" value={filters.to} onChange={(e) => filter('to', e.target.value)} />
-        </label>
+        <FiltersMenu set={Object.values(filters).filter(Boolean).length}>
+          <label>
+            Reason
+            <select aria-label="Reason" value={filters.reason} onChange={(e) => filter('reason', e.target.value)}>
+              <option value="">All reasons</option>
+              {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </label>
+          {/* Free text, as a case study's topic can be anything the student typed. */}
+          <label>
+            Topic
+            <input
+              type="text"
+              list="report-topics"
+              placeholder="All topics"
+              value={filters.topic}
+              onChange={(e) => filter('topic', e.target.value)}
+            />
+          </label>
+          <datalist id="report-topics">
+            {[...PRACTICE_TOPICS, ...NGN_TOPICS].map((t) => <option key={t} value={t} />)}
+          </datalist>
+          <label>
+            From
+            <input type="date" value={filters.from} onChange={(e) => filter('from', e.target.value)} />
+          </label>
+          <label>
+            To
+            <input type="date" value={filters.to} onChange={(e) => filter('to', e.target.value)} />
+          </label>
+        </FiltersMenu>
       </div>
       {actionError && <p className="admin-error" role="alert">{actionError}</p>}
-      <table className="admin-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Reporter</th>
-            <th>Topic</th>
-            <th>Reason</th>
-            <th>User Notes</th>
-            <th>Question</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {reports.map((r) => {
-            const { kind, inUse, pulled, question, changedSinceReport } = r.target
-            const open = r.status === 'PENDING' || r.status === 'REVIEWED'
-            return (
-              <tr key={r.id} className={r.matchingReports >= 3 ? 'row-reports-high' : r.matchingReports === 2 ? 'row-reports-repeat' : ''}>
-                <td data-label="Date">{new Date(r.createdAt).toLocaleDateString()}</td>
-                <td data-label="Reporter">{r.reporter ?? '-'}</td>
-                <td data-label="Topic" className="wrap-cell">{r.questionTopic}</td>
-                <td data-label="Reason">
-                  {r.reportReason}
-                  {r.matchingReports >= 2 && <> <span className="report-count">{r.matchingReports} reports</span></>}
-                </td>
-                <td data-label="User Notes" className="wrap-cell">{r.userNotes || '-'}</td>
-                <td data-label="Question">
-                  {changedSinceReport && question ? (
-                    <>
-                      <ReportedQuestion data={r.questionData} label="Version the student reported" />
-                      <ReportedQuestion data={question} label="Current version" />
-                    </>
-                  ) : (
-                    <ReportedQuestion data={r.questionData} />
-                  )}
-                </td>
-                <td data-label="Status">
-                  <span className={`badge badge-${r.status.toLowerCase()}`}>{r.status}</span>
-                  {kind !== 'NONE' && (
-                    <span className="report-target-state">{pulled ? 'Pulled' : inUse ? 'In use' : 'Not in use'}</span>
-                  )}
-                </td>
-                <td data-label="Actions">
-                  <div className="report-actions-cell">
-                    {r.status === 'PENDING' && (
-                      <button className="btn-primary" disabled={busy} onClick={() => handleUpdate(r.id, 'REVIEWED')}>Reviewed</button>
-                    )}
-                    {open && (
-                      <button className="btn-warn" disabled={busy} onClick={() => handleUpdate(r.id, 'DISMISSED')}>Dismiss</button>
-                    )}
-                    {open && pulled && (
-                      <button className="btn-success" disabled={busy} onClick={() => handleUpdate(r.id, 'FIXED')}>Fixed</button>
-                    )}
-                    {kind === 'BANK' && question && (
-                      <button className="btn-success" disabled={busy} onClick={() => setCorrecting(r)}>Correct</button>
-                    )}
-                    {kind === 'NONE' ? (
-                      <span className="report-target-note">Not shown to other students</span>
-                    ) : pulled ? (
-                      <button className="btn-sm" disabled={busy} onClick={() => act(() => adminApi.restoreReported(r.id))}>Put back in use</button>
-                    ) : (
-                      <button className="btn-danger" disabled={busy} onClick={() => handlePull(r)}>Pull from use</button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      <div className="admin-pagination">
-        <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
-        <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
+      {loadError && (
+        <div className="adm-load-error">
+          <p className="admin-error" role="alert">{loadError}</p>
+          <button type="button" className="adm-btn" onClick={loadReports}>Retry</button>
+        </div>
+      )}
+      {reports.map((r) => (
+        <ReportCard
+          key={r.id}
+          report={r}
+          busy={busy}
+          onStatus={(newStatus) => update(r.id, newStatus)}
+          onDismiss={() => setDismissing(r)}
+          onCorrect={() => setCorrecting(r)}
+          onPull={() => setPulling(r)}
+          onRestore={() => act(() => adminApi.restoreReported(r.id))}
+        />
+      ))}
+      {loaded && reports.length === 0 && <p className="adm-empty">No reports here.</p>}
+      <div className="adm-pager">
+        <span role="status">{!loaded && !loadError ? 'Loading...' : `Page ${page + 1} of ${totalPages || 1}`}</span>
+        <button type="button" className="adm-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button>
+        <button type="button" className="adm-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
       </div>
+      {dismissing && (
+        <ConfirmDialog
+          title="Dismiss this report?"
+          confirmLabel="Dismiss"
+          noteLabel="Dismissal reason (optional)"
+          onConfirm={(note) => update(dismissing.id, 'DISMISSED', note)}
+          onClose={() => setDismissing(null)}
+        >
+          It leaves the question as it is.
+        </ConfirmDialog>
+      )}
+      {pulling && (
+        <ConfirmDialog
+          title={`Pull this ${what} from use?`}
+          confirmLabel="Pull from use"
+          onConfirm={() => act(() => adminApi.pullReported(pulling.id))}
+          onClose={() => setPulling(null)}
+        >
+          Students will stop getting it. You can put it back later. Copies already saved for offline practice can
+          last up to a day.
+        </ConfirmDialog>
+      )}
       {correcting?.target.question && (
         <CorrectQuestionDialog
           question={correcting.target.question}

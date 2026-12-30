@@ -8,7 +8,15 @@ const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? S
 
 const SHOWN = ['stem', 'prompt', 'scenario', 'rationale', 'ncjmmStep']
 
-export function ReportedQuestion({ data, label = 'View question' }: { data: unknown; label?: string }) {
+interface Props {
+  data: unknown
+  /** Says which version this is, when two are shown. */
+  label?: string
+  /** A case study is long, so only how it opens shows until asked for. */
+  caseStudy?: boolean
+}
+
+export function ReportedQuestion({ data, label, caseStudy = false }: Props) {
   const q = isRecord(data) ? data : {}
   const answer = isRecord(q.correctAnswer) ? q.correctAnswer : {}
   const correctIds = Array.isArray(answer.correctOptionIds) ? answer.correctOptionIds.map(text) : []
@@ -22,20 +30,20 @@ export function ReportedQuestion({ data, label = 'View question' }: { data: unkn
   const rationale = text(q.rationale)
   const step = text(q.ncjmmStep)
 
-  return (
-    <details className="reported-question">
-      <summary>{label}</summary>
-      <p><strong>Stem:</strong> {stem || 'Not provided'}</p>
-      {scenario && <p><strong>Scenario:</strong> {scenario}</p>}
+  const question = (
+    <>
+      <p className="rq-stem">{stem || 'Question text not provided'}</p>
+      {!caseStudy && scenario && <p><strong>Scenario:</strong> {scenario}</p>}
       {options.length > 0 && (
-        <ul>
+        <ul className="rq-options">
           {options.map((option, i) => {
             const id = text(option.id)
             const correct = option.isCorrect === true || (id !== '' && correctIds.includes(id))
             return (
-              <li key={i}>
-                {id && `${id}. `}{text(option.text)}
-                {correct && <strong> {'\u2713'} Correct</strong>}
+              <li key={i} className={correct ? 'correct' : undefined}>
+                <span className="rq-id">{id}</span>
+                <span className="rq-text">{text(option.text)}</span>
+                {correct && <span className="rq-mark">{'\u2713'} Marked correct</span>}
               </li>
             )
           })}
@@ -49,8 +57,24 @@ export function ReportedQuestion({ data, label = 'View question' }: { data: unkn
         </p>
       )}
       {rest.length > 0 && <pre>{JSON.stringify(Object.fromEntries(rest), null, 2)}</pre>}
-      {rationale && <p><strong>Rationale:</strong> {rationale}</p>}
-      {step && <p><strong>NCJMM step:</strong> {NCJMM_STEPS.find((s) => s.key === step)?.label ?? step}</p>}
-    </details>
+      {rationale && <p className="rq-why"><strong>Why:</strong> {rationale}</p>}
+      {step && <p className="rq-step">{NCJMM_STEPS.find((s) => s.key === step)?.label ?? step}</p>}
+    </>
+  )
+
+  return (
+    <div className="reported-question">
+      {label && <h3>{label}</h3>}
+      {caseStudy ? (
+        <div className="rq-case">
+          <span>Case study</span>
+          <p className="rq-stem">{scenario || stem || 'Question text not provided'}</p>
+          <details>
+            <summary>Show the whole case</summary>
+            {question}
+          </details>
+        </div>
+      ) : question}
+    </div>
   )
 }
