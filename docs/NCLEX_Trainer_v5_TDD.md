@@ -153,7 +153,7 @@ The backend carries the text of the 678 numbered sections and scenarios of the s
 2. A known sub-topic, health topic or case study topic uses the hand-made map in `textbook/topics.json`. An empty list there means the books don't cover it, and nothing is offered. A new sub-topic needs an entry; a test checks this.
 3. Anything else is a text search (BM25). It returns nothing unless enough of the words are found.
 
-The same service supplies the passages for question and case study prompts (section 6). Only this bundled text is quoted, because the questions go into the shared bank.
+The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
 ## 5. App startup
 
