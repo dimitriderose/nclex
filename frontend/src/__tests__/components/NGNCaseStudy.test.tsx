@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { NGNCaseStudyComponent } from '../../components/NGNCaseStudy'
 import { api } from '../../services/api'
-import type { NGNCaseStudy, NGNQuestionType } from '../../types/content'
+import type { NCJMMStep, NGNCaseStudy, NGNQuestionType } from '../../types/content'
 
 vi.mock('../../components/NGNCaseStudy.css', () => ({}))
 
@@ -39,6 +41,8 @@ function makeCaseStudy(overrides: Partial<NGNCaseStudy> = {}): NGNCaseStudy {
     ...overrides,
   }
 }
+
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter })
 
 /** Picks the first radio, so that Submit is enabled. */
 function pickAnswer() {
@@ -567,5 +571,75 @@ describe('NGNCaseStudyComponent', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Report question' })).toBeInTheDocument()
     submit.mockRestore()
+  })
+})
+
+describe('weakest step in the case results', () => {
+  const trend = (id: string, ncjmmStep: NCJMMStep, type: NGNQuestionType = 'trend') => ({
+    id, type, ncjmmStep, prompt: `Prompt ${id}`, rationale: 'Because.', maxScore: 1, correctAnswer: null,
+    data: { options: ['Yes', 'No'], correct: 'Yes', timepoints: [{ time: '0800', data: { HR: '90' } }] },
+  })
+
+  /** Answers each question in turn, right or wrong. */
+  function complete(questions: ReturnType<typeof trend>[], right: boolean[]) {
+    render(<NGNCaseStudyComponent caseStudy={makeCaseStudy({ questions })} onAnswer={vi.fn()} />)
+    for (const correct of right) {
+      fireEvent.click(screen.getByRole('radio', { name: correct ? 'Yes' : 'No' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }))
+    }
+  }
+
+  const rows = () => [...document.querySelectorAll('.summary-question')]
+
+  it('names it, links to practice and marks its rows', () => {
+    complete([trend('1', 'recognize_cues'), trend('2', 'prioritize_hypotheses')], [true, false])
+
+    expect(screen.getByText('Weakest step: Prioritize Hypotheses (0 of 1 point)')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Practice this step' })).toHaveAttribute(
+      'href', '/?step=prioritize_hypotheses'
+    )
+    expect(rows()[0]).not.toHaveTextContent('Weakest step')
+    expect(rows()[1]).toHaveTextContent('Weakest step')
+    expect(rows()[1]).toHaveClass('weakest')
+    expect(rows()[1]).toHaveTextContent('Trend')
+  })
+
+  it('names every tied step', () => {
+    complete(
+      [trend('1', 'take_action'), trend('2', 'analyze_cues'), trend('3', 'recognize_cues')],
+      [false, false, true]
+    )
+
+    expect(screen.getByText('Weakest steps')).toBeInTheDocument()
+    expect(screen.getByText('Analyze Cues (0 of 1 point)')).toBeInTheDocument()
+    expect(screen.getByText('Take Action (0 of 1 point)')).toBeInTheDocument()
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
+      '/?step=analyze_cues', '/?step=take_action',
+    ])
+  })
+
+  it('gives no link for a step the app does not know', () => {
+    complete([trend('1', 'recognize_cues'), trend('2', 'other_step' as NCJMMStep)], [true, false])
+
+    expect(screen.getByText('Weakest step: other step (0 of 1 point)')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing when no points were lost', () => {
+    complete([trend('1', 'recognize_cues'), trend('2', 'take_action')], [true, true])
+
+    expect(screen.queryByText(/Weakest/)).not.toBeInTheDocument()
+  })
+
+  it('names the type of an unknown question plainly', () => {
+    render(
+      <NGNCaseStudyComponent
+        caseStudy={makeCaseStudy({ questions: [trend('1', 'recognize_cues', 'new_kind' as NGNQuestionType)] })}
+        onAnswer={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Skip Question' }))
+
+    expect(screen.getByText('new kind')).toBeInTheDocument()
   })
 })

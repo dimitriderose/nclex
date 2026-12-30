@@ -49,6 +49,10 @@ data class ExamSession(
     @Column(name = "confidence_level")
     var confidenceLevel: Double? = null,
 
+    /** The length the student chose. Null for an adaptive exam. */
+    @Column(name = "question_count")
+    val questionCount: Int? = null,
+
     /** The served, not yet answered question. Null between questions. */
     @Column(name = "current_question_id")
     var currentQuestionId: UUID? = null,

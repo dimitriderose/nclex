@@ -21,6 +21,8 @@ vi.mock('../../services/api', () => ({
     getMe: vi.fn().mockResolvedValue({ authenticated: true, email: 'a@b.com', role: 'USER', userId: '1' }),
     appendHistory: vi.fn().mockResolvedValue(undefined),
     getQuestionFlag: vi.fn().mockRejectedValue({ status: 404 }),
+    getStudyPlan: vi.fn().mockRejectedValue(new Error('not needed')),
+    getFlags: vi.fn().mockRejectedValue(new Error('not needed')),
   },
 }))
 vi.mock('../../services/content-setup', () => ({ contentSetup: { needsSetup: () => false } }))

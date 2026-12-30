@@ -69,6 +69,8 @@ dependencies {
 tasks.withType<KotlinCompile> {
     kotlinOptions {
         freeCompilerArgs += "-Xjsr305=strict"
+        // Without it, constraints on list elements (List<@NotBlank String>) are silently ignored.
+        freeCompilerArgs += "-Xemit-jvm-type-annotations"
         jvmTarget = "17"
     }
 }

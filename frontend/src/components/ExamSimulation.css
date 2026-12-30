@@ -275,7 +275,11 @@
   text-align: left;
 }
 
-.option-btn:hover {
+.option-btn:disabled {
+  cursor: default;
+}
+
+.option-btn:hover:not(:disabled) {
   border-color: #2563eb;
   background: #eff6ff;
 }
@@ -307,6 +311,38 @@
 .option-text {
   font-size: 1rem;
   color: #333;
+}
+
+.exam-sata-hint {
+  margin: -12px 0 16px;
+  font-style: italic;
+  color: #555;
+}
+
+.exam-dosage label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #333;
+}
+
+.exam-dosage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exam-dosage input {
+  flex: 0 1 200px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+.exam-dosage input:focus {
+  border-color: #2563eb;
 }
 
 /* Footer */
@@ -387,6 +423,54 @@
 
 .exam-topic-empty {
   color: #666;
+}
+
+.topic-breakdown + .topic-breakdown {
+  padding-top: 0;
+}
+
+/* Exam length choice */
+.exam-length {
+  margin: 16px 0 8px;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.exam-length legend {
+  width: 100%;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #1a1a2e;
+}
+
+.exam-length-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.exam-length-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.exam-length-option:has(input:checked) {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.exam-length-hint {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: #555;
 }
 
 /* History */
@@ -609,6 +693,15 @@
 .review-answer-value.incorrect {
   color: #991b1b;
   font-weight: 600;
+}
+
+.review-answer-option {
+  display: block;
+}
+
+.review-sata-rule {
+  font-size: 0.85rem;
+  color: #555;
 }
 
 .review-rationale {

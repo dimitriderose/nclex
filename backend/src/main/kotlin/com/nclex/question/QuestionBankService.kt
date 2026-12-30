@@ -1,6 +1,7 @@
 package com.nclex.question
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.nclex.exception.RateLimitException
 import com.nclex.exception.ValidationException
 import com.nclex.model.GeneratedQuestion
 import com.nclex.repository.GeneratedQuestionRepository
@@ -105,7 +106,8 @@ class QuestionBankService(
         count: Int,
         deadline: Instant = Instant.now().plus(REQUEST_TIME_BUDGET),
         excludeIds: List<UUID> = emptyList(),
-        focus: QuestionFocus = QuestionFocus()
+        focus: QuestionFocus = QuestionFocus(),
+        background: Boolean = false
     ): List<GeneratedQuestionResponse> {
         val known = withKnownSubtopic(topic, focus)
         val effectiveCount = count.coerceAtLeast(1)
@@ -131,7 +133,7 @@ class QuestionBankService(
         val shortfall = effectiveCount - results.size
         if (shortfall > 0) {
             val taken = excludeIds.toSet() + bankRows.map { it.id }
-            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken, known))
+            results.addAll(generateAndPersist(topic, questionType, difficulty, userId, shortfall, deadline, taken, known, background))
         }
 
         return results
@@ -190,7 +192,7 @@ class QuestionBankService(
     }
 
     /**
-     * A checked multiple-choice question from [topics] that the user hasn't attempted:
+     * A checked mc, sata or dosage question from [topics] that the user hasn't attempted:
      * [preferredTopic] first, then the difficulty closest to [difficulty]. Never calls Claude.
      */
     fun findFallbackQuestion(
@@ -243,7 +245,8 @@ class QuestionBankService(
         shortfall: Int,
         deadline: Instant,
         taken: Set<UUID>,
-        focus: QuestionFocus
+        focus: QuestionFocus,
+        background: Boolean
     ): List<GeneratedQuestionResponse> {
         fun outOfTime() = Duration.between(clock.instant(), deadline) < MIN_TIME_TO_GENERATE
         val generated = mutableListOf<GeneratedQuestionResponse>()
@@ -264,7 +267,8 @@ class QuestionBankService(
                     context = if (focus.subtopic == null) namingContext(category, knownNames) else null,
                     userId = userId.toString(),
                     deadline = deadline,
-                    subtopic = focus.subtopic
+                    subtopic = focus.subtopic,
+                    background = background
                 )
 
                 fun save(response: GeneratedQuestionResponse): GeneratedQuestionResponse {
@@ -294,6 +298,8 @@ class QuestionBankService(
                 question?.let { generated.add(it) }
             } catch (e: Exception) {
                 logger.warn("Failed to generate/persist bank question $i for topic='$category': ${e.message}")
+                // The rest would be refused too.
+                if (background && e is RateLimitException) break
             }
         }
 
@@ -456,8 +462,8 @@ class QuestionBankService(
 /**
  * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
  * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
- * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
- * without any further translation.
+ * so the exam's gradeAnswer can compare the chosen answers against this JSONB without any
+ * further translation.
  */
 internal fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
     val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }

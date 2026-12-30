@@ -1,0 +1,47 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('../../services/session', () => ({ apiFetch: vi.fn() }))
+
+import { offlineCases } from '../../services/offline-cases'
+import { apiFetch } from '../../services/session'
+
+const answer = (body: unknown, status = 200) =>
+  vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify(body), { status }))
+
+describe('offlineCases', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(apiFetch).mockReset()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  it('saves the built-in cases, and an empty list replaces them', async () => {
+    answer([{ id: 'c1' }])
+    await offlineCases.refresh()
+    expect(apiFetch).toHaveBeenCalledWith('/api/ngn/built-in', { credentials: 'include' })
+    expect(offlineCases.getCases()).toEqual([{ id: 'c1' }])
+
+    answer([])
+    await offlineCases.refresh()
+    expect(offlineCases.getCases()).toEqual([])
+  })
+
+  it.each([
+    ['an error status', () => answer([], 500)],
+    ['something other than a list', () => answer({ authenticated: false })],
+    ['no connection', () => vi.mocked(apiFetch).mockRejectedValue(new TypeError('offline'))],
+    ['a sign-in page', () => vi.mocked(apiFetch).mockResolvedValue(new Response('<html>'))],
+  ])('keeps the saved cases after %s', async (_name, arrange) => {
+    localStorage.setItem('nclex:offline_cases', '[{"id":"old"}]')
+    arrange()
+
+    await offlineCases.refresh()
+
+    expect(offlineCases.getCases()).toEqual([{ id: 'old' }])
+  })
+
+  it.each(['not json', '{}'])('reads %s as no cases', (stored) => {
+    localStorage.setItem('nclex:offline_cases', stored)
+    expect(offlineCases.getCases()).toEqual([])
+  })
+})
