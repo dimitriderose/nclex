@@ -544,7 +544,7 @@ describe('QuestionCard result', () => {
 
   it.each([
     [['Dry mucous membranes', 'Hypertension'], 0.25, 'Not quite1 right, 1 wrong, 2 missed.'],
-    [['Dry mucous membranes', 'Decreased urine output'], 0.8, 'Correct2 right, 1 missed.'],
+    [['Dry mucous membranes', 'Decreased urine output'], 0.8, 'Partially correct2 right, 1 missed.'],
     [['Hypertension'], 0, 'Not quite1 wrong, 3 missed.'],
     [['Dry mucous membranes', 'Decreased urine output', 'Tachycardia'], 1, 'Correct'],
   ])('counts a select-all pick of %o', (picks, score, text) => {

@@ -27,6 +27,14 @@
   background: #fef2f2;
 }
 
+.question-card .question-result.partial {
+  background: #fffbeb;
+}
+
+.question-card .question-result.partial .question-result-title {
+  color: #92400e;
+}
+
 .question-card .question-result-title {
   font-size: 18px;
   font-weight: 700;

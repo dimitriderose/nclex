@@ -1,5 +1,7 @@
 :root {
   --max-width: 1200px;
+  /* The space around a page, for screens that undo it to use the full width. */
+  --page-gutter: 24px;
 }
 
 * {
@@ -228,7 +230,7 @@ body {
 .main-content {
   max-width: var(--max-width);
   margin: 0 auto;
-  padding: 24px;
+  padding: var(--page-gutter);
 }
 
 /* Practice page */
@@ -454,6 +456,7 @@ body {
 /* Phones: the bottom tab bar, and what has to stay clear of it. */
 @media (max-width: 640px) {
   body {
+    --page-gutter: 16px;
     --tabbar-height: calc(60px + env(safe-area-inset-bottom));
   }
 
@@ -498,7 +501,7 @@ body {
   }
 
   .main-content {
-    padding: 16px 16px calc(16px + var(--tabbar-height));
+    padding-bottom: calc(var(--page-gutter) + var(--tabbar-height));
   }
 
   .practice-next.answered {
