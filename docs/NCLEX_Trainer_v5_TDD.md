@@ -202,6 +202,8 @@ Topics that are not suitable for a nursing case are refused with a 400. Built-in
 
 `ngn-scoring.ts` scores in the browser with partial credit, and leaves out any question it cannot validate. Results are saved in `ngn_results`, one row per question. For built-in cases only the first attempt counts.
 
+The results name the clinical judgment step with the lowest share of points and link to practice on that step. Ties are all named. Nothing is named if fewer than two steps were scored or all came out level.
+
 ## 8. Student progress
 
 Scores that depend on answers are computed on the server, never accepted from the browser.
@@ -278,12 +280,15 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 
 ### 9.7 Exam simulation
 
-- 85 to 150 multiple-choice questions, up to 5 hours. These limits are constants in `ExamSimulationService`. The `EXAM_*` settings in `application.yml` are not read.
+- 85 to 150 questions, up to 5 hours. These limits are constants in `ExamSimulationService`. The `EXAM_*` settings in `application.yml` are not read.
+- The student picks a length: adaptive, or exactly 85, 100, 125 or 150 questions. It is stored in `exam_sessions.question_count`, null for adaptive. The server accepts any number from 85 to 150.
+- Questions are multiple choice (`mc`), select all that apply (`sata`, about 3 in 10) and, under pharmacology only, dosage calculations (1 in 5). NGN case studies are not part of the exam.
+- `gradeAnswer` marks each question right or wrong on the server. Select all that apply is all or nothing, stricter than practice, which counts 80% as right. A dose may be off by the question's tolerance, but never by more than 5%.
 - Topics are picked by test plan weight and the student's weaker areas. Difficulty moves up after a right answer and down after a wrong one.
-- After 85 questions the exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions or when time runs out.
+- After 85 questions an adaptive exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions. An exam of a set length runs to that length. Either ends when time runs out.
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
-- Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), and the time taken. The pass prediction is stored and audited but never sent to the student.
+- Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. The pass prediction is stored and audited but never sent to the student.
 - Missed questions go into the Review Queue. Voice is off during an exam.
 
 ### 9.8 Offline mode
@@ -370,7 +375,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8) |
 
-**Adding a migration.** The latest is V30. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V30. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -514,7 +519,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | Reader opening beside a question, and showing outside websites | A full-page reader for the six library books |
 | Admin viewing any screen as a student | Practice, Study Plan and Progress only |
 | Audit log archive and textbook reminder emails | Not built |
-| Unscored pilot questions and break reminders in exams | Not built |
+| Unscored pilot questions, case studies and break reminders in exams | Not built |
 | Offline bank mixing question types | Multiple choice only |
 | Readiness score and bands shown to students | Plain counts and topics to work on |
 

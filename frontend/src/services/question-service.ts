@@ -113,11 +113,12 @@ export const questionService = {
   },
 
   /**
-   * Score a dosage calculation answer
+   * Score a dosage calculation answer. Never accepts one more than 5% off, so that the
+   * default tolerance can't pass a wrong small dose. The exam's gradeAnswer has the same rule.
    */
   scoreDosage(answer: number, correct: number, tolerance?: number): boolean {
-    const tol = tolerance || 0.1;
-    return Math.abs(answer - correct) <= tol;
+    const tol = Math.min(tolerance || 0.1, 0.05 * correct);
+    return Math.abs(answer - correct) <= tol + 1e-9;
   },
 
   /**
