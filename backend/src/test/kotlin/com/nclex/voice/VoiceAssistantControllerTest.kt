@@ -1271,7 +1271,7 @@ class VoiceAssistantControllerTest {
         }
 
         @Test
-        fun `words that find nothing fall back to the previous user message`() {
+        fun `words that name no subject are searched with the previous message's subject`() {
             digoxinFound()
             stored(row("fda_labels", "warfarin"))
 
@@ -1279,7 +1279,7 @@ class VoiceAssistantControllerTest {
                 searched.clear()
                 ask(it, previous = "tell me about digoxin")
 
-                assertThat(searched).describedAs(it).containsExactly("tell me about digoxin")
+                assertThat(searched).describedAs(it).containsExactly("$it\ndigoxin")
             }
         }
 
@@ -1295,6 +1295,38 @@ class VoiceAssistantControllerTest {
             // Found in the textbooks, though nothing stored is named
             ask("how does digoxin work in the heart", previous = "tell me about warfarin")
             assertThat(systemPrompt()).contains("Cardiac Glycosides").doesNotContain("FDA label: warfarin")
+        }
+
+        @Test
+        fun `a follow-up that finds some section still gets the earlier drug's label and passage`() {
+            stored(row("fda_labels", "digoxin"))
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } answers {
+                listOf(if ("digoxin" in firstArg<String>()) TextbookPassage(digoxin, "Digoxin.") else TextbookPassage(falls, "Falls."))
+            }
+
+            ask("what are the signs of toxicity", previous = "tell me about digoxin")
+
+            assertThat(systemPrompt()).contains("[S1] (FDA label: digoxin)", "[S2] (OpenRN Nursing Pharmacology", "[S3] (OpenRN Nursing Fundamentals")
+        }
+
+        @Test
+        fun `when both searches find the same section, the student's own excerpt is kept`() {
+            every { textbookService.findPassages(any(), any(), any(), any(), any()) } returns listOf(TextbookPassage(digoxin, "About holding."))
+            every { textbookService.findPassages("tell me about digoxin toxicity", null, null, any(), any()) } returns
+                listOf(TextbookPassage(digoxin, "About toxicity."))
+
+            ask("tell me about digoxin toxicity", answered)
+
+            assertThat(systemPrompt()).contains("About toxicity.").doesNotContain("About holding.")
+        }
+
+        @Test
+        fun `the textbook is quoted only when no question is waiting`() {
+            ask("what does the textbook say about digoxin", question)
+            assertThat(systemPrompt()).contains("don't quote it or repeat its numbers").doesNotContain("quote briefly")
+
+            ask("what does the textbook say about digoxin", answered)
+            assertThat(systemPrompt()).contains("quote briefly").doesNotContain("don't quote it")
         }
 
         @Test

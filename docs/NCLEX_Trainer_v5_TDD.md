@@ -318,10 +318,10 @@ Speech recognition and speech output run in the browser. `POST /api/voice/ask` s
 
 **Struggling.** A student is treated as finding a topic hard after three or more misses in it today that make up at least 40% of the day's answers in it, two or more "Confused" flags in it, or under half right of at least four answers. Before the question is answered this only makes the hints more direct. It never reveals the answer, unlike the PRD. Afterwards the explanation goes step by step.
 
-**Sources and suggestions.** Voice's prompt carries numbered sources: the stored government text, then up to two passages from the OpenRN textbooks, labeled with book and section. Asked what the textbook says, Claude quotes it briefly and names both, or says no passage covers it.
+**Sources and suggestions.** Voice's prompt carries numbered sources: the stored government text, then up to two passages from the OpenRN textbooks, labeled with book and section. Asked what the textbook says, Claude quotes it briefly and names both, or says no passage covers it. Before a question is answered, it gives only general background and does not quote a passage that settles the question.
 
 - Before a question is answered, content and textbooks are searched only with the student's own words, never the stem, options, topic or sub-topic. Once it is answered, the search adds the stem, and one textbook passage is chosen for the question, using its topic and sub-topic, and one for the student's words. The sub-topic is sent only with the submitted answer.
-- Words that name no subject, such as "what are its side effects" or "what am I weak on", are not searched in the textbooks. When the current message finds nothing, the previous one is used.
+- Words that name no subject, such as "what are its side effects" or "what am I weak on", are not searched in the textbooks. When the message names no stored drug or topic, the one named in the previous message is searched along with it.
 - When no question is waiting, Claude is also given the titles of a chapter for each of the student's three weakest topics, chosen by today's plan's focus area where there is one.
 
 Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video:SimpleNursing|heart failure]]`. `VoiceReply.kt` removes them, keeps only sources, chapters, channels and categories it offered or knows, and builds every link itself: practice on a category, a textbook chapter, or a YouTube search. A chapter opens beside the conversation. Suggestions are never sent or shown while a question is unanswered.

@@ -253,7 +253,7 @@ class VoiceAssistantController(
         val rules = listOfNotNull(
             "Answer anything a nursing student might ask while preparing: drugs, conditions, labs, procedures, NCLEX strategy, and follow-ups to earlier messages. Greetings are fine, and questions about their own progress or what to study are on topic. Questions come from speech recognition and may be misheard, so give the benefit of the doubt. Only if a question is clearly unrelated, reply with exactly this sentence and nothing else: \"$OFF_TOPIC_REPLY\"",
             "Ground your answers in the numbered sources under \"Available content context\". At the very end of the reply, tag each source you used, like [[source:S1]]. When no source covers a nursing question, say briefly that this is general nursing knowledge and not from the app's sources.",
-            "When asked what OpenRN or the textbook says, quote briefly from its passage among the sources and name the book and section. If no passage covers it, say so.",
+            textbookRule(active),
             lengthRule(body.answerLength, active),
             questionRules(active, question != null, profile.strugglingWith(question?.topic)),
             "Use <student_progress> for questions about their progress or what to study. When they ask about a topic in which it shows they are weak, you may say so, in counts, at most once in a conversation.",
@@ -283,6 +283,12 @@ class VoiceAssistantController(
             "and [[read:<id>]] to open a textbook chapter, where <id> is that of an OpenRN source or of a chapter listed for suggesting. " +
             "Prefer a chapter over a video when a chapter covers it. " +
             "Whatever you suggest, also say it in words, since the student may only be listening. Never write a web address."
+
+    private fun textbookRule(active: Boolean): String = if (active) {
+        "When asked what OpenRN or the textbook says, name the book and section and give only general background from it. If the passage settles the question they are working on, don't quote it or repeat its numbers, findings or actions: give a hint and say you can read it to them once they have answered."
+    } else {
+        "When asked what OpenRN or the textbook says, quote briefly from its passage among the sources and name the book and section. If no passage covers it, say so."
+    }
 
     private fun lengthRule(answerLength: String?, active: Boolean): String = when {
         answerLength != "full" -> "Keep responses concise (2-3 sentences for voice) but accurate."
@@ -432,11 +438,15 @@ class VoiceAssistantController(
     private fun searchContentForContext(body: VoiceRequest, active: Boolean): ContentContext {
         var named = ContentCatalogue.subjectsNamedIn(body.question)
         var passages = passagesFor(body.question)
-        if (named.isEmpty() && passages.isEmpty()) {
-            // "What are its side effects?" is about what they named just before
+        if (named.isEmpty()) {
+            // "What are the signs of toxicity?" is about what they named just before. The words alone
+            // can still find some section, so the earlier subject is looked up along with them.
             val previous = body.conversationHistory.lastOrNull { it["role"] == "user" }?.get("content")?.toString().orEmpty()
             named = ContentCatalogue.subjectsNamedIn(previous)
-            passages = passagesFor(previous)
+            passages = when {
+                named.isNotEmpty() -> together(passagesFor("${body.question}\n${named.joinToString(" ")}"), passages)
+                else -> passages.ifEmpty { passagesFor(previous) }
+            }
         }
         // The question is searched only once answered: before that it would point Claude at the answer
         val question = body.currentQuestion?.takeIf { !active && it.answered != null }
@@ -449,7 +459,7 @@ class VoiceAssistantController(
                     question.answered?.subtopic?.take(MAX_LABEL), MAX_PASSAGES, PASSAGE_CHARS
                 )
             }
-            passages = (forQuestion.take(1) + passages + forQuestion).distinctBy { it.chapter }.take(MAX_PASSAGES)
+            passages = together(passages, forQuestion)
         }
 
         var unavailable = false
@@ -480,6 +490,10 @@ class VoiceAssistantController(
             passages = numbered.mapNotNull { (id, entry) -> entry.chapter?.let { id to it } }.toMap()
         )
     }
+
+    /** The best of [first], then the best of [second], then the rest. */
+    private fun together(first: List<TextbookPassage>, second: List<TextbookPassage>): List<TextbookPassage> =
+        (first.take(1) + second + first).distinctBy { it.chapter }.take(MAX_PASSAGES)
 
     /** Passages for the student's own words, if those name a subject. */
     private fun passagesFor(words: String): List<TextbookPassage> {
