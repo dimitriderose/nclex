@@ -30,7 +30,6 @@ const SHARED = [
   'db:meta',
   'nclex:offline_bank',
   'nclex:offline_bank_meta',
-  'nclex:offline_bank_failed_at',
   'reader-fs',
   'reader-font',
   'reader-lh',

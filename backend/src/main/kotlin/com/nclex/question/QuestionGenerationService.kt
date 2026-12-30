@@ -21,6 +21,8 @@ import org.springframework.web.reactive.function.client.WebClient
 import org.springframework.web.reactive.function.client.WebClientRequestException
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import reactor.core.Exceptions
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -506,6 +508,8 @@ class QuestionGenerationService(
             if (!e.statusCode.isError) throw e
             throw ClaudeUnavailableException("Claude answered ${e.statusCode.value()}", e)
         } catch (e: WebClientRequestException) {
+            // A connection lost later also arrives as this, and by then Claude may have done the work.
+            if (e.cause !is ConnectException && e.cause !is UnknownHostException) throw e
             throw ClaudeUnavailableException("Could not connect to Claude", e)
         } catch (e: RuntimeException) {
             if (Exceptions.unwrap(e) !is TimeoutException) throw e

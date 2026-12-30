@@ -28,6 +28,8 @@ const BANK_SIZE = 85
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
+const refusal = (status = 502) => Object.assign(new Error('refused'), { status })
+
 /** Answers each request with new questions of the type asked for. */
 function serveBatches(
   fail: (call: number) => boolean = () => false,
@@ -38,7 +40,7 @@ function serveBatches(
   vi.mocked(questionService.generateBatch).mockImplementation(async ({ topics, count, questionTypes }) => {
     if (fail(call)) {
       call++
-      throw new Error('batch failed')
+      throw refusal()
     }
     if (empty(call++)) return []
     return Array.from({ length: count ?? 0 }, (_, i) =>
@@ -388,11 +390,12 @@ describe('offline-bank', () => {
     })
 
     it('forgets a failed refill', () => {
-      localStorage.setItem('nclex:offline_bank_failed_at', new Date().toISOString())
+      setStudyDataUser('u1')
+      localStorage.setItem('nclex:offline_bank_failed_at:user:u1', new Date().toISOString())
 
       offlineBank.clearBank()
 
-      expect(localStorage.getItem('nclex:offline_bank_failed_at')).toBeNull()
+      expect(localStorage.getItem('nclex:offline_bank_failed_at:user:u1')).toBeNull()
     })
 
     it('does not throw when keys do not exist', () => {
@@ -530,39 +533,69 @@ describe('offline-bank', () => {
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
     })
 
-    it('drops the old questions once every batch has run and half was collected', async () => {
-      storeOldBank('2020-01-01T00:00:00.000Z')
-      serveBatches(undefined, (call) => call === 16)
+    it('drops the old questions once half was collected, except of a type that came up short', async () => {
+      const old = [...oldBank(), ...Array.from({ length: 20 }, (_, i) => makeQuestion({ id: `old-sata-${i}`, type: 'sata' }))]
+      localStorage.setItem('nclex:offline_bank', JSON.stringify(old))
+      serveBatches(undefined, (call) => call === 5)
 
       const result = await offlineBank.populateBank()
 
       expect(result).toHaveLength(BANK_SIZE - 5)
-      expect(offlineBank.getBank()).toEqual(result)
+      expect(offlineBank.getBank().map((q) => q.id)).toEqual([
+        ...Array.from({ length: 5 }, (_, i) => `old-sata-${i}`),
+        ...result.map((q) => q.id),
+      ])
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
     })
 
-    it('ends the run at a failed request, keeping the old questions', async () => {
-      storeOldBank('2020-01-01T00:00:00.000Z')
-      // Over half has been collected by then.
-      serveBatches((call) => call === 10)
+    it('goes on to the next part of the composition after a refused request', async () => {
+      serveBatches((call) => call === 0)
 
       const result = await offlineBank.populateBank()
 
-      expect(questionService.generateBatch).toHaveBeenCalledTimes(11)
+      expect(requests()).toHaveLength(14)
+      expect(requests()[1].questionTypes).toEqual(['sata'])
+      expect(result).toHaveLength(BANK_SIZE - 20)
+      expect(offlineBank.shouldRegenerateBank()).toBe(false)
+    })
+
+    it('ends the run at two refused requests in a row, keeping the old questions', async () => {
+      storeOldBank('2020-01-01T00:00:00.000Z')
+      // Over half has been collected by then.
+      serveBatches((call) => call >= 10)
+
+      const result = await offlineBank.populateBank()
+
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(12)
       expect(result).toHaveLength(50)
       expect(offlineBank.getBank().some((q) => q.id.startsWith('old-'))).toBe(true)
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
     })
 
-    it('goes on to the next part of the composition after a batch with nothing new', async () => {
-      serveBatches(undefined, (call) => call === 0)
+    it('ends a part once all its topics gave nothing new, and not before', async () => {
+      // The SATA part: its first batch covers five of the eight topics.
+      serveBatches(undefined, (call) => call === 4 || call === 5)
 
-      const result = await offlineBank.populateBank()
+      await offlineBank.populateBank()
 
-      // The other three batches of the first 20 are not asked for.
-      expect(requests()).toHaveLength(14)
-      expect(requests()[1].questionTypes).toEqual(['sata'])
-      expect(result).toHaveLength(BANK_SIZE - 20)
+      expect(requests().map((q) => q.questionTypes![0])).toEqual([
+        ...Array(4).fill('mc'), ...Array(2).fill('sata'), ...Array(3).fill('pharmacology'),
+        ...Array(3).fill('dosage'), ...Array(3).fill('mc'),
+      ])
+    })
+
+    it.each([
+      ['no connection', new TypeError('Failed to fetch')],
+      ['a 503 in place of an answer', refusal(503)],
+    ])('stops at %s without a wait before the next refill', async (_name, error) => {
+      setStudyDataUser('u1')
+      vi.mocked(questionService.generateBatch).mockRejectedValue(error)
+
+      await offlineBank.maybeRegenerateBank()
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
+
+      await offlineBank.maybeRegenerateBank()
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(2)
     })
 
     it.each([
@@ -581,7 +614,7 @@ describe('offline-bank', () => {
 
       expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
       expect(offlineBank.getBank().filter((q) => q.id.startsWith('old-'))).toHaveLength(99)
-      expect(localStorage.getItem('nclex:offline_bank_failed_at')).toBeNull()
+      expect(localStorage.getItem('nclex:offline_bank_failed_at:user:u1')).toBeNull()
     })
 
     it('asks for nothing if the student changes while progress is read', async () => {
@@ -594,7 +627,7 @@ describe('offline-bank', () => {
 
       expect(await offlineBank.populateBank()).toEqual([])
       expect(questionService.generateBatch).not.toHaveBeenCalled()
-      expect(localStorage.getItem('nclex:offline_bank_failed_at')).toBeNull()
+      expect(localStorage.getItem('nclex:offline_bank_failed_at:user:u1')).toBeNull()
     })
 
     it('keeps the bank due when under half was collected', async () => {
@@ -608,7 +641,7 @@ describe('offline-bank', () => {
     })
 
     it('saves nothing when every batch fails', async () => {
-      vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('all failed'))
+      vi.mocked(questionService.generateBatch).mockRejectedValue(refusal())
 
       expect(await offlineBank.populateBank()).toEqual([])
       expect(localStorage.getItem('nclex:offline_bank')).toBeNull()
@@ -655,7 +688,7 @@ describe('offline-bank', () => {
     })
 
     it('returns false when stale but nothing could be fetched', async () => {
-      vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('failed'))
+      vi.mocked(questionService.generateBatch).mockRejectedValue(refusal())
 
       expect(await offlineBank.maybeRegenerateBank()).toBe(false)
     })
@@ -672,9 +705,9 @@ describe('offline-bank', () => {
     })
 
     describe('after a failed refill', () => {
-      const FAILED_AT = 'nclex:offline_bank_failed_at'
+      const FAILED_AT = 'nclex:offline_bank_failed_at:user:u1'
       const HOUR = 60 * 60 * 1000
-      const fail = () => vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('failed'))
+      const fail = () => vi.mocked(questionService.generateBatch).mockRejectedValue(refusal())
 
       afterEach(() => {
         vi.useRealTimers()
@@ -689,11 +722,20 @@ describe('offline-bank', () => {
 
         vi.setSystemTime(Date.now() + HOUR - 1)
         await offlineBank.maybeRegenerateBank()
-        expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
+        expect(questionService.generateBatch).toHaveBeenCalledTimes(2)
 
         vi.setSystemTime(Date.now() + 1)
         await offlineBank.maybeRegenerateBank()
-        expect(questionService.generateBatch).toHaveBeenCalledTimes(2)
+        expect(questionService.generateBatch).toHaveBeenCalledTimes(4)
+      })
+
+      it('does not hold up another student', async () => {
+        fail()
+        await offlineBank.maybeRegenerateBank()
+        setStudyDataUser('u2')
+        serveBatches()
+
+        expect(await offlineBank.maybeRegenerateBank()).toBe(true)
       })
 
       it('also waits after a run of empty batches', async () => {
@@ -702,8 +744,8 @@ describe('offline-bank', () => {
         await offlineBank.maybeRegenerateBank()
         await offlineBank.maybeRegenerateBank()
 
-        // One for each part of the composition.
-        expect(questionService.generateBatch).toHaveBeenCalledTimes(5)
+        // Enough of each part to cover its topics: 2, 2, 1, 1, 2.
+        expect(questionService.generateBatch).toHaveBeenCalledTimes(8)
       })
 
       it('still fetches case studies when none are saved', async () => {

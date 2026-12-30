@@ -21,7 +21,9 @@ import org.springframework.web.reactive.function.client.WebClientRequestExceptio
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import reactor.core.publisher.Mono
 import java.io.IOException
+import java.net.ConnectException
 import java.net.URI
+import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
@@ -559,6 +561,9 @@ class QuestionGenerationServiceTest {
 
         private fun left() = allowance.claudeBuckets.getIfPresent("user1")!!.availableTokens
 
+        private fun requestError(cause: Exception) =
+            WebClientRequestException(cause, HttpMethod.POST, URI("https://api.test.com"), HttpHeaders())
+
         private fun httpError(status: Int) =
             WebClientResponseException.create(status, "No", HttpHeaders(), "secret body".toByteArray(), null)
 
@@ -576,14 +581,20 @@ class QuestionGenerationServiceTest {
 
         @Test
         fun `no connection leaves the allowance unchanged`() {
-            claudeFails(
-                WebClientRequestException(
-                    IOException("refused"), HttpMethod.POST, URI("https://api.test.com"), HttpHeaders()
-                )
-            )
+            for (cause in listOf(ConnectException("refused"), UnknownHostException("api.test.com"))) {
+                claudeFails(requestError(cause))
 
-            assertThatThrownBy { generate() }.isInstanceOf(ClaudeUnavailableException::class.java)
-            assertThat(left()).isEqualTo(5)
+                assertThatThrownBy { generate() }.isInstanceOf(ClaudeUnavailableException::class.java)
+                assertThat(left()).isEqualTo(5)
+            }
+        }
+
+        @Test
+        fun `a connection lost part way is counted`() {
+            claudeFails(requestError(IOException("reset")))
+
+            assertThatThrownBy { generate() }.isInstanceOf(WebClientRequestException::class.java)
+            assertThat(left()).isEqualTo(4)
         }
 
         @Test
