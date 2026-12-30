@@ -12,6 +12,7 @@ import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
 import { closeChapterDrawer } from './ChapterDrawer';
+import { GRADES } from './voice/grades';
 import { ReadChapterButton } from './ReadChapterButton';
 import './ReviewQueue.css';
 
@@ -21,8 +22,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'questions', label: 'Questions' },
   { id: 'flashcards', label: 'Flashcards' },
 ];
-
-const GRADES = ['Blackout', 'Wrong', 'Barely', 'Hard', 'Good', 'Perfect'];
 
 const FLAG_LABELS: Record<StudentFlagCategory, string> = {
   GUESSED: 'Guessed',
@@ -359,6 +358,19 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
     <>
       <div className="review-progress">{currentIndex + 1} / {items.length}</div>
 
+      {!isCards && (
+        <QuestionVoice
+          question={currentItem.question}
+          questionKey={currentItem.flagId}
+          questionNumber={currentIndex + 1}
+          result={result}
+          card={cardRef}
+          active={visible}
+          inReview
+          onGrade={answer !== null && !removing ? handleGrade : undefined}
+        />
+      )}
+
       {isCards ? (
         <Fragment key={currentItem.flagId}>
           <Flashcard card={card} onReveal={() => setAnswer(true)} />
@@ -382,17 +394,6 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
             voiceRef={cardRef}
           />
         </Fragment>
-      )}
-
-      {!isCards && (
-        <QuestionVoice
-          question={currentItem.question}
-          questionKey={currentItem.flagId}
-          result={result}
-          card={cardRef}
-          active={visible}
-          inReview
-        />
       )}
 
       {answer !== null && (

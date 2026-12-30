@@ -61,6 +61,8 @@ nclex:
       sonnet: { input: 2, output: 10 }
       haiku: { input: 0.10, output: 0.50 }
       opus: { input: 4, output: 20 }
+  speech:
+    url: ${SPEECH_URL:}  # the natural voice service; blank turns it off
   rate-limit:
     login:
       capacity: 5
@@ -86,6 +88,9 @@ nclex:
     passkey-options:  # per IP
       capacity: 20
       refill-minutes: 15
+    speech:  # sentences said aloud; a 20-question hands-free session is about 150
+      capacity: 900
+      refill-minutes: 60
   app:
     base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links; passkeys are tied to it
   email:

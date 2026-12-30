@@ -23,6 +23,7 @@ vi.mock('../../hooks/useSpeechRecognition', () => ({
   useSpeechRecognition: () => speech,
   speak: (...args: unknown[]) => speak(...args),
   stopSpeaking: () => stopSpeaking(),
+  unlockDeviceVoice: () => {},
 }))
 
 const practice = { kind: 'PRACTICE', title: 'Practice Pharmacology', detail: '12 of 20 right so far', url: '/?topic=Pharmacology' }
@@ -46,8 +47,17 @@ const fetchMock = vi.fn()
 const serve = (suggestions?: unknown) => fetchMock.mockResolvedValue({
   ok: true, status: 200, json: () => Promise.resolve({ answer: 'Here you go.', suggestions }),
 })
-const sent = () => JSON.parse(fetchMock.mock.calls[0][1].body)
-const send = () => act(async () => { fireEvent.click(screen.getByText('Send')) })
+// The list of natural voices is also asked for.
+const sent = () => JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/voice/ask')![1].body)
+const send = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
+const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
+/** Turns hands-free on where there is no question, and closes the settings again. */
+const handsFreeOn = () => {
+  openSettings()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+}
+const handsFree = () => screen.queryByText('Hands-free is on.')
 const links = () => screen.queryAllByRole('link')
 
 function Where() {
@@ -76,11 +86,12 @@ afterEach(() => {
 })
 
 describe('Voice answer length', () => {
-  const short = () => screen.getByRole('radio', { name: 'Short answers' })
-  const full = () => screen.getByRole('radio', { name: 'Full answers' })
+  const short = () => screen.getByRole('radio', { name: /^Short/ })
+  const full = () => screen.getByRole('radio', { name: /^Full/ })
 
   it('is short by default, and sends it with the time zone', async () => {
     render(<VoiceAssistant />)
+    openSettings()
     expect(screen.getByRole('radiogroup', { name: 'Answer length' })).toBeInTheDocument()
     expect(short()).toBeChecked()
     await send()
@@ -91,12 +102,14 @@ describe('Voice answer length', () => {
 
   it('is sent and remembered when changed', async () => {
     const first = render(<VoiceAssistant />)
+    openSettings()
     fireEvent.click(full())
     await send()
     expect(sent().answerLength).toBe('full')
     expect(localStorage.getItem('voice-answer-length')).toBe('full')
     first.unmount()
     render(<VoiceAssistant />)
+    openSettings()
     expect(full()).toBeChecked()
     fireEvent.click(short())
     expect(localStorage.getItem('voice-answer-length')).toBe('short')
@@ -105,6 +118,7 @@ describe('Voice answer length', () => {
   it('treats an unknown saved value as short', () => {
     localStorage.setItem('voice-answer-length', 'huge')
     render(<VoiceAssistant />)
+    openSettings()
     expect(short()).toBeChecked()
   })
 
@@ -112,6 +126,7 @@ describe('Voice answer length', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
     render(<VoiceAssistant />)
+    openSettings()
     expect(short()).toBeChecked()
     fireEvent.click(full())
     expect(full()).toBeChecked()
@@ -121,15 +136,16 @@ describe('Voice answer length', () => {
 })
 
 describe('Voice empty state', () => {
-  it('gives examples where there are no questions', () => {
+  it('offers questions to ask where there are none on screen', async () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    expect(screen.getByText(/tap the mic/i)).toHaveTextContent('What am I weak on?')
-    expect(screen.getByText(/tap the mic/i)).toHaveTextContent('What should I study today?')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'What should I study today?' })) })
+    expect(sent().question).toBe('What should I study today?')
+    expect(screen.queryByRole('button', { name: 'What am I weak on?' })).not.toBeInTheDocument()
   })
 
   it('leaves them out beside a question', () => {
     render(<VoiceAssistant question={question} />)
-    expect(screen.queryByText(/weak on\?"/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /weak on/ })).not.toBeInTheDocument()
   })
 })
 
@@ -213,14 +229,14 @@ describe('Voice suggestions', () => {
     async (title, suggestion) => {
       serve([suggestion])
       render(inRouter(<VoiceAssistant />))
-      fireEvent.click(screen.getByRole('checkbox'))
+      handsFreeOn()
       await send()
       stopSpeaking.mockClear()
       speech.cancelListening.mockClear()
       fireEvent.click(screen.getByRole('link', { name: new RegExp(title) }))
       expect(stopSpeaking).toHaveBeenCalled()
       expect(speech.cancelListening).toHaveBeenCalled()
-      if (suggestion.kind === 'VIDEO') expect(screen.getByRole('checkbox')).not.toBeChecked()
+      if (suggestion.kind === 'VIDEO') expect(handsFree()).not.toBeInTheDocument()
       else expect(screen.getByTestId('where')).toHaveTextContent('/?topic=Pharmacology')
     },
   )
@@ -247,7 +263,7 @@ describe('Voice chapter suggestions', () => {
   it('opens the chapter beside the conversation, and keeps it on closing', async () => {
     serve([chapter])
     render(inRouter(<VoiceAssistant />))
-    fireEvent.click(screen.getByRole('checkbox'))
+    handsFreeOn()
     await send()
     stopSpeaking.mockClear()
     speech.cancelListening.mockClear()
@@ -255,7 +271,7 @@ describe('Voice chapter suggestions', () => {
     expect(drawer()).toHaveTextContent('Reading pharmacology/c.xhtml')
     expect(stopSpeaking).toHaveBeenCalled()
     expect(speech.cancelListening).toHaveBeenCalled()
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(handsFree()).not.toBeInTheDocument()
     expect(screen.getByText('Here you go.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close textbook' }))
     expect(drawer()).not.toBeInTheDocument()

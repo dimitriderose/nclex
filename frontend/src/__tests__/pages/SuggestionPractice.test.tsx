@@ -69,7 +69,7 @@ describe('a practice suggestion tapped from Practice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voice' }))
     fireEvent.click(screen.getByText('Digoxin'))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' })) })
-    fireEvent.click(screen.getByRole('button', { name: /Listen/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
     await act(async () => { fireEvent.click(screen.getByRole('link', { name: /Practice Management of Care/ })) })
 

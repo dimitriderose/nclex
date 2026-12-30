@@ -92,6 +92,13 @@
   gap: 8px;
 }
 
+/* Six across is wider than a phone, which zooms the page out behind the hands-free view. */
+@media (max-width: 480px) {
+  .grade-buttons {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 .grade-btn {
   padding: 12px 8px;
   border: 2px solid #e2e8f0;

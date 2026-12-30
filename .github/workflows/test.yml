@@ -110,3 +110,52 @@ jobs:
           path: ${{ runner.temp }}/passed.txt
           retention-days: 30
           overwrite: true
+
+  speech:
+    name: Speech service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: speech
+    steps:
+      - uses: actions/checkout@v7
+      # A push to a PR or to main can bring content that already passed. The steps
+      # are skipped rather than the job, so the job still reports success.
+      - id: earlier
+        run: .github/scripts/already-passed.sh speech speech
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v7
+        if: steps.earlier.outputs.skip != 'true'
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: speech/package-lock.json
+      # The CPU build is enough. The tests don't need the model.
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+      - if: steps.earlier.outputs.skip != 'true'
+        run: npm test
+      # Builds the real image with the model and has it say something.
+      - if: steps.earlier.outputs.skip != 'true'
+        run: |
+          docker build -q -t speech .
+          docker run -d --name speech -p 8090:8090 speech
+          for _ in $(seq 30); do curl -fs localhost:8090/health && break; sleep 2; done
+          curl -fsS localhost:8090/speak -H 'Content-Type: application/json' \
+            -d '{"text":"Give 2.5 mg of digoxin."}' -o "$RUNNER_TEMP/said.mp3" || { docker logs speech; exit 1; }
+          test "$(stat -c %s "$RUNNER_TEMP/said.mp3")" -gt 5000
+      # Reached only when every check above passed.
+      - if: steps.earlier.outputs.skip != 'true'
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.earlier.outputs.skip != 'true'
+        with:
+          name: ${{ steps.earlier.outputs.marker }}
+          path: ${{ runner.temp }}/passed.txt
+          retention-days: 30
+          overwrite: true
