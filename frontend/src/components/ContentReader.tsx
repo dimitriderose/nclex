@@ -30,6 +30,8 @@ interface ContentReaderProps {
   bookTitle: string
   contentKey: string
   onClose: () => void
+  /** A section's href, to open there instead of at the saved position. */
+  initialChapter?: string
 }
 
 export function ContentReader({
@@ -37,6 +39,7 @@ export function ContentReader({
   bookTitle,
   contentKey,
   onClose,
+  initialChapter,
 }: ContentReaderProps) {
   // Sidebar toggles
   const [highlightsSidebarOpen, setHighlightsSidebarOpen] = useState(false)
@@ -45,6 +48,10 @@ export function ContentReader({
   // Highlight popup state
   const [popupPosition, setPopupPosition] = useState<{ top: number; left: number } | null>(null)
   const pendingRangeRef = useRef<Range | null>(null)
+
+  // undefined: restore the saved position. null: still to jump to initialChapter.
+  const [openedAt, setOpenedAt] = useState<number | null | undefined>(initialChapter ? null : undefined)
+  const jumpedRef = useRef(false)
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -62,6 +69,7 @@ export function ContentReader({
     flipNext,
     flipPrev,
     flipTo,
+    pageOf,
     paginate,
     progressPercent,
   } = flipbook
@@ -94,6 +102,22 @@ export function ContentReader({
     if (html && !loading && !error) {
       const frameId = requestAnimationFrame(() => {
         paginate()
+        if (initialChapter && !jumpedRef.current && contentRef.current) {
+          jumpedRef.current = true
+          const chapter = Array.from(contentRef.current.querySelectorAll<HTMLElement>('.epub-chapter')).find((el) => {
+            const src = el.dataset.epubSrc
+            return src === initialChapter || src?.endsWith(`/${initialChapter}`)
+          })
+          if (chapter) {
+            const page = pageOf(chapter)
+            // Not animated: sliding across hundreds of pages can freeze the browser for a minute.
+            flipTo(page, false)
+            setOpenedAt(page)
+          } else {
+            readerLog.warn('book.chapter_missing', { contentKey, chapter: initialChapter })
+            setOpenedAt(undefined)
+          }
+        }
         // Re-apply highlights after repagination
         if (contentRef.current) {
           renderHighlights(contentRef.current)
@@ -101,10 +125,11 @@ export function ContentReader({
       })
       return () => cancelAnimationFrame(frameId)
     }
-  }, [html, loading, error, paginate, prefs.fontSize, prefs.lineHeight, prefs.margins, renderHighlights])
+  }, [html, loading, error, paginate, prefs.fontSize, prefs.lineHeight, prefs.margins, renderHighlights,
+      initialChapter, contentKey, pageOf, flipTo])
 
   // --- Reading position restore + auto-save ---
-  useReadingPosition({ contentKey, currentPage, totalPages, flipTo })
+  useReadingPosition({ contentKey, currentPage, totalPages, flipTo, openedAt })
 
   // --- Text selection handling for highlight popup ---
   useEffect(() => {

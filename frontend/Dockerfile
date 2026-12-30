@@ -23,6 +23,11 @@ ARG SKIP_BOOKS=0
 COPY books.sha256 download-books.sh /tmp/
 RUN sh /tmp/download-books.sh /tmp/books.sha256 /books "$BOOKS_BASE_URL"
 
+# One file per section, so a phone need not open a whole book to read one. A separate step,
+# so that changing it doesn't download the books again.
+COPY unpack-books.sh /tmp/
+RUN sh /tmp/unpack-books.sh /books/epubs /books/chapters
+
 # ── Stage 3: Runtime ──────────────────────────────────────────────
 FROM nginx:1.25-alpine
 

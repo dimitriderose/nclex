@@ -8,6 +8,7 @@ vi.mock('../../services/api', () => ({
   api: {
     getFlags: vi.fn(),
     deleteFlag: vi.fn(),
+    findTextbookChapters: vi.fn().mockResolvedValue([]),
   },
 }))
 
@@ -392,6 +393,19 @@ describe('ReviewQueue flashcards', () => {
     vi.clearAllMocks()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.mocked(spacedRepetitionService.reviewQuestion).mockReturnValue(makeSM2({ interval: 3 }))
+  })
+
+  it('offers the textbook section only once a card has been turned', async () => {
+    vi.mocked(api.findTextbookChapters).mockResolvedValueOnce([
+      { bookKey: 'fundamentals', bookTitle: 'Nursing Fundamentals 2e', title: '1.2 Basics', href: 'c.xhtml' },
+    ])
+    await renderWith([flag('c1', 'FLASHCARD')], [cardItem('c1')])
+    expect(api.findTextbookChapters).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Front c1/ }))
+
+    expect(await screen.findByRole('button', { name: /Read: 1\.2 Basics/ })).toBeInTheDocument()
+    expect(api.findTextbookChapters).toHaveBeenCalledWith(expect.objectContaining({ text: 'Front c1\nBack c1' }))
   })
 
   it('opens on Questions and keeps flashcards out of it, with one load for both tabs', async () => {

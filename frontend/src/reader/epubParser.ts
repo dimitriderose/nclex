@@ -106,6 +106,11 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+/** For any textbook markup put into the page. */
+export function sanitizeBookHtml(html: string): string {
+  return DOMPurify.sanitize(html, PURIFY_CONFIG)
+}
+
 // ---------------------------------------------------------------------------
 // Main parser
 // ---------------------------------------------------------------------------
@@ -272,7 +277,7 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
     )
     .join('\n')
 
-  const sanitizedHtml = DOMPurify.sanitize(rawHtml, PURIFY_CONFIG)
+  const sanitizedHtml = sanitizeBookHtml(rawHtml)
 
   if (sanitizedHtml.length !== rawHtml.length) {
     readerLog.warn('epub.parse.content_sanitized', { removedBytes: rawHtml.length - sanitizedHtml.length, title })

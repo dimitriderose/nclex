@@ -1,3 +1,5 @@
+import type { TextbookChapter } from '../services/textbook'
+
 import type { NCJMMStep } from './content'
 
 // Auth types
@@ -107,6 +109,7 @@ export interface StudyPlanItem {
   // Null until the student has answered enough questions in the topic.
   accuracyPercent: number | null
   focusAreas: StudyPlanAccuracy[]
+  reading?: TextbookChapter | null
 }
 
 export interface StudyPlan {

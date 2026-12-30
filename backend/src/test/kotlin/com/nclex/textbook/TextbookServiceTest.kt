@@ -1,0 +1,188 @@
+package com.nclex.textbook
+
+import com.nclex.question.SubtopicCatalogue
+import com.nclex.question.subtopicKey
+import com.nclex.stats.ReadinessScoreService
+import com.nclex.stats.practiceTopicName
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+
+class TextbookServiceTest {
+
+    private fun numbers(chapters: List<TextbookChapter>) =
+        chapters.map { "${it.bookKey} ${it.title.substringBefore(' ')}" }
+
+    private fun first(text: String) = numbers(service.findChapters(text = text)).firstOrNull()
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "A client taking digoxin for heart failure reports nausea, vomiting, and seeing yellow halos around lights. Which laboratory value should the nurse review first? Rationale: Hypokalemia increases the risk of digoxin toxicity; visual halos and GI upset are classic signs of toxicity.|pharmacology 6.7",
+            "A nurse is preparing to administer warfarin to a client with atrial fibrillation. The INR is 5.2. What is the priority action? Rationale: An INR above 3 increases bleeding risk; hold the dose and notify the provider. Vitamin K is the antidote.|pharmacology 6.12",
+            "Which statement by a client prescribed nitroglycerin indicates understanding? Rationale: Sit down, place one tablet under the tongue, and call 911 if chest pain is not relieved in five minutes.|pharmacology 6.8",
+            "A client on furosemide reports muscle weakness and cramps. Rationale: Loop diuretics waste potassium, causing hypokalemia.|pharmacology 6.9",
+            "The nurse has four clients. Which client should be seen first? Rationale: Using the ABCs, the client with new shortness of breath and low oxygen saturation is the priority over stable clients.|management 2.3",
+            "A nurse overhears two coworkers discussing a client's diagnosis in the elevator. Rationale: This violates HIPAA and client confidentiality.|fundamentals 1.6",
+            "A nurse applies wrist restraints to a client pulling at the IV line. Rationale: Restraints require a provider order, are tied with a quick-release knot to the bed frame, and need skin and circulation checks.|fundamentals 5.7",
+            "While setting up a sterile field, which action contaminates it? Rationale: Reaching over the sterile field or turning your back to it breaks sterility.|skills 4.4",
+            "Arterial blood gas shows pH 7.30, PaCO2 55, HCO3 24. How should the nurse interpret this? Rationale: Low pH with high carbon dioxide is uncompensated respiratory acidosis.|fundamentals 15.5",
+            "A client with a chest tube has continuous bubbling in the water seal chamber. Rationale: Continuous bubbling indicates an air leak in the chest tube drainage system.|advancedskills 6.4",
+            "A client's peripheral IV site is cool, pale and swollen. Rationale: This is infiltration; stop the infusion and remove the catheter.|skills 23.4",
+            "A client going through alcohol withdrawal is tremulous and diaphoretic. Rationale: Use the CIWA scale and give benzodiazepines to prevent seizures and delirium tremens.|mentalhealth 14.3",
+            "A client with schizophrenia says voices are telling him to hurt himself. Rationale: Command hallucinations require assessing safety and presenting reality without arguing.|mentalhealth 11.4",
+            "what does OpenRN say about digoxin toxicity?|pharmacology 6.7",
+            "what is therapeutic communication|mentalhealth 2.3",
+            "Sepsis|fundamentals 9.4",
+            "Metformin|pharmacology 9.4",
+            "Pressure injuries|fundamentals 10.4"
+        ]
+    )
+    fun `finds the section that covers a question or condition`(text: String, expected: String) {
+        assertThat(first(text)).isEqualTo(expected)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Hypokalemia",
+            "A client is admitted with Clostridioides difficile infection. Which precaution is required? Rationale: Contact precautions; wash hands with soap and water because alcohol does not kill spores."
+        ]
+    )
+    fun `finds something for a subject several sections treat`(text: String) {
+        assertThat(service.findChapters(text = text)).isNotEmpty
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Postpartum Hemorrhage",
+            "Breastfeeding technique",
+            "Breastfeeding",
+            "Cushing's triad",
+            "sumatriptan",
+            "malignant hyperthermia",
+            "compartment syndrome",
+            "Appendicitis",
+            "Pancreatitis",
+            "A client 2 hours postpartum has a boggy uterus and saturates a pad in 15 minutes. What is the priority? Rationale: Fundal massage firms the uterus to stop postpartum hemorrhage; then give oxytocin.",
+            "A client with a head injury has widened pulse pressure, bradycardia and irregular respirations. Rationale: Cushing's triad signals increased intracranial pressure and possible brain herniation.",
+            "A client with migraine is prescribed sumatriptan. Which history is a contraindication? Rationale: Sumatriptan causes vasoconstriction and is contraindicated in coronary artery disease.",
+            "A client has burns over the anterior trunk and both arms. Using the rule of nines, calculate the total body surface area.",
+            "A client in active labor has late decelerations on the fetal monitor. Rationale: Turn the client to the left side, give oxygen, and stop oxytocin because of uteroplacental insufficiency."
+        ]
+    )
+    fun `offers nothing for a subject the books do not cover`(text: String) {
+        assertThat(service.findChapters(text = text)).isEmpty()
+    }
+
+    @Test
+    fun `a mapped sub-topic decides the sections, with the one the text is about first`() {
+        fun find(text: String) = numbers(service.findChapters(text, "Pharmacological Therapies", "beta blockers"))
+
+        assertThat(find("")).containsExactly("pharmacology 4.12", "pharmacology 4.14")
+        assertThat(find("A client takes propranolol and has asthma.")).containsExactly("pharmacology 4.14", "pharmacology 4.12")
+        assertThat(find("A client takes metoprolol.")).containsExactly("pharmacology 4.12", "pharmacology 4.14")
+    }
+
+    @Test
+    fun `a sub-topic is looked up in its own category, or in any when none is named`() {
+        fun find(topic: String?) = numbers(service.findChapters(topic = topic, subtopic = "Tuberculosis", limit = 1))
+
+        assertThat(find("Safety and Infection Control")).containsExactly("skills 4.2")
+        assertThat(find("Pharmacological and Parenteral Therapies")).containsExactly("pharmacology 3.19")
+        assertThat(find(null)).isNotEmpty
+        assertThat(find("Any")).isNotEmpty
+    }
+
+    @Test
+    fun `a sub-topic the books do not cover gives nothing, whatever the text`() {
+        assertThat(service.findChapters("digoxin toxicity", "Pharmacological Therapies", "Migraine")).isEmpty()
+        assertThat(service.findPassages("", "Physiological Adaptation", "Burns")).isEmpty()
+    }
+
+    @Test
+    fun `a category alone gives its overview`() {
+        val overview = service.overview("Pharmacological and Parenteral Therapies")
+
+        assertThat(numbers(overview)).containsExactly("pharmacology 1.10", "pharmacology 2.5")
+        assertThat(service.findChapters(topic = "Pharmacological Therapies")).isEqualTo(overview)
+        assertThat(service.overview("Cardiology")).isEmpty()
+        assertThat(service.findChapters()).isEmpty()
+    }
+
+    @Test
+    fun `a source line names its section`() {
+        val cited = service.findCited("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+
+        assertThat(cited).isEqualTo(
+            TextbookChapter(
+                "pharmacology", "Nursing Pharmacology", "6.7 Cardiac Glycosides",
+                "chapter-082-slug-6-7-cardiac-glycosides.xhtml"
+            )
+        )
+        assertThat(service.findCited("OpenRN Nursing Pharmacology")).isNull()
+        assertThat(service.findCited("Some other book, 6.7 Cardiac Glycosides")).isNull()
+    }
+
+    @Test
+    fun `a passage is whole paragraphs about the terms, within the limit`() {
+        val passage = service.findPassages("digoxin toxicity halos", limit = 1, maxChars = 900).single()
+
+        assertThat(passage.chapter.title).isEqualTo("6.7 Cardiac Glycosides")
+        assertThat(passage.text).containsIgnoringCase("toxicity").hasSizeLessThanOrEqualTo(900)
+    }
+
+    @Test
+    fun `a paragraph longer than the limit is cut at the end of a sentence`() {
+        val passage = service.findPassages("digoxin toxicity", limit = 1, maxChars = 150).single()
+
+        assertThat(passage.text).hasSizeLessThanOrEqualTo(150).endsWith(".")
+    }
+
+    @Test
+    fun `with nothing to match but the section itself, excerpts vary`() {
+        val excerpts = (1..30).map {
+            service.findPassages(topic = "Safety and Infection Control", subtopic = "Restraints").single().text
+        }
+
+        assertThat(excerpts.toSet()).hasSizeGreaterThan(1)
+        assertThat(excerpts).allSatisfy { assertThat(it).isNotBlank.hasSizeLessThanOrEqualTo(1500) }
+    }
+
+    @Test
+    fun `a scenario comes from the same book and chapter`() {
+        val pressureInjuries = service.findChapters(subtopic = "Pressure Injuries").first()
+        val scenario = checkNotNull(service.scenarioFor(pressureInjuries, maxChars = 800))
+
+        assertThat(scenario.chapter.bookKey).isEqualTo("fundamentals")
+        assertThat(scenario.chapter.title).startsWith("10.")
+        assertThat(scenario.text).isNotBlank.hasSizeLessThanOrEqualTo(800)
+        // Chapter 1 of the management book has no scenario.
+        val none = checkNotNull(service.findCited("Nursing Management and Professional Concepts 2e, 1.1 Overview of Management and Professional Issues"))
+        assertThat(service.scenarioFor(none)).isNull()
+    }
+
+    @Test
+    fun `every catalogue sub-topic has an entry in the map`() {
+        val map: Map<String, TopicRefs> =
+            jacksonObjectMapper().readValue(javaClass.getResource("/textbook/topics.json")!!)
+        val categories = ReadinessScoreService.NCLEX_WEIGHTS.keys.map(::practiceTopicName)
+
+        assertThat(categories).hasSize(8)
+        categories.forEach { category ->
+            val names = SubtopicCatalogue.namesFor(category)
+            assertThat(names).isNotEmpty
+            assertThat(map.getValue(category).subtopics.keys.map(::subtopicKey)).containsAll(names.map(::subtopicKey))
+        }
+    }
+
+    private companion object {
+        val service = TextbookService()
+    }
+}

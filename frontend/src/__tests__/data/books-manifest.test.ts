@@ -2,7 +2,8 @@
 /** The image downloads what books.sha256 lists: it must match the repository and the library page. */
 import { describe, it, expect } from 'vitest'
 import manifestText from '../../../books.sha256?raw'
-import pageSource from '../../pages/LibraryPage.tsx?raw'
+import { OPENRN_BOOKS } from '../../data/books'
+import unpackScript from '../../../unpack-books.sh?raw'
 
 interface Fs {
   readdirSync(dir: URL): string[]
@@ -33,10 +34,15 @@ describe('books.sha256', () => {
   })
 
   it('lists exactly the books the library page links to', () => {
-    const linked = [...pageSource.matchAll(/(epub|pdf)File: '([^']+)'/g)]
-      .map(([, type, name]) => `${type}s/${name}`)
-      .sort()
+    const linked = OPENRN_BOOKS.flatMap((b) => [`epubs/${b.epubFile}`, `pdfs/${b.pdfFile}`]).sort()
     expect(linked).toEqual([...manifest.keys()].sort())
+  })
+
+  it('unpacks every book under the key the app asks for', () => {
+    const cases = [...unpackScript.matchAll(/^\s*(Nursing-[\w-]+-)\*\) key=(\w+)/gm)]
+    for (const { key, epubFile } of OPENRN_BOOKS) {
+      expect(cases.filter(([, prefix]) => epubFile.startsWith(prefix)).map((m) => m[2])).toEqual([key])
+    }
   })
 
   it.each(inRepo)('has the checksum of %s', (path) => {

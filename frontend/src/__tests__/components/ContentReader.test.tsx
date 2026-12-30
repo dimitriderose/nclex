@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { ContentReader } from '../../components/ContentReader'
 
 // Mock all the hooks and modules that ContentReader depends on
@@ -34,6 +34,7 @@ vi.mock('../../styles/ReaderAudio.css', () => ({}))
 
 import { api } from '../../services/api'
 import { annotationSync } from '../../services/annotation-sync'
+import { parseEpub } from '../../reader/epubParser'
 
 describe('ContentReader', () => {
   const defaultProps = {
@@ -296,5 +297,64 @@ describe('ContentReader', () => {
     })
     // Should have attempted to restore position
     expect(api.getReadingPosition).toHaveBeenCalledWith('test-key')
+  })
+})
+
+describe('ContentReader opened at a section', () => {
+  const book =
+    '<div class="epub-chapter" data-epub-src="one.xhtml">One</div>' +
+    '<div class="epub-chapter" data-epub-src="text/two.xhtml">Two</div>'
+
+  beforeEach(() => {
+    localStorage.clear()
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    vi.mocked(parseEpub).mockResolvedValue({ title: 'Test Book', html: book })
+    vi.mocked(api.getReadingPosition).mockReset().mockResolvedValue({ position: { page: 1 } } as never)
+    vi.mocked(api.setReadingPosition).mockReset().mockResolvedValue(undefined as never)
+    vi.mocked(annotationSync.fullSync).mockResolvedValue({ bookmarks: [], highlights: [] })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(new ArrayBuffer(8)))
+    // jsdom has no layout: give the book pages 1000px wide, five of them, and put "two" on the fourth.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1000, height: 800 } as DOMRect)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(5 * (888 + 120))
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.epubSrc === 'text/two.xhtml' ? 3 * (888 + 120) + 56 : 56
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  async function open(initialChapter: string) {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(
+      <ContentReader epubUrl="/b.epub" bookTitle="Test Book" contentKey="k" onClose={vi.fn()} initialChapter={initialChapter} />
+    )
+    await screen.findByText('Two')
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+  }
+
+  it('jumps there, keeping the saved position until the student turns the page', async () => {
+    await open('two.xhtml')
+
+    expect(screen.getByText('Two').parentElement!.style.transform).toBe('translateX(-3024px)')
+    expect(api.getReadingPosition).not.toHaveBeenCalled()
+    expect(api.setReadingPosition).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(api.setReadingPosition).toHaveBeenLastCalledWith('k', { page: 4, totalPages: 5 })
+
+    // Coming back to the page it opened at is a page change like any other.
+    fireEvent.keyDown(document, { key: 'ArrowLeft' })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(api.setReadingPosition).toHaveBeenLastCalledWith('k', { page: 3, totalPages: 5 })
+  })
+
+  it('restores the saved position for a section the book does not have', async () => {
+    await open('gone.xhtml')
+
+    expect(api.getReadingPosition).toHaveBeenCalledWith('k')
   })
 })

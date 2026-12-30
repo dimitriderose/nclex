@@ -13,6 +13,7 @@ function renderFlipbook(overrides = {}) {
     flipNext: vi.fn(),
     flipPrev: vi.fn(),
     flipTo: vi.fn(),
+    pageOf: vi.fn(() => 0),
     paginate: vi.fn(),
     atStart: false,
     atEnd: false,
@@ -126,7 +127,7 @@ describe('FlipbookContainer', () => {
 
     const flipbook = {
       currentPage: 0, totalPages: 10, chapterInfo: null, isFlipping: false,
-      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo: vi.fn(), paginate: vi.fn(),
+      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo: vi.fn(), pageOf: vi.fn(), paginate: vi.fn(),
       atStart: false, atEnd: false, progressPercent: 0,
     }
     const prefs = {
@@ -165,7 +166,7 @@ describe('FlipbookContainer', () => {
     const flipTo = vi.fn()
     const flipbook = {
       currentPage: 0, totalPages: 10, chapterInfo: null, isFlipping: false,
-      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo, paginate: vi.fn(),
+      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo, pageOf: vi.fn(), paginate: vi.fn(),
       atStart: false, atEnd: false, progressPercent: 0,
     }
     const prefs = {
@@ -205,7 +206,7 @@ describe('FlipbookContainer', () => {
     const flipTo = vi.fn()
     const flipbook = {
       currentPage: 0, totalPages: 10, chapterInfo: null, isFlipping: false,
-      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo, paginate: vi.fn(),
+      flipNext: vi.fn(), flipPrev: vi.fn(), flipTo, pageOf: vi.fn(), paginate: vi.fn(),
       atStart: false, atEnd: false, progressPercent: 0,
     }
     const prefs = {
