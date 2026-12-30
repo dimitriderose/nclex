@@ -17,7 +17,13 @@ const LOGOUT_PENDING_KEY = 'nclex:logout_pending'
 
 type Renewal = 'renewed' | 'over' | 'unreachable'
 
+// Paths that stay the admin's own while viewing a student. Matches what the server refuses.
+const OWN_PATHS = /^\/api\/(admin|auth|account)(\/|\?|$)/
+
 const listeners = new Set<() => void>()
+const passwordListeners = new Set<() => void>()
+// Set while an admin looks at the app as a student. Held in memory only.
+let viewing: { token: string; onExpired: () => void } | null = null
 let renewing: Promise<Renewal> | null = null
 let lastTurn: Promise<unknown> = Promise.resolve()
 // Counts successful logins and logouts, so a request is not repeated under a different one.
@@ -175,8 +181,59 @@ export function watchForLoginChange(): () => boolean {
   return () => loginChanges !== startedAt
 }
 
+/** Called when the server says a new password has to be chosen first. Returns an unsubscribe function. */
+export function onPasswordChangeRequired(listener: () => void): () => void {
+  passwordListeners.add(listener)
+  return () => {
+    passwordListeners.delete(listener)
+  }
+}
+
+/**
+ * From here until stopViewing(), this tab reads as the student and writes nothing. Call it
+ * before any component that shows the student's data is rendered.
+ */
+export function startViewing(token: string, onExpired: () => void): void {
+  viewing = { token, onExpired }
+}
+
+export function stopViewing(): void {
+  viewing = null
+}
+
+// Never rejects: an answer that is not the server's JSON has no code.
+async function errorCode(response: Response): Promise<unknown> {
+  try {
+    return (await response.clone().json()).error
+  } catch {
+    return undefined
+  }
+}
+
 /** fetch for protected endpoints. */
 export async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+  // Decided once, so that a repeat after a renewal is sent the same way as the first try.
+  const view = OWN_PATHS.test(url) ? null : viewing
+  if (view) {
+    // 403 is one of the refusals that the sync queue keeps its items through.
+    if ((init?.method ?? 'GET').toUpperCase() !== 'GET') {
+      return new Response(
+        JSON.stringify({ error: 'ViewAsReadOnly', message: 'Read-only while viewing as a student.' }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    init = { ...init, headers: { ...(init?.headers as Record<string, string>), 'X-View-As': view.token } }
+  }
+  const response = await sendRequest(url, init)
+  if (response.status === 403) {
+    const code = await errorCode(response)
+    if (view && code === 'ViewAsExpired') view.onExpired()
+    else if (code === 'PasswordChangeRequired') passwordListeners.forEach((listener) => listener())
+  }
+  return response
+}
+
+async function sendRequest(url: string, init?: RequestInit): Promise<Response> {
   const changesSession = CHANGES_SESSION.test(url)
   const transmit = () => (changesSession ? sendChange(url, init) : fetch(url, init))
   // Only the request itself takes a turn: holding it while renewing would deadlock.

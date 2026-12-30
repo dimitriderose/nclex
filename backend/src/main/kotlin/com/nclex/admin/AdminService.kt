@@ -30,7 +30,8 @@ class AdminService(
     private val contentCacheRefreshService: ContentCacheRefreshService,
     private val questionAttemptRepository: QuestionAttemptRepository,
     private val ngnResultRepository: NgnResultRepository,
-    private val reportedQuestionService: ReportedQuestionService
+    private val reportedQuestionService: ReportedQuestionService,
+    private val readinessScoreService: ReadinessScoreService
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -49,21 +50,7 @@ class AdminService(
         val statsMap = userStatsRepository.findByUserIdIn(userIds)
             .associateBy { it.userId }
 
-        val userDtos = usersPage.content.map { user ->
-            val stats = statsMap[user.id]
-            AdminUserDto(
-                id = user.id,
-                email = user.email,
-                role = user.role.name,
-                createdAt = user.createdAt,
-                updatedAt = user.updatedAt,
-                deletionRequestedAt = user.deletionRequestedAt,
-                deactivated = user.deactivated,
-                lastActiveAt = stats?.lastActiveAt,
-                questionsAnswered = questionsAnswered(stats),
-                readinessScore = stats?.readinessScore?.takeIf { it > 0 }
-            )
-        }
+        val userDtos = usersPage.content.map { toDto(it, statsMap[it.id]) }
 
         return mapOf(
             "users" to userDtos,
@@ -76,7 +63,11 @@ class AdminService(
     fun getUserDetail(userId: UUID): AdminUserDto {
         val user = userRepository.findById(userId)
             .orElseThrow { NotFoundException("User not found: $userId") }
-        val stats = userStatsRepository.findByUserId(userId)
+        return toDto(user, userStatsRepository.findByUserId(userId))
+    }
+
+    private fun toDto(user: User, stats: UserStats?): AdminUserDto {
+        val score = stats?.readinessScore?.takeIf { it > 0 }
         return AdminUserDto(
             id = user.id,
             email = user.email,
@@ -87,7 +78,10 @@ class AdminService(
             deactivated = user.deactivated,
             lastActiveAt = stats?.lastActiveAt,
             questionsAnswered = questionsAnswered(stats),
-            readinessScore = stats?.readinessScore?.takeIf { it > 0 }
+            readinessScore = score,
+            examDate = stats?.examDate,
+            readinessBand = score?.let(readinessScoreService::classifyBand),
+            mustChangePassword = user.mustChangePassword
         )
     }
 
@@ -104,7 +98,8 @@ class AdminService(
     fun updateRole(userId: UUID, role: String): AdminUserDto {
         val user = userRepository.findByIdForUpdate(userId)
             ?: throw NotFoundException("User not found: $userId")
-        user.role = UserRole.valueOf(role.uppercase())
+        user.role = UserRole.entries.find { it.name == role.uppercase() }
+            ?: throw ValidationException("Role must be USER or ADMIN")
         user.updatedAt = Instant.now()
         // Bump token version so existing tokens are invalidated
         user.tokenVersion++

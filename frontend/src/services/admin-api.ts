@@ -1,8 +1,31 @@
 import { apiFetch } from './session'
 import type { Passkey } from '../types'
-import type { QuestionCorrection } from '../types/admin'
+import type { QuestionCorrection, StudentStats, TextbookUsage, UserFilters, ViewAsSession } from '../types/admin'
 
 const BASE_URL = '/api'
+
+export interface AuditFilters {
+  eventType?: string
+  userId?: string
+  email?: string
+  from?: string
+  to?: string
+}
+
+export interface ReportFilters {
+  reason?: string
+  topic?: string
+  from?: string
+  to?: string
+}
+
+// Only what has a value is sent.
+function setParams(sp: URLSearchParams, values: object): URLSearchParams {
+  for (const [name, value] of Object.entries(values)) {
+    if (value) sp.set(name, String(value))
+  }
+  return sp
+}
 
 async function adminFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const response = await apiFetch(`${BASE_URL}${path}`, {
@@ -32,15 +55,36 @@ async function adminFetch(path: string, options: RequestInit = {}): Promise<Resp
 
 export const adminApi = {
   // Users
-  async listUsers(search?: string, page = 0, size = 25) {
-    const params = new URLSearchParams({ page: String(page), size: String(size) })
-    if (search) params.set('search', search)
+  async listUsers(search?: string, page = 0, size = 25, filters: UserFilters = {}) {
+    const params = setParams(new URLSearchParams({ page: String(page), size: String(size) }), { search, ...filters })
     const res = await adminFetch(`/admin/users?${params}`)
     return res.json()
   },
 
   async getUser(userId: string) {
     const res = await adminFetch(`/admin/users/${userId}`)
+    return res.json()
+  },
+
+  async updateUser(userId: string, changes: { email: string; examDate: string | null }) {
+    const res = await adminFetch(`/admin/users/${userId}`, { method: 'PUT', body: JSON.stringify(changes) })
+    return res.json()
+  },
+
+  async temporaryPassword(userId: string): Promise<{ temporaryPassword: string }> {
+    const res = await adminFetch(`/admin/users/${userId}/temporary-password`, { method: 'POST' })
+    return res.json()
+  },
+
+  async getUserStats(userId: string): Promise<StudentStats> {
+    const zone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const res = await adminFetch(`/admin/users/${userId}/stats?timeZone=${zone}`)
+    return res.json()
+  },
+
+  // Each call counts against a daily limit, so it is never repeated.
+  async viewAs(userId: string): Promise<ViewAsSession> {
+    const res = await adminFetch(`/admin/users/${userId}/view-as`, { method: 'POST' })
     return res.json()
   },
 
@@ -78,30 +122,23 @@ export const adminApi = {
   },
 
   // Audit Log
-  async getAuditLog(params: { eventType?: string; userId?: string; from?: string; to?: string; page?: number } = {}) {
-    const sp = new URLSearchParams()
-    if (params.eventType) sp.set('eventType', params.eventType)
-    if (params.userId) sp.set('userId', params.userId)
-    if (params.from) sp.set('from', params.from)
-    if (params.to) sp.set('to', params.to)
-    sp.set('page', String(params.page ?? 0))
+  async getAuditLog(params: AuditFilters & { page?: number } = {}) {
+    const { page = 0, ...filters } = params
+    const sp = setParams(new URLSearchParams(), filters)
+    sp.set('page', String(page))
     const res = await adminFetch(`/admin/audit-log?${sp}`)
     return res.json()
   },
 
-  async exportAuditLogCsv(params: { eventType?: string; userId?: string; from?: string; to?: string } = {}) {
-    const sp = new URLSearchParams()
-    if (params.eventType) sp.set('eventType', params.eventType)
-    if (params.userId) sp.set('userId', params.userId)
-    if (params.from) sp.set('from', params.from)
-    if (params.to) sp.set('to', params.to)
-    const res = await adminFetch(`/admin/audit-log/export?${sp}`)
+  async exportAuditLogCsv(params: AuditFilters = {}) {
+    const res = await adminFetch(`/admin/audit-log/export?${setParams(new URLSearchParams(), params)}`)
     return res.blob()
   },
 
   // Reports
-  async getReports(status = 'PENDING', page = 0) {
-    const res = await adminFetch(`/admin/reports?status=${status}&page=${page}`)
+  async getReports(status = 'PENDING', page = 0, filters: ReportFilters = {}) {
+    const sp = setParams(new URLSearchParams({ status, page: String(page) }), filters)
+    const res = await adminFetch(`/admin/reports?${sp}`)
     return res.json()
   },
 
@@ -143,6 +180,12 @@ export const adminApi = {
   async triggerCacheRefresh(source?: string) {
     const params = source ? `?source=${encodeURIComponent(source)}` : ''
     const res = await adminFetch(`/admin/content-cache/refresh${params}`, { method: 'POST' })
+    return res.json()
+  },
+
+  // Textbooks
+  async getTextbookUsage(): Promise<TextbookUsage[]> {
+    const res = await adminFetch('/admin/textbook-usage')
     return res.json()
   },
 

@@ -5,6 +5,7 @@ import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.scheduled.ContentCacheRefreshService
+import com.nclex.stats.ReadinessScoreService
 import com.nclex.repository.*
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
@@ -49,7 +50,8 @@ class AdminServiceTest {
             refreshService,
             questionAttemptRepository,
             ngnResultRepository,
-            reportedQuestionService
+            reportedQuestionService,
+            ReadinessScoreService()
         )
     }
 
@@ -215,6 +217,15 @@ class AdminServiceTest {
             assertThat(result.role).isEqualTo("ADMIN")
             assertThat(user.tokenVersion).isEqualTo(1)
             verify { userRepository.save(user) }
+        }
+
+        @Test
+        fun `an unknown role is refused`() {
+            val user = createUser()
+            every { userRepository.findByIdForUpdate(user.id) } returns user
+
+            assertThatThrownBy { service.updateRole(user.id, "OWNER") }.isInstanceOf(ValidationException::class.java)
+            assertThat(user.tokenVersion).isZero()
         }
 
         @Test

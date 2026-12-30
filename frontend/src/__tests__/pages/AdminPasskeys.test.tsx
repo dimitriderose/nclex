@@ -9,6 +9,7 @@ const adminApi = vi.hoisted(() => ({
 }))
 vi.mock('../../services/admin-api', () => ({ adminApi }))
 
+import { MemoryRouter } from 'react-router-dom'
 import { AdminDashboard } from '../../pages/AdminDashboard'
 
 const user = {
@@ -28,8 +29,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 async function openPasskeys() {
-  render(<AdminDashboard />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Passkeys' }))
+  render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
 }
 
 describe('AdminDashboard passkeys', () => {

@@ -18,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.*
 import java.security.Principal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @RestController
@@ -54,6 +55,10 @@ class AdminController(
         @Valid @RequestBody body: RoleUpdateRequest,
         principal: Principal
     ): ResponseEntity<AdminUserDto> {
+        // So that there is always an admin left to undo it.
+        if (userId == UUID.fromString(principal.name)) {
+            throw ValidationException("You cannot change your own role")
+        }
         val updated = adminService.updateRole(userId, body.role)
         auditLogger.log(
             eventType = "ADMIN_ROLE_CHANGE",
@@ -258,7 +263,10 @@ data class AdminUserDto(
     val deactivated: Boolean,
     val lastActiveAt: Instant?,
     val questionsAnswered: Int,
-    val readinessScore: Double?
+    val readinessScore: Double?,
+    val examDate: LocalDate? = null,
+    val readinessBand: String? = null,
+    val mustChangePassword: Boolean = false
 )
 
 data class RoleUpdateRequest(

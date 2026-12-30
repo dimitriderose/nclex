@@ -249,4 +249,23 @@ class JwtUtilTest {
         listOf(access, cancel).forEach { assertThat(jwtUtil.validatePasswordResetToken(it)).isNull() }
         listOf(access, reset).forEach { assertThat(jwtUtil.validateCancelDeletionToken(it)).isNull() }
     }
+
+    @Test
+    fun `a view-as token names both people and works as nothing else`() {
+        val studentId = UUID.randomUUID()
+        val adminId = UUID.randomUUID()
+
+        val view = jwtUtil.createViewAsToken(studentId, adminId)
+        val claims = jwtUtil.validateViewAsToken(view.token)!!
+
+        assertThat(claims.subject).isEqualTo(studentId.toString())
+        assertThat(claims["adminId"]).isEqualTo(adminId.toString())
+        assertThat(claims.expiration.toInstant()).isEqualTo(view.expiresAt)
+        assertThat(java.time.Duration.between(claims.issuedAt.toInstant(), view.expiresAt).toMinutes()).isEqualTo(15)
+        assertThat(jwtUtil.validateToken(view.token)).isNull()
+        assertThat(jwtUtil.validatePasswordResetToken(view.token)).isNull()
+        assertThat(jwtUtil.validateCancelDeletionToken(view.token)).isNull()
+        assertThat(jwtUtil.validateViewAsToken(jwtUtil.createToken(studentId, "a@b.com", "USER", 0))).isNull()
+        assertThat(jwtUtil.validateViewAsToken(jwtUtil.createPasswordResetToken(studentId, 0))).isNull()
+    }
 }

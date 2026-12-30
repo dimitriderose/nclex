@@ -284,4 +284,15 @@ class AccountServiceTest {
         }
         assertThat(user.questionMode).isEqualTo(QuestionMode.NGN)
     }
+
+    @Test
+    fun `choosing a password ends the temporary one`() {
+        user.mustChangePassword = true
+        service.changePassword(user.id, password, "newPassword1")
+        assertThat(user.mustChangePassword).isFalse()
+
+        user.mustChangePassword = true
+        service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
+        assertThat(user.mustChangePassword).isFalse()
+    }
 }

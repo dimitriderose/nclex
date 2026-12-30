@@ -2,15 +2,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../services/api';
 import { syncQueue } from '../services/sync-queue';
 import { getStudyDataUser } from '../services/user-study-data';
+import { REPORT_REASONS } from '../services/report-reasons';
 import './ReportQuestion.css';
-
-const REASONS = [
-  'Clinically incorrect answer',
-  'Wrong rationale',
-  'Outdated information',
-  'Confusing / poorly worded',
-  'Other',
-];
 
 const SENT = 'Thanks. Your report was sent for review.';
 const QUEUED = "You're offline. Your report is saved and will be sent when you're back online.";
@@ -119,7 +112,7 @@ export function ReportQuestion({ topic, questionData }: ReportQuestionProps) {
             <h3 id={`${id}-title`}>Report this question</h3>
             <fieldset>
               <legend>What is wrong with it?</legend>
-              {REASONS.map((r) => (
+              {REPORT_REASONS.map((r) => (
                 <label key={r} className="report-reason">
                   <input type="radio" name={`${id}-reason`} checked={reason === r} onChange={() => setReason(r)} />
                   {r}

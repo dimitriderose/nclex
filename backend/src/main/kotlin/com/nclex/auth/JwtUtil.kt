@@ -8,8 +8,11 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.ResponseCookie
 import org.springframework.stereotype.Component
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.*
 import javax.crypto.SecretKey
+
+data class ViewAsToken(val token: String, val expiresAt: Instant)
 
 @Component
 class JwtUtil(
@@ -28,6 +31,11 @@ class JwtUtil(
         const val CANCEL_DELETION_PURPOSE = "cancel-deletion"
         const val RESET_VERSION_CLAIM = "resetVersion"
         const val DELETION_AT_CLAIM = "deletionAt"
+
+        // An admin's read-only look as a student; the subject is the student.
+        const val VIEW_AS_PURPOSE = "view-as"
+        const val ADMIN_ID_CLAIM = "adminId"
+        private const val VIEW_AS_EXPIRATION_SECONDS = 900L
         private const val RESET_EXPIRATION_MS = 3_600_000L
     }
 
@@ -72,6 +80,24 @@ class JwtUtil(
             .signWith(key)
             .compact()
     }
+
+    fun createViewAsToken(studentId: UUID, adminId: UUID): ViewAsToken {
+        // Whole seconds, which is all a token's expiry holds.
+        val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+        val expiresAt = now.plusSeconds(VIEW_AS_EXPIRATION_SECONDS)
+        val token = Jwts.builder()
+            .subject(studentId.toString())
+            .claim(PURPOSE_CLAIM, VIEW_AS_PURPOSE)
+            .claim(ADMIN_ID_CLAIM, adminId.toString())
+            .issuedAt(Date.from(now))
+            .expiration(Date.from(expiresAt))
+            .signWith(key)
+            .compact()
+        return ViewAsToken(token, expiresAt)
+    }
+
+    fun validateViewAsToken(token: String): Claims? =
+        parseClaims(token)?.takeIf { it[PURPOSE_CLAIM] == VIEW_AS_PURPOSE }
 
     /** Access tokens only: a signed link token must never work as a login. */
     fun validateToken(token: String): Claims? =

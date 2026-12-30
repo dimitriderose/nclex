@@ -61,6 +61,7 @@ class AccountService(
             throw ValidationException("New password must be different from the current password")
         }
         user.passwordHash = authService.encodePassword(newPassword)
+        user.mustChangePassword = false
         return revokeSessions(user)
     }
 
@@ -69,20 +70,31 @@ class AccountService(
         val user = lockSignedInUser(userId)
         // Before anything that says whether an address is taken.
         requireCurrentPassword(currentPassword, user)
+        val email = validEmail(newEmail)
+        if (email == user.email) {
+            throw ValidationException("New email must be different from the current email")
+        }
+        val oldEmail = user.email
+        moveToEmail(user, email)
+        return EmailChange(revokeSessions(user), oldEmail)
+    }
+
+    /** [newEmail] as it would be stored. Shared, with [moveToEmail], with the admin's edit. */
+    fun validEmail(newEmail: String): String {
         val email = authService.normalizeEmail(newEmail)
         if (validator.validate(NewEmail(email)).isNotEmpty()) {
             throw ValidationException("Invalid email format")
         }
-        if (email == user.email) {
-            throw ValidationException("New email must be different from the current email")
-        }
+        return email
+    }
+
+    /** For a locked [user] and an [email] from [validEmail] that is not already theirs. */
+    fun moveToEmail(user: User, email: String) {
         if (userRepository.existsByEmail(email)) {
             throw ConflictException(EMAIL_TAKEN_MESSAGE)
         }
-        val oldEmail = user.email
         user.email = email
         flushNewEmail(user)
-        return EmailChange(revokeSessions(user), oldEmail)
     }
 
     @Transactional
@@ -112,6 +124,7 @@ class AccountService(
         user.passwordHash = authService.encodePassword(newPassword)
         // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
         passkeys.deleteByUserId(user.id)
+        user.mustChangePassword = false
         return revokeSessions(user)
     }
 

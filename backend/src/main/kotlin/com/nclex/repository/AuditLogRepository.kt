@@ -44,6 +44,13 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
 
     fun countByEventTypeAndCreatedAtAfter(eventType: String, after: Instant): Long
 
+    fun countByEventTypeAndUserIdAndActorIdAndCreatedAtGreaterThanEqual(
+        eventType: String,
+        userId: UUID,
+        actorId: UUID,
+        from: Instant
+    ): Long
+
     @Modifying
     @Query("DELETE FROM AuditLog a WHERE a.userId = :userId")
     fun deleteByUserId(userId: UUID)

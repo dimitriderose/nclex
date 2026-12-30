@@ -11,10 +11,16 @@ import {
   SAVED_LOGIN_KEY,
   setStudyDataUser,
 } from './services/user-study-data'
-import { endSession, onSessionEnded, resendPendingLogout, watchForLoginChange } from './services/session'
+import {
+  endSession,
+  onPasswordChangeRequired,
+  onSessionEnded,
+  resendPendingLogout,
+  watchForLoginChange,
+} from './services/session'
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
-import { emailPrefix } from './services/form-helpers'
+import { emailPrefix, initialPracticeType } from './services/form-helpers'
 import {
   hasUsedPasskey,
   isPasskeyCancelled,
@@ -34,6 +40,8 @@ import { ReviewPage } from './pages/ReviewPage'
 import { ProgressPage } from './pages/ProgressPage'
 import { VoicePage } from './pages/VoicePage'
 import { AdminDashboard } from './pages/AdminDashboard'
+import { AdminViewPage } from './pages/AdminViewPage'
+import { NewPasswordPage } from './pages/NewPasswordPage'
 import { ExamPage } from './pages/ExamPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { GuidesPage } from './pages/GuidesPage'
@@ -54,6 +62,13 @@ function isUnreachable(err: unknown): boolean {
   const { name, status = 0 } = (err ?? {}) as { name?: string; status?: number }
   // Not JSON: a Wi-Fi sign-in page answered instead of the server.
   return err instanceof TypeError || err instanceof SyntaxError || name === 'AbortError' || status >= 500
+}
+
+// With a temporary password, the login is not saved: offline, nothing could be changed, and
+// the app must not open around the change.
+function rememberLogin(user: AuthUser): void {
+  if (user.mustChangePassword) clearSavedLogin()
+  else saveLogin(user)
 }
 
 function App() {
@@ -93,9 +108,16 @@ function App() {
       setSessionEnded(true)
     })
     const unwatch = onOtherStudentSignIn(endSession)
+    // An admin reset the password while this student was signed in.
+    const unrequire = onPasswordChangeRequired(() => {
+      clearSavedLogin(user.userId)
+      setPasskeyOffer(null)
+      setUser((current) => current && { ...current, mustChangePassword: true })
+    })
     return () => {
       unsubscribe()
       unwatch()
+      unrequire()
     }
   }, [user, changeUser])
 
@@ -121,12 +143,12 @@ function App() {
     // so that it runs after any change still waiting to be applied.
     setUser(() => {
       const next = { ...confirmed, ...profileChanges.current }
-      saveLogin(next)
+      rememberLogin(next)
       return next
     })
     setUnconfirmed(false)
     // The browser may have been online all along, with no event to start a sync.
-    syncQueue.flush().catch(() => {})
+    if (!confirmed.mustChangePassword) syncQueue.flush().catch(() => {})
   }, [])
 
   // Another tab of this student saved a change. Signing in and out is not decided here, and
@@ -195,7 +217,7 @@ function App() {
         if (opened) return applyLate(data)
         if (data.authenticated) {
           changeUser(data as unknown as AuthUser)
-          saveLogin(data as unknown as AuthUser)
+          rememberLogin(data as unknown as AuthUser)
         } else if (data.renewable) {
           // The login could not be renewed because the server could not be reached.
           openSaved()
@@ -236,7 +258,7 @@ function App() {
 
   // Run content setup after login
   useEffect(() => {
-    if (user && !setupDone && !unconfirmed) {
+    if (user && !user.mustChangePassword && !setupDone && !unconfirmed) {
       if (contentSetup.needsSetup()) {
         const finish = () => {
           setSetupDone(true)
@@ -256,6 +278,14 @@ function App() {
     }
   }, [user, setupDone, unconfirmed])
 
+  const logOut = () => {
+    // A failed logout is sent again when back online, or at the next start.
+    api.logout().catch(() => {})
+    clearPlannedProgress()
+    clearSavedLogin()
+    changeUser(null)
+  }
+
   if (loading) {
     return <div className="loading">Loading...</div>
   }
@@ -263,10 +293,17 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="app">
-        <OfflineBanner />
+        {/* The banner sends what is queued, which waits for the new password. */}
+        {!user?.mustChangePassword && <OfflineBanner />}
         {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
         {deletion ? (
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
+        ) : user?.mustChangePassword ? (
+          <NewPasswordPage
+            email={user.email}
+            onChanged={() => updateUser(user.userId, { mustChangePassword: false })}
+            onLogout={logOut}
+          />
         ) : user && passkeyOffer !== null ? (
           // In place of the routes, so that Back cannot bring up the login form.
           <AddPasskeyPrompt password={passkeyOffer} onDone={() => setPasskeyOffer(null)} />
@@ -282,8 +319,9 @@ function App() {
                       setSessionEnded(false)
                       changeUser(signedIn, true)
                       // After changeUser, which clears any earlier offer.
-                      setPasskeyOffer(offerPassword ?? null)
-                      saveLogin(signedIn)
+                      // Not for a temporary password, which is about to be replaced.
+                      setPasskeyOffer(signedIn.mustChangePassword ? null : offerPassword ?? null)
+                      rememberLogin(signedIn)
                     }}
                   />
                 )
@@ -299,13 +337,7 @@ function App() {
                   <AuthenticatedApp
                     user={user}
                     onUserChanged={(changes) => updateUser(user.userId, changes)}
-                    onLogout={() => {
-                      // A failed logout is sent again when back online, or at the next start.
-                      api.logout().catch(() => {})
-                      clearPlannedProgress()
-                      clearSavedLogin()
-                      changeUser(null)
-                    }}
+                    onLogout={logOut}
                     onAccountDeleted={(result) => {
                       clearUserStudyData(user.userId)
                       clearSavedLogin()
@@ -465,7 +497,8 @@ function AuthenticatedApp({
           <Route path="/guides" element={<GuidesPage />} />
           <Route path="/guides/:guideId" element={<GuidePage />} />
           <Route path="/settings" element={<SettingsPage user={user} onUserChanged={onUserChanged} onAccountDeleted={onAccountDeleted} />} />
-          {isAdmin && <Route path="/admin" element={<AdminDashboard />} />}
+          {isAdmin && <Route path="/admin" element={<AdminDashboard userId={user.userId} />} />}
+          {isAdmin && <Route path="/admin/view/:userId" element={<AdminViewPage />} />}
         </Routes>
       </main>
     </>
@@ -493,7 +526,7 @@ function PracticeRoute({ user }: { user: AuthUser }) {
   const [params] = useSearchParams()
   const { planned, filter, isLink } = practiceLink(params)
   // Practice opened from a link is always multiple choice, whatever the student's default.
-  const initialType = !isLink && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
+  const initialType = initialPracticeType(user.questionMode, isLink)
   return (
     <PracticePage
       key={params.toString()}

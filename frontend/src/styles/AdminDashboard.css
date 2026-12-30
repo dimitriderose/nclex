@@ -132,7 +132,43 @@
 
 .admin-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  min-width: 190px;
+}
+
+/* The less common actions, on a line of their own under Edit, View stats and More. */
+.admin-more {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-more a {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.admin-toolbar input[type="date"],
+.admin-toolbar select {
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
 }
 
 .admin-pagination {
@@ -232,7 +268,11 @@
 .badge-admin_question_pulled,
 .badge-admin_question_restored,
 .badge-admin_question_corrected,
-.badge-admin_cache_refresh { background: #e0e7ff; color: #3730a3; }
+.badge-admin_cache_refresh,
+.badge-admin_user_edit,
+.badge-admin_password_reset,
+.badge-admin_impersonate,
+.badge-admin_passkey_revoke { background: #e0e7ff; color: #3730a3; }
 .badge-pending { background: #fef3c7; color: #92400e; }
 .badge-reviewed { background: #dbeafe; color: #1d4ed8; }
 .badge-dismissed { background: #f1f5f9; color: #475569; }
@@ -429,6 +469,240 @@
   overflow-wrap: anywhere;
 }
 
+/* The exam page's stylesheet restyles these two everywhere, at exam size. */
+.admin-dashboard .btn-primary,
+.admin-dashboard .btn-danger {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.admin-dashboard .btn-danger {
+  border: none;
+  background: #dc2626;
+  color: #fff;
+}
+
+.temporary-password {
+  display: inline-block;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 20px;
+  user-select: all;
+}
+
+/* Figures: tiles, and bars of one hue with their numbers written out. */
+.admin-section-title {
+  margin: 24px 0 12px;
+  font-size: 16px;
+}
+
+.kpi-group .kpi-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+}
+
+.kpi-group .kpi-card {
+  padding: 16px;
+}
+
+.kpi-group .kpi-value {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+
+.kpi-note,
+.kpi-updated,
+.kpi-loading,
+.stat-empty {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.kpi-note {
+  margin-top: 4px;
+}
+
+.kpi-link {
+  min-width: 44px;
+  min-height: 40px;
+  border: none;
+  background: none;
+  color: #2563eb;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.kpi-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.kpi-chart {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.kpi-chart h4 {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.admin-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.admin-bars li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+}
+
+.admin-bar-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-bar-text {
+  color: #475569;
+}
+
+.admin-bar-track {
+  flex-basis: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: #f1f5f9;
+}
+
+.admin-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: #3b82f6;
+}
+
+.hour-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 80px;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.hour-slot {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+}
+
+.hour-slot:hover {
+  background: #f1f5f9;
+}
+
+.hour-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: #3b82f6;
+}
+
+.hour-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 8px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+}
+
+.stat-tile {
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.stat-tile dt {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.stat-tile dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.student-stats h2 {
+  margin: 12px 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.student-stats h3 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+
+.student-stats .admin-bars {
+  max-width: 640px;
+}
+
+.stat-list {
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+/* View as student */
+.view-as-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 2px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  overflow-wrap: anywhere;
+}
+
+.view-as-banner button,
+.view-as-message button {
+  min-height: 40px;
+}
+
+.view-as-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0;
+  border-bottom: 2px solid #e2e8f0;
+}
+
+.view-as-message {
+  padding: 40px 16px;
+  text-align: center;
+}
+
 /* The tables don't fit below this: each row becomes a card. */
 @media (max-width: 1199px) {
   .admin-panel {
@@ -452,6 +726,7 @@
   .admin-toolbar input,
   .admin-toolbar select,
   .admin-toolbar button,
+  .admin-filter input,
   .admin-table button,
   .admin-table select,
   .admin-pagination button {
@@ -494,9 +769,17 @@
     color: #475569;
   }
 
-  .admin-table td.admin-actions {
-    display: flex;
-    flex-wrap: wrap;
+  .admin-actions {
+    min-width: 0;
+  }
+
+  .admin-more a {
+    min-height: 40px;
+  }
+
+  .admin-filter {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .admin-table td.empty-cell {

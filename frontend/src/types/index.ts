@@ -11,6 +11,8 @@ export interface AuthUser {
   // Missing from logins saved by earlier versions.
   displayName?: string | null
   questionMode?: QuestionMode
+  // True after an admin issued a temporary password, until the student chooses their own.
+  mustChangePassword?: boolean
 }
 
 export interface EmailChange {

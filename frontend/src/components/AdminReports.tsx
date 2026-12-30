@@ -3,11 +3,17 @@ import { adminApi } from '../services/admin-api'
 import { logger } from '../services/logger'
 import { ReportedQuestion } from './ReportedQuestion'
 import { CorrectQuestionDialog } from './CorrectQuestionDialog'
+import { REPORT_REASONS } from '../services/report-reasons'
+import { NGN_TOPICS } from '../services/ngn-topics'
+import { PRACTICE_TOPICS } from '../types/content'
 import type { QuestionReportDto } from '../types/admin'
+
+const NO_FILTERS = { reason: '', topic: '', from: '', to: '' }
 
 export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
   const [reports, setReports] = useState<QuestionReportDto[]>([])
   const [status, setStatus] = useState('PENDING')
+  const [filters, setFilters] = useState(NO_FILTERS)
   const [page, setPage] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -20,7 +26,7 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
   const loadReports = useCallback(async () => {
     const load = ++latestLoad.current
     try {
-      const data = await adminApi.getReports(status, page)
+      const data = await adminApi.getReports(status, page, filters)
       if (load !== latestLoad.current) return
       // An action can empty the last page.
       if (data.reports.length === 0 && page > 0) {
@@ -32,7 +38,7 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
     } catch (err) {
       logger.error('Failed to load reports', { error: String(err) })
     }
-  }, [status, page])
+  }, [status, page, filters])
 
   useEffect(() => { loadReports() }, [loadReports])
 
@@ -56,6 +62,12 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
     inFlight.current = false
     setBusy(false)
     return failure
+  }
+
+  const filter = (name: keyof typeof NO_FILTERS, value: string) => {
+    setFilters((current) => ({ ...current, [name]: value }))
+    setPage(0)
+    setActionError('')
   }
 
   const act = async (change: () => Promise<unknown>) => {
@@ -91,12 +103,38 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
           <option value="DISMISSED">Dismissed</option>
           <option value="FIXED">Fixed</option>
         </select>
+        <select aria-label="Reason" value={filters.reason} onChange={(e) => filter('reason', e.target.value)}>
+          <option value="">All reasons</option>
+          {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+        {/* Free text, as a case study's topic can be anything the student typed. */}
+        <input
+          type="text"
+          list="report-topics"
+          className="admin-search"
+          aria-label="Topic"
+          placeholder="All topics"
+          value={filters.topic}
+          onChange={(e) => filter('topic', e.target.value)}
+        />
+        <datalist id="report-topics">
+          {[...PRACTICE_TOPICS, ...NGN_TOPICS].map((t) => <option key={t} value={t} />)}
+        </datalist>
+        <label className="admin-filter">
+          From
+          <input type="date" value={filters.from} onChange={(e) => filter('from', e.target.value)} />
+        </label>
+        <label className="admin-filter">
+          To
+          <input type="date" value={filters.to} onChange={(e) => filter('to', e.target.value)} />
+        </label>
       </div>
       {actionError && <p className="admin-error" role="alert">{actionError}</p>}
       <table className="admin-table">
         <thead>
           <tr>
             <th>Date</th>
+            <th>Reporter</th>
             <th>Topic</th>
             <th>Reason</th>
             <th>User Notes</th>
@@ -112,6 +150,7 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
             return (
               <tr key={r.id} className={r.matchingReports >= 3 ? 'row-reports-high' : r.matchingReports === 2 ? 'row-reports-repeat' : ''}>
                 <td data-label="Date">{new Date(r.createdAt).toLocaleDateString()}</td>
+                <td data-label="Reporter">{r.reporter ?? '-'}</td>
                 <td data-label="Topic" className="wrap-cell">{r.questionTopic}</td>
                 <td data-label="Reason">
                   {r.reportReason}
