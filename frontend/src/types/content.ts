@@ -41,6 +41,20 @@ export const ANY_TOPIC = 'Any topic';
 
 export type QuestionType = 'mc' | 'sata' | 'dosage' | 'pharmacology';
 
+/** What students read in place of the stored codes. */
+export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
+  mc: 'Multiple choice',
+  sata: 'Select all that apply',
+  dosage: 'Dosage calculation',
+  pharmacology: 'Pharmacology',
+};
+
+export const DIFFICULTY_LABELS: Record<'easy' | 'medium' | 'hard', string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+};
+
 export interface QuestionOption {
   id: string;
   text: string;

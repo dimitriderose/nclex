@@ -432,6 +432,7 @@ function AuthenticatedApp({
   const current = location.pathname === '/' && practiceLink(location.search).isLink ? '/practice' : location.pathname
   const isActive = (path: string) => current === path || (path !== '/' && current.startsWith(path))
   const linkClass = (base: string, path: string) => `${base}${isActive(path) ? ' active' : ''}`
+  const isTab = (path: string) => TABS.some((tab) => tab.path === path)
 
   const navItems = [
     { path: '/', label: 'Today' },
@@ -446,6 +447,8 @@ function AuthenticatedApp({
     { path: '/guides', label: 'Guides' },
     ...(isAdmin ? [{ path: '/admin', label: 'Admin' }] : []),
   ]
+  // The page is one that only the menu links to.
+  const inMore = [...navItems.map((item) => item.path), '/settings'].some((path) => !isTab(path) && isActive(path))
 
   return (
     <>
@@ -474,7 +477,7 @@ function AuthenticatedApp({
               <Link
                 key={item.path}
                 to={item.path}
-                className={linkClass('nav-link', item.path)}
+                className={linkClass(isTab(item.path) ? 'nav-link in-tabs' : 'nav-link', item.path)}
                 aria-current={isActive(item.path) ? 'page' : undefined}
               >
                 {item.label}
@@ -489,7 +492,7 @@ function AuthenticatedApp({
             <button className="nav-logout" onClick={onLogout}>Logout</button>
           </div>
         </div>
-        {/* Phones only. Inside the nav, so that the menu stays open for presses here. */}
+        {/* Phones only, where it stands in for the Menu button. Inside the nav, so that the menu stays open for presses here. */}
         <div className="tab-bar">
           {TABS.map(({ path, label, icon }) => (
             <Link key={path} to={path} className={linkClass('tab', path)} aria-current={isActive(path) ? 'page' : undefined}>
@@ -500,7 +503,7 @@ function AuthenticatedApp({
           <button
             ref={moreRef}
             type="button"
-            className="tab"
+            className={inMore ? 'tab active' : 'tab'}
             aria-expanded={menuOpen}
             aria-controls="nav-menu"
             onClick={() => toggleMenu(moreRef.current)}

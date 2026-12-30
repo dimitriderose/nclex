@@ -127,7 +127,7 @@ describe('PracticePage screen', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
-  it('says what to do when the topic is changed before the first planned question arrives', async () => {
+  it('loads for the new topic when it is changed before the first planned question arrives', async () => {
     vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {}))
     render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
     await settle()
@@ -135,8 +135,8 @@ describe('PracticePage screen', () => {
 
     await press('Change topic')
     fireEvent.change(screen.getByRole('combobox', { name: 'Topic' }), { target: { value: 'Psychosocial Integrity' } })
-    expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
-    expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
+    expect(screen.getByText('Loading your question...')).toBeInTheDocument()
+    expect(screen.queryByText('Ready to Practice?')).not.toBeInTheDocument()
   })
 
   it('does not ask again once the planned questions are done', async () => {
@@ -172,5 +172,133 @@ describe('PracticePage screen', () => {
     await settle()
 
     expect(screen.getByText('Loading your question...')).toBeInTheDocument()
+  })
+})
+
+describe('PracticePage after a change of filter', () => {
+  const pause = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const choose = (name: string, value: string) => act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  })
+  const asked = () => vi.mocked(questionService.generate).mock.calls.map(([options]) => options)
+  const scrolled = vi.fn()
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    let n = 0
+    vi.mocked(questionService.generate).mockReset().mockImplementation(async (options) => ({
+      ...question(`00000000-0000-4000-8000-00000000000${++n}`),
+      stem: `${options.topic} question`,
+      topic: options.topic,
+    }))
+    vi.mocked(questionService.generateBatch).mockReset().mockResolvedValue([])
+    vi.mocked(questionService.getSubtopics).mockReset().mockResolvedValue(['Delegation'])
+    vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
+    vi.mocked(api.appendHistory).mockResolvedValue(undefined as never)
+    vi.mocked(api.getQuestionFlag).mockRejectedValue({ status: 404 })
+    vi.mocked(api.findTextbookChapters).mockResolvedValue([])
+    vi.mocked(api.getStudyPlan).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.getFlags).mockReturnValue(new Promise(() => {}))
+    localStorage.clear()
+    scrolled.mockReset()
+    HTMLElement.prototype.scrollIntoView = scrolled
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+  })
+
+  async function open() {
+    const view = render(<PracticePage />, { wrapper: MemoryRouter })
+    await pause(10)
+    return view
+  }
+
+  it('keeps the prompt when nothing has been asked for', async () => {
+    await open()
+    await choose('Topic', 'Psychosocial Integrity')
+    await pause(1000)
+
+    expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
+    expect(questionService.generate).not.toHaveBeenCalled()
+  })
+
+  it('removes the question at once, asks once after a pause, and leaves the page and focus alone', async () => {
+    await open()
+    await press('New Question')
+    scrolled.mockClear()
+
+    const topic = screen.getByRole('combobox', { name: 'Topic' })
+    topic.focus()
+    await choose('Topic', 'Psychosocial Integrity')
+    expect(screen.queryByText('Pharmacological Therapies question')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your question...')
+    await pause(400)
+    await choose('Clinical judgment step', 'take_action')
+    await pause(400)
+    expect(asked()).toHaveLength(1)
+    await pause(100)
+
+    expect(screen.getByText('Psychosocial Integrity question')).toBeInTheDocument()
+    expect(asked()).toHaveLength(2)
+    expect(asked()[1]).toMatchObject({ topic: 'Psychosocial Integrity', ncjmmStep: 'take_action' })
+    expect(scrolled).not.toHaveBeenCalled()
+    expect(topic).toHaveFocus()
+
+    // The student's own request moves to the new question as before.
+    await press('Skip')
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
+  })
+
+  it('ends with a matching question after a quick change back', async () => {
+    await open()
+    await press('New Question')
+
+    await choose('Topic', 'Psychosocial Integrity')
+    await choose('Topic', 'Pharmacological Therapies')
+    await pause(500)
+
+    expect(screen.getByText('Pharmacological Therapies question')).toBeInTheDocument()
+    expect(asked().map((o) => o.topic)).toEqual(['Pharmacological Therapies', 'Pharmacological Therapies'])
+  })
+
+  it('uses a saved question that arrived during the pause', async () => {
+    await open()
+    await press('New Question')
+    vi.mocked(questionService.generateBatch).mockResolvedValueOnce([
+      { ...question('00000000-0000-4000-8000-000000000099'), stem: 'A saved one' },
+    ])
+
+    await choose('Question type', 'sata')
+    await pause(500)
+
+    expect(screen.getByText('A saved one')).toBeInTheDocument()
+    expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('tries again by itself when there is an error showing', async () => {
+    vi.mocked(questionService.generate).mockRejectedValueOnce(new Error('down'))
+    vi.spyOn(offlineBank, 'getRandomQuestion').mockReturnValue(null)
+    await open()
+    await press('New Question')
+    expect(screen.getByText(/Could not generate a question/)).toBeInTheDocument()
+
+    await choose('Topic', 'Psychosocial Integrity')
+    await pause(500)
+
+    expect(screen.getByText('Psychosocial Integrity question')).toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+
+  it('asks for nothing once the student has left', async () => {
+    const view = await open()
+    await press('New Question')
+    await choose('Topic', 'Psychosocial Integrity')
+    view.unmount()
+    await pause(1000)
+
+    expect(asked()).toHaveLength(1)
   })
 })

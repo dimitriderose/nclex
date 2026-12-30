@@ -248,11 +248,13 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
 - Each topic has a textbook section to read: one on its weakest sub-topic that the books cover, or an introduction to the topic.
 
-Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. On `HomeSummary` the goal disappears once reached.
+Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. The reviews due are counted from the saved Review copy when the server can't be reached (not while an admin views a student). On `HomeSummary` the goal disappears once reached.
 
 At first sign-in `TodayPage` shows `WelcomePage` instead: an exam date (optional, today or later) and the daily study time, saved as the study preferences, then practice on the new plan's first item (Today if there is none). "Skip for now" goes to Today. It is shown only when the first plan load succeeds with `examStatus` `NOT_SET`, `firstAnsweredOn` null and no answers today, the browser is online, no admin is viewing the student, and this student has not answered or skipped it in this browser (`nclex:welcomed`, removed with their other study data when the account is deleted). A student who starts on the NGN cases sees it on first opening Today.
 
-Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones.
+Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones, and More opens the menu without those four pages; the top Menu button shows only where the tab bar is hidden.
+
+Changing a practice filter while a question is shown, loading or has failed fetches a matching one by itself after half a second, without scrolling.
 
 ## 9. Features
 

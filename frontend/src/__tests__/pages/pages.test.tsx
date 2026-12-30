@@ -83,7 +83,10 @@ vi.mock('../../services/api', () => ({
   },
 }))
 const { refreshReviewCopy } = vi.hoisted(() => ({ refreshReviewCopy: vi.fn() }))
-vi.mock('../../services/review-store', () => ({ refreshReviewCopy }))
+vi.mock('../../services/review-store', () => ({
+  refreshReviewCopy,
+  loadReviewFlags: async () => ({ flags: await (await import('../../services/api')).api.getFlags(), savedAt: null }),
+}))
 
 import { ExamPage } from '../../pages/ExamPage'
 import { ProgressPage } from '../../pages/ProgressPage'
@@ -770,6 +773,8 @@ describe('PracticePage', () => {
       }
     }
     const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+    // Waits out the pause after a change of filter.
+    const autoLoad = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
     const renderPage = () => act(async () => { render(<PracticePage />, { wrapper: MemoryRouter }) })
     const changeTopic = (value: string) => act(async () => {
       fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value } })
@@ -789,7 +794,7 @@ describe('PracticePage', () => {
       // The shown ids are kept across topics.
       await changeTopic('Management of Care')
       expect(batch.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
-      await click('Skip')
+      await autoLoad()
       expect(single.mock.lastCall![0].excludeIds).toEqual([uuid(1), uuid(2)])
     })
 
@@ -1167,7 +1172,6 @@ describe('PracticePage focused practice', () => {
     await click('New Question')
 
     await choose('Clinical judgment step', 'analyze_cues')
-    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
     await act(async () => answer(makeQuestion({ stem: 'For the old step' })))
 
     expect(screen.queryByText('For the old step')).not.toBeInTheDocument()
@@ -1176,7 +1180,8 @@ describe('PracticePage focused practice', () => {
 
     let fail!: (reason: Error) => void
     single.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
-    await click('New Question')
+    // The matching question is asked for by itself.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)))
     await choose('Clinical judgment step', 'take_action')
     await act(async () => fail(new Error('down')))
 
@@ -1471,7 +1476,6 @@ describe('PracticePage fetching ahead', () => {
     await click('New Question')
 
     await choose('Topic', 'Management of Care')
-    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
     await writing()[0].arrive([stem('For the old topic')])
 
     expect(screen.queryByText('For the old topic')).not.toBeInTheDocument()

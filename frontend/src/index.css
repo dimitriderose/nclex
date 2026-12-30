@@ -495,6 +495,32 @@ body {
     color: #1d4ed8;
   }
 
+  /* The tab bar's More opens the menu, which need not repeat the tabs. */
+  .nav-toggle,
+  .nav-menu .nav-link.in-tabs {
+    display: none;
+  }
+
+  /* Where the tab bar is hidden, the Menu button is the way in. Rules with :has are kept
+     apart, as a browser without it drops the whole rule. */
+  .case-in-progress .nav-toggle {
+    display: block;
+  }
+
+  .case-in-progress .nav-menu .nav-link.in-tabs {
+    display: flex;
+  }
+
+  body:has(.welcome-page) .nav-toggle,
+  body:has(.chapter-drawer) .nav-toggle {
+    display: block;
+  }
+
+  body:has(.welcome-page) .nav-menu .nav-link.in-tabs,
+  body:has(.chapter-drawer) .nav-menu .nav-link.in-tabs {
+    display: flex;
+  }
+
   .main-nav .nav-menu {
     max-height: calc(100vh - 56px - var(--tabbar-height));
     max-height: calc(100dvh - 56px - var(--tabbar-height));
