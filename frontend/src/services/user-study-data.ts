@@ -8,7 +8,7 @@
  * would show them to the next person. Deleting the account clears that student's data only.
  *
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
- * annotation sync time of each book, spaced-repetition progress, each book's highlights and
+ * annotation sync time of each book, spaced-repetition progress, the flags saved for offline review, each book's highlights and
  * bookmarks, and the study-plan practice counts in sessionStorage. (Reading positions, exam
  * and NGN progress are not stored in the browser.)
  *
@@ -23,8 +23,9 @@
  * must not be treated as content. It is removed at logout, session end and account deletion.
  *
  * Shared, because it is shared content or a display preference: static modules
- * (nclex:<module>), db:meta, the offline question bank, the textbooks in IndexedDB, reader
- * font size, font, line height, margin and theme, and the reader-debug switch.
+ * (nclex:<module>), db:meta, the offline question bank and case studies, the textbooks in IndexedDB, reader
+ * font size, font, line height, margin and theme, Voice's answer length, and the reader-debug
+ * switch.
  */
 
 const KEYS = [
@@ -34,6 +35,7 @@ const KEYS = [
   'nclex:last_annotation_sync',
   'nclex:sm2_data',
   'nclex:sm2_reconciled',
+  'nclex:review_flags',
 ]
 const KEY_PREFIXES = ['reader-highlights-', 'reader-bookmarks-']
 

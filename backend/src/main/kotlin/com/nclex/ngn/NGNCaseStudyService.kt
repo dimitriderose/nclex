@@ -133,6 +133,9 @@ class NGNCaseStudyService(
     /** Each built-in case's id to the id of its last question, pulled or not. */
     fun builtInCaseEnds(): Map<String, String> = builtInCases.associate { it.id to it.questions.last().id }
 
+    /** Every built-in case that may be served, for students to save for offline use. */
+    fun getBuiltInCases(): List<CaseStudyResponse> = servableCases().map { it.toResponse(it.topic) }
+
     /** The built-in case holding this question, pulled or not. */
     fun findBuiltInCase(caseTitle: String, questionId: String): CaseTemplate? =
         builtInCases.find { case -> case.title == caseTitle && case.questions.any { it.id == questionId } }
@@ -211,20 +214,22 @@ class NGNCaseStudyService(
         val template = servableCases().find { it.topic.equals(topic.trim(), ignoreCase = true) }
             ?: return null
 
-        return CaseStudyResponse(
-            // Kept across servings, so that repeating a built-in case is not counted again.
-            id = template.id,
-            title = template.title,
-            scenario = template.scenario,
-            tabs = template.tabs,
-            questions = template.questions,
-            topic = topic,
-            source = template.source,
-            safetyValidated = template.safetyValidated,
-            createdAt = Instant.now().toString(),
-            category = caseTopicName(template.topic)
-        )
+        return template.toResponse(topic)
     }
+
+    private fun CaseTemplate.toResponse(topic: String) = CaseStudyResponse(
+        // Kept across servings, so that repeating a built-in case is not counted again.
+        id = id,
+        title = title,
+        scenario = scenario,
+        tabs = tabs,
+        questions = questions,
+        topic = topic,
+        source = source,
+        safetyValidated = safetyValidated,
+        createdAt = Instant.now().toString(),
+        category = caseTopicName(this.topic)
+    )
 
     private fun noCaseMessage(): String {
         val message = "No case study is available for this topic right now"

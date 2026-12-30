@@ -4,8 +4,9 @@ import type { ReviewFlag, ReviewItem } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
 import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
-import { syncQueue } from '../services/sync-queue';
-import { getStudyDataUser } from '../services/user-study-data';
+import { loadReviewFlags, patchReviewCopy } from '../services/review-store';
+import { isTransient, syncQueue } from '../services/sync-queue';
+import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
@@ -47,11 +48,35 @@ async function deleteIfPresent(flagId: string) {
   }
 }
 
+/** Offline, or when the server can't be reached, the removal is queued. */
+async function removeFromReview(flagId: string) {
+  const student = getStudyDataUser();
+  const cleared = watchForStudyDataClear();
+  let queue = !navigator.onLine;
+  if (!queue) {
+    try {
+      await deleteIfPresent(flagId);
+    } catch (e) {
+      if (!isTransient(e)) throw e;
+      queue = true;
+    }
+  }
+  if (cleared()) return;
+  if (queue) syncQueue.enqueue('flag_delete', { id: flagId }, student);
+  syncQueue.removeFlagReview(flagId, student);
+  patchReviewCopy(flagId, null, student);
+}
+
+const SAVED_TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+
 export function ReviewQueue() {
   const [flags, setFlags] = useState<FlaggedQuestion[]>([]);
   const [allItems, setAllItems] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  // 'offline' when the load failed for want of a connection and nothing is saved.
+  const [loadFailed, setLoadFailed] = useState<false | 'offline' | 'error'>(false);
+  // Set when showing the copy saved on this device.
+  const [saved, setSaved] = useState<{ at: string; offline: boolean } | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('questions');
   // A panel mounts on its first visit and then stays, so switching tabs keeps its session.
   const [visited, setVisited] = useState<Tab[]>([]);
@@ -61,7 +86,7 @@ export function ReviewQueue() {
     async function loadFlags() {
       const student = getStudyDataUser();
       try {
-        const allFlags = await api.getFlags();
+        let { flags: flagsForQueue, savedAt } = await loadReviewFlags();
         // These are the flags of a student who has since signed out.
         if (getStudyDataUser() !== student) return;
 
@@ -70,15 +95,18 @@ export function ReviewQueue() {
         // schedules survive the switch to backend-as-source-of-truth (see Phase 4 cutover
         // note in spaced-repetition.ts). Best-effort — getDueItems still falls back to the
         // localStorage cache if this fails, so a network hiccup here doesn't block review.
-        let flagsForQueue = allFlags;
-        try {
-          await spacedRepetitionService.reconcileWithBackend(allFlags);
-          // Re-fetch so getDueItems hydrates from the just-reconciled backend SM-2 columns
-          // rather than the pre-reconciliation snapshot.
-          flagsForQueue = await api.getFlags();
-        } catch (e) {
-          console.warn('SM-2 reconciliation failed (will retry next load):', e);
+        // A saved copy may be out of date, so nothing is reconciled against it.
+        if (savedAt === null) {
+          try {
+            await spacedRepetitionService.reconcileWithBackend(flagsForQueue);
+            // Re-fetch so getDueItems hydrates from the just-reconciled backend SM-2 columns
+            // rather than the pre-reconciliation snapshot.
+            ({ flags: flagsForQueue, savedAt } = await loadReviewFlags());
+          } catch (e) {
+            console.warn('SM-2 reconciliation failed (will retry next load):', e);
+          }
         }
+        if (getStudyDataUser() !== student) return;
 
         const all = spacedRepetitionService.getDueItems(flagsForQueue);
         const items = all.filter((i) => i.dueToday);
@@ -86,13 +114,14 @@ export function ReviewQueue() {
         const onlyCardsDue = items.length > 0 && items.every((i) => cardIds.has(i.flagId));
         const firstTab: Tab = onlyCardsDue ? 'flashcards' : 'questions';
 
+        setSaved(savedAt === null ? null : { at: savedAt, offline: !navigator.onLine });
         setFlags(flagsForQueue);
         setAllItems(all);
         setActiveTab(firstTab);
         setVisited([firstTab]);
       } catch (e) {
         console.error('Failed to load flags:', e);
-        setLoadFailed(true);
+        setLoadFailed(navigator.onLine ? 'error' : 'offline');
       } finally {
         setLoading(false);
       }
@@ -106,7 +135,11 @@ export function ReviewQueue() {
     return (
       <div className="review-empty" role="alert">
         <h3>Couldn't load your reviews</h3>
-        <p>Check your connection and reload the page.</p>
+        <p>
+          {loadFailed === 'offline'
+            ? 'Nothing is saved on this device yet. Open Review once while you\'re online.'
+            : 'Check your connection and reload the page.'}
+        </p>
       </div>
     );
   }
@@ -139,6 +172,13 @@ export function ReviewQueue() {
       <div className="review-header">
         <h3>Spaced Review</h3>
       </div>
+
+      {saved && (
+        <p className="review-saved" role="status">
+          {saved.offline ? "You're offline." : "Couldn't reach the server."} These reviews were saved on this device{' '}
+          {new Date(saved.at).toLocaleString(undefined, SAVED_TIME)}. Your grades will sync when you're back online.
+        </p>
+      )}
 
       <div className="review-tabs" role="tablist" onKeyDown={handleTabKey}>
         {TABS.map(({ id, label }) => (
@@ -236,7 +276,7 @@ function ReviewSession({ kind, visible, items, total, onDone }: ReviewSessionPro
     setRemoving(true);
     setRemoveError(false);
     try {
-      for (const { id } of currentItem.flags) await deleteIfPresent(id);
+      for (const { id } of currentItem.flags) await removeFromReview(id);
       // Or an unsent flag would bring the question back.
       if (!isCards) syncQueue.removeQuestionFlag(currentItem.question.id);
       setRemovedCount((prev) => prev + 1);

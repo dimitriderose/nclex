@@ -7,6 +7,7 @@ import { server } from '../../test/mocks/server'
 import { AdminViewPage } from '../../pages/AdminViewPage'
 import { setStudyDataUser } from '../../services/user-study-data'
 import { syncQueue } from '../../services/sync-queue'
+import { refreshReviewCopy } from '../../services/review-store'
 import { api } from '../../services/api'
 
 vi.mock('../../styles/AdminDashboard.css', () => ({}))
@@ -134,6 +135,16 @@ describe('view as student', () => {
     open()
 
     expect(await screen.findByText('0 of 20 questions today')).toBeInTheDocument()
+  })
+
+  it("does not save the student's flags as the admin's own offline copy", async () => {
+    setStudyDataUser('123')
+    server.use(http.get('/api/flags', () => HttpResponse.json({ content: [], last: true })))
+    open()
+    await screen.findByText('Hi, stu')
+
+    await act(() => refreshReviewCopy()) // as when the admin comes back to the tab
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('nclex:review_flags'))).toEqual([])
   })
 
   it('ends when the time is up', async () => {

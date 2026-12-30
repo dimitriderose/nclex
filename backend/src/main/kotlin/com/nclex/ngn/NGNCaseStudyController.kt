@@ -35,6 +35,12 @@ class NGNCaseStudyController(
         return ResponseEntity.ok(caseStudy)
     }
 
+    /** Costs no Claude call, so it is not rate limited. */
+    @GetMapping("/built-in")
+    fun getBuiltInCases(): ResponseEntity<List<CaseStudyResponse>> {
+        return ResponseEntity.ok(ngnCaseStudyService.getBuiltInCases())
+    }
+
     @GetMapping("/templates")
     fun getTemplates(): ResponseEntity<List<CaseTemplateInfo>> {
         return ResponseEntity.ok(ngnCaseStudyService.getAvailableTemplates())

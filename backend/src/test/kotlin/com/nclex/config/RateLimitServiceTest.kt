@@ -313,4 +313,16 @@ class RateLimitServiceTest {
         assertThat(service.tryConsumeFlashcard("user-a")).isFalse()
         assertThat(service.tryConsumeFlashcard("user-b")).isTrue()
     }
+
+    @Test
+    fun `background work leaves the student part of the claude bucket`() {
+        val service = RateLimitService(1, 1, 1, 1, 22, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, Ticker { 0 })
+
+        assertThat(service.tryConsumeBackgroundClaude("user-a")).isTrue()
+        assertThat(service.tryConsumeBackgroundClaude("user-a")).isTrue()
+        assertThat(service.tryConsumeBackgroundClaude("user-a")).isFalse()
+
+        repeat(CLAUDE_CALLS_KEPT_FROM_BACKGROUND) { assertThat(service.tryConsumeClaude("user-a")).isTrue() }
+        assertThat(service.tryConsumeClaude("user-a")).isFalse()
+    }
 }

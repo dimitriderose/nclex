@@ -109,7 +109,8 @@ class QuestionGenerationController(
                     count = groupSize,
                     deadline = deadline,
                     excludeIds = excludeIds + questions.map { UUID.fromString(it.id) },
-                    focus = focus
+                    focus = focus,
+                    background = body.background
                 )
             )
             i += groupSize
@@ -254,7 +255,9 @@ data class BatchGenerateRequest(
     val excludeIds: List<UUID?>? = emptyList(),
     val ncjmmStep: String? = null,
     @field:Size(max = SUBTOPIC_MAX_LENGTH, message = SUBTOPIC_LENGTH_MESSAGE)
-    val subtopic: String? = null
+    val subtopic: String? = null,
+    // Fetched ahead without the student asking, e.g. to fill the offline bank.
+    val background: Boolean = false
 ) {
     @get:AssertTrue(message = NCJMM_STEP_MESSAGE)
     val isNcjmmStepKnown: Boolean
