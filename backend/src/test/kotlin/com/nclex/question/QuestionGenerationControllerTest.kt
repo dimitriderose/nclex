@@ -217,6 +217,54 @@ class QuestionGenerationControllerTest {
         }
     }
 
+    // ── savedOnly ──────────────────────────────────────────────────
+
+    @Nested
+    inner class SavedOnlyBatch {
+
+        private val asked = mutableListOf<Triple<String, String, Int>>()
+
+        /** A bank holding [saved] questions of each type, which honours the excluded ids. */
+        private fun bankHolds(vararg saved: Pair<String, Int>) {
+            val bank = saved.associate { (type, n) -> type to List(n) { createQuestionResponse(type = type) } }
+            every {
+                questionBankService.getQuestions(any(), any(), any(), any(), any(), any(), any(), any(), any(), savedOnly = true)
+            } answers {
+                val type = secondArg<String>()
+                val count = arg<Int>(4)
+                val excluded = arg<List<UUID>>(6)
+                asked.add(Triple(firstArg(), type, count))
+                bank[type].orEmpty().filter { UUID.fromString(it.id) !in excluded }.take(count)
+            }
+        }
+
+        private fun batch(vararg types: String, count: Int = 5): List<GeneratedQuestionResponse> {
+            mockAuth()
+            val body = BatchGenerateRequest(
+                topics = listOf("t"), questionTypes = types.toList(), count = count, savedOnly = true
+            )
+            return controller.generateBatch(body, httpRequest).body!!
+        }
+
+        @Test
+        fun `one type is asked for once, and may give nothing`() {
+            bankHolds()
+
+            assertThat(batch("mc")).isEmpty()
+            assertThat(asked).containsExactly(Triple("t", "mc", 5))
+        }
+
+        @Test
+        fun `what one type lacks is not made up from another`() {
+            bankHolds("sata" to 9)
+
+            val result = batch("mc", "sata", "dosage", "pharmacology")
+
+            assertThat(result.map { it.type }).containsExactly("sata")
+            assertThat(asked.map { it.second }).containsExactly("mc", "sata", "dosage", "pharmacology", "mc")
+        }
+    }
+
     // ── excludeIds ─────────────────────────────────────────────────
 
     @Nested

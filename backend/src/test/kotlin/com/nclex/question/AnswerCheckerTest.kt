@@ -171,6 +171,13 @@ class AnswerCheckerTest {
         }
 
         @Test
+        fun `Claude not serving the call is no reply`() {
+            val result = checker.check(question()) { _, _ -> throw ClaudeUnavailableException("Claude answered 404") }
+
+            assertThat(result).isEqualTo(AnswerCheckResult.Unavailable("Claude answered 404", replied = false))
+        }
+
+        @Test
         fun `a refused or cut-off reply counts as replied`() {
             val result = checker.check(question()) { _, _ -> throw ExternalServiceException("declined") }
 

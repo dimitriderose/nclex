@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { NCJMM_STEPS } from '../types/content';
 import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion, NGNQuestionType } from '../types/content';
@@ -46,6 +47,8 @@ const TYPE_LABELS: Record<NGNQuestionType, string> = {
   trend: 'Trend',
 };
 
+type CaseView = 'chart' | 'question';
+
 interface NGNCaseStudyProps {
   caseStudy: CaseStudyType;
   /** Called as each question is submitted, so a case left halfway keeps what was answered. */
@@ -68,6 +71,45 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [results, setResults] = useState<CaseQuestionResult[]>([]);
   const [showSummary, setShowSummary] = useState(false);
+  // Which half of the case a phone shows; wider screens show both.
+  const [view, setView] = useState<CaseView>('chart');
+  const scrollRef = useRef<Record<CaseView, number>>({ chart: 0, question: 0 });
+  const moveRef = useRef<{ top: number; focusQuestion: boolean } | null>(null);
+  const counterRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+
+  // Other parts of the app can hide things that would get in the way of answering.
+  useEffect(() => {
+    if (showSummary) return;
+    const root = document.documentElement;
+    root.classList.add('case-in-progress');
+    return () => root.classList.remove('case-in-progress');
+  }, [showSummary]);
+
+  // Runs once the new view is on screen, because a hidden element can't take focus.
+  useEffect(() => {
+    const move = moveRef.current;
+    moveRef.current = null;
+    if (!move) return;
+    window.scrollTo(0, move.top);
+    if (move.focusQuestion) counterRef.current?.focus({ preventScroll: true });
+  }, [view]);
+
+  // The submit button is gone with the old question, so focus moves to what replaced it.
+  useEffect(() => {
+    if (currentQuestion === 0 && !showSummary) return;
+    const target = showSummary ? resultsRef.current : counterRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.();
+  }, [currentQuestion, showSummary]);
+
+  function showView(next: CaseView, focusQuestion = false) {
+    if (next === view) return;
+    scrollRef.current[view] = window.scrollY;
+    // "Go to question" starts at the top; the switch returns to where the student was.
+    moveRef.current = { top: focusQuestion ? 0 : scrollRef.current[next], focusQuestion };
+    setView(next);
+  }
 
   const tab = caseStudy.tabs.find((t) => t.id === activeTab);
   const question = caseStudy.questions[currentQuestion];
@@ -90,6 +132,8 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
     setResults([...results, result]);
 
     if (currentQuestion < caseStudy.questions.length - 1) {
+      scrollRef.current.question = 0;
+      setView('question');
       setCurrentQuestion((prev) => prev + 1);
     } else {
       setShowSummary(true);
@@ -102,7 +146,7 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
     const weakest = weakestSteps(results);
     return (
       <div className="ngn-case-study">
-        <h2>{caseStudy.title} — Results</h2>
+        <h2 ref={resultsRef} tabIndex={-1}>{caseStudy.title} — Results</h2>
         <div className="case-summary">
           <div className="summary-score">
             {maxTotal > 0
@@ -146,43 +190,61 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   }
 
   return (
-    <div className="ngn-case-study">
+    <div className="ngn-case-study in-progress" data-view={view}>
+      <div className="view-switch" role="group" aria-label="Case view">
+        <button type="button" aria-pressed={view === 'chart'} onClick={() => showView('chart')}>
+          Patient chart
+        </button>
+        <button type="button" aria-pressed={view === 'question'} onClick={() => showView('question')}>
+          Question
+        </button>
+      </div>
+
       <div className="case-header">
         <h2>{caseStudy.title}</h2>
         <div className="case-meta">
           <span className="badge badge-type">NGN Case Study</span>
           <span className="badge badge-ncjmm">{caseStudy.topic}</span>
-          {caseStudy.safetyValidated && <span className="badge badge-validated" title="Safety validated">{'\u2713'} Safe</span>}
           <span className="case-source">Source: {caseStudy.source}</span>
         </div>
       </div>
 
       {safetyWarning}
 
-      <div className="case-scenario">
-        <p>{caseStudy.scenario}</p>
-      </div>
+      <div className="case-chart">
+        <div className="case-scenario">
+          <p>{caseStudy.scenario}</p>
+        </div>
 
-      {/* Tabs */}
-      <div className="case-tabs">
-        {caseStudy.tabs.map((t) => (
-          <button
-            key={t.id}
-            className={`tab-btn${t.id === activeTab ? ' active' : ''}`}
-            onClick={() => setActiveTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+        {/* Tabs */}
+        <div className="case-tabs">
+          {caseStudy.tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`tab-btn${t.id === activeTab ? ' active' : ''}`}
+              aria-pressed={t.id === activeTab}
+              onClick={() => setActiveTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-      <div className="tab-content">
-        {tab && <pre className="tab-text">{tab.content}</pre>}
+        <div className="tab-content">
+          {tab && <pre className="tab-text">{tab.content}</pre>}
+        </div>
+
+        <button type="button" className="submit-btn go-to-question" onClick={() => showView('question', true)}>
+          Go to question
+        </button>
       </div>
 
       {/* Current question */}
       <div className="case-question-area">
-        <div className="question-counter">Question {currentQuestion + 1} of {caseStudy.questions.length}</div>
+        <div className="question-counter" ref={counterRef} tabIndex={-1}>
+          Question {currentQuestion + 1} of {caseStudy.questions.length}
+        </div>
         {question && <NGNQuestionRenderer key={currentQuestion} question={question} onComplete={handleQuestionComplete} />}
         {question && <ReportQuestion key={`report-${currentQuestion}`} topic={caseStudy.topic} questionData={reportData(question)} />}
       </div>
@@ -263,9 +325,11 @@ function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuesti
         </p>
       )}
 
-      <button className="submit-btn" onClick={handleSubmit} disabled={parsed !== null && !hasAnswer}>
-        {parsed ? 'Submit Answer' : 'Skip Question'}
-      </button>
+      <div className="submit-bar">
+        <button type="button" className="submit-btn" onClick={handleSubmit} disabled={parsed !== null && !hasAnswer}>
+          {parsed ? 'Submit Answer' : 'Skip Question'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -295,13 +359,16 @@ function MatrixInput({ question, answers, onSelect, onToggle }: AnswerProps & { 
               <td className="row-label">{row}</td>
               {question.columns.map((col) => (
                 <td key={col} className="matrix-cell">
-                  <input
-                    type={question.multiple ? 'checkbox' : 'radio'}
-                    name={`matrix-${row}`}
-                    aria-label={`${row}: ${col}`}
-                    checked={answers[row]?.includes(col) ?? false}
-                    onChange={() => (question.multiple ? onToggle : onSelect)(row, col)}
-                  />
+                  <label className="matrix-choice">
+                    <input
+                      type={question.multiple ? 'checkbox' : 'radio'}
+                      name={`matrix-${row}`}
+                      aria-label={`${row}: ${col}`}
+                      checked={answers[row]?.includes(col) ?? false}
+                      onChange={() => (question.multiple ? onToggle : onSelect)(row, col)}
+                    />
+                    <span className="matrix-choice-name">{col}</span>
+                  </label>
                 </td>
               ))}
             </tr>
@@ -375,10 +442,40 @@ function HighlightTextInput({ question, answers, onToggle }: AnswerProps & { que
   );
 }
 
+/** A table that says so when it is too wide to see all at once. */
+function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const box = ref.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    // Also fires when a hidden view is shown, which is when the widths first exist.
+    const observer = new ResizeObserver(() => setOverflows(box.scrollWidth > box.clientWidth + 1));
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      {overflows && <p className="swipe-hint">Swipe the table to see more</p>}
+      {/* Focusable only when it scrolls, so a keyboard can scroll it. */}
+      <div
+        ref={ref}
+        className="matrix-container"
+        {...(overflows ? { tabIndex: 0, role: 'region', 'aria-label': label } : {})}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 function HighlightTableInput({ question, answers, onToggle }: AnswerProps & { question: HighlightTableQuestion }) {
   return (
-    <div className="matrix-container">
-      <table className="matrix-table">
+    <ScrollTable label="Table of findings">
+      <table className="matrix-table data-table">
         <thead>
           <tr>{question.columns.map((col, i) => <th key={i}>{col}</th>)}</tr>
         </thead>
@@ -395,74 +492,72 @@ function HighlightTableInput({ question, answers, onToggle }: AnswerProps & { qu
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollTable>
   );
 }
 
 function BowTieInput({ question, answers, onSelect }: AnswerProps & { question: BowTieQuestion }) {
+  const id = useId();
   return (
-    <div className="matrix-container">
+    <div className="bowtie">
       <p className="ngn-hint">
-        For each action the patient needs, choose the condition it addresses and the parameter to
-        monitor. Leave the other actions blank. Linking an action that isn't needed loses a point.
+        For each action the patient needs, choose the condition and what to monitor. Leave the other
+        actions blank. Linking an action that isn't needed loses a point.
       </p>
-      <table className="matrix-table">
-        <thead>
-          <tr>
-            <th>Conditions</th>
-            <th>Actions</th>
-            <th>Parameters</th>
-          </tr>
-        </thead>
-        <tbody>
-          {question.actions.map((action) => (
-            <tr key={action}>
-              <td>
-                <OptionSelect
-                  label={`Condition for ${action}`}
-                  slot={conditionSlot(action)}
-                  options={question.conditions}
-                  answers={answers}
-                  onSelect={onSelect}
-                />
-              </td>
-              <td className="bowtie-action">{action}</td>
-              <td>
-                <OptionSelect
-                  label={`Parameter for ${action}`}
-                  slot={parameterSlot(action)}
-                  options={question.parameters}
-                  answers={answers}
-                  onSelect={onSelect}
-                />
-              </td>
-            </tr>
+      <div className="bowtie-head" aria-hidden="true">
+        <span>Condition</span>
+        <span>Action</span>
+        <span>Monitor</span>
+      </div>
+      {question.actions.map((action, i) => (
+        <div key={action} className="bowtie-card" role="group" aria-labelledby={`${id}-${i}`}>
+          <h3 className="bowtie-action" id={`${id}-${i}`}>{action}</h3>
+          {[
+            { name: 'Condition', slot: conditionSlot(action), options: question.conditions },
+            { name: 'Monitor', slot: parameterSlot(action), options: question.parameters },
+          ].map(({ name, slot, options }) => (
+            <div key={name} className={`bowtie-field bowtie-${name.toLowerCase()}`}>
+              <span className="bowtie-label" aria-hidden="true">{name}</span>
+              <OptionSelect
+                label={`${name} for ${action}`}
+                slot={slot}
+                options={options}
+                answers={answers}
+                onSelect={onSelect}
+              />
+              {/* A half-width select on a phone cuts long choices off. */}
+              {answers[slot]?.[0] && (
+                <span className="bowtie-picked" aria-hidden="true">{answers[slot][0]}</span>
+              )}
+            </div>
           ))}
-        </tbody>
-      </table>
+        </div>
+      ))}
     </div>
   );
 }
 
 function TrendInput({ question, answers, onSelect }: AnswerProps & { question: TrendQuestion }) {
   return (
-    <div className="matrix-container">
-      <table className="matrix-table">
-        <thead>
-          <tr>
-            <th></th>
-            {question.times.map((time, i) => <th key={i}>{time}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {question.measures.map((measure) => (
-            <tr key={measure.name}>
-              <td className="row-label">{measure.name}</td>
-              {measure.values.map((value, i) => <td key={i}>{value}</td>)}
+    <div className="trend">
+      <ScrollTable label="Findings over time">
+        <table className="matrix-table data-table">
+          <thead>
+            <tr>
+              <th></th>
+              {question.times.map((time, i) => <th key={i}>{time}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {question.measures.map((measure) => (
+              <tr key={measure.name}>
+                <td className="row-label">{measure.name}</td>
+                {measure.values.map((value, i) => <td key={i}>{value}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollTable>
       <fieldset className="trend-options">
         <legend>{question.question || 'Select one answer.'}</legend>
         {question.options.map((option) => (

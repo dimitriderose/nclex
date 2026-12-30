@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { api, ApiError } from './services/api'
 import { contentSetup } from './services/content-setup'
 import { logger } from './services/logger'
@@ -100,8 +100,9 @@ function App() {
     setUnconfirmed(false)
   }, [])
 
-  // Only while signed in, so a late 401 after a logout says nothing.
-  useEffect(() => {
+  // Only while signed in, so a late 401 after a logout says nothing. A layout effect, as a
+  // session that ends between the first paint and a plain effect would go unnoticed.
+  useLayoutEffect(() => {
     if (!user) return
     const unsubscribe = onSessionEnded(() => {
       clearSavedLogin(user.userId)
