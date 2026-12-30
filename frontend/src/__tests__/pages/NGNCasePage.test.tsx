@@ -37,6 +37,9 @@ vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
 
 const listOf = (cases: unknown) => () => Promise.resolve(new Response(JSON.stringify(cases)))
 
+// jsdom has no layout, so no scrolling.
+window.scrollTo = () => {}
+
 describe('NGNCasePage', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -62,6 +65,7 @@ describe('NGNCasePage', () => {
   })
 
   it('generates case study on button click', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     mockFetch.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ title: 'HF Case', scenario: 'test', tabs: [], questions: [] }),
@@ -73,6 +77,8 @@ describe('NGNCasePage', () => {
     await waitFor(() => {
       expect(screen.getByText('CaseStudy: HF Case')).toBeInTheDocument()
     })
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockRestore()
   })
 
   it('shows error on generation failure', async () => {
@@ -88,24 +94,30 @@ describe('NGNCasePage', () => {
 
   it('returns to the picker with the next topic for another case, wrapping at the end', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
     mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ title: 'A Case' }) })
     render(<NGNCasePage />)
     expect(screen.getByRole('combobox')).not.toHaveFocus()
 
     async function playCase() {
       fireEvent.click(screen.getByText('Start Case Study'))
-      fireEvent.click(await screen.findByText('Another'))
+      await screen.findByText('Another')
+      scrollTo.mockClear()
+      fireEvent.click(screen.getByText('Another'))
     }
 
     await playCase()
     expect(screen.queryByText('CaseStudy: A Case')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox')).toHaveValue('Myocardial Infarction')
     expect(screen.getByRole('combobox')).toHaveFocus()
-    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    expect(scrolled).toEqual([screen.getByRole('combobox')])
+    expect(scrollTo).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Heat Stroke' } })
     await playCase()
     expect(screen.getByRole('combobox')).toHaveValue('Heart Failure')
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
     scrollTo.mockRestore()
   })
 
@@ -402,15 +414,34 @@ describe('NGNCasePage ready cases', () => {
     expect(screen.getByRole('status')).toHaveTextContent('New cases need a connection.')
     expect(screen.queryByText('Write a new case')).not.toBeInTheDocument()
 
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
     await click('Heart Case')
+    scrollTo.mockClear()
     await click('Another')
     expect(row('Kidney Case')).toHaveFocus()
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 0)
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' })
+    expect(scrollIntoView.mock.contexts.slice(-1)[0]).toBe(row('Kidney Case'))
+    expect(scrollTo).not.toHaveBeenCalled()
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 
     await click('Kidney Case')
     await click('Another')
     expect(row('Heart Case')).toHaveFocus()
     expect(mockBuiltIn).not.toHaveBeenCalled()
+  })
+
+  it('scrolls to the top when there is nothing to focus on the way back', async () => {
+    mockBuiltIn.mockImplementation(listOf([]))
+    mockFetch.mockResolvedValue(new Response('{"title":"New Case"}'))
+    await open()
+    await click('Start Case Study')
+    await connect(false)
+    scrollTo.mockClear()
+
+    await click('Another')
+
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
   })
 
   it('leaves the case on screen when the connection returns, then fetches the list', async () => {
@@ -476,8 +507,53 @@ describe('NGNCasePage ready cases', () => {
     await click('Start Case Study')
 
     expect(screen.getByRole('alert')).toHaveTextContent('You can still open a ready case above.')
+  })
+
+  it('keeps saying a case was not written, offline and back online, until something is started', async () => {
+    let fail!: (err: Error) => void
+    mockFetch.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    await open()
+    await click('Start Case Study')
+    await connect(false)
+    await act(async () => { fail(new TypeError('Failed to fetch')) })
+    expect(screen.getByRole('alert')).toHaveTextContent("your new case wasn't written")
+
     await connect(true)
+    expect(screen.getByRole('alert')).toHaveTextContent("your new case wasn't written")
+
+    await click('Heart Case')
+    await click('Another')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['loading fails', async () => {
+      mockBuiltIn.mockImplementation(() => {
+        save()
+        return Promise.resolve(new Response('', { status: 500 }))
+      })
+      await open()
+    }],
+    ['the page goes offline', async () => {
+      mockBuiltIn.mockReturnValue(new Promise(() => {}))
+      await open()
+      save()
+      await connect(false)
+    }],
+  ])('reads the cases saved since it opened when %s', async (_name, arrange) => {
+    await arrange()
+
+    expect(row('Heart Case')).toBeInTheDocument()
+    expect(screen.queryByText(/None are saved/)).not.toBeInTheDocument()
+  })
+
+  it('shows the error for a written case while offline too', async () => {
+    mockFetch.mockResolvedValue(new Response('{"message":"Too many."}', { status: 429 }))
+    await open()
+    await click('Start Case Study')
+    await connect(false)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many.')
   })
 
   it.each([

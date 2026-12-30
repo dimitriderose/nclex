@@ -27,7 +27,7 @@ export function NGNCasePage() {
   // The ready row to focus on the way back, if any.
   const nextIdRef = useRef<string>()
   const [online, setOnline] = useState(navigator.onLine)
-  // The last start couldn't reach the server.
+  // The last start couldn't reach the server. It is said until something else is started.
   const [unreachable, setUnreachable] = useState(false)
   // The built-in cases: the saved copy until a fresh list arrives. Null when there is neither.
   const [readyCases, setReadyCases] = useState<NGNCaseStudy[] | null>(() => {
@@ -40,12 +40,21 @@ export function NGNCasePage() {
   // Counts starts, so that the answer for a case that is no longer wanted is dropped.
   const startRef = useRef(0)
 
+  // The offline download also saves the cases, possibly after this page read them.
+  const readSaved = useCallback(() => {
+    const saved = offlineCases.getCases()
+    if (saved.length > 0) setReadyCases(saved)
+  }, [])
+
   const loadReady = useCallback(async () => {
     setLoadFailed(false)
     const cases = await offlineCases.refresh()
     if (cases) setReadyCases(cases)
-    else setLoadFailed(true)
-  }, [])
+    else {
+      setLoadFailed(true)
+      readSaved()
+    }
+  }, [readSaved])
 
   useEffect(() => {
     if (online) loadReady()
@@ -54,7 +63,7 @@ export function NGNCasePage() {
   useEffect(() => {
     const update = () => {
       setOnline(navigator.onLine)
-      if (navigator.onLine) setUnreachable(false)
+      if (!navigator.onLine) readSaved()
     }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
@@ -62,7 +71,7 @@ export function NGNCasePage() {
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
     }
-  }, [])
+  }, [readSaved])
 
   // The list and picker are only on the page once the finished case is gone.
   useEffect(() => {
@@ -71,8 +80,12 @@ export function NGNCasePage() {
     const row = caseRefs.current.get(nextIdRef.current ?? '')
     // Offline there is no picker.
     const target = row ?? pickerRef.current ?? caseRefs.current.values().next().value
-    target?.focus()
-    window.scrollTo(0, 0)
+    if (!target) {
+      window.scrollTo(0, 0)
+      return
+    }
+    target.focus({ preventScroll: true })
+    target.scrollIntoView?.({ block: 'center' })
   }, [caseStudy])
 
   const startAnother = useCallback(() => {
@@ -127,6 +140,8 @@ export function NGNCasePage() {
       builtInRef.current = false
       if (typed) setOwnTopic((current) => (current.trim() === topic ? '' : current))
       setCaseStudy(data as NGNCaseStudy)
+      // The form it was asked from is below the ready cases.
+      window.scrollTo(0, 0)
     } catch (e) {
       if (dropped()) return
       // fetch rejects with a TypeError when there is no network.
@@ -261,16 +276,18 @@ export function NGNCasePage() {
                   {!!readyCases?.length && ' Opening a ready case stops waiting for it.'}
                 </p>
               )}
-              {unreachable && (
-                <div className="practice-error" role="alert">
-                  {readyCases?.length
-                    ? "Couldn't reach the server, so a new case can't be written. You can still open a ready case above."
-                    : GENERIC_ERROR}
-                </div>
-              )}
-              {error && <div className="practice-error" role="alert">{error}</div>}
             </section>
           )}
+
+          {/* Outside the section above, which is gone while offline. */}
+          {unreachable && (
+            <div className="practice-error" role="alert">
+              {readyCases?.length
+                ? "Couldn't reach the server, so your new case wasn't written. You can still open a ready case above."
+                : GENERIC_ERROR}
+            </div>
+          )}
+          {error && <div className="practice-error" role="alert">{error}</div>}
         </div>
       )}
 
