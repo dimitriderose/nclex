@@ -516,9 +516,14 @@ body {
     display: none;
   }
 
-  /* While a planned question is up, the screen is the question's. */
-  body:has(.practice-page.planned-question) {
+  /* While a planned question or a case study is up, the screen is the question's. */
+  body:has(.practice-page.planned-question),
+  .case-in-progress body {
     --tabbar-height: env(safe-area-inset-bottom);
+  }
+
+  .case-in-progress .tab-bar {
+    display: none;
   }
 
   body:has(.practice-page.planned-question) .main-nav {
