@@ -44,6 +44,9 @@ describe('forced password change', () => {
     open('/progress')
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(screen.getByText('An admin set a temporary password for this account. Enter it, then choose your own.'))
+      .toBeInTheDocument()
+    expect(screen.getByText("Don't have it? Ask the admin, or log out and use Forgot password.")).toBeInTheDocument()
     expect(contentSetup.runFullSetup).not.toHaveBeenCalled()
     expect(localStorage.getItem('nclex:saved_login')).toBeNull()
 
@@ -107,5 +110,45 @@ describe('forced password change', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([
+    ['/forgot-password', 'Forgot password'],
+    ['/reset-password#token=abc', 'Reset password'],
+  ])('leaves an emailed link to %s usable', async (path, heading) => {
+    window.location.hash = path.split('#')[1] ?? ''
+    server.use(me(true))
+    open(path.split('#')[0])
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Choose a new password' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('leaves the cancel-deletion link usable', async () => {
+    window.location.hash = 'token=abc'
+    server.use(me(true))
+    open('/cancel-deletion')
+    expect(await screen.findByRole('button', { name: 'Keep my account' })).toBeInTheDocument()
+  })
+
+  it.each(['/', '/login', '/settings', '/admin', '/progress', '/nowhere'])('opens nothing else at %s', async (path) => {
+    server.use(me(true))
+    open(path)
+    expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('signs out after a password reset, keeping its confirmation on screen', async () => {
+    window.location.hash = 'token=abc'
+    server.use(me(true), http.post('/api/auth/reset-password', () => HttpResponse.json({ message: 'ok' })))
+    open('/reset-password')
+    fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'brand-new-pass' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'brand-new-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByText(/Your password has been reset/)).toBeInTheDocument()
+    expect(localStorage.getItem('nclex:saved_login')).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
   })
 })

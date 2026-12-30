@@ -53,7 +53,8 @@ describe('admin users tab', () => {
     fireEvent.change(screen.getByLabelText('Created from'), { target: { value: '2026-01-01' } })
     fireEvent.change(screen.getByLabelText('Created to'), { target: { value: '2026-02-01' } })
     await waitFor(() => expect(adminApi.listUsers).toHaveBeenLastCalledWith(undefined, 0, 25, {
-      role: 'USER', readiness: 'High', createdFrom: '2026-01-01', createdTo: '2026-02-01',
+      role: 'USER', readiness: 'High',
+      createdFrom: new Date(2026, 0, 1).toISOString(), createdTo: new Date(2026, 1, 2).toISOString(),
     }))
   })
 
@@ -103,9 +104,24 @@ describe('admin users tab', () => {
     click('Edit')
     fireEvent.change(screen.getByLabelText('Exam date'), { target: { value: '2027-04-01' } })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(adminApi.updateUser).toHaveBeenLastCalledWith('ann', {
-      email: 'ann@test.com', examDate: '2027-04-01',
-    }))
+    await waitFor(() => expect(adminApi.updateUser).toHaveBeenLastCalledWith('ann', { examDate: '2027-04-01' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    click('Edit')
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'other@test.com' } })
+    click('Save')
+    await waitFor(() => expect(adminApi.updateUser).toHaveBeenLastCalledWith('ann', { email: 'other@test.com' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // Nothing differs, even after a change and back: nothing is saved.
+    adminApi.updateUser.mockClear()
+    click('Edit')
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'typo@test.com' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ann@test.com' } })
+    click('Save')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(adminApi.updateUser).not.toHaveBeenCalled()
+
     click('Edit')
     click('Cancel')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -117,6 +133,8 @@ describe('admin users tab', () => {
     click('Temporary password')
     const dialog = () => screen.getByRole('dialog')
     expect(dialog()).toHaveTextContent('signs them out on every device')
+    expect(dialog()).toHaveTextContent('passkeys keep working')
+    expect(dialog()).toHaveTextContent('revoke them under Passkeys')
     expect(adminApi.temporaryPassword).not.toHaveBeenCalled()
     click('Cancel')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

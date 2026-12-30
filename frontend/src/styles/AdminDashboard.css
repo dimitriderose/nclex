@@ -668,6 +668,12 @@
   font-size: 13px;
 }
 
+/* Otherwise these two take the page's size, larger than the text around them. */
+.flag-counts,
+.kpi-chart summary {
+  font-size: 13px;
+}
+
 /* View as student */
 .view-as-banner {
   position: sticky;

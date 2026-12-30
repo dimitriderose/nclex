@@ -3,6 +3,7 @@ package com.nclex.admin
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.nclex.content.ContentCatalogue
 import com.nclex.model.FlagCategory
+import com.nclex.ngn.NGNCaseStudyService
 import com.nclex.question.QuestionGenerationService
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.studyplan.DrugClassMatcher
@@ -87,6 +88,7 @@ private const val ANSWERS = """
 class KpiService(
     private val jdbc: JdbcTemplate,
     private val drugClassMatcher: DrugClassMatcher,
+    private val caseStudyService: NGNCaseStudyService,
     environment: Environment
 ) {
     private val mapper = ObjectMapper()
@@ -282,7 +284,13 @@ class KpiService(
     )
 
     /** Calls and tokens of one model family, each as today, week, month. */
-    private class FamilyUse(val family: String, val calls: List<Long>, val untold: List<Long>, val cost: List<Double>)
+    private class FamilyUse(
+        val family: String,
+        val calls: List<Long>,
+        val told: List<Long>,
+        val untold: List<Long>,
+        val cost: List<Double>
+    )
 
     private fun claudeUse(today: Instant, week: Instant, month: Instant): ClaudeUse {
         fun tokens(name: String) =
@@ -292,7 +300,8 @@ class KpiService(
         val sums = windows.joinToString(",\n") { w ->
             """
             COUNT(*) FILTER (WHERE in_$w) AS calls_$w,
-            COUNT(*) FILTER (WHERE in_$w AND NOT told) AS untold_$w,
+            COUNT(*) FILTER (WHERE in_$w AND told) AS told_$w,
+            COUNT(*) FILTER (WHERE in_$w AND NOT told AND NOT failed) AS untold_$w,
             COALESCE(SUM(input) FILTER (WHERE in_$w), 0) AS input_$w,
             COALESCE(SUM(output) FILTER (WHERE in_$w), 0) AS output_$w,
             COALESCE(SUM(cache_write) FILTER (WHERE in_$w), 0) AS write_$w,
@@ -307,6 +316,7 @@ class KpiService(
                             ELSE 'sonnet' END AS family,
                        COALESCE(jsonb_typeof(metadata->'inputTokens') = 'number'
                            OR jsonb_typeof(metadata->'outputTokens') = 'number', FALSE) AS told,
+                       COALESCE(metadata->>'failed' = 'true', FALSE) AS failed,
                        ${tokens("inputTokens")} AS input,
                        ${tokens("outputTokens")} AS output,
                        ${tokens("cacheWriteTokens")} AS cache_write,
@@ -327,6 +337,7 @@ class KpiService(
                 FamilyUse(
                     family,
                     windows.map { rs.getLong("calls_$it") },
+                    windows.map { rs.getLong("told_$it") },
                     windows.map { rs.getLong("untold_$it") },
                     windows.map {
                         (rs.getDouble("input_$it") * price.input +
@@ -339,7 +350,7 @@ class KpiService(
             today.sql(), week.sql(), month.sql()
         )
 
-        val told = families.sumOf { it.calls[2] - it.untold[2] }
+        val told = families.sumOf { it.told[2] }
         val average = if (told > 0) families.sumOf { it.cost[2] } / told else DEFAULT_CALL_COST
         fun cost(window: Int) = families.sumOf { it.cost[window] + it.untold[window] * average }
         return ClaudeUse(
@@ -412,16 +423,26 @@ class KpiService(
         return QuestionGenerationService.NCJMM_STEPS.map { StepReportDto(it, reports[it] ?: 0, answers[it] ?: 0) }
     }
 
-    private fun caseCompletion(): CaseCompletionDto = jdbc.queryForObject(
-        """
-        SELECT COUNT(*) AS started, COUNT(*) FILTER (WHERE finished) AS finished
-        FROM (
-            SELECT COALESCE(bool_or(ncjmm_step = 'evaluate_outcomes'), FALSE) AS finished
-            FROM ngn_results
-            GROUP BY user_id, case_id
-        ) cases
-        """.trimIndent()
-    ) { rs, _ -> CaseCompletionDto(rs.getLong("started"), rs.getLong("finished")) }!!
+    /**
+     * Built-in cases only: generated ones vary in length. Finished means the case's last question is
+     * answered, which is its evaluate_outcomes step where it has one.
+     */
+    private fun caseCompletion(): CaseCompletionDto {
+        val ends = caseStudyService.builtInCaseEnds()
+        return jdbc.queryForObject(
+            """
+            SELECT COUNT(*) AS started, COUNT(*) FILTER (WHERE finished) AS finished
+            FROM (
+                SELECT bool_or((case_id, question_id) IN (${ends.keys.joinToString { "(?, ?)" }})) AS finished
+                FROM ngn_results
+                WHERE case_id IN (${ends.keys.joinToString { "?" }})
+                GROUP BY user_id, case_id
+            ) cases
+            """.trimIndent(),
+            { rs, _ -> CaseCompletionDto(rs.getLong("started"), rs.getLong("finished")) },
+            *(ends.flatMap { listOf(it.key, it.value) } + ends.keys).toTypedArray()
+        )!!
+    }
 
     // Matching names needs the app's lists, so this one reads the stems themselves.
     private fun mostReportedDrugs(): List<NameCountDto> = jdbc.queryForList(

@@ -66,8 +66,9 @@ export const adminApi = {
     return res.json()
   },
 
-  async updateUser(userId: string, changes: { email: string; examDate: string | null }) {
-    const res = await adminFetch(`/admin/users/${userId}`, { method: 'PUT', body: JSON.stringify(changes) })
+  // Holds only what the admin changed: an absent key leaves the stored value alone.
+  async updateUser(userId: string, changes: { email?: string; examDate?: string | null }) {
+    const res = await adminFetch(`/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify(changes) })
     return res.json()
   },
 

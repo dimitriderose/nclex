@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { adminApi } from '../../services/admin-api'
+import { localDayStart } from '../../services/dates'
 import { logger } from '../../services/logger'
 import { EditUserDialog } from './EditUserDialog'
 import { TemporaryPasswordDialog } from './TemporaryPasswordDialog'
@@ -26,7 +27,12 @@ export function UsersPanel({ userId }: { userId?: string }) {
     const load = ++latestLoad.current
     setLoading(true)
     try {
-      const data = await adminApi.listUsers(search || undefined, page, 25, filters)
+      // Days are sent as instants of the admin's time zone; `createdTo` is the first one left out.
+      const data = await adminApi.listUsers(search || undefined, page, 25, {
+        ...filters,
+        createdFrom: localDayStart(filters.createdFrom ?? ''),
+        createdTo: localDayStart(filters.createdTo ?? '', 1),
+      })
       // The filter or page has changed since: a newer answer is on its way.
       if (load !== latestLoad.current) return
       setUsers(data.users)

@@ -3,7 +3,6 @@ package com.nclex.admin
 import com.nclex.exception.ValidationException
 import com.nclex.model.UserRole
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 
@@ -17,30 +16,30 @@ internal val READINESS_BANDS = listOf("Low" to 0.0, "Borderline" to 60.0, "High"
 /** Below any real score: a score of 0 means there is none yet. */
 private const val ANY_SCORE = 1e-300
 
-private fun day(value: String?, name: String): LocalDate? {
+private fun instant(value: String?, name: String): Instant? {
     if (value.isNullOrBlank()) return null
-    val day = try {
-        LocalDate.parse(value)
+    val instant = try {
+        Instant.parse(value)
     } catch (e: DateTimeParseException) {
         null
     }
-    return day?.takeIf { it.year in 1..9998 } ?: throw ValidationException("$name must be a date like 2026-01-31")
+    // Postgres can't take every year Java can.
+    return instant?.takeIf { it.atOffset(ZoneOffset.UTC).year in 1..9999 }
+        ?: throw ValidationException("$name must be a time like 2026-01-31T00:00:00Z")
 }
 
-/** Whole UTC days, both inclusive, as the half-open span [start, end). */
-data class DaySpan(val start: Instant = EARLIEST, val end: Instant = LATEST) {
+/** The half-open span [start, end). The client picks the instants, as the days are the admin's local ones. */
+data class TimeSpan(val start: Instant = EARLIEST, val end: Instant = LATEST) {
     companion object {
-        fun parse(from: String?, to: String?, fromName: String, toName: String) = DaySpan(
-            day(from, fromName)?.atStartOfDay()?.toInstant(ZoneOffset.UTC) ?: EARLIEST,
-            day(to, toName)?.plusDays(1)?.atStartOfDay()?.toInstant(ZoneOffset.UTC) ?: LATEST
-        )
+        fun parse(from: String?, to: String?, fromName: String, toName: String) =
+            TimeSpan(instant(from, fromName) ?: EARLIEST, instant(to, toName) ?: LATEST)
     }
 }
 
 /** The user list's filters. Scores are matched as [minScore, maxScore), with no score counting as 0. */
 data class UserFilters(
     val roles: List<UserRole> = UserRole.entries,
-    val created: DaySpan = DaySpan(),
+    val created: TimeSpan = TimeSpan(),
     val minScore: Double = 0.0,
     val maxScore: Double = Double.MAX_VALUE
 ) {
@@ -64,15 +63,15 @@ data class UserFilters(
                         (READINESS_BANDS.getOrNull(band + 1)?.second ?: Double.MAX_VALUE)
                 }
             }
-            return UserFilters(roles, DaySpan.parse(createdFrom, createdTo, "createdFrom", "createdTo"), min, max)
+            return UserFilters(roles, TimeSpan.parse(createdFrom, createdTo, "createdFrom", "createdTo"), min, max)
         }
     }
 }
 
-data class ReportFilters(val reason: String? = null, val topic: String? = null, val created: DaySpan = DaySpan()) {
+data class ReportFilters(val reason: String? = null, val topic: String? = null, val created: TimeSpan = TimeSpan()) {
     companion object {
         fun parse(reason: String?, topic: String?, from: String?, to: String?) = ReportFilters(
-            reason?.ifBlank { null }, topic?.ifBlank { null }, DaySpan.parse(from, to, "from", "to")
+            reason?.ifBlank { null }, topic?.ifBlank { null }, TimeSpan.parse(from, to, "from", "to")
         )
     }
 }

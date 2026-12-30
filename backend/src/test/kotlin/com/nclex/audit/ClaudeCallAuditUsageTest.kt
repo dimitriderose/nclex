@@ -16,8 +16,12 @@ import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.reactive.function.client.WebClient
 import org.springframework.web.reactive.function.client.WebClientRequestException
 import org.springframework.web.reactive.function.client.WebClientResponseException
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.TimeoutException
 
 /** What the call's row records for each kind of reply, and that the caller gets the reply as sent. */
 class ClaudeCallAuditUsageTest {
@@ -83,8 +87,10 @@ class ClaudeCallAuditUsageTest {
         )
     }
 
+    private val failed = mapOf<String, Any>("failed" to true)
+
     @Test
-    fun `an error reply still reaches the caller and is counted once`() {
+    fun `an error reply still reaches the caller and is counted once, as failed`() {
         val url = serve(529, "application/json", """{"type": "error"}""")
 
         assertThatThrownBy { call(url) }
@@ -92,7 +98,7 @@ class ClaudeCallAuditUsageTest {
                 assertThat(it.statusCode.value()).isEqualTo(529)
                 assertThat(it.responseBodyAsString).isEqualTo("""{"type": "error"}""")
             }
-        assertThat(rows).containsExactly(null to emptyMap())
+        assertThat(rows).containsExactly(null to failed)
     }
 
     @Test
@@ -107,6 +113,27 @@ class ClaudeCallAuditUsageTest {
     }
 
     @Test
+    fun `a call that times out is counted once, as failed`() {
+        val silent = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        silent.use {
+            val url = "http://127.0.0.1:${it.localPort}/v1/messages"
+
+            assertThatThrownBy {
+                client(url).post().uri(url).bodyValue("{}").retrieve().bodyToMono(String::class.java)
+                    .timeout(Duration.ofMillis(200)).block()
+            }.hasCauseInstanceOf(TimeoutException::class.java)
+        }
+
+        // The cancelled call is recorded as it is torn down.
+        await { rows.isNotEmpty() }
+        assertThat(rows).containsExactly(null to failed)
+    }
+
+    private fun await(done: () -> Boolean) {
+        repeat(100) { if (!done()) Thread.sleep(20) }
+    }
+
+    @Test
     fun `an event stream is passed on as it arrives`() {
         val url = serve(200, "text/event-stream", "data: hello\n\n")
 
@@ -118,12 +145,12 @@ class ClaudeCallAuditUsageTest {
     }
 
     @Test
-    fun `a connection that fails is counted once`() {
+    fun `a connection that fails is counted once, as failed`() {
         val url = serve(200, "text/plain", "")
         server!!.stop(0)
 
         assertThatThrownBy { call(url) }.isInstanceOf(WebClientRequestException::class.java)
 
-        assertThat(rows).containsExactly(null to emptyMap())
+        assertThat(rows).containsExactly(null to failed)
     }
 }

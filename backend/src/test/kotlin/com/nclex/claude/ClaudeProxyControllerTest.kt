@@ -1,5 +1,11 @@
 package com.nclex.claude
 
+import org.springframework.web.reactive.function.client.WebClientResponseException
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpHeaders
+import java.net.URI
+import java.io.IOException
 import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
@@ -330,6 +336,37 @@ class ClaudeProxyControllerTest {
             assertThatThrownBy { controller.chat(request, httpRequest) }
                 .isInstanceOf(ExternalServiceException::class.java)
                 .hasMessageContaining("Upstream error")
+        }
+
+        @Test
+        fun `an error status or no connection is logged as failed, without tokens`() {
+            every { httpRequest.getAttribute("userId") } returns userId
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+            val errors = listOf(
+                WebClientResponseException.create(529, "Overloaded", HttpHeaders(), ByteArray(0), null),
+                WebClientRequestException(IOException("refused"), HttpMethod.POST, URI("http://claude.invalid"), HttpHeaders())
+            )
+            val webClientField = ClaudeProxyController::class.java.getDeclaredField("webClient")
+            webClientField.isAccessible = true
+
+            errors.forEach { error ->
+                val mockWebClient = mockk<WebClient>()
+                every { mockWebClient.post() } throws error
+                webClientField.set(controller, mockWebClient)
+
+                assertThatThrownBy { controller.chat(ClaudeRequest(listOf(ClaudeMessage("user", "hello"))), httpRequest) }
+                    .isInstanceOf(ExternalServiceException::class.java)
+            }
+
+            verify(exactly = 2) {
+                auditLogger.log(
+                    eq("CLAUDE_CHAT"),
+                    eq(userId),
+                    any(),
+                    any(),
+                    match<Map<String, Any>> { it["failed"] == true && "inputTokens" !in it }
+                )
+            }
         }
     }
 }

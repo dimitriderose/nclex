@@ -24,9 +24,12 @@ import reactor.core.scheduler.Schedulers
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
+private val FAILED = mapOf<String, Any>("failed" to true)
+
 /**
  * Logs one CLAUDE_CALL, with the tokens used, for each request to Claude made through the injected
  * [WebClient.Builder]. The chat proxy builds its own client and logs CLAUDE_CHAT.
+ * A call that got an error status, or no complete reply, is marked `failed`: it is not billed.
  */
 @Component
 class ClaudeCallAudit(
@@ -54,22 +57,23 @@ class ClaudeCallAudit(
                 next.exchange(request)
                     .flatMap { response -> counted(response, record) }
                     .onErrorResume { error ->
-                        Mono.fromRunnable<ClientResponse> { record(emptyMap()) }
+                        Mono.fromRunnable<ClientResponse> { record(FAILED) }
                             .subscribeOn(Schedulers.boundedElastic())
                             .then(Mono.error(error))
                     }
-                    .doOnCancel { record(emptyMap()) }
+                    .doOnCancel { record(FAILED) } // a timeout cancels
             }
         })
     }
 
     /** Records the call, reading the tokens from the body and handing the same bytes on. */
     private fun counted(response: ClientResponse, record: (Map<String, Any>) -> Unit): Mono<ClientResponse> {
+        val failed = response.statusCode().isError
         val streamed = response.headers().contentType()
             .map { it.equalsTypeAndSubtype(MediaType.TEXT_EVENT_STREAM) }
             .orElse(false)
         if (streamed) {
-            return Mono.fromCallable { record(emptyMap()); response }.subscribeOn(Schedulers.boundedElastic())
+            return Mono.fromCallable { record(if (failed) FAILED else emptyMap()); response }.subscribeOn(Schedulers.boundedElastic())
         }
         return DataBufferUtils.join(response.bodyToFlux(DataBuffer::class.java))
             .map { buffer ->
@@ -82,7 +86,7 @@ class ClaudeCallAudit(
             // The row is written with blocking JDBC, which the network thread must not wait on.
             .publishOn(Schedulers.boundedElastic())
             .map { bytes ->
-                record(usageOf(bytes))
+                record(if (failed) FAILED else usageOf(bytes))
                 response.mutate()
                     .body(Flux.defer { Flux.just<DataBuffer>(DefaultDataBufferFactory.sharedInstance.wrap(bytes)) })
                     .build()

@@ -272,8 +272,8 @@ class AdminAccountIntegrationTest {
         val other = register()
         val url = "/api/admin/users/${student.id}"
         val today = LocalDate.now(ZoneOffset.UTC)
-        fun edit(email: String, examDate: String?) =
-            call(HttpMethod.PUT, url, admin.cookies, mapOf("email" to email, "examDate" to examDate))
+        fun patch(body: Any) = call(HttpMethod.PATCH, url, admin.cookies, body)
+        fun edit(email: String, examDate: String?) = patch(mapOf("email" to email, "examDate" to examDate))
         // No stats row yet: saving a date makes one.
         jdbc.update("DELETE FROM user_stats WHERE user_id = ?", student.id)
 
@@ -311,7 +311,24 @@ class AdminAccountIntegrationTest {
         assertThat(edit(newEmail, today.minusDays(9).toString()).status).isEqualTo(200)
         assertThat(edit(newEmail, null).body["examDate"].isNull).isTrue()
 
-        assertThat(call(HttpMethod.PUT, "/api/admin/users/${UUID.randomUUID()}", admin.cookies, mapOf("email" to "a@b.com")).status)
+        // Only what is sent changes.
+        val date = today.plusDays(10).toString()
+        assertThat(patch(mapOf("examDate" to date)).body["email"].asText()).isEqualTo(newEmail)
+        val moved = "moved-$newEmail"
+        val emailOnly = patch(mapOf("email" to moved))
+        assertThat(emailOnly.body["email"].asText()).isEqualTo(moved)
+        assertThat(emailOnly.body["examDate"].asText()).isEqualTo(date)
+        assertThat(patch(emptyMap<String, Any>()).body["examDate"].asText()).isEqualTo(date)
+        assertThat(patch(mapOf("examDate" to null)).body["examDate"].isNull).isTrue()
+
+        listOf(
+            mapOf("email" to null), mapOf("email" to 7), mapOf("email" to ""), mapOf("email" to listOf("a@b.com")),
+            mapOf("examDate" to 20260101), mapOf("examDate" to ""), mapOf("examDate" to "+10000-01-01"),
+            mapOf("email" to "a-$moved", "examDate" to false), listOf("email"), "email"
+        ).forEach { assertThat(patch(it).status).describedAs("$it").isEqualTo(400) }
+        assertThat(get(url, admin).body["email"].asText()).isEqualTo(moved)
+
+        assertThat(call(HttpMethod.PATCH, "/api/admin/users/${UUID.randomUUID()}", admin.cookies, mapOf("email" to "a@b.com")).status)
             .isEqualTo(404)
     }
 

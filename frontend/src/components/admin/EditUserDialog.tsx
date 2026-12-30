@@ -21,10 +21,20 @@ export function EditUserDialog({ user, onSaved, onClose }: Props) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    // Only what differs from what the dialog opened with, so that an untouched field can't
+    // undo a change made meanwhile.
+    const changes = {
+      ...(email !== user.email && { email }),
+      ...(examDate !== (user.examDate ?? '') && { examDate: examDate || null }),
+    }
+    if (Object.keys(changes).length === 0) {
+      dialogRef.current?.close()
+      return
+    }
     setSaving(true)
     setError('')
     try {
-      await adminApi.updateUser(user.id, { email, examDate: examDate || null })
+      await adminApi.updateUser(user.id, changes)
       onSaved()
       dialogRef.current?.close()
     } catch (err) {

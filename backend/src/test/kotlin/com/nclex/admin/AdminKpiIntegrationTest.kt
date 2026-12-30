@@ -61,7 +61,8 @@ class AdminKpiIntegrationTest {
     private fun ago(days: Long, hours: Long = 0) =
         now.minus(days, ChronoUnit.DAYS).minus(hours, ChronoUnit.HOURS).atOffset(ZoneOffset.UTC)
 
-    private fun date(daysAgo: Long) = ago(daysAgo).toLocalDate().toString()
+    /** The start of that UTC day, as the filters take it. */
+    private fun start(daysAgo: Long) = ago(daysAgo).toLocalDate().atStartOfDay().toInstant(ZoneOffset.UTC).toString()
 
     private fun wipe() = listOf(
         "question_reports", "flagged_questions", "question_attempts", "ngn_results", "generated_questions",
@@ -141,10 +142,10 @@ class AdminKpiIntegrationTest {
         UUID.randomUUID(), user, question, ago(daysAgo)
     )
 
-    private fun ngn(user: UUID, case: String, step: String, daysAgo: Long) = jdbc.update(
+    private fun ngn(user: UUID, case: String, step: String, daysAgo: Long, question: String = step) = jdbc.update(
         """INSERT INTO ngn_results (user_id, case_id, question_id, topic, ncjmm_step, score, max_score, answered_at)
            VALUES (?, ?, ?, 't', ?, 1, 1, ?)""",
-        user, case, step, step, ago(daysAgo)
+        user, case, question, step, ago(daysAgo)
     )
 
     private fun report(user: UUID?, reason: String, topic: String, data: Map<String, Any>, daysAgo: Long,
@@ -238,10 +239,25 @@ class AdminKpiIntegrationTest {
             .containsExactly("mc" to 12, "dosage" to 9, "ngn" to 3)
         assertThat(body["readinessBands"].map { it["count"].asInt() }).containsExactly(0, 1, 0, 1)
         assertThat(body["questionsWrittenToday"].asInt()).isEqualTo(1)
-        assertThat(body["caseCompletion"].toString()).isEqualTo("""{"started":2,"finished":1}""")
+        assertThat(body["caseCompletion"].toString()).isEqualTo("""{"started":0,"finished":0}""")
         assertThat(body["stepReportRates"].associate { it["step"].asText() to it["answers"].asInt() })
             .containsEntry("analyze_cues", 12).containsEntry("recognize_cues", 2)
             .containsEntry("evaluate_outcomes", 1).containsEntry("take_action", 0)
+    }
+
+    @Test
+    fun `case completion covers the built-in cases only`(): Unit = with(Students()) {
+        // Finished: the last question answered.
+        ngn(alice, "sepsis-case-1", "recognize_cues", 1, "q1")
+        ngn(alice, "sepsis-case-1", "evaluate_outcomes", 1, "q6")
+        ngn(bob, "sepsis-case-1", "recognize_cues", 1, "q1")
+        // The one-question cases have no evaluate_outcomes step.
+        ngn(bob, "hf-case-1", "analyze_cues", 1, "q1")
+        // Generated cases, finished or not, are left out.
+        ngn(carol, UUID.randomUUID().toString(), "evaluate_outcomes", 1)
+        ngn(carol, UUID.randomUUID().toString(), "recognize_cues", 1)
+
+        assertThat(kpis.figures().caseCompletion).isEqualTo(CaseCompletionDto(started = 3, finished = 2))
     }
 
     @Test
@@ -300,6 +316,25 @@ class AdminKpiIntegrationTest {
         jdbc.update("DELETE FROM audit_log")
         audit("CLAUDE_CALL")
         assertThat(kpis.figures().claudeCostToday).isCloseTo(0.006, within(1e-12))
+    }
+
+    @Test
+    fun `failed calls are counted, but cost nothing and are not averaged`() {
+        audit("CLAUDE_CALL", metadata = """{"model": "claude-sonnet-5-6", "inputTokens": 1000000}""")
+        audit("CLAUDE_CALL", metadata = """{"failed": true}""")
+        audit("CLAUDE_CHAT", metadata = """{"model": "claude-sonnet-5-6", "failed": true}""")
+        // $2 at the average of the one call with tokens.
+        audit("CLAUDE_CALL")
+
+        val figures = kpis.figures()
+
+        assertThat(figures.claudeCallsThisMonth).isEqualTo(4)
+        assertThat(figures.claudeCallsWithoutTokens).isEqualTo(1)
+        assertThat(figures.claudeCostThisMonth).isCloseTo(4.0, within(1e-9))
+
+        jdbc.update("DELETE FROM audit_log")
+        audit("CLAUDE_CALL", metadata = """{"failed": true}""")
+        assertThat(kpis.figures().claudeCostThisMonth).isZero()
     }
 
     @Test
@@ -404,9 +439,9 @@ class AdminKpiIntegrationTest {
         assertThat(emails("search=${encode("%")}")).containsExactly(bob)
         assertThat(emails("search=_")).containsExactly(alice)
         assertThat(emails("search=${encode("\\")}")).isEmpty()
-        assertThat(emails("createdFrom=${date(20)}&createdTo=${date(10)}")).containsExactly(bob, alice)
-        assertThat(emails("createdFrom=${date(0)}")).containsExactly(dave)
-        assertThat(emails("createdTo=${date(40)}")).containsExactly(carol, boss)
+        assertThat(emails("createdFrom=${start(20)}&createdTo=${start(9)}")).containsExactly(bob, alice)
+        assertThat(emails("createdFrom=${start(0)}")).containsExactly(dave)
+        assertThat(emails("createdTo=${start(39)}")).containsExactly(carol, boss)
         assertThat(emails("readiness=none")).containsExactly(dave, carol, boss)
         assertThat(emails("readiness=Borderline")).containsExactly(bob)
         assertThat(emails("readiness=${encode("Very High")}")).containsExactly(alice)
@@ -415,7 +450,10 @@ class AdminKpiIntegrationTest {
         assertThat(emails("readiness=none&search=a&role=USER")).containsExactly(dave, carol)
         assertThat(get("/api/admin/users?role=USER&size=1&page=1")["totalElements"].asInt()).isEqualTo(4)
 
-        listOf("role=ROOT", "createdFrom=yesterday", "createdTo=2026-13-01", "createdTo=%2B999999999-12-31", "readiness=Medium")
+        listOf(
+            "role=ROOT", "createdFrom=yesterday", "createdFrom=2026-01-01", "createdTo=2026-13-01T00:00:00Z",
+            "createdTo=%2B999999999-12-31T00:00:00Z", "readiness=Medium"
+        )
             .forEach { assertThat(send(HttpMethod.GET, "/api/admin/users?$it", cookies).status).isEqualTo(400) }
     }
 
@@ -452,11 +490,13 @@ class AdminKpiIntegrationTest {
         assertThat(ids("status=DISMISSED")).containsExactly(third)
         assertThat(ids("reason=${encode("Wrong rationale")}")).containsExactly(second, orphan)
         assertThat(ids("topic=Pharm")).containsExactly(first, orphan)
-        assertThat(ids("from=${date(10)}&to=${date(10)}")).containsExactly(second)
-        assertThat(ids("from=${date(10)}")).containsExactly(first, second)
-        assertThat(ids("to=${date(11)}&topic=Pharm")).containsExactly(orphan)
+        assertThat(ids("from=${start(10)}&to=${start(9)}")).containsExactly(second)
+        assertThat(ids("from=${start(10)}")).containsExactly(first, second)
+        assertThat(ids("to=${start(10)}&topic=Pharm")).containsExactly(orphan)
         assertThat(get("/api/admin/reports?topic=Pharm&size=1")["totalElements"].asInt()).isEqualTo(2)
-        assertThat(send(HttpMethod.GET, "/api/admin/reports?from=soon", cookies).status).isEqualTo(400)
+        listOf("from=soon", "to=${start(0).substringBefore('T')}").forEach {
+            assertThat(send(HttpMethod.GET, "/api/admin/reports?$it", cookies).status).isEqualTo(400)
+        }
 
         // Another student's report on the same question counts, though the filter leaves it out.
         report(carol, "Wrong rationale", "Other topic", mapOf("stem" to "warfarin teaching"), 0)

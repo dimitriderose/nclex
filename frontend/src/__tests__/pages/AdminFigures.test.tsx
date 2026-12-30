@@ -16,6 +16,7 @@ vi.mock('../../services/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn()
 
 import { AdminDashboard } from '../../pages/AdminDashboard'
 import { share } from '../../components/admin/Bars'
+import { localDayStart } from '../../services/dates'
 
 const OLD_KPIS = {
   totalUsers: 40, activeUsersToday: 3, questionsAnsweredToday: 50, claudeApiCallsToday: 7, errorCountToday: 0,
@@ -71,6 +72,22 @@ describe('share', () => {
     expect(share(4, 12)).toBe('4 of 12 (33%)')
     expect(share(2, 340)).toBe('2 of 340 (0.6%)')
     expect(share(0, 0)).toBe('0 of 0')
+  })
+})
+
+describe('localDayStart', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('gives local midnight across clock changes, and nothing for no day', () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    expect(localDayStart('2026-03-08', 1)).toBe('2026-03-09T04:00:00.000Z')
+    expect(localDayStart('2026-03-08')).toBe('2026-03-08T05:00:00.000Z')
+    expect(localDayStart('2026-11-01', 1)).toBe('2026-11-02T05:00:00.000Z')
+    // Here the clocks skip midnight itself, so that day starts at 1 am.
+    vi.stubEnv('TZ', 'America/Santiago')
+    expect(localDayStart('2026-09-06')).toBe('2026-09-06T04:00:00.000Z')
+    expect(localDayStart('2026-09-06', 1)).toBe('2026-09-07T03:00:00.000Z')
+    expect(localDayStart('')).toBeUndefined()
   })
 })
 
@@ -140,7 +157,8 @@ describe('report filters', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-31' } })
     await waitFor(() => expect(adminApi.getReports).toHaveBeenLastCalledWith('PENDING', 0, {
-      reason: 'Wrong rationale', topic: 'Sepsis', from: '2026-12-01', to: '2026-12-31',
+      reason: 'Wrong rationale', topic: 'Sepsis',
+      from: new Date(2026, 11, 1).toISOString(), to: new Date(2027, 0, 1).toISOString(),
     }))
   })
 })
@@ -181,7 +199,7 @@ describe('KPIs tab', () => {
       expect(screen.getByRole('region', { name })).toBeInTheDocument()
     }
     expect(tile('Came Back Within a Week')).toHaveTextContent('4 of 12 (33%)')
-    expect(tile('Case Studies Finished')).toHaveTextContent('6 of 8 (75%)')
+    expect(tile('Built-in Case Studies Finished')).toHaveTextContent('6 of 8 (75%)')
     expect(tile('Weakest Judgment Step')).toHaveTextContent('6 of 15 (40%) right')
     expect(tile('Estimated Cost Today')).toHaveTextContent('$0.0040')
     expect(tile('Estimated Cost This Month')).toHaveTextContent('$6.00')

@@ -321,8 +321,8 @@ describe('adminApi account tools and filters', () => {
   }
 
   it('calls the account endpoints', async () => {
-    await adminApi.updateUser('u1', { email: 'a@b.com', examDate: null })
-    expect(last()).toEqual({ url: '/api/admin/users/u1', method: 'PUT', body: '{"email":"a@b.com","examDate":null}' })
+    await adminApi.updateUser('u1', { examDate: null })
+    expect(last()).toEqual({ url: '/api/admin/users/u1', method: 'PATCH', body: '{"examDate":null}' })
     await adminApi.temporaryPassword('u1')
     expect(last()).toMatchObject({ url: '/api/admin/users/u1/temporary-password', method: 'POST' })
     await adminApi.getUserStats('u1')

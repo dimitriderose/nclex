@@ -13,9 +13,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-// Both are always sent; a null date clears it.
-data class AdminUserEditRequest(val email: String? = null, val examDate: LocalDate? = null)
-
 data class ViewAsResponse(val token: String, val expiresAt: Instant, val user: Map<String, Any?>)
 
 @RestController
@@ -27,13 +24,18 @@ class AdminAccountController(
     private val accountEmails: AccountEmails
 ) {
 
-    @PutMapping
+    /** The body holds only what the admin changed; a map tells an absent date from a null one, which clears it. */
+    @PatchMapping
     fun editUser(
         @PathVariable userId: UUID,
-        @RequestBody body: AdminUserEditRequest,
+        @RequestBody body: Map<String, Any?>,
         principal: Principal
     ): ResponseEntity<AdminUserDto> {
-        val edit = adminAccountService.editUser(userId, body.email.orEmpty(), body.examDate)
+        val email = if ("email" in body) {
+            body["email"] as? String ?: throw ValidationException("email must be text")
+        } else null
+        val examDate = if ("examDate" in body) ExamDateChange(body["examDate"]?.let(::date)) else null
+        val edit = adminAccountService.editUser(userId, email, examDate)
         if (edit.fieldsChanged.isNotEmpty()) {
             // Names only: addresses are not logged.
             auditLogger.log(
@@ -47,6 +49,12 @@ class AdminAccountController(
         edit.oldEmail?.let { accountEmails.sendEmailChanged(userId, it) }
         return ResponseEntity.ok(edit.user)
     }
+
+    private fun date(value: Any): LocalDate =
+        (value as? String)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?.takeIf { it.year in 1..9999 }
+            ?: throw ValidationException("examDate must be a date like 2026-01-31, or null")
 
     @PostMapping("/temporary-password")
     fun setTemporaryPassword(

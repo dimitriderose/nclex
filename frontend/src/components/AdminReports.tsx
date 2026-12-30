@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { adminApi } from '../services/admin-api'
+import { localDayStart } from '../services/dates'
 import { logger } from '../services/logger'
 import { ReportedQuestion } from './ReportedQuestion'
 import { CorrectQuestionDialog } from './CorrectQuestionDialog'
@@ -26,7 +27,12 @@ export function AdminReports({ onUpdated }: { onUpdated: () => void }) {
   const loadReports = useCallback(async () => {
     const load = ++latestLoad.current
     try {
-      const data = await adminApi.getReports(status, page, filters)
+      // Days are sent as instants of the admin's time zone; `to` is the first one left out.
+      const data = await adminApi.getReports(status, page, {
+        ...filters,
+        from: localDayStart(filters.from),
+        to: localDayStart(filters.to, 1),
+      })
       if (load !== latestLoad.current) return
       // An action can empty the last page.
       if (data.reports.length === 0 && page > 0) {

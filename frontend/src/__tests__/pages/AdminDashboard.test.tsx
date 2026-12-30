@@ -40,7 +40,7 @@ import { adminApi } from '../../services/admin-api'
 import { AdminDashboard } from '../../pages/AdminDashboard'
 
 const render = (ui: ReactElement) => renderPlain(ui, { wrapper: MemoryRouter })
-const NO_REPORT_FILTERS = { reason: '', topic: '', from: '', to: '' }
+const NO_REPORT_FILTERS = { reason: '', topic: '' }
 const more = () => fireEvent.click(screen.getByRole('button', { name: 'More' }))
 
 const NO_TARGET = {

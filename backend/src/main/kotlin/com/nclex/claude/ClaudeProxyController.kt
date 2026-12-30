@@ -16,6 +16,8 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import org.slf4j.LoggerFactory
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import org.springframework.web.reactive.function.client.bodyToMono
 import java.util.UUID
 
@@ -100,6 +102,14 @@ class ClaudeProxyController(
             throw e
         } catch (e: Exception) {
             logger.error("Claude API communication failed", e)
+            // No reply or an error status: counted, but not billed.
+            if (e is WebClientRequestException || (e as? WebClientResponseException)?.statusCode?.isError == true) {
+                auditLogger.log(
+                    "CLAUDE_CHAT",
+                    userId,
+                    metadata = mapOf("messageCount" to request.messages.size, "model" to model, "failed" to true)
+                )
+            }
             throw ExternalServiceException("Failed to communicate with Claude API")
         }
 

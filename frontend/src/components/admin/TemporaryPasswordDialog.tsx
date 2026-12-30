@@ -66,9 +66,14 @@ export function TemporaryPasswordDialog({ userId, email, onIssued, onClose }: Pr
           <p role="status">{copied}</p>
         </>
       ) : (
-        <p>
-          This signs them out on every device. They must choose a new password the next time they sign in.
-        </p>
+        <>
+          <p>
+            This signs them out on every device. They must choose a new password the next time they sign in.
+          </p>
+          <p>
+            Their passkeys keep working. If someone else may have got into the account, revoke them under Passkeys.
+          </p>
+        </>
       )}
       {error && <p className="correct-error" role="alert">{error}</p>}
       <div className="correct-dialog-actions">

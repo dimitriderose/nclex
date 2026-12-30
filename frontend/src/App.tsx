@@ -290,50 +290,56 @@ function App() {
     return <div className="loading">Loading...</div>
   }
 
+  const mustChangePassword = !!user?.mustChangePassword
+
   return (
     <ErrorBoundary>
       <div className="app">
         {/* The banner sends what is queued, which waits for the new password. */}
-        {!user?.mustChangePassword && <OfflineBanner />}
+        {!mustChangePassword && <OfflineBanner />}
         {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
         {deletion ? (
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
-        ) : user?.mustChangePassword ? (
-          <NewPasswordPage
-            email={user.email}
-            onChanged={() => updateUser(user.userId, { mustChangePassword: false })}
-            onLogout={logOut}
-          />
-        ) : user && passkeyOffer !== null ? (
+        ) : user && !mustChangePassword && passkeyOffer !== null ? (
           // In place of the routes, so that Back cannot bring up the login form.
           <AddPasskeyPrompt password={passkeyOffer} onDone={() => setPasskeyOffer(null)} />
         ) : (
+          // One set of routes with or without a temporary password, so that a page opened
+          // from an emailed link is not remounted when that changes.
           <Routes>
-            <Route
-              path="/login"
-              element={
-                user ? <Navigate to="/" /> : (
-                  <LoginPage
-                    sessionEnded={sessionEnded}
-                    onLogin={(signedIn, offerPassword) => {
-                      setSessionEnded(false)
-                      changeUser(signedIn, true)
-                      // After changeUser, which clears any earlier offer.
-                      // Not for a temporary password, which is about to be replaced.
-                      setPasskeyOffer(signedIn.mustChangePassword ? null : offerPassword ?? null)
-                      rememberLogin(signedIn)
-                    }}
-                  />
-                )
-              }
-            />
+            {!mustChangePassword && (
+              <Route
+                path="/login"
+                element={
+                  user ? <Navigate to="/" /> : (
+                    <LoginPage
+                      sessionEnded={sessionEnded}
+                      onLogin={(signedIn, offerPassword) => {
+                        setSessionEnded(false)
+                        changeUser(signedIn, true)
+                        // After changeUser, which clears any earlier offer.
+                        // Not for a temporary password, which is about to be replaced.
+                        setPasskeyOffer(signedIn.mustChangePassword ? null : offerPassword ?? null)
+                        rememberLogin(signedIn)
+                      }}
+                    />
+                  )
+                }
+              />
+            )}
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage onReset={() => { clearSavedLogin(); changeUser(null); setSessionEnded(false) }} />} />
             <Route path="/cancel-deletion" element={<CancelDeletionPage />} />
             <Route
               path="/*"
               element={
-                user ? (
+                user?.mustChangePassword ? (
+                  <NewPasswordPage
+                    email={user.email}
+                    onChanged={() => updateUser(user.userId, { mustChangePassword: false })}
+                    onLogout={logOut}
+                  />
+                ) : user ? (
                   <AuthenticatedApp
                     user={user}
                     onUserChanged={(changes) => updateUser(user.userId, changes)}

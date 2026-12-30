@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { adminApi } from '../../services/admin-api'
+import { localDayStart } from '../../services/dates'
 import { logger } from '../../services/logger'
 import type { AuditLogEntry } from '../../types/admin'
 
@@ -63,15 +64,19 @@ const EVENTS: [string, string][] = [
 
 const NO_FILTERS = { eventType: '', email: '', from: '', to: '' }
 
-// The chosen days are the admin's own, so they are sent as the instants that bound them.
-const instant = (day: string, time: string) => (day ? new Date(`${day}T${time}`).toISOString() : undefined)
+// The last millisecond of the day, as this endpoint counts `to` as part of the range.
+function localDayEnd(day: string): string | undefined {
+  const next = localDayStart(day, 1)
+  return next && new Date(Date.parse(next) - 1).toISOString()
+}
 
 function query({ eventType, email, from, to }: typeof NO_FILTERS) {
   return {
     eventType: eventType || undefined,
     email: email.trim() || undefined,
-    from: instant(from, '00:00:00.000'),
-    to: instant(to, '23:59:59.999'),
+    // The chosen days are the admin's own, so they are sent as the instants that bound them.
+    from: localDayStart(from),
+    to: localDayEnd(to),
   }
 }
 

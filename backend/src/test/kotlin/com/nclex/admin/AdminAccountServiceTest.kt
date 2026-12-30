@@ -49,7 +49,7 @@ class AdminAccountServiceTest {
 
     @Test
     fun `an unchanged email and date change nothing`() {
-        val edit = service.editUser(user.id, " OLD@test.com ", null)
+        val edit = service.editUser(user.id, " OLD@test.com ", ExamDateChange(null))
 
         assertThat(edit.fieldsChanged).isEmpty()
         assertThat(edit.oldEmail).isNull()
@@ -64,7 +64,7 @@ class AdminAccountServiceTest {
         every { accountService.moveToEmail(user, "new@test.com") } answers { user.email = "new@test.com" }
         every { userStatsRepository.save(any()) } answers { firstArg() }
 
-        val edit = service.editUser(user.id, "New@test.com", date)
+        val edit = service.editUser(user.id, "New@test.com", ExamDateChange(date))
 
         assertThat(edit.fieldsChanged).containsExactly("email", "examDate")
         assertThat(edit.oldEmail).isEqualTo("old@test.com")
@@ -76,11 +76,21 @@ class AdminAccountServiceTest {
     @Test
     fun `a past date is refused unless it is the one saved`() {
         val past = LocalDate.now(ZoneOffset.UTC).minusDays(3)
-        assertThatThrownBy { service.editUser(user.id, user.email, past) }
+        assertThatThrownBy { service.editUser(user.id, null, ExamDateChange(past)) }
             .isInstanceOf(ValidationException::class.java)
 
         every { userStatsRepository.findByUserIdForUpdate(user.id) } returns UserStats(userId = user.id, examDate = past)
-        assertThat(service.editUser(user.id, user.email, past).fieldsChanged).isEmpty()
+        assertThat(service.editUser(user.id, null, ExamDateChange(past)).fieldsChanged).isEmpty()
+    }
+
+    @Test
+    fun `what is left out stays as it is`() {
+        val saved = UserStats(userId = user.id, examDate = LocalDate.now(ZoneOffset.UTC).plusDays(5))
+        every { userStatsRepository.findByUserIdForUpdate(user.id) } returns saved
+
+        assertThat(service.editUser(user.id, null, null).fieldsChanged).isEmpty()
+        assertThat(saved.examDate).isNotNull()
+        verify(exactly = 0) { userStatsRepository.save(any()) }
     }
 
     @Test

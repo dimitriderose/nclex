@@ -37,6 +37,9 @@ private const val MAX_FLAGS = 50
 private const val PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 private const val PASSWORD_LENGTH = 16
 
+/** A new exam date; a null [date] clears it. */
+data class ExamDateChange(val date: LocalDate?)
+
 /** [oldEmail] is set only when the address changed. */
 data class AdminUserEdit(val user: AdminUserDto, val fieldsChanged: List<String>, val oldEmail: String?)
 
@@ -84,8 +87,9 @@ class AdminAccountService(
 ) {
     private val random = SecureRandom()
 
+    /** A null argument leaves that value alone. */
     @Transactional
-    fun editUser(userId: UUID, newEmail: String, examDate: LocalDate?): AdminUserEdit {
+    fun editUser(userId: UUID, newEmail: String?, newExamDate: ExamDateChange?): AdminUserEdit {
         // User before stats, and both locked before anything reads them.
         val user = lock(userId)
         val stats = userStatsRepository.findByUserIdForUpdate(userId)
@@ -93,8 +97,8 @@ class AdminAccountService(
         var oldEmail: String? = null
 
         // An unchanged address is not checked, so one that predates a rule doesn't block the date.
-        val email = authService.normalizeEmail(newEmail)
-        if (email != user.email) {
+        val email = newEmail?.let(authService::normalizeEmail)
+        if (email != null && email != user.email) {
             oldEmail = user.email
             accountService.moveToEmail(user, accountService.validEmail(email))
             // Ends access tokens only: the student's session renews with the new address.
@@ -104,7 +108,8 @@ class AdminAccountService(
             changed += "email"
         }
 
-        if (examDate != stats?.examDate) {
+        if (newExamDate != null && newExamDate.date != stats?.examDate) {
+            val examDate = newExamDate.date
             // Yesterday in UTC can still be today where the student is.
             if (examDate != null && examDate < LocalDate.now(ZoneOffset.UTC).minusDays(1)) {
                 throw ValidationException("Exam date can't be in the past")

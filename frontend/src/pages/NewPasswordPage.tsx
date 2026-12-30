@@ -8,7 +8,7 @@ interface Props {
   onLogout: () => void
 }
 
-/** Stands in for the whole app after a sign-in with a temporary password. */
+/** Stands in for the app while the account has a temporary password. */
 export function NewPasswordPage({ email, onChanged, onLogout }: Props) {
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
@@ -36,7 +36,9 @@ export function NewPasswordPage({ email, onChanged, onLogout }: Props) {
       <h1>NCLEX Trainer v5</h1>
       <form onSubmit={handleSubmit}>
         <h2>Choose a new password</h2>
-        <p>You signed in with a temporary password. Choose your own to carry on.</p>
+        {/* They may have signed in with a passkey, and never seen the temporary password. */}
+        <p>An admin set a temporary password for this account. Enter it, then choose your own.</p>
+        <p>Don't have it? Ask the admin, or log out and use Forgot password.</p>
         {error && <p className="error" role="alert">{error}</p>}
         {/* Tells password managers which account the new password belongs to. */}
         <input type="email" autoComplete="username" value={email} readOnly hidden />

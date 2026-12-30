@@ -221,7 +221,7 @@ function Content({ kpis }: { kpis: KpiDto }) {
         { label: 'Questions Answered', value: kpis.totalQuestionsAnswered },
         { label: 'Questions Written Today', value: kpis.questionsWrittenToday },
         !!caseCompletion && {
-          label: 'Case Studies Finished',
+          label: 'Built-in Case Studies Finished',
           value: share(caseCompletion.finished, caseCompletion.started),
         },
         !!weakestStep && {

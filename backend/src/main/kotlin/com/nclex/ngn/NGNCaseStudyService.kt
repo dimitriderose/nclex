@@ -130,6 +130,9 @@ class NGNCaseStudyService(
         }
     }
 
+    /** Each built-in case's id to the id of its last question, pulled or not. */
+    fun builtInCaseEnds(): Map<String, String> = builtInCases.associate { it.id to it.questions.last().id }
+
     /** The built-in case holding this question, pulled or not. */
     fun findBuiltInCase(caseTitle: String, questionId: String): CaseTemplate? =
         builtInCases.find { case -> case.title == caseTitle && case.questions.any { it.id == questionId } }

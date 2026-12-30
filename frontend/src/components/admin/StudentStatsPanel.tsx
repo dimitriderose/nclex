@@ -113,7 +113,7 @@ function Figures({ stats: { user, dailyStudyMinutes, progress, exams, flags } }:
       <h3>Flagged questions</h3>
       {counts.length === 0 && flags.recent.length === 0 ? <p className="stat-empty">Nothing flagged yet.</p> : (
         <>
-          <p>{counts.map(([category, count]) => `${flagLabel(category)}: ${count}`).join(' · ')}</p>
+          <p className="flag-counts">{counts.map(([category, count]) => `${flagLabel(category)}: ${count}`).join(' · ')}</p>
           <table className="admin-table">
             <thead>
               <tr>
