@@ -9,6 +9,13 @@ export interface TextbookChapter {
   href: string
 }
 
+/** A section the Library's search found. */
+export interface TextbookSearchResult extends TextbookChapter {
+  snippet: string
+  /** The words of the snippet that matched, as written there. */
+  matches: string[]
+}
+
 export interface ChapterQuery {
   topic?: string
   subtopic?: string | null
@@ -22,8 +29,9 @@ export const CHAPTER_HREF = /^[\w.-]+\.xhtml$/
 
 const MAX_TEXT = 6000
 
-export function chapterUrl({ bookKey, href }: Pick<TextbookChapter, 'bookKey' | 'href'>): string {
-  return `/library?${new URLSearchParams({ book: bookKey, chapter: href })}`
+/** [search] is the Library search to go back to. */
+export function chapterUrl({ bookKey, href, search }: Pick<TextbookChapter, 'bookKey' | 'href'> & { search?: string }): string {
+  return `/library?${new URLSearchParams({ book: bookKey, chapter: href, ...(search && { q: search }) })}`
 }
 
 // Answers for the page's life. Holding the promise also joins requests made at once.

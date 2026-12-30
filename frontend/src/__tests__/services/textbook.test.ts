@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../test/mocks/server'
+import { api } from '../../services/api'
 import { chapterUrl, findChapters } from '../../services/textbook'
 
 const chapter = { bookKey: 'pharmacology', bookTitle: 'Nursing Pharmacology', title: '6.7 Cardiac Glycosides', href: 'c.xhtml' }
@@ -23,6 +24,22 @@ function answer(reply: () => Response) {
 describe('chapterUrl', () => {
   it('links to the section in the library', () => {
     expect(chapterUrl(chapter)).toBe('/library?book=pharmacology&chapter=c.xhtml')
+    expect(chapterUrl({ ...chapter, search: 'a & b' })).toBe('/library?book=pharmacology&chapter=c.xhtml&q=a+%26+b')
+  })
+})
+
+describe('searchTextbooks', () => {
+  it('asks for the query, safely encoded', async () => {
+    let asked: string | null = null
+    server.use(
+      http.get('/api/textbook/search', ({ request }) => {
+        asked = new URL(request.url).searchParams.get('q')
+        return HttpResponse.json([])
+      })
+    )
+
+    await expect(api.searchTextbooks('a&b c')).resolves.toEqual([])
+    expect(asked).toBe('a&b c')
   })
 })
 
