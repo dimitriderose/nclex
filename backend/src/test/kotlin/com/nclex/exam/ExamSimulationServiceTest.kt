@@ -1108,6 +1108,7 @@ class ExamSimulationServiceTest {
                     "rationale" to resolvableQuestion.rationale,
                     "topic" to "Physiological Adaptation",
                     "ncjmmStep" to "take_action",
+                    "difficulty" to resolvableQuestion.difficulty,
                     "notice" to ""
                 )
             )
@@ -1137,6 +1138,7 @@ class ExamSimulationServiceTest {
                     "rationale" to "",
                     "topic" to "",
                     "ncjmmStep" to "",
+                    "difficulty" to "",
                     "notice" to ""
                 )
             )

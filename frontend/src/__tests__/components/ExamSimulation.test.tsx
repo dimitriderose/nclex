@@ -175,7 +175,7 @@ describe('ExamSimulation', () => {
     expect(screen.getByText('Diuretic')).toBeInTheDocument()
   })
 
-  it('shows question count and difficulty', async () => {
+  it('shows the question count, without its difficulty or topic', async () => {
     mockStartExam.mockResolvedValue(mockExamStart)
     render(<ExamSimulation />)
 
@@ -184,7 +184,8 @@ describe('ExamSimulation', () => {
     await waitFor(() => {
       expect(screen.getByText(/Question 1 of 85–150/)).toBeInTheDocument()
     })
-    expect(screen.getByText('Medium')).toBeInTheDocument()
+    expect(screen.queryByText('Medium')).not.toBeInTheDocument()
+    expect(document.querySelector('.question-topic')).toBeNull()
   })
 
   it('Next button is disabled when no answer selected', async () => {
@@ -1163,6 +1164,15 @@ describe('ExamSimulation', () => {
       expect(screen.getByText('Safety')).toBeInTheDocument()
       expect(screen.getByText('Take Action')).toBeInTheDocument()
       expect(screen.queryByText('take_action')).not.toBeInTheDocument()
+      // An older server sends no difficulty.
+      expect(document.querySelector('.review-badge-difficulty')).toBeNull()
+    })
+
+    it('shows the difficulty of a reviewed question as a plain word', async () => {
+      await finishExamWithReview([{ ...incorrectEntry, difficulty: 'hard' as const }])
+      fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
+
+      expect(await screen.findByText('Hard')).toHaveClass('review-badge-difficulty')
     })
 
     it('renders fallback placeholders for a degraded entry with a missing selected answer', async () => {

@@ -341,6 +341,21 @@ describe('App', () => {
     expect(screen.getByText('ReviewPage')).toBeInTheDocument()
   })
 
+  it.each([
+    ['/plan', true],
+    ['/settings', true],
+    ['/practice', false],
+  ])('at %s, marks More as current: %s', async (url, current) => {
+    mockGetMe.mockResolvedValue({ authenticated: true, email: 'user@test.com', role: 'USER', userId: '1' })
+    render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Logout' })
+
+    expect(screen.getByRole('button', { name: 'More' }).classList.contains('active')).toBe(current)
+    // The stylesheet leaves these out of the menu where the tabs show.
+    expect([...document.querySelectorAll('.nav-menu .in-tabs')].map((l) => l.textContent))
+      .toEqual(['Today', 'Practice', 'Review', 'Progress'])
+  })
+
   // The stylesheet isn't applied here, so these read the button's state, not what is visible.
   describe('small screen menu', () => {
     const openMenu = async () => {

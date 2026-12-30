@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
-import { NCJMM_STEPS } from '../types/content';
+import { DIFFICULTY_LABELS, NCJMM_STEPS, QUESTION_TYPE_LABELS } from '../types/content';
 import { questionService } from '../services/question-service';
 import { AddFlashcardButton } from './AddFlashcardButton';
 import { FlagQuestion } from './FlagQuestion';
@@ -69,6 +69,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dosageAnswer, setDosageAnswer] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [formulaOpen, setFormulaOpen] = useState(false);
   const submitted = outcome !== null;
   const showRationale = submitted || forceShowRationale;
   const resultRef = useRef<HTMLDivElement>(null);
@@ -228,7 +229,12 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       {/* Dosage calculation input */}
       {isDosage && (
         <div className="dosage-input">
-          {question.calculation && (
+          {!submitted && question.calculation?.formula && (
+            <button type="button" className="formula-toggle" aria-expanded={formulaOpen} onClick={() => setFormulaOpen(!formulaOpen)}>
+              {formulaOpen ? 'Hide formula' : 'Show formula'}
+            </button>
+          )}
+          {(submitted || formulaOpen) && question.calculation?.formula && (
             <p className="dosage-formula">Formula: {question.calculation.formula}</p>
           )}
           <div className="dosage-answer-row">
@@ -299,10 +305,9 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       {/* Badges wait, so that nothing comes before the question. */}
       {submitted && (
         <div className="question-badges">
-          <span className="badge badge-type">{question.type.toUpperCase()}</span>
-          <span className="badge badge-difficulty">{question.difficulty}</span>
+          <span className="badge badge-type">{QUESTION_TYPE_LABELS[question.type]}</span>
+          <span className="badge badge-difficulty">{DIFFICULTY_LABELS[question.difficulty]}</span>
           <span className="badge badge-ncjmm">{ncjmmLabel}</span>
-          {question.ncjmmValidated && <span className="badge badge-validated" title="NCJMM tag validated">{'\u2713'}</span>}
         </div>
       )}
 

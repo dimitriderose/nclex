@@ -1,9 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import ort from 'onnxruntime-node'
 import { createPhonemizer } from './phonemes.mjs'
 import { splitTokens, toTokens } from './tokens.mjs'
 import { VOICES } from './voices.mjs'
+
+// Turns off the Microsoft telemetry the runtime sends by default. Must be set before it loads.
+process.env.ORT_DISABLE_TELEMETRY = '1'
+const { default: ort } = await import('onnxruntime-node')
 
 export const SAMPLE_RATE = 24000
 const STYLE_SIZE = 256

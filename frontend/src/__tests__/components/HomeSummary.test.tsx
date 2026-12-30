@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { HomeSummary } from '../../components/HomeSummary'
+import { startViewing, stopViewing } from '../../services/session'
 import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
 import type { FlaggedQuestion, StudyPlan } from '../../types'
 
 vi.mock('../../services/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
@@ -36,6 +38,45 @@ async function renderSummary() {
   await settle()
   return view
 }
+
+describe('HomeSummary due count and the saved copy', () => {
+  const due = () => screen.queryByRole('link', { name: /due for review/ })
+  const copy = () => localStorage.getItem('nclex:review_flags:user:s1')
+
+  beforeEach(() => {
+    mockGetPlan.mockReset().mockRejectedValue(new TypeError('Offline'))
+    mockGetFlags.mockReset().mockResolvedValue([flag('a'), flag('b')])
+    localStorage.clear()
+    setStudyDataUser('s1', true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    stopViewing()
+    setStudyDataUser(null)
+  })
+
+  it('counts from the copy saved on the device when offline', async () => {
+    const view = await renderSummary()
+    expect(copy()).not.toBeNull()
+    view.unmount()
+
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    mockGetFlags.mockReset().mockRejectedValue(new TypeError('Offline'))
+    await renderSummary()
+
+    expect(due()).toHaveTextContent('2 due for review')
+    expect(mockGetFlags).not.toHaveBeenCalled()
+  })
+
+  it('leaves the copy alone while an admin views a student', async () => {
+    startViewing('token', () => {})
+    await renderSummary()
+
+    expect(due()).toHaveTextContent('2 due for review')
+    expect(copy()).toBeNull()
+  })
+})
 
 describe('HomeSummary', () => {
   beforeEach(() => {

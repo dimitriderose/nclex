@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { answersSaved } from '../services/answer-saves'
 import { api } from '../services/api'
 import { logger } from '../services/logger'
+import { loadReviewFlags } from '../services/review-store'
 import { isViewingStudent } from '../services/session'
 import { spacedRepetitionService } from '../services/spaced-repetition'
 import { syncQueue } from '../services/sync-queue'
@@ -70,7 +71,10 @@ export function useTodaySummary(saves: number) {
 
   useEffect(() => {
     let stale = false
-    api.getFlags()
+    // The saved copy stands in offline. While an admin views a student it is left alone: the
+    // answer is the student's, and the copy is the admin's own.
+    const load = isViewingStudent() ? api.getFlags() : loadReviewFlags().then((saved) => saved.flags)
+    load
       .then((flags) => {
         if (stale) return
         setDue(spacedRepetitionService.getDueCount(flags))

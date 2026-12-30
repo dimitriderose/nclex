@@ -167,6 +167,8 @@ The backend carries the text of the 678 numbered sections and scenarios of the s
 
 The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
+The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. It indexes every word separately (about 6 MB), on the first search, and makes no Claude call.
+
 ## 5. App startup
 
 1. The app asks `/api/auth/me` who is signed in. If there is no answer within 5 seconds, or the device is offline, it opens with the saved login and checks again every 30 seconds.
@@ -259,11 +261,13 @@ The plan is computed on each request. Only the exam date and the daily minutes (
 - The plan also names weak sub-topics and the weakest NCJMM step, with links straight into practice.
 - Each topic has a textbook section to read: one on its weakest sub-topic that the books cover, or an introduction to the topic.
 
-Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. On `HomeSummary` the goal disappears once reached.
+Today (`TodayPage`) shows the exam countdown, the daily goal, the plan's first item with a button into practice, its textbook section, and the number of items due in the Review Queue. The top of `/practice` (`HomeSummary`) shows the countdown, goal and reviews. Both read them through `useTodaySummary`, whose count includes answers still in the sync queue. The reviews due are counted from the saved Review copy when the server can't be reached (not while an admin views a student). On `HomeSummary` the goal disappears once reached.
 
 At first sign-in `TodayPage` shows `WelcomePage` instead: an exam date (optional, today or later) and the daily study time, saved as the study preferences, then practice on the new plan's first item (Today if there is none). "Skip for now" goes to Today. It is shown only when the first plan load succeeds with `examStatus` `NOT_SET`, `firstAnsweredOn` null and no answers today, the browser is online, no admin is viewing the student, and this student has not answered or skipped it in this browser (`nclex:welcomed`, removed with their other study data when the account is deleted). A student who starts on the NGN cases sees it on first opening Today.
 
-Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones.
+Opened from the plan (with a topic and a count), practice folds its filters behind "Change topic", asks for the first question itself and shows the plan's progress. On phones the navigation is hidden while such a question is on screen. Elsewhere a bottom tab bar (Today, Practice, Review, Progress, More) shows on phones, and More opens the menu without those four pages; the top Menu button shows only where the tab bar is hidden.
+
+Changing a practice filter while a question is shown, loading or has failed fetches a matching one by itself after half a second, without scrolling.
 
 ## 9. Features
 
@@ -400,7 +404,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 
 **Off topic.** Claude decides, and answers with a fixed sentence.
 
-**Natural voice.** Voice speaks by default with Kokoro-82M, run by the speech service (`speech/`), so the text goes to this app's own server only. It is free and open source (no GPL code is bundled; see `speech/THIRD_PARTY_NOTICES.md`). Running it in the browser was too slow (0.7 times real time on one thread) and a 92 MB download.
+**Natural voice.** Voice speaks by default with Kokoro-82M, run by the speech service (`speech/`), so the text goes to this app's own server only. It is free and open source (no GPL code is bundled; see `speech/THIRD_PARTY_NOTICES.md`). Running it in the browser was too slow (0.7 times real time on one thread) and a 92 MB download. The service turns off the Microsoft telemetry that ONNX Runtime otherwise sends by default.
 
 - Voice settings lists Natural voices first (Heart, the default, then Bella, Emma and Michael: Heart and Bella are American women, Emma a British woman, Michael an American man). "Voices on this device" opens the browser's voices, those on the device and then online ones; it is open already when one of them is chosen or there are no natural voices. A student who picks a browser voice keeps it, and no natural voice is used offline.
 - Emma is given British pronunciations, which the service loads just after it is ready (about 70 MB). The corrections for drug names are kept in both alphabets.
@@ -419,6 +423,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - Six OpenRN books: Fundamentals, Skills, Pharmacology, Mental Health and Community Concepts, Management and Professional Concepts, and Advanced Skills. Each can be read in the app or downloaded as EPUB or PDF.
 - The books are in `docs/books` through Git LFS. Docker Compose mounts them. The deployed frontend image downloads them at build time and checks them against `frontend/books.sha256`.
 - `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 340 MB.
+- The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend.
@@ -560,6 +565,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/readiness` | Readiness score and history. No screen uses it |
 | `/api/content` | Read government source text |
 | `/api/textbook/chapters` | Find the textbook sections for a question |
+| `/api/textbook/search` | Search all six books from the Library |
 | `/api/reading-positions`, `/api/annotations` | Library data |
 | `/api/voice/ask`, `/api/claude/chat` | Voice; general chat (unused) |
 | `/api/voice/voices`, `/api/voice/speak` | The natural voices; text to MP3 |

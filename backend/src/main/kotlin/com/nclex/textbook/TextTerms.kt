@@ -24,13 +24,18 @@ private val STOPWORDS = """
 // Forms that stemming would keep apart.
 private val SAME_WORD = mapOf("arrhythmia" to "dysrhythmia", "difficile" to "diff", "suicidal" to "suicid")
 
-/** Calls [action] with each informative word of [text], lower-cased and lightly stemmed. */
-internal fun forEachTerm(text: CharSequence, action: (String) -> Unit) {
+/**
+ * Calls [action] with each word of [text], lower-cased, and where it starts and ends in [text]. Every
+ * word counts here; [forEachTerm] leaves out those that say nothing.
+ */
+internal fun forEachWord(text: CharSequence, action: (word: String, start: Int, end: Int) -> Unit) {
     val word = StringBuilder()
+    var start = 0
     var i = 0
     while (i <= text.length) {
         val c = if (i < text.length) text[i] else ' '
         if (c.isLetterOrDigit()) {
+            if (word.isEmpty()) start = i
             word.append(c.lowercaseChar())
         } else if (word.isNotEmpty()) {
             // "beta-1" and "alpha-2" are names; apart, the number would be lost.
@@ -38,12 +43,8 @@ internal fun forEachTerm(text: CharSequence, action: (String) -> Unit) {
                 i++
                 continue
             }
-            val raw = word.toString()
+            action(word.toString(), start, i)
             word.setLength(0)
-            if (raw.length > 1 && !raw.all { it.isDigit() } && raw !in STOPWORDS) {
-                val stem = stem(raw)
-                action(SAME_WORD[stem] ?: stem)
-            }
             // Drops the "s" of a possessive.
             if ((c == '\'' || c == '’') && i + 1 < text.length && text[i + 1] == 's') i++
         }
@@ -51,7 +52,21 @@ internal fun forEachTerm(text: CharSequence, action: (String) -> Unit) {
     }
 }
 
+/** Calls [action] with each informative word of [text], lower-cased and lightly stemmed. */
+internal fun forEachTerm(text: CharSequence, action: (String) -> Unit) {
+    forEachWord(text) { word, _, _ -> if (says(word)) action(normalised(word)) }
+}
+
 internal fun termsOf(text: CharSequence): List<String> = buildList { forEachTerm(text) { add(it) } }
+
+/** Whether a word says anything about the subject. */
+internal fun says(word: String) = word.length > 1 && !word.all { it.isDigit() } && word !in STOPWORDS
+
+/** The form under which a lower-cased word is looked up. */
+internal fun normalised(word: String): String {
+    val stem = stem(word)
+    return SAME_WORD[stem] ?: stem
+}
 
 /** Only has to give the same result for the forms of one word, not a real word. */
 private fun stem(word: String): String {

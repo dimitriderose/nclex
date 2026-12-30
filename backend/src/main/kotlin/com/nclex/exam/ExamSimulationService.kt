@@ -772,6 +772,7 @@ class ExamSimulationService(
                 "rationale" to (question?.rationale?.takeUnless { withdrawn } ?: ""),
                 "topic" to (question?.topic ?: ""),
                 "ncjmmStep" to (question?.ncjmmStep ?: ""),
+                "difficulty" to (question?.difficulty ?: ""),
                 "notice" to notice
             )
         }
