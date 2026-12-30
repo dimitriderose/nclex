@@ -11,6 +11,8 @@ import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.findUnexpiredBySubject
 import com.nclex.stats.practiceTopicName
+import com.nclex.textbook.TextbookService
+import com.nclex.textbook.asSource
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -36,6 +38,7 @@ class QuestionGenerationService(
     private val rateLimitService: RateLimitService,
     private val auditLogger: AuditLogger,
     private val answerChecker: AnswerChecker,
+    private val textbookService: TextbookService,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.models.questions}") private val model: String
@@ -66,6 +69,7 @@ class QuestionGenerationService(
         private val CALL_TIMEOUT = Duration.ofSeconds(90)
         private const val TIMEOUT_MESSAGE = "Claude did not answer in time"
         private const val MAX_CONTENT_PARTS = 3
+        private const val MAX_TEXTBOOK_PASSAGES = 2
     }
 
     fun generateQuestion(
@@ -90,7 +94,7 @@ class QuestionGenerationService(
             throw RateLimitException("Rate limit exceeded for question generation")
         }
 
-        // Gather content context from ContentDB
+        // Gather content context from ContentDB and the textbooks
         val contentContext = gatherContentContext(topic, questionType, context, subtopic)
 
         // Build the generation prompt
@@ -233,16 +237,25 @@ class QuestionGenerationService(
         // A Client Needs category names no stored page, so it is grounded in subjects picked from the
         // catalogue. Any other topic is searched for by text. Both pick at random, so that repeated
         // calls for one topic are not all fed the same excerpts and drift toward the same scenario.
+        val subjects = ContentCatalogue.subjectsFor(topic, questionType)
+        // The subjects whose stored text was used, for the textbooks to be searched for the same ones.
+        var usedSubjects = emptyList<String>()
         try {
-            val subjects = ContentCatalogue.subjectsFor(topic, questionType)
             when {
                 subtopic != null -> parts.addAll(subtopicContent(topic, subtopic))
-                subjects != null -> parts.addAll(catalogueContent(subjects))
+                subjects != null -> {
+                    val content = catalogueContent(subjects)
+                    parts.addAll(content.map { it.second })
+                    usedSubjects = content.flatMap { it.first }
+                }
                 else -> parts.addAll(searchedContent(topic))
             }
         } catch (e: Exception) {
             logger.debug("Content cache search failed: ${e.message}")
         }
+
+        val isCategory = subjects != null
+        parts.addAll(textbookContent(topic, questionType, subtopic, isCategory, usedSubjects))
 
         // Add any extra context provided
         extraContext?.let { ctx ->
@@ -263,8 +276,52 @@ class QuestionGenerationService(
         // "insulin glargine" is in the class that lists "insulin".
         val inClass = ContentCatalogue.DRUGS.filter { ContentCatalogue.subjectsNamedIn(it, classDrugs).isNotEmpty() }
         val subjects = (inClass + ContentCatalogue.subjectsNamedIn(subtopic)).distinct()
-        return catalogueContent(subjects).ifEmpty { searchedContent(subtopic) }
+        return catalogueContent(subjects).map { it.second }.ifEmpty { searchedContent(subtopic) }
     }
+
+    /** Only bundled text, as the question goes into the shared bank. */
+    private fun textbookContent(
+        topic: String,
+        questionType: String,
+        subtopic: String?,
+        isCategory: Boolean,
+        usedSubjects: List<String>
+    ): List<String> {
+        val passages = when {
+            subtopic != null -> textbookPassages(topic, subtopic)
+            !isCategory -> textbookService.findPassages(text = topic, limit = MAX_TEXTBOOK_PASSAGES)
+            // Nothing stored: a random sub-topic, so that the question is still grounded and still varies.
+            usedSubjects.isEmpty() ->
+                textbookService.subtopics(topic).randomOrNull()?.let { textbookPassages(topic, it) }.orEmpty()
+            else -> usedSubjects.shuffled().asSequence()
+                .flatMap { subjectPassages(topic, it) }
+                .distinctBy { it.chapter }
+                .take(MAX_TEXTBOOK_PASSAGES)
+                .toList()
+        }
+        return when (questionType) {
+            "dosage" -> (passages.take(MAX_TEXTBOOK_PASSAGES - 1) + textbookService.calculationExample())
+                .map { it.asSource() }
+            "sata" -> passages.map { it.asSource() } + listOfNotNull(
+                passages.firstOrNull()?.let { textbookService.scenarioFor(it.chapter) }
+                    ?.asSource(" (a practice scenario to take ideas from, not to copy or name as the source)")
+            )
+            else -> passages.map { it.asSource() }
+        }
+    }
+
+    /** One on a catalogue subject, looked up by its place in the books' map rather than by its bare name. */
+    private fun subjectPassages(topic: String, subject: String) =
+        if (subject in ContentCatalogue.DRUGS) {
+            textbookService.findPassages(
+                text = subject, topic = SubtopicCatalogue.PHARMACOLOGY, subtopic = SubtopicCatalogue.classOf(subject), limit = 1
+            )
+        } else {
+            textbookService.findPassages(topic = topic, subtopic = subject, limit = 1)
+        }
+
+    private fun textbookPassages(topic: String, subtopic: String) =
+        textbookService.findPassages(topic = topic, subtopic = subtopic, limit = MAX_TEXTBOOK_PASSAGES)
 
     private fun searchedContent(query: String): List<String> =
         contentCacheRepository.searchByKeyOrSource(query, Instant.now())
@@ -272,10 +329,14 @@ class QuestionGenerationService(
             .take(MAX_CONTENT_PARTS)
             .map(::excerpt)
 
-    /** One part for each of up to three random [subjects] that have something stored. */
-    private fun catalogueContent(subjects: List<String>): List<String> =
+    /** One part for each of up to three random [subjects] that have something stored, with its subject. */
+    private fun catalogueContent(subjects: List<String>): List<Pair<List<String>, String>> =
         contentCacheRepository.findUnexpiredBySubject(subjects.shuffled(), MAX_CONTENT_PARTS)
-            .map { rows -> rows.joinToString("\n", transform = ::excerpt) }
+            .map { rows ->
+                val keys = rows.map { it.contentKey }.toSet()
+                val subject = subjects.filter { name -> ContentCatalogue.keys(name).any(keys::contains) }
+                subject to rows.joinToString("\n", transform = ::excerpt)
+            }
 
     private fun excerpt(entry: ContentCache) = "[Source: ${entry.source}/${entry.contentKey}] ${entry.data}"
 
@@ -336,7 +397,9 @@ class QuestionGenerationService(
                - dosage: Dosage calculation with formula, numeric answer, and unit
                - pharmacology: Drug-focused with mechanism, side effects, nursing considerations
             5. Include a detailed rationale explaining why each option is correct/incorrect
-            6. Cite the source material when available
+            6. source must name the source you used, in under 255 characters. For a textbook, copy the name
+               in its [Source: ...] label exactly, in the form "OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides".
+               Never name a textbook section that is not in the source content.
             7. Assign one NCJMM step: recognize_cues, analyze_cues, prioritize_hypotheses, generate_solutions, take_action, evaluate_outcomes
             8. Vary the clinical scenario's surface details from question to question on the same
                topic — this question will be added to a shared, growing bank alongside many other

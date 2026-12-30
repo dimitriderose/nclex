@@ -58,6 +58,12 @@ class ContentCacheRefreshServiceTest {
     private fun result(source: String) =
         (audited.captured["results"] as List<Map<String, Any>>).single { it["source"] == source }
 
+    private val withClass = ContentCatalogue.subjects("rxnorm")
+
+    /** A combination asks RxNorm once for each ingredient. */
+    private val classRequests = withClass.map(ContentCatalogue::drug)
+        .sumOf { if (it.rxNormName != null) 1 else maxOf(1, it.ingredients.size) }
+
     private fun daysLeft(key: String) = ChronoUnit.HOURS.between(Instant.now(), rows.getValue(key).expiresAt) / 24.0
 
     // ── Happy paths ──────────────────────────────────────────────────
@@ -119,8 +125,8 @@ class ContentCacheRefreshServiceTest {
         assertThat(rows.getValue("rxnorm:lisinopril").data["drugClasses"])
             .isEqualTo(listOf("Angiotensin Converting Enzyme Inhibitor", "Other Class"))
         assertThat(rows.getValue("rxnorm:lisinopril").ttlDays).isEqualTo(180)
-        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size)
-        assertThat(sources.requests).hasSize(ContentCatalogue.DRUGS.size)
+        assertThat(rows).hasSize(withClass.size)
+        assertThat(sources.requests).hasSize(classRequests)
         assertThat(sources.requests.first().query).containsEntry("relaSource", "FDASPL").containsEntry("relas", "has_epc")
     }
 
@@ -159,7 +165,7 @@ class ContentCacheRefreshServiceTest {
         adminRefresh("rxnorm")
 
         assertThat(rows).isEmpty()
-        assertThat(result("rxnorm")["failed"]).isEqualTo(ContentCatalogue.DRUGS.size)
+        assertThat(result("rxnorm")["failed"]).isEqualTo(withClass.size)
     }
 
     @Test
@@ -218,13 +224,13 @@ class ContentCacheRefreshServiceTest {
         sources.override = {
             when {
                 "product_type" in it.query.getValue("search") -> Reply(404, """{"error":{"code":"NOT_FOUND"}}""")
-                else -> Reply(body = labels(label(FakeContentSources.quoted(it.query.getValue("search")).uppercase())))
+                else -> null
             }
         }
 
         adminRefresh("fda_labels")
 
-        assertThat(rows.getValue("fda_labels:ibuprofen").data["generic_name"]).isEqualTo("IBUPROFEN")
+        assertThat(rows.getValue("fda_labels:ibuprofen").data["generic_name"]).isEqualTo("IBUPROFEN TARTRATE")
         assertThat(result("fda_labels")["failed"]).isEqualTo(0)
     }
 
@@ -247,8 +253,8 @@ class ContentCacheRefreshServiceTest {
 
         adminRefresh("rxnorm")
 
-        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size)
-        assertThat(sources.requests).hasSize(ContentCatalogue.DRUGS.size + 1)
+        assertThat(rows).hasSize(withClass.size)
+        assertThat(sources.requests).hasSize(classRequests + 1)
         assertThat(result("rxnorm")["failed"]).isEqualTo(0)
     }
 
@@ -258,9 +264,9 @@ class ContentCacheRefreshServiceTest {
 
         adminRefresh("rxnorm")
 
-        assertThat(rows).hasSize(ContentCatalogue.DRUGS.size - 1).doesNotContainKey("rxnorm:lisinopril")
+        assertThat(rows).hasSize(withClass.size - 1).doesNotContainKey("rxnorm:lisinopril")
         assertThat(sources.requests.count { it.query["drugName"] == "lisinopril" }).isEqualTo(3)
-        assertThat(result("rxnorm")["success"]).isEqualTo(ContentCatalogue.DRUGS.size - 1)
+        assertThat(result("rxnorm")["success"]).isEqualTo(withClass.size - 1)
         assertThat(result("rxnorm")["failed"]).isEqualTo(1)
         assertThat(result("rxnorm")["errors"].toString()).contains("rxnorm:lisinopril")
     }

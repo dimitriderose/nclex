@@ -17,6 +17,7 @@ import com.nclex.studyplan.PlanLevel
 import com.nclex.studyplan.StudyPlan
 import com.nclex.studyplan.StudyPlanGenerator
 import com.nclex.studyplan.StudyPlanService
+import com.nclex.textbook.sharedTextbooks
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
@@ -39,7 +40,7 @@ class VoiceStudentProfileTest {
     // The real services over mocked storage, so the counts are the Progress and plan pages' own
     private val profiles = VoiceStudentProfile(
         ProgressService(userStatsRepository, loader),
-        StudyPlanService(userStatsRepository, loader, StudyPlanGenerator(), DrugClassMatcher(), mockk()),
+        StudyPlanService(userStatsRepository, loader, StudyPlanGenerator(), DrugClassMatcher(), mockk(), sharedTextbooks),
         loader, userStatsRepository, flaggedQuestionRepository
     )
 

@@ -9,6 +9,7 @@ import com.nclex.exception.ValidationException
 import com.nclex.model.AuditLog
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.PulledCaseStudyRepository
+import com.nclex.textbook.sharedTextbooks
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -44,6 +45,7 @@ class NGNCaseStudyServiceTest {
             auditLogger = auditLogger,
             caseLibrary = NGNCaseLibrary(),
             pulledCaseStudyRepository = pulledCases,
+            textbookService = sharedTextbooks,
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -74,6 +76,16 @@ class NGNCaseStudyServiceTest {
             assertThatThrownBy {
                 service.generateCaseStudy("topic", listOf("bow_tie"), "medium", "user1")
             }.isInstanceOf(RateLimitException::class.java)
+        }
+
+        @Test
+        fun `the textbook passages on the topic go with the request`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            mockClaudeCall("{}")
+
+            runCatching { service.generateCaseStudy("Sepsis", listOf("bow_tie"), "medium", "user1") }
+
+            verify { requestBodySpec.bodyValue(match { "[Source: OpenRN Nursing Fundamentals 2e, 9." in it.toString() }) }
         }
 
         @Test
@@ -409,6 +421,7 @@ class NGNCaseStudyServiceTest {
                 auditLogger = auditLogger,
                 caseLibrary = NGNCaseLibrary(),
                 pulledCaseStudyRepository = pulledCases,
+                textbookService = sharedTextbooks,
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"

@@ -16,13 +16,13 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 **Review**
 
 - **Review Queue**: missed and flagged questions, and flashcards made from explanations, come back on a schedule
-- **Study plan**: what to work on today, based on your answers, your exam date and your daily study time
+- **Study plan**: what to work on today and which textbook section to read, based on your answers, your exam date and your daily study time
 - **Progress**: how many questions you got right, which topics to work on, and how much you practice by week, session and question type
 
 **Reference**
 
 - **Study guides**: 14 guides, including drugs, labs, formulas and test strategies
-- **Library**: six OpenRN nursing textbooks to read in the app or download
+- **Library**: six OpenRN nursing textbooks to read in the app or download. After you answer a question, a Read button opens the matching section beside it. The books have little on maternity, newborns and medical-surgical conditions, so some questions have no button
 
 **Everything else**
 
@@ -30,7 +30,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 - **Passkeys**: sign in with a fingerprint, face or device PIN
 - **Admin dashboard**: users, reported questions, source content and usage
 
-Claude writes the questions, using FDA drug labels, RxNorm and MedlinePlus text. Before a practice question is used, Claude solves it again without seeing the marked answer, and the question is dropped if the two disagree. Students can report anything that looks wrong. No nurse has reviewed the content, so check it against your textbook or instructor.
+Claude writes the questions, using the textbooks, FDA drug labels, RxNorm and MedlinePlus text. Before a practice question is used, Claude solves it again without seeing the marked answer, and the question is dropped if the two disagree. Students can report anything that looks wrong. No nurse has reviewed the content, so check it against your textbook or instructor.
 
 ## Who It's For
 

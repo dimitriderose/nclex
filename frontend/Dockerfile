@@ -39,7 +39,10 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Sets up which proxies may name the client's address
 COPY docker-entrypoint.d/40-real-ip.sh /docker-entrypoint.d/
-RUN chmod +x /docker-entrypoint.d/40-real-ip.sh
+# Unpacks textbooks that are mounted rather than built in
+COPY docker-entrypoint.d/50-unpack-books.sh /docker-entrypoint.d/
+COPY unpack-books.sh /usr/local/bin/
+RUN chmod +x /docker-entrypoint.d/*.sh
 
 # Textbooks before the app, so their layer is reused when only the app changes
 COPY --from=books /books /usr/share/nginx/html/books

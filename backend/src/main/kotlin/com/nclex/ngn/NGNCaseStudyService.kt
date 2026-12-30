@@ -11,6 +11,8 @@ import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.PulledCaseStudyRepository
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.caseTopicName
+import com.nclex.textbook.TextbookService
+import com.nclex.textbook.asSource
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -27,6 +29,7 @@ class NGNCaseStudyService(
     private val auditLogger: AuditLogger,
     caseLibrary: NGNCaseLibrary,
     private val pulledCaseStudyRepository: PulledCaseStudyRepository,
+    private val textbookService: TextbookService,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.models.ngn}") private val model: String
@@ -195,7 +198,10 @@ class NGNCaseStudyService(
             }
         """.trimIndent()
 
-        val userPrompt = "Generate a $difficulty NGN case study about the subject in these tags:\n<topic>$topic</topic>"
+        val request = "Generate a $difficulty NGN case study about the subject in these tags:\n<topic>$topic</topic>"
+        val passages = textbookService.findPassages(subtopic = topic, limit = 2).joinToString("\n\n") { it.asSource() }
+        val userPrompt =
+            if (passages.isEmpty()) request else "$request\n\nGround the case in this source content:\n$passages"
         val response = callClaude(systemPrompt, userPrompt)
         val caseStudy = parseCaseStudyResponse(response, topic)
         if (caseStudy.tabs.isEmpty() || caseStudy.questions.isEmpty()) {

@@ -1,5 +1,6 @@
 package com.nclex.textbook
 
+import com.nclex.content.ContentCatalogue
 import com.nclex.question.SubtopicCatalogue
 import com.nclex.question.subtopicKey
 import com.nclex.stats.ReadinessScoreService
@@ -169,7 +170,7 @@ class TextbookServiceTest {
     }
 
     @Test
-    fun `every catalogue sub-topic has an entry in the map`() {
+    fun `every catalogue sub-topic and health topic has an entry in the map`() {
         val map: Map<String, TopicRefs> =
             jacksonObjectMapper().readValue(javaClass.getResource("/textbook/topics.json")!!)
         val categories = ReadinessScoreService.NCLEX_WEIGHTS.keys.map(::practiceTopicName)
@@ -178,11 +179,58 @@ class TextbookServiceTest {
         categories.forEach { category ->
             val names = SubtopicCatalogue.namesFor(category)
             assertThat(names).isNotEmpty
-            assertThat(map.getValue(category).subtopics.keys.map(::subtopicKey)).containsAll(names.map(::subtopicKey))
+            assertThat(map.getValue(category).subtopics.keys.map(::subtopicKey)).containsAll((names + ContentCatalogue.HEALTH_TOPICS[category].orEmpty()).map(::subtopicKey))
         }
     }
 
+    @Test
+    fun `every section is found again from the way a source names it`() {
+        assertThat(service.chapters).allSatisfy {
+            assertThat(it.citation.length).isLessThanOrEqualTo(255)
+            assertThat(service.findCited(it.citation)).isEqualTo(it)
+        }
+    }
+
+    @Test
+    fun `a calculation example is a method section of the math chapter`() {
+        repeat(50) {
+            val example = service.calculationExample()
+            assertThat(example.chapter.bookKey).isEqualTo("skills")
+            assertThat(example.chapter.title).matches("5\\.(6|7|8|9|10|11|12|14|15|16|17) .*")
+            assertThat(example.text.length).isBetween(500, 1500)
+        }
+    }
+
+    @Test
+    fun `text that only repeats the section title gets the start of the section`() {
+        val passages = List(20) { service.findPassages(text = "What does OpenRN say about schizophrenia?", limit = 1).single() }
+        assertThat(passages.distinct()).hasSize(1)
+        assertThat(passages.first().chapter.title).isEqualTo("11.3 Schizophrenia")
+    }
+
+    @Test
+    fun `lists only the sub-topics the books cover`() {
+        assertThat(service.subtopics("Physiological Adaptation")).contains("Sepsis").doesNotContain("Burns")
+        assertThat(service.subtopics("Not a category")).isEmpty()
+    }
+
+    @Test
+    fun `case study topics find their section, or nothing when the books don't cover them`() {
+        fun titleFor(topic: String) = service.findChapters(subtopic = topic, limit = 1).firstOrNull()?.title
+        assertThat(titleFor("Hypertensive Crisis")).isEqualTo("6.10 Antihypertensives")
+        assertThat(titleFor("Falls in Older Adults")).isEqualTo("5.6 Preventing Falls")
+        assertThat(titleFor("Postpartum Hemorrhage")).isNull()
+        assertThat(titleFor("Heat Stroke")).isNull()
+    }
+
+    @Test
+    fun `a drug's class is the one that lists it most fully`() {
+        assertThat(SubtopicCatalogue.classOf("insulin glargine")).isEqualTo("Insulin")
+        assertThat(SubtopicCatalogue.classOf("diphenoxylate-atropine")).isEqualTo("GI Tract")
+        assertThat(SubtopicCatalogue.classOf("oxytocin")).isNull()
+    }
+
     private companion object {
-        val service = TextbookService()
+        val service = sharedTextbooks
     }
 }

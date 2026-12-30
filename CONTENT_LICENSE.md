@@ -8,9 +8,10 @@ The following content included in or referenced by this project is licensed unde
 
 ### OpenRN Nursing Textbooks
 
-- **Source:** [OpenRN](https://open.oregonstate.education/nursingpharmacology/)
+- **Author:** Open Resources for Nursing (Open RN), Chippewa Valley Technical College
+- **Books:** Nursing Pharmacology, Nursing Fundamentals 2e, Nursing Skills 2e, Nursing: Mental Health and Community Concepts 2e, Nursing Management and Professional Concepts 2e, Nursing Advanced Skills
 - **License:** CC-BY 4.0
-- **Usage:** Pharmacology content, nursing concepts, and clinical scenarios used as reference material for question generation prompts.
+- **Usage:** The whole books are in the Library. Single sections open beside questions, with their layout adapted. The text of the sections (`backend/src/main/resources/textbook/chapters.jsonl.gz`, extracted from the books without pictures and references) is searched to find a section, and passages of it go into the prompts that write questions and case studies.
 
 ### OpenStax Anatomy & Physiology
 

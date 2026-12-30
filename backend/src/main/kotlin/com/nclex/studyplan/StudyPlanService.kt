@@ -7,6 +7,8 @@ import com.nclex.repository.AttemptedQuestion
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.StudentAnswersLoader
 import com.nclex.stats.practiceTopicName
+import com.nclex.textbook.TextbookChapter
+import com.nclex.textbook.TextbookService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -20,7 +22,8 @@ class StudyPlanService(
     private val studentAnswersLoader: StudentAnswersLoader,
     private val generator: StudyPlanGenerator,
     private val drugClassMatcher: DrugClassMatcher,
-    private val auditLogger: AuditLogger
+    private val auditLogger: AuditLogger,
+    private val textbookService: TextbookService
 ) {
     companion object {
         val STUDY_MINUTES = setOf(15, 30, 60, 90)
@@ -59,7 +62,7 @@ class StudyPlanService(
 
     private fun buildPlan(stats: UserStats, zone: ZoneId, now: Instant): StudyPlan {
         val answers = studentAnswersLoader.load(stats)
-        return generator.generate(
+        val plan = generator.generate(
             answers = answers.all,
             focusAnswers = answers.attempts.mapNotNull(::toFocusAnswer),
             examDate = stats.examDate,
@@ -67,7 +70,14 @@ class StudyPlanService(
             now = now,
             zone = zone
         )
+        return plan.copy(items = plan.items.map { it.copy(reading = readingFor(it)) })
     }
+
+    /** For the weakest area that the books cover, or else for the topic as a whole. */
+    private fun readingFor(item: PlanItem): TextbookChapter? =
+        item.focusAreas.firstNotNullOfOrNull {
+            textbookService.findChapters(topic = item.topic, subtopic = it.name, limit = 1).firstOrNull()
+        } ?: textbookService.overview(item.topic).firstOrNull()
 
     /** Questions saved before sub-topics were kept fall back to the drug named in a pharmacology stem. */
     private fun toFocusAnswer(attempt: AttemptedQuestion): FocusAnswer? {

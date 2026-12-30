@@ -25,6 +25,7 @@ import type {
 } from '../services/ngn-scoring';
 import { formatScore } from '../services/format-score';
 import { AddFlashcardButton } from './AddFlashcardButton';
+import { ReadChapterButton } from './ReadChapterButton';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 
@@ -109,6 +110,7 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
               : 'No scored questions'}
           </div>
           {weakest.length > 0 && <WeakestSteps steps={weakest} />}
+          <ReadChapterButton subtopic={caseStudy.topic} />
           {results.map((r, i) => {
             const isWeakest = r.scored && weakest.some((w) => w.step === stepKey(r.ncjmmStep));
             const { type } = caseStudy.questions[i];

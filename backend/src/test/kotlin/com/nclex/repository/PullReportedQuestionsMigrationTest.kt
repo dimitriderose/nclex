@@ -26,7 +26,7 @@ class PullReportedQuestionsMigrationTest {
     // The migration lists these by hand, so compare it with what the application holds.
     private fun builtInCases() = NGNCaseStudyService(
         mockk(), mockk(), mockk(), mockk(), NGNCaseLibrary(),
-        mockk { every { findCaseIds() } returns emptyList() }, "", "", ""
+        mockk { every { findCaseIds() } returns emptyList() }, mockk(), "", "", ""
     ).getAvailableTemplates().filterNot { it.topic in addedSince }
 
     /** Cases that did not exist when the migration was written. */

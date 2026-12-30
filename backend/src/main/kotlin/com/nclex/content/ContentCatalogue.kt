@@ -1,6 +1,20 @@
 package com.nclex.content
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.nclex.stats.practiceTopicName
+
+data class CatalogueDrug(
+    val name: String,
+    /** All the ingredients of a combination product. */
+    val ingredients: List<String> = emptyList(),
+    /** The openFDA route the label must have. */
+    val route: String? = null,
+    /** What RxNorm calls it, where its classes are not found under [name]. */
+    val rxNormName: String? = null,
+    /** RxNorm has no class for it. */
+    val noClass: Boolean = false
+)
 
 /** What the content cache holds, and the keys it is stored under. */
 object ContentCatalogue {
@@ -11,16 +25,14 @@ object ContentCatalogue {
     val SOURCES = listOf(FDA_LABELS, MEDLINEPLUS, RXNORM)
     private val DRUG_SOURCES = listOf(FDA_LABELS, RXNORM)
 
-    val DRUGS = listOf(
-        "metoprolol", "lisinopril", "metformin", "amlodipine", "omeprazole",
-        "levothyroxine", "atorvastatin", "albuterol", "warfarin", "heparin",
-        "insulin glargine", "furosemide", "hydrochlorothiazide", "prednisone", "amoxicillin",
-        "ciprofloxacin", "gabapentin", "sertraline", "fluoxetine", "lorazepam",
-        "morphine", "fentanyl", "acetaminophen", "ibuprofen", "aspirin",
-        "digoxin", "potassium chloride", "magnesium sulfate", "vancomycin", "gentamicin",
-        "phenytoin", "carbamazepine", "lithium", "haloperidol", "olanzapine",
-        "enoxaparin", "clopidogrel", "nitroglycerin", "dopamine", "epinephrine"
-    )
+    /** The drugs of content-drugs.json. */
+    val CATALOGUE: List<CatalogueDrug> =
+        jacksonObjectMapper().readValue(javaClass.getResource("/content-drugs.json")!!)
+    private val drugsByName = CATALOGUE.associateBy { it.name }
+    val DRUGS = CATALOGUE.map { it.name }
+
+    /** The catalogue's entry, or a plain drug of that name. */
+    fun drug(name: String) = drugsByName[name] ?: CatalogueDrug(name)
 
     /** MedlinePlus health topic titles, by Client Needs category. Pharmacology uses [DRUGS] instead. */
     val HEALTH_TOPICS = mapOf(
@@ -59,12 +71,22 @@ object ContentCatalogue {
 
     fun key(source: String, subject: String) = "$source:$subject"
 
-    fun subjects(source: String): List<String> =
-        if (source == MEDLINEPLUS) HEALTH_TOPICS.values.flatten() else DRUGS
+    fun subjects(source: String): List<String> = when (source) {
+        MEDLINEPLUS -> HEALTH_TOPICS.values.flatten()
+        RXNORM -> CATALOGUE.filterNot { it.noClass }.map { it.name }
+        else -> DRUGS
+    }
 
-    /** Every key a subject can be stored under: a drug has a label and a class, a health topic one page. */
-    fun keys(subject: String): List<String> =
-        (if (subject in DRUGS) DRUG_SOURCES else listOf(MEDLINEPLUS)).map { key(it, subject) }
+    /** Every key a subject can be stored under: a drug has a label and mostly a class, a health topic one page. */
+    fun keys(subject: String): List<String> {
+        val drug = drugsByName[subject]
+        val sources = when {
+            drug == null -> listOf(MEDLINEPLUS)
+            drug.noClass -> listOf(FDA_LABELS)
+            else -> DRUG_SOURCES
+        }
+        return sources.map { key(it, subject) }
+    }
 
     /** The subjects named in [text] as whole words, in the order named. A name inside a longer one doesn't count. */
     fun subjectsNamedIn(text: String, names: List<String> = DRUGS + HEALTH_TOPICS.values.flatten()): List<String> {

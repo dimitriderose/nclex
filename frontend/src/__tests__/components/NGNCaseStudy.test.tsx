@@ -574,6 +574,20 @@ describe('NGNCaseStudyComponent', () => {
   })
 })
 
+it('offers the textbook section on the case topic once the case is finished', async () => {
+  const find = vi.spyOn(api, 'findTextbookChapters').mockResolvedValue([
+    { bookKey: 'pharmacology', bookTitle: 'Nursing Pharmacology', title: '6.3 Common Cardiac Disorders', href: 'c.xhtml' },
+  ])
+  render(<NGNCaseStudyComponent caseStudy={makeCaseStudy({ topic: 'Heart Failure' })} onAnswer={vi.fn()} />)
+  expect(find).not.toHaveBeenCalled()
+  pickAnswer()
+  fireEvent.click(screen.getByText('Submit Answer'))
+
+  expect(await screen.findByRole('button', { name: /Read: 6\.3 Common Cardiac Disorders/ })).toBeInTheDocument()
+  expect(find).toHaveBeenCalledWith(expect.objectContaining({ subtopic: 'Heart Failure' }))
+  find.mockRestore()
+})
+
 describe('weakest step in the case results', () => {
   const trend = (id: string, ncjmmStep: NCJMMStep, type: NGNQuestionType = 'trend') => ({
     id, type, ncjmmStep, prompt: `Prompt ${id}`, rationale: 'Because.', maxScore: 1, correctAnswer: null,

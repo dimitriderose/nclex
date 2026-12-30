@@ -62,6 +62,20 @@ describe('ReadChapterButton', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('closes the open section when another one opens', async () => {
+    const other = { ...chapter, title: '6.9 Diuretics', href: 'e.xhtml' }
+    vi.mocked(api.findTextbookChapters).mockResolvedValueOnce([chapter]).mockResolvedValueOnce([other])
+    render(<MemoryRouter><ReadChapterButton {...question()} /><ReadChapterButton {...question()} /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Read: 6\.7/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Read: 6\.9/ }))
+    const drawer = screen.getByRole('dialog')
+    expect(drawer).toHaveAccessibleName('Textbook: 6.9 Diuretics')
+    expect(drawer).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: /Read: 6\.7/ }))
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Textbook: 6.7 Cardiac Glycosides')
+  })
+
   it('stays clear of the nav', async () => {
     const nav = document.body.appendChild(document.createElement('nav'))
     nav.className = 'main-nav'

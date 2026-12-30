@@ -163,13 +163,13 @@ class ContentCacheIntegrationTest {
 
         finish.countDown()
         awaitIdle()
-        assertThat(count()).isEqualTo(ContentCatalogue.DRUGS.size)
+        assertThat(count()).isEqualTo(ContentCatalogue.subjects("rxnorm").size)
 
         // A second run updates the same rows in the real database.
         val firstUpdate = jdbc.queryForObject("SELECT MAX(updated_at) FROM content_cache", java.sql.Timestamp::class.java)!!
         refresh().andExpect { jsonPath("$.status") { value("refresh_triggered") } }
         awaitIdle()
-        assertThat(count()).isEqualTo(ContentCatalogue.DRUGS.size)
+        assertThat(count()).isEqualTo(ContentCatalogue.subjects("rxnorm").size)
         assertThat(jdbc.queryForObject("SELECT MIN(updated_at) FROM content_cache", java.sql.Timestamp::class.java))
             .isAfter(firstUpdate)
     }
@@ -203,7 +203,8 @@ class ContentCacheIntegrationTest {
             val cited = citedKeys(promptFor(category))
 
             if (topics == null) {
-                assertThat(cited).describedAs(category).hasSize(6).isSubsetOf(drugKeys) // 3 drugs, label and class
+                assertThat(cited).describedAs(category).isSubsetOf(drugKeys)
+                assertThat(cited.map { it.substringAfter(':') }.distinct()).describedAs(category).hasSize(3)
             } else {
                 assertThat(cited).describedAs(category).hasSize(3).isSubsetOf(topics.map { "medlineplus:$it" })
             }

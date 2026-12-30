@@ -7,6 +7,7 @@ import com.nclex.exception.RateLimitException
 import com.nclex.model.AuditLog
 import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.textbook.sharedTextbooks
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -44,6 +45,7 @@ class QuestionGenerationServiceTest {
             rateLimitService = rateLimitService,
             auditLogger = auditLogger,
             answerChecker = AnswerChecker(),
+            textbookService = sharedTextbooks,
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -508,6 +510,7 @@ class QuestionGenerationServiceTest {
                 rateLimitService = rateLimitService,
                 auditLogger = auditLogger,
                 answerChecker = AnswerChecker(),
+                textbookService = sharedTextbooks,
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"
@@ -1035,15 +1038,134 @@ class QuestionGenerationServiceTest {
         }
 
         @Test
-        fun `a sub-topic with no named subject is searched for, and otherwise gets no source text`() {
+        fun `a sub-topic with no named subject is searched for, and the textbooks still cover it`() {
             every { contentCacheRepository.findUnexpiredKeys(any(), any()) } returns emptyList()
             every { contentCacheRepository.findByContentKeyIn(any()) } returns emptyList()
             every { contentCacheRepository.searchByKeyOrSource("Delegation", any()) } returns emptyList()
 
             generate("Management of Care", "Delegation")
 
-            assertThat(userPrompt()).contains("No additional context available.")
+            assertThat(userPrompt()).contains("3.4 Delegation]")
             verify { contentCacheRepository.searchByKeyOrSource("Delegation", any()) }
+        }
+    }
+
+    @Nested
+    inner class TextbookContent {
+
+        private val reply = """{"stem":"Q","rationale":"R","ncjmmStep":"recognize_cues",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+
+        @BeforeEach
+        fun emptyCache() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } returns emptyList()
+            every { contentCacheRepository.findByContentKeyIn(any()) } returns emptyList()
+            mockClaude(reply)
+        }
+
+        private fun cacheHolds(key: String) {
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } answers {
+                firstArg<List<String>>().filter { it == key }
+            }
+            every { contentCacheRepository.findByContentKeyIn(any()) } answers {
+                firstArg<List<String>>().map {
+                    ContentCache(
+                        contentKey = it, source = it.substringBefore(':'), data = mapOf("text" to "stored text"),
+                        expiresAt = Instant.now().plusSeconds(60)
+                    )
+                }
+            }
+        }
+
+        private fun prompt(topic: String, subtopic: String? = null, type: String = "mc"): String {
+            sentBodies.clear()
+            // Only the prompt matters here: the canned reply would not pass as every type of question.
+            runCatching { service.generateQuestion(topic, type, "medium", null, null, "user1", subtopic = subtopic) }
+            val body = sentBodies.toList().single { kind(it) == "generation" }
+            return ((body["messages"] as List<*>).single() as Map<*, *>)["content"] as String
+        }
+
+        /** The section each passage is labelled with, such as "management 3.4". */
+        private fun sources(prompt: String): List<String> = Regex("""\[Source: (OpenRN [^\]]+)]""").findAll(prompt)
+            .map { match ->
+                val name = match.groupValues[1]
+                sharedTextbooks.findCited(name)?.let { "${it.bookKey} ${it.title.substringBefore(' ')}" } ?: name
+            }
+            .toList()
+
+        @Test
+        fun `a sub-topic gets the passages the books map to it`() {
+            val prompt = prompt("Management of Care", "Delegation")
+
+            assertThat(sources(prompt)).containsExactly("management 3.4", "management 3.3")
+            assertThat(prompt).contains("[Source: OpenRN Nursing Management and Professional Concepts 2e, 3.4 ")
+        }
+
+        @Test
+        fun `a sub-topic the books don't cover gets no passage`() {
+            assertThat(prompt("Physiological Adaptation", "Burns")).contains("No additional context available.")
+        }
+
+        @Test
+        fun `with nothing stored, a category is grounded in one of its sub-topics`() {
+            val mapped = sharedTextbooks.subtopics("Management of Care").map { subtopic ->
+                sharedTextbooks.findPassages(topic = "Management of Care", subtopic = subtopic, limit = 2)
+                    .map { "${it.chapter.bookKey} ${it.chapter.title.substringBefore(' ')}" }
+            }
+
+            val found = List(20) { sources(prompt("Management of Care")) }
+
+            assertThat(found).allSatisfy { assertThat(mapped).contains(it) }
+            assertThat(found.distinct()).hasSizeGreaterThan(1)
+        }
+
+        @Test
+        fun `the textbooks are searched for the subject of the stored text`() {
+            cacheHolds("fda_labels:metformin")
+
+            val prompt = prompt("Pharmacological Therapies")
+
+            assertThat(prompt).contains("stored text")
+            assertThat(sources(prompt)).containsExactly("pharmacology 9.4")
+        }
+
+        @Test
+        fun `any other topic is searched for as it is`() {
+            assertThat(sources(prompt("Metformin"))).contains("pharmacology 9.4")
+        }
+
+        @Test
+        fun `a failing content cache still leaves the textbook passages`() {
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } throws RuntimeException("DB error")
+
+            assertThat(sources(prompt("Management of Care"))).isNotEmpty
+        }
+
+        @Test
+        fun `a select-all question also gets a practice scenario`() {
+            val prompt = prompt("Management of Care", "Delegation", "sata")
+
+            assertThat(sources(prompt)).hasSize(3)
+            assertThat(prompt).contains("a practice scenario to take ideas from, not to copy")
+        }
+
+        @Test
+        fun `a dosage question gets a worked calculation in place of one passage`() {
+            val sources = sources(prompt("Pharmacological Therapies", "Insulin", "dosage"))
+
+            assertThat(sources).hasSize(2)
+            assertThat(sources[0]).isEqualTo("pharmacology 9.4")
+            assertThat(sources[1]).startsWith("skills 5.")
+        }
+
+        @Test
+        fun `the source must name the textbook section`() {
+            prompt("topic")
+
+            assertThat(sentBodies.toList().single { kind(it) == "generation" }["system"] as String)
+                .contains("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
         }
     }
 }
