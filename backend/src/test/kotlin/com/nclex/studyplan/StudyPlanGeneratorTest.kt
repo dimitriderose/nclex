@@ -238,4 +238,20 @@ class StudyPlanGeneratorTest {
     fun `accuracy of nothing is zero percent`() {
         assertThat(Accuracy("Management of Care", 0.0, 0).percent).isZero()
     }
+
+    @Test
+    fun `the first answered day is the student's day of the oldest answer up to today`() {
+        val answers = listOf(
+            AnsweredQuestion("Management of Care", 1.0, Instant.parse("2026-12-10T03:00:00Z")),
+            AnsweredQuestion("Management of Care", 1.0, yesterday),
+            // A client clock can put practice history in the future.
+            AnsweredQuestion("Management of Care", 1.0, Instant.parse("2026-12-30T12:00:00Z"))
+        )
+
+        assertThat(plan(answers).firstAnsweredOn).isEqualTo(LocalDate.parse("2026-12-10"))
+        assertThat(plan(answers, zone = ZoneId.of("America/New_York")).firstAnsweredOn)
+            .isEqualTo(LocalDate.parse("2026-12-09"))
+        assertThat(plan(answers.takeLast(1)).firstAnsweredOn).isNull()
+        assertThat(plan().firstAnsweredOn).isNull()
+    }
 }
