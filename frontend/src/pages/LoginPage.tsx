@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, UNKNOWN_PASSKEY } from '../services/api'
-import { canOfferPasskey, isPasskeyCancelled, isPasskeySupported, signInWithPasskey } from '../services/passkeys'
+import {
+  canOfferPasskey, isPasskeyCancelled, isPasskeySupported, logPasskeyError, passkeyErrorName,
+  PASSKEY_WRONG_ADDRESS, signInWithPasskey,
+} from '../services/passkeys'
 import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
 import { AuthError } from '../components/AuthError'
 import { AuthLayout } from '../components/AuthLayout'
@@ -217,9 +220,15 @@ export function LoginPage({ onLogin, sessionEnded }: {
 }
 
 function passkeyProblem(err: unknown): string {
-  if (!navigator.onLine) return PASSKEY_OFFLINE
   // A browser error or a lost connection; the server's answers are ApiErrors.
-  if (!(err instanceof ApiError)) return `${PASSKEY_FAILED} Please try again or use your password.`
+  if (!(err instanceof ApiError)) logPasskeyError('Passkey sign-in failed', err)
+  if (!navigator.onLine) return PASSKEY_OFFLINE
+  if (!(err instanceof ApiError)) {
+    const name = passkeyErrorName(err)
+    if (name === 'SecurityError') return PASSKEY_WRONG_ADDRESS
+    const failed = name ? `Could not sign in with that passkey (${name}).` : PASSKEY_FAILED
+    return `${failed} Please try again or use your password.`
+  }
   if (err.status === 401) return err.code === UNKNOWN_PASSKEY ? err.message : PASSKEY_FAILED
   // The "Cancel deletion" button needs a typed email and password, so it is not offered here.
   if (err.code === 'AccountPendingDeletionException') {

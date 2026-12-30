@@ -124,15 +124,19 @@ describe('passkey button', () => {
     expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
   })
 
-  it('reports a browser failure', async () => {
-    browser.get.mockRejectedValue(browserError('SecurityError'))
+  it.each([
+    [browserError('SecurityError'), "Passkeys don't work at this address. Open the app at its usual address and try again."],
+    [browserError('NotReadableError'), 'Could not sign in with that passkey (NotReadableError). Please try again or use your password.'],
+    [new TypeError('Failed to fetch'), 'Could not sign in with that passkey. Please try again or use your password.'],
+  ])('reports a browser failure and logs why (%s)', async (error, message) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    browser.get.mockRejectedValue(error)
     await openLogin()
 
     fireEvent.click(passkeyButton())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not sign in with that passkey. Please try again or use your password.',
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(logged).toHaveBeenCalledWith('Passkey sign-in failed:', error.name, error.message)
   })
 
   it('says that it needs the internet', async () => {

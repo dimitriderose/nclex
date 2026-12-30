@@ -2,6 +2,7 @@ package com.nclex.passkey
 
 import com.yubico.webauthn.RelyingParty
 import com.yubico.webauthn.data.AttestationConveyancePreference
+import com.yubico.webauthn.data.PublicKeyCredentialParameters
 import com.yubico.webauthn.data.RelyingPartyIdentity
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -43,6 +44,15 @@ class RelyingPartyConfig {
             .identity(RelyingPartyIdentity.builder().id(address.id).name(RELYING_PARTY_NAME).build())
             .credentialRepository(credentials)
             .origins(setOf(address.origin))
+            // What Windows Hello, Apple and Google make. The library's longer default, with
+            // post-quantum ones, is more than some devices accept. Only new passkeys are affected.
+            .preferredPubkeyParams(
+                listOf(
+                    PublicKeyCredentialParameters.ES256,
+                    PublicKeyCredentialParameters.EdDSA,
+                    PublicKeyCredentialParameters.RS256
+                )
+            )
             // Which make of authenticator a student uses is no concern of ours.
             .attestationConveyancePreference(AttestationConveyancePreference.NONE)
             .allowUntrustedAttestation(true)

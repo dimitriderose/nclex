@@ -246,12 +246,42 @@ describe('errors', () => {
     expect(isPasskeyCancelled(null)).toBe(false)
   })
 
-  it('explains the others', () => {
-    expect(createPasskeyProblem(browserError('InvalidStateError'))).toBe('This device already has a passkey for your account.')
+  describe('explaining the others', () => {
     const general = "Couldn't create a passkey. Please try again or use your password."
-    expect(createPasskeyProblem(browserError('SecurityError'))).toBe(general)
-    expect(createPasskeyProblem(new TypeError('Failed to fetch'))).toBe(general)
-    expect(createPasskeyProblem(new ApiError('Current password is incorrect', 400))).toBe('Current password is incorrect')
+    const wrongAddress = "Passkeys don't work at this address. Open the app at its usual address and try again."
+    let logged: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('keeps the answers it has for a passkey already here and for the server', () => {
+      expect(createPasskeyProblem(browserError('InvalidStateError'))).toBe('This device already has a passkey for your account.')
+      expect(createPasskeyProblem(new ApiError('Current password is incorrect', 400))).toBe('Current password is incorrect')
+      expect(logged).not.toHaveBeenCalled()
+    })
+
+    it('says when the address is wrong', () => {
+      expect(createPasskeyProblem(browserError('SecurityError'))).toBe(wrongAddress)
+    })
+
+    it('names the error and says what to check', () => {
+      expect(createPasskeyProblem(new DOMException('The authenticator failed', 'NotReadableError'))).toBe(
+        "Your browser or password manager couldn't create a passkey (NotReadableError). Check that this device has a PIN or screen lock, then try again."
+      )
+      expect(logged).toHaveBeenCalledWith('Passkey creation failed:', 'NotReadableError', 'The authenticator failed')
+    })
+
+    it.each([
+      [new TypeError('Failed to fetch'), ' (TypeError: Failed to fetch)'],
+      [new SyntaxError('Unexpected token <'), ' (SyntaxError: Unexpected token <)'],
+      [new Error('An extension gave up'), ' (Error: An extension gave up)'],
+      [null, ''],
+    ])('blames no device for %s, but shows it', (err, detail) => {
+      expect(createPasskeyProblem(err)).toBe(general + detail)
+      expect(logged).toHaveBeenCalledTimes(1)
+    })
   })
 })
 

@@ -14,6 +14,7 @@ export const PASSKEY_INTRO = 'Sign in with your face, fingerprint or device PIN 
 export const PASSKEY_NOT_CREATED = 'No passkey was created. Try again, or create one later in Settings.'
 export const PASSKEY_ALREADY_HERE = 'This device already has a passkey for your account.'
 const CREATE_FAILED = "Couldn't create a passkey. Please try again or use your password."
+export const PASSKEY_WRONG_ADDRESS = "Passkeys don't work at this address. Open the app at its usual address and try again."
 // How long sign-in waits to hear whether this device can hold a passkey.
 const DEVICE_CHECK_MS = 1000
 // Short: Safari opens its passkey sheet only shortly after the tap, which waits for the name.
@@ -179,12 +180,31 @@ export function isPasskeyCancelled(err: unknown): boolean {
   return errorName(err) === 'NotAllowedError' || errorName(err) === 'AbortError'
 }
 
+/** The browser's name for what went wrong; nothing for a dropped connection or our own bug. */
+export function passkeyErrorName(err: unknown): string | undefined {
+  const name = errorName(err)
+  // A SyntaxError of JavaScript's own is a reply from the server that could not be read.
+  if (!name || name === 'Error' || name === 'TypeError' || err instanceof SyntaxError) return undefined
+  return name
+}
+
+/** So that support can see why. Never the credential or the options. */
+export function logPasskeyError(what: string, err: unknown): void {
+  console.error(`${what}:`, errorName(err), (err as Error | null)?.message)
+}
+
 /** What to tell a student whose passkey was not created; nothing if they cancelled. */
 export function createPasskeyProblem(err: unknown): string {
   if (isPasskeyCancelled(err)) return ''
   if (errorName(err) === 'InvalidStateError') return PASSKEY_ALREADY_HERE
   // The server's own words, such as a wrong password.
-  return errorName(err) === 'ApiError' ? (err as Error).message : CREATE_FAILED
+  if (errorName(err) === 'ApiError') return (err as Error).message
+  logPasskeyError('Passkey creation failed', err)
+  const name = passkeyErrorName(err)
+  // Password manager extensions fail in ways of their own, so the reason is shown, not guessed at.
+  if (!name) return `${CREATE_FAILED}${errorName(err) ? ` (${errorName(err)}: ${(err as Error).message.slice(0, 120)})` : ''}`
+  if (name === 'SecurityError') return PASSKEY_WRONG_ADDRESS
+  return `Your browser or password manager couldn't create a passkey (${name}). Check that this device has a PIN or screen lock, then try again.`
 }
 
 /** With `thisDeviceOnly`, the browser goes straight to this device, not to a phone or security key. */

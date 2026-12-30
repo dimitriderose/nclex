@@ -178,6 +178,8 @@ class PasskeyIntegrationTest {
         assertThat(publicKey["authenticatorSelection"]["residentKey"].asText()).isEqualTo("required")
         assertThat(publicKey["authenticatorSelection"]["userVerification"].asText()).isEqualTo("required")
         assertThat(publicKey["attestation"].asText()).isEqualTo("none")
+        // ES256, EdDSA and RS256, in the order of preference.
+        assertThat(publicKey["pubKeyCredParams"].map { it["alg"].asInt() }).containsExactly(-7, -8, -257)
 
         val key = SoftwareAuthenticator()
         finish(student, options["ceremonyId"].asText(), key.create(publicKey), "  My phone  ").ok()
