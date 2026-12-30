@@ -51,48 +51,50 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="library-page">
+    <>
       <PlaceHeader place="study" />
-      <div className="library-header">
-        <p className="library-subtitle">
-          Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
-        </p>
-      </div>
+      <div className="library-page">
+        <div className="library-header">
+          <p className="library-subtitle">
+            Open-source nursing textbooks from OpenRN. Free to read, download, and share (CC-BY 4.0).
+          </p>
+        </div>
 
-      <LibrarySearch />
+        <LibrarySearch />
 
-      <div className="library-grid">
-        {OPENRN_BOOKS.map((book) => (
-          <div key={book.key} className="library-card">
-            <div className="library-card-body">
-              <h3 className="library-card-title">{book.title}</h3>
-              <span className="library-card-source">{book.source}</span>
+        <div className="library-grid">
+          {OPENRN_BOOKS.map((book) => (
+            <div key={book.key} className="library-card">
+              <div className="library-card-body">
+                <h3 className="library-card-title">{book.title}</h3>
+                <span className="library-card-source">{book.source}</span>
+              </div>
+              <div className="library-card-actions">
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setActiveBook(book)}
+                >
+                  Read
+                </button>
+                <a
+                  className="btn btn-secondary"
+                  href={`/books/epubs/${book.epubFile}`}
+                  download={book.epubFile}
+                >
+                  EPUB
+                </a>
+                <a
+                  className="btn btn-secondary"
+                  href={`/books/pdfs/${book.pdfFile}`}
+                  download={book.pdfFile}
+                >
+                  PDF
+                </a>
+              </div>
             </div>
-            <div className="library-card-actions">
-              <button
-                className="btn btn-primary"
-                onClick={() => setActiveBook(book)}
-              >
-                Read
-              </button>
-              <a
-                className="btn btn-secondary"
-                href={`/books/epubs/${book.epubFile}`}
-                download={book.epubFile}
-              >
-                EPUB
-              </a>
-              <a
-                className="btn btn-secondary"
-                href={`/books/pdfs/${book.pdfFile}`}
-                download={book.pdfFile}
-              >
-                PDF
-              </a>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   )
 }

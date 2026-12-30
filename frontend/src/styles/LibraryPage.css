@@ -1,7 +1,8 @@
 .library-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  /* The page's gutter is around the title and pills above. */
+  padding: 0;
 }
 
 .library-header {
