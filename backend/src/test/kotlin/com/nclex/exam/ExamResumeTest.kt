@@ -119,7 +119,7 @@ class ExamResumeTest {
     fun `an answer submitted twice at once is counted once`() {
         val userId = newStudent()
         val session = service.startExam(userId)
-        val request = AnswerRequest(questionOf(userId, session.id), "a", 5)
+        val request = AnswerRequest(questionOf(userId, session.id), listOf("a"), 5)
 
         val start = CyclicBarrier(2)
         val attempts = List(2) {
@@ -163,7 +163,7 @@ class ExamResumeTest {
         val userId = newStudent()
         val session = service.startExam(userId)
         val before = stored(session.id)
-        service.submitAnswer(userId, session.id, AnswerRequest(questionOf(userId, session.id), "a", 5))
+        service.submitAnswer(userId, session.id, AnswerRequest(questionOf(userId, session.id), listOf("a"), 5))
 
         val late = runCatching { service.getNextQuestion(before) }
 

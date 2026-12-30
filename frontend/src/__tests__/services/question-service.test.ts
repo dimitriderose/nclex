@@ -230,8 +230,14 @@ describe('question-service', () => {
     })
 
     it('uses custom tolerance when provided', () => {
-      expect(questionService.scoreDosage(5.5, 5.0, 1.0)).toBe(true)
-      expect(questionService.scoreDosage(6.1, 5.0, 1.0)).toBe(false)
+      expect(questionService.scoreDosage(20.5, 20, 0.5)).toBe(true)
+      expect(questionService.scoreDosage(20.6, 20, 0.5)).toBe(false)
+    })
+
+    it('never accepts a dose more than 5% off', () => {
+      expect(questionService.scoreDosage(0.31, 0.3)).toBe(true)
+      expect(questionService.scoreDosage(0.4, 0.3)).toBe(false)
+      expect(questionService.scoreDosage(5.5, 5.0, 1.0)).toBe(false)
     })
 
     it('handles negative difference', () => {

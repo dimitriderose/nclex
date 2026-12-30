@@ -1,6 +1,7 @@
 package com.nclex.stats
 
 import com.nclex.model.UserStats
+import com.nclex.question.QuestionGenerationService
 import com.nclex.repository.AttemptedQuestion
 import com.nclex.repository.NgnResultRepository
 import com.nclex.repository.QuestionAttemptRepository
@@ -13,8 +14,12 @@ data class AnsweredQuestion(
     /** 1 for right, 0 for wrong; a case question can earn part of a mark. */
     val credit: Double,
     val answeredAt: Instant,
-    val ncjmmStep: String? = null
+    val ncjmmStep: String? = null,
+    /** One of the practice types or [CASE_TYPE]; null when it was not recorded. */
+    val questionType: String? = null
 )
+
+const val CASE_TYPE = "ngn"
 
 private const val PRACTICE_PHARMACOLOGY = "Pharmacological Therapies"
 private const val EXAM_PHARMACOLOGY = "Pharmacological and Parenteral Therapies"
@@ -65,10 +70,15 @@ class StudentAnswersLoader(
     fun load(stats: UserStats): StudentAnswers {
         val attempts = questionAttemptRepository.findRecentWithQuestion(stats.userId, PageRequest.of(0, MAX_ATTEMPTS))
         val examAnswers = questionAttemptRepository.findExamWithQuestion(stats.userId)
-            .map { AnsweredQuestion(practiceTopicName(it.topic), credit(it.correct), it.attemptedAt, it.ncjmmStep) }
+            .map {
+                AnsweredQuestion(
+                    practiceTopicName(it.topic), credit(it.correct), it.attemptedAt, it.ncjmmStep,
+                    knownType(it.questionType)
+                )
+            }
         val caseAnswers = ngnResultRepository.findByUserId(stats.userId).map {
             val topic = it.category?.let(::practiceTopicName) ?: caseTopicName(it.topic)
-            AnsweredQuestion(topic, it.score.toDouble() / it.maxScore, it.answeredAt, it.ncjmmStep)
+            AnsweredQuestion(topic, it.score.toDouble() / it.maxScore, it.answeredAt, it.ncjmmStep, CASE_TYPE)
         }
         return StudentAnswers(stats.history.mapNotNull(::toAnswer) + examAnswers + caseAnswers, attempts)
     }
@@ -80,6 +90,11 @@ class StudentAnswersLoader(
         val topic = entry["topic"] as? String ?: return null
         val correct = entry["correct"] as? Boolean ?: return null
         val answeredAt = runCatching { Instant.parse(entry["timestamp"] as String) }.getOrNull() ?: return null
-        return AnsweredQuestion(practiceTopicName(topic), credit(correct), answeredAt, entry["ncjmmStep"] as? String)
+        return AnsweredQuestion(
+            practiceTopicName(topic), credit(correct), answeredAt, entry["ncjmmStep"] as? String,
+            knownType(entry["questionType"] as? String)
+        )
     }
+
+    private fun knownType(type: String?) = type?.takeIf { it in QuestionGenerationService.QUESTION_TYPES }
 }

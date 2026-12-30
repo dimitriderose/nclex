@@ -120,7 +120,7 @@ class ExamFlowTest {
     }
 
     private fun answer(sessionId: String, questionId: String, option: String) =
-        post("/api/exam/$sessionId/answer", """{"questionId":"$questionId","selectedAnswer":"$option"}""")
+        post("/api/exam/$sessionId/answer", """{"questionId":"$questionId","selectedAnswers":["$option"]}""")
 
     private fun start(): Pair<String, String> {
         val body = post("/api/exam/start").body()
@@ -293,6 +293,98 @@ class ExamFlowTest {
         post("/api/exam/start").body(502)
 
         assertThat(count("exam_sessions")).isZero()
+    }
+
+    private fun startWith(json: String?) = post("/api/exam/start", json)
+
+    @Test
+    fun `a length from 85 to 150 is saved and reported`() {
+        bankQuestion()
+        for (count in listOf(85, 150)) {
+            val body = startWith("""{"questionCount":$count}""").body()
+            val sessionId = body["sessionId"].asText()
+
+            assertThat(body["questionCount"].asInt()).isEqualTo(count)
+            assertThat(body["currentQuestion"]["minQuestions"].asInt()).isEqualTo(count)
+            assertThat(body["currentQuestion"]["maxQuestions"].asInt()).isEqualTo(count)
+            assertThat(sessions.findById(UUID.fromString(sessionId)).orElseThrow().questionCount).isEqualTo(count)
+            assertThat(get("/api/exam/$sessionId").body()["questionCount"].asInt()).isEqualTo(count)
+            assertThat(get("/api/exam/current").body()["exam"]["questionCount"].asInt()).isEqualTo(count)
+        }
+    }
+
+    @Test
+    fun `no body or a null length gives an adaptive exam`() {
+        bankQuestion()
+        for (json in listOf(null, "{}", """{"questionCount":null}""")) {
+            val body = startWith(json).body()
+
+            assertThat(body["questionCount"].isNull).describedAs("$json").isTrue()
+            assertThat(body["currentQuestion"]["maxQuestions"].asInt()).isEqualTo(150)
+        }
+    }
+
+    @Test
+    fun `a length outside the range is refused and starts nothing`() {
+        bankQuestion()
+        for (count in listOf(84, 151)) {
+            val body = startWith("""{"questionCount":$count}""").body(400)
+
+            assertThat(body["message"].asText()).isEqualTo("questionCount: must be between 85 and 150")
+        }
+        assertThat(count("exam_sessions")).isZero()
+    }
+
+    @Test
+    fun `an answer list that is empty, too long or has a bad entry is refused`() {
+        bankQuestion()
+        val (sessionId, questionId) = start()
+        val many = List(27) { "\"a\"" }.joinToString(",")
+        val long = "a".repeat(101)
+
+        for (answers in listOf("[]", "[$many]", "[\"\"]", "[\" \"]", "[null]", "[\"$long\"]", "null")) {
+            post("/api/exam/$sessionId/answer", """{"questionId":"$questionId","selectedAnswers":$answers}""")
+                .body(400)
+        }
+        post("/api/exam/$sessionId/answer", """{"questionId":"$questionId","selectedAnswer":"a"}""").body(400)
+
+        assertThat(count("question_attempts")).isZero()
+    }
+
+    @Test
+    fun `a dosage question stands in, is graded from the typed number and reviewed with its calculation`() {
+        val question = questions.save(
+            GeneratedQuestion(
+                topic = "Pharmacological and Parenteral Therapies",
+                questionType = "dosage",
+                difficulty = "medium",
+                ncjmmStep = "take_action",
+                stem = "How many mL?",
+                correctAnswer = mapOf(
+                    "correctOptionIds" to emptyList<String>(),
+                    "calculation" to mapOf("formula" to "d / c", "correctAnswer" to 2.5, "unit" to "mL", "tolerance" to 0)
+                ),
+                rationale = "Because",
+                contentHash = UUID.randomUUID().toString(),
+                answerCheck = GeneratedQuestion.ANSWER_CHECK_PASSED
+            )
+        )
+        val body = startWith(null).body()
+        val sessionId = body["sessionId"].asText()
+        assertThat(body["currentQuestion"]["type"].asText()).isEqualTo("DOSAGE")
+        assertThat(body["currentQuestion"]["unit"].asText()).isEqualTo("mL")
+        assertThat(body.toString()).doesNotContain("d / c", "tolerance", "correctAnswer")
+
+        assertThat(answer(sessionId, question.id.toString(), "2.6").body()["correct"].asBoolean()).isTrue()
+        val results = post("/api/exam/$sessionId/finish").body()
+
+        val review = results["questionReview"][0]
+        assertThat(review["type"].asText()).isEqualTo("DOSAGE")
+        assertThat(review["selectedAnswers"].map { it.asText() }).containsExactly("2.6")
+        assertThat(review["correctAnswer"]["calculation"]["correctAnswer"].asDouble()).isEqualTo(2.5)
+        assertThat(results["stepBreakdown"].fieldNames().asSequence().toList())
+            .isEqualTo(QuestionGenerationService.NCJMM_STEPS)
+        assertThat(results["stepBreakdown"]["take_action"]["total"].asInt()).isEqualTo(1)
     }
 
     @Test

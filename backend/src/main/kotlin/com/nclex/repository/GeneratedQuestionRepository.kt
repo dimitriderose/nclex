@@ -56,13 +56,14 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
     ): List<GeneratedQuestion>
 
     /**
-     * A checked "mc" row from [topics] the user hasn't attempted: [preferredTopics] first, then the
-     * difficulty closest to [difficulty], then least used.
+     * A checked row from [topics], of a type the exam serves, that the user hasn't attempted:
+     * [preferredTopics] first, then the difficulty closest to [difficulty], then least used.
      */
     @Query(
         value = """
             SELECT gq.* FROM generated_questions gq
-            WHERE gq.topic IN (:topics) AND gq.question_type = 'mc' AND gq.answer_check = 'passed'
+            WHERE gq.topic IN (:topics) AND gq.question_type IN ('mc', 'sata', 'dosage')
+              AND gq.answer_check = 'passed'
               AND gq.pulled_at IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM question_attempts qa

@@ -192,7 +192,7 @@ class QuestionBankService(
     }
 
     /**
-     * A checked multiple-choice question from [topics] that the user hasn't attempted:
+     * A checked mc, sata or dosage question from [topics] that the user hasn't attempted:
      * [preferredTopic] first, then the difficulty closest to [difficulty]. Never calls Claude.
      */
     fun findFallbackQuestion(
@@ -462,8 +462,8 @@ class QuestionBankService(
 /**
  * Shapes correct_answer as {"correctOptionIds": [...]} (+ "calculation" for dosage types),
  * mirroring how the frontend's scoreMC/scoreSATA/scoreDosage interpret options/answers —
- * so Phase 5's evaluateAnswer can directly compare request.selectedAnswer against this JSONB
- * without any further translation.
+ * so the exam's gradeAnswer can compare the chosen answers against this JSONB without any
+ * further translation.
  */
 internal fun buildCorrectAnswer(response: GeneratedQuestionResponse): Map<String, Any> {
     val correctOptionIds = response.options.filter { it.isCorrect }.map { it.id }

@@ -43,6 +43,7 @@ class StudyPlanServiceTest {
         override val stem: String = "Stem",
         override val ncjmmStep: String? = "take_action",
         override val subtopic: String? = null,
+        override val questionType: String = "mc",
         override val attemptedAt: Instant = Instant.parse("2026-12-20T12:00:00Z")
     ) : AttemptedQuestion
 

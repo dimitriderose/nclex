@@ -35,6 +35,7 @@ class ReadinessUpdaterTest {
         override val source: String,
         override val ncjmmStep: String? = "take_action",
         override val subtopic: String? = null,
+        override val questionType: String = "mc",
         override val stem: String = "Stem",
         override val attemptedAt: Instant = Instant.now()
     ) : AttemptedQuestion

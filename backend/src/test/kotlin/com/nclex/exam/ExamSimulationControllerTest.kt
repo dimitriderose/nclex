@@ -55,6 +55,8 @@ class ExamSimulationControllerTest {
             assertThat(body["totalQuestions"]).isEqualTo(0)
             assertThat(body["currentDifficulty"]).isEqualTo(0.5)
             assertThat(body["elapsedSeconds"]).isEqualTo(90L)
+            assertThat(body).containsKey("questionCount")
+            assertThat(body["questionCount"]).isNull()
             verifyOrder {
                 examSimulationService.getNextQuestion(session)
                 examSimulationService.endOtherExams(userId, session.id)
@@ -80,7 +82,7 @@ class ExamSimulationControllerTest {
             val sessionId = UUID.randomUUID()
             val answerResult = mapOf<String, Any>("correct" to true, "examContinues" to true, "elapsedSeconds" to 10L)
             val nextQuestion = mapOf<String, Any>("questionId" to "q2", "stem" to "Next stem")
-            val request = AnswerRequest("q1", "A", 30)
+            val request = AnswerRequest("q1", listOf("A"), 30)
 
             every { examSimulationService.submitAnswer(userId, sessionId, request) } returns answerResult
             every { examSimulationService.getNextQuestionForSession(userId, sessionId) } returns nextQuestion
@@ -111,7 +113,7 @@ class ExamSimulationControllerTest {
                 "status" to "COMPLETED",
                 "examContinues" to false
             )
-            val request = AnswerRequest("q1", "A", 30)
+            val request = AnswerRequest("q1", listOf("A"), 30)
 
             every { examSimulationService.submitAnswer(userId, sessionId, request) } returns finishResult
 
@@ -136,7 +138,7 @@ class ExamSimulationControllerTest {
         @Test
         fun `a saved answer still succeeds, with a null next question`() {
             val sessionId = UUID.randomUUID()
-            val request = AnswerRequest("q1", "A", 30)
+            val request = AnswerRequest("q1", listOf("A"), 30)
             every { examSimulationService.submitAnswer(userId, sessionId, request) } returns
                 mapOf("correct" to true, "examContinues" to true)
             every { examSimulationService.getNextQuestionForSession(userId, sessionId) } throws failure
@@ -155,7 +157,7 @@ class ExamSimulationControllerTest {
         @Test
         fun `other failures are not swallowed`() {
             val sessionId = UUID.randomUUID()
-            val request = AnswerRequest("q1", "A", 30)
+            val request = AnswerRequest("q1", listOf("A"), 30)
             every { examSimulationService.submitAnswer(userId, sessionId, request) } returns
                 mapOf("examContinues" to true)
             every { examSimulationService.getNextQuestionForSession(userId, sessionId) } throws
@@ -332,13 +334,13 @@ class ExamSimulationControllerTest {
 
         @Test
         fun `AnswerRequest defaults`() {
-            val req = AnswerRequest("q1", "A")
+            val req = AnswerRequest("q1", listOf("A"))
             assertThat(req.timeSpentSeconds).isEqualTo(0)
         }
 
         @Test
         fun `AnswerRequest with time`() {
-            val req = AnswerRequest("q1", "B", 45)
+            val req = AnswerRequest("q1", listOf("B"), 45)
             assertThat(req.timeSpentSeconds).isEqualTo(45)
         }
     }
