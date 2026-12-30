@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { AuthUser, StudyPlan } from '../../types'
 import { fakePasskeySupport } from '../../test/mocks/passkeys'
@@ -11,6 +11,7 @@ const mockDelete = vi.fn()
 const mockChangeEmail = vi.fn()
 const mockUpdateProfile = vi.fn()
 const mockUpdateMode = vi.fn()
+const mockUpdateStudy = vi.fn()
 
 vi.mock('../../services/api', () => ({
   api: {
@@ -20,6 +21,7 @@ vi.mock('../../services/api', () => ({
     changeEmail: (...args: unknown[]) => mockChangeEmail(...args),
     updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
     updateQuestionMode: (...args: unknown[]) => mockUpdateMode(...args),
+    updateStudyPreferences: (...args: unknown[]) => mockUpdateStudy(...args),
     listPasskeys: () => Promise.resolve([]),
   },
 }))
@@ -54,7 +56,12 @@ function renderSettings(changes: Partial<AuthUser> = {}) {
   return (next: Partial<AuthUser>) => rerender(page(next))
 }
 
+/** Opens one setting. */
+const change = (setting: string) => fireEvent.click(screen.getByRole('button', { name: `Change ${setting}` }))
+const studyLoaded = () => screen.findByRole('button', { name: 'Change exam date' })
+
 function fillPasswords(current: string, next: string, confirmation: string) {
+  change('password')
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: current } })
   fireEvent.change(screen.getByLabelText('New password'), { target: { value: next } })
   fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: confirmation } })
@@ -78,15 +85,78 @@ describe('SettingsPage', () => {
     mockGetPlan.mockResolvedValue(plan)
   })
 
-  it('shows the email and the study preferences', async () => {
+  it('shows each setting with its current value, and no form', async () => {
     renderSettings()
+    await studyLoaded()
     expect(screen.getByText('Student@Example.com')).toBeInTheDocument()
-    expect(await screen.findByLabelText('Exam date')).toHaveValue('2027-01-01')
+    expect(screen.getByText('January 1, 2027')).toBeInTheDocument()
+    expect(screen.getByText('30 minutes')).toBeInTheDocument()
+    expect(screen.getByText('Multiple choice')).toBeInTheDocument()
+    // Without a display name, the name is the email's prefix.
+    expect(screen.getByText('Student')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
   })
 
-  it('saves the display name, which defaults to the email prefix', async () => {
-    mockUpdateProfile.mockResolvedValue({ displayName: 'Sam' })
+  it('opens one form at a time, and returns focus on Cancel', () => {
     renderSettings()
+    change('password')
+    expect(screen.getByLabelText('Current password')).toHaveFocus()
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'typed' } })
+
+    change('email')
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('New email')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change email' })).toHaveFocus()
+
+    change('password')
+    expect(screen.getByLabelText('Current password')).toHaveValue('')
+  })
+
+  it('saves the exam date and the daily time, each with the other unchanged', async () => {
+    mockUpdateStudy
+      .mockResolvedValueOnce({ ...plan, examDate: '2027-02-10' })
+      .mockResolvedValueOnce({ ...plan, examDate: '2027-02-10', dailyStudyMinutes: 60 })
+    renderSettings()
+    await studyLoaded()
+
+    change('exam date')
+    fireEvent.change(screen.getByLabelText('Exam date'), { target: { value: '2027-02-10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('February 10, 2027')).toBeInTheDocument()
+    expect(mockUpdateStudy).toHaveBeenLastCalledWith({ examDate: '2027-02-10', dailyStudyMinutes: 30 })
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+    expect(screen.getByRole('button', { name: 'Change exam date' })).toHaveFocus()
+
+    change('daily study time')
+    fireEvent.change(screen.getByLabelText('Daily study time'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
+    expect(screen.getByText('60 minutes')).toBeInTheDocument()
+    expect(mockUpdateStudy).toHaveBeenLastCalledWith({ examDate: '2027-02-10', dailyStudyMinutes: 60 })
+  })
+
+  it('clears the exam date, and keeps the form when it cannot be saved', async () => {
+    mockUpdateStudy.mockRejectedValueOnce(new Error('Too far away')).mockResolvedValue({ ...plan, examDate: null })
+    renderSettings()
+    await studyLoaded()
+    change('exam date')
+    fireEvent.change(screen.getByLabelText('Exam date'), { target: { value: '' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too far away')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Not set')).toBeInTheDocument()
+    expect(mockUpdateStudy).toHaveBeenLastCalledWith({ examDate: null, dailyStudyMinutes: 30 })
+  })
+
+  it('saves the display name, and shows it at the row', async () => {
+    mockUpdateProfile.mockResolvedValue({ displayName: 'Sam' })
+    const update = renderSettings()
+    change('name')
     const input = screen.getByLabelText('Display name')
     expect(input).toHaveAttribute('placeholder', 'Student')
     expect(input).toHaveAttribute('maxlength', '50')
@@ -97,45 +167,53 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Display name saved.')).toBeInTheDocument()
     expect(mockUpdateProfile).toHaveBeenCalledWith(' Sam ')
     expect(onUserChanged).toHaveBeenCalledWith({ displayName: 'Sam' })
-    expect(input).toHaveValue('Sam')
+    update({ displayName: 'Sam' })
+    expect(screen.getByText('Sam')).toBeInTheDocument()
+    expect(screen.getByText('Display name saved.')).toBeInTheDocument()
+
+    // A later change from elsewhere makes the message out of date.
+    update({ displayName: 'Other tab' })
+    expect(screen.queryByText('Display name saved.')).not.toBeInTheDocument()
   })
 
   it('clears the display name, or shows why it could not be saved', async () => {
     mockUpdateProfile.mockResolvedValueOnce({ displayName: null }).mockRejectedValue(new Error('Too long'))
     renderSettings({ displayName: 'Sam' })
-    const input = screen.getByLabelText('Display name')
-    expect(input).toHaveValue('Sam')
-
-    fireEvent.change(input, { target: { value: '' } })
+    change('name')
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     expect(await screen.findByText('Display name saved.')).toBeInTheDocument()
     expect(onUserChanged).toHaveBeenCalledWith({ displayName: null })
 
+    change('name')
+    expect(screen.queryByText('Display name saved.')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     expect(await screen.findByText('Too long')).toBeInTheDocument()
   })
 
   function submitEmail() {
+    change('email')
     fireEvent.change(screen.getByLabelText('New email'), { target: { value: 'new@example.com' } })
     fireEvent.change(screen.getByLabelText('Your current password'), { target: { value: 'password123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }))
   }
 
-  it('changes the email and clears the fields', async () => {
+  it('changes the email, closing the form', async () => {
     mockChangeEmail.mockResolvedValue({ message: 'ok', email: 'new@example.com', emailAvailable: false })
     renderSettings()
+    change('email')
     expect(screen.getByLabelText('New email')).toHaveAttribute('type', 'email')
     expect(screen.getByLabelText('New email')).toHaveAttribute('autocomplete', 'email')
     expect(screen.getByLabelText('Your current password')).toHaveAttribute('autocomplete', 'current-password')
     expect(screen.getByText(/We can't check that you own the new address/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
     submitEmail()
 
     expect(await screen.findByText('Email changed. Other devices have been signed out.')).toBeInTheDocument()
     expect(mockChangeEmail).toHaveBeenCalledWith('password123', 'new@example.com')
     expect(onUserChanged).toHaveBeenCalledWith({ email: 'new@example.com' })
-    expect(screen.getByLabelText('New email')).toHaveValue('')
-    expect(screen.getByLabelText('Your current password')).toHaveValue('')
+    expect(screen.queryByLabelText('Your current password')).not.toBeInTheDocument()
   })
 
   it('shows why the email could not be changed', async () => {
@@ -147,70 +225,92 @@ describe('SettingsPage', () => {
     expect(onUserChanged).not.toHaveBeenCalled()
   })
 
+  it('cannot be left while a change is being saved', async () => {
+    let finish: (value: unknown) => void = () => {}
+    mockChangeEmail.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderSettings()
+    submitEmail()
+
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled()
+
+    await act(async () => finish({ email: 'new@example.com' }))
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Change email' })).toHaveFocus()
+  })
+
+  const radio = (name: string) => screen.getByRole('radio', { name })
+
   it('saves the question mode as soon as it is picked', async () => {
     mockUpdateMode.mockResolvedValue({ questionMode: 'NGN' })
     renderSettings()
-    const select = screen.getByLabelText('Default question mode')
-    expect(select).toHaveValue('MC')
+    change('question type')
+    expect(radio('Multiple choice')).toBeChecked()
+    expect(screen.getByText('Saved as soon as you pick one.')).toBeInTheDocument()
 
-    fireEvent.change(select, { target: { value: 'NGN' } })
+    fireEvent.click(radio('NGN case studies'))
 
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(radio('NGN case studies')).toBeChecked()
     expect(mockUpdateMode).toHaveBeenCalledWith('NGN')
     expect(onUserChanged).toHaveBeenCalledWith({ questionMode: 'NGN' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('button', { name: 'Change question type' })).toHaveFocus()
+  })
+
+  it('takes no second pick while one is being saved', async () => {
+    mockUpdateMode.mockReturnValue(new Promise(() => {}))
+    renderSettings()
+    change('question type')
+    fireEvent.click(radio('Mixed'))
+    fireEvent.click(radio('NGN case studies'))
+    expect(screen.getByRole('status')).toHaveTextContent('Saving...')
+    expect(mockUpdateMode).toHaveBeenCalledTimes(1)
   })
 
   it('puts the question mode back when it could not be saved', async () => {
     mockUpdateMode.mockRejectedValue(new Error('Could not reach the server.'))
     renderSettings({ questionMode: 'MIXED' })
-    const select = screen.getByLabelText('Default question mode')
+    change('question type')
 
-    fireEvent.change(select, { target: { value: 'NGN' } })
+    fireEvent.click(radio('NGN case studies'))
 
     expect(await screen.findByText('Could not reach the server.')).toBeInTheDocument()
-    expect(select).toHaveValue('MIXED')
+    expect(radio('Mixed')).toBeChecked()
     expect(onUserChanged).not.toHaveBeenCalled()
   })
 
-  it('follows a display name that changes later, keeping "Saved" and unsaved typing', async () => {
-    mockUpdateProfile.mockResolvedValue({ displayName: 'Sam' })
-    const change = renderSettings({ displayName: 'Old' })
+  it('follows a display name that changes later, keeping unsaved typing', () => {
+    const update = renderSettings({ displayName: 'Old' })
+    change('name')
     const input = screen.getByLabelText('Display name')
 
-    change({ displayName: 'Server' })
+    update({ displayName: 'Server' })
     expect(input).toHaveValue('Server')
 
-    fireEvent.change(input, { target: { value: 'Sam' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
-    expect(await screen.findByText('Display name saved.')).toBeInTheDocument()
-    change({ displayName: 'Sam' })
-    expect(screen.getByText('Display name saved.')).toBeInTheDocument()
-
-    change({ displayName: 'Other tab' })
-    expect(input).toHaveValue('Other tab')
-    expect(screen.queryByText('Display name saved.')).not.toBeInTheDocument()
-
     fireEvent.change(input, { target: { value: 'Half typed' } })
-    change({ displayName: 'Again' })
+    update({ displayName: 'Again' })
     expect(input).toHaveValue('Half typed')
   })
 
   it('follows a question mode that changes later, keeping "Saved" after its own save', async () => {
     mockUpdateMode.mockResolvedValue({ questionMode: 'NGN' })
-    const change = renderSettings()
-    const select = screen.getByLabelText('Default question mode')
+    const update = renderSettings()
+    change('question type')
 
-    change({ questionMode: 'MIXED' })
-    expect(select).toHaveValue('MIXED')
+    update({ questionMode: 'MIXED' })
+    expect(radio('Mixed')).toBeChecked()
 
-    fireEvent.change(select, { target: { value: 'NGN' } })
+    fireEvent.click(radio('NGN case studies'))
     expect(await screen.findByText('Saved')).toBeInTheDocument()
-    change({ questionMode: 'NGN' })
-    expect(select).toHaveValue('NGN')
+    update({ questionMode: 'NGN' })
+    expect(radio('NGN case studies')).toBeChecked()
     expect(screen.getByText('Saved')).toBeInTheDocument()
 
-    change({ questionMode: 'MC' })
-    expect(select).toHaveValue('MC')
+    update({ questionMode: 'MC' })
+    expect(radio('Multiple choice')).toBeChecked()
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
@@ -218,13 +318,15 @@ describe('SettingsPage', () => {
     mockGetPlan.mockRejectedValue('offline')
     renderSettings()
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your study preferences.')
-    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change question type' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete my account' })).toBeInTheDocument()
   })
 
-  it('changes the password and clears the fields', async () => {
+  it('changes the password, closing the form', async () => {
     mockChangePassword.mockResolvedValue({ message: 'ok' })
     renderSettings()
+    change('password')
     expect(screen.getByLabelText('Current password')).toHaveAttribute('autocomplete', 'current-password')
     expect(screen.getByLabelText('New password')).toHaveAttribute('autocomplete', 'new-password')
 
@@ -232,9 +334,8 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByText('Password changed. Other devices have been signed out.')).toBeInTheDocument()
     expect(mockChangePassword).toHaveBeenCalledWith('old-password', 'new-password')
-    expect(screen.getByLabelText('Current password')).toHaveValue('')
-    expect(screen.getByLabelText('New password')).toHaveValue('')
-    expect(screen.getByLabelText('Confirm new password')).toHaveValue('')
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -294,7 +395,7 @@ describe('SettingsPage', () => {
 
   it('keeps Tab inside the dialog', async () => {
     renderSettings()
-    await screen.findByLabelText('Exam date')
+    await studyLoaded()
     const { input, cancel } = openDialog()
 
     // The delete button is disabled, so Cancel is last.
@@ -344,7 +445,7 @@ describe('SettingsPage passkeys', () => {
     fillPasswords('old-password', 'new-password', 'new-password')
 
     expect(await screen.findByText(/Password changed/)).toHaveTextContent(
-      "Password changed. Other devices have been signed out. Your passkeys still work. Remove any you don't recognise below.",
+      "Password changed. Other devices have been signed out. Your passkeys still work. Remove any you don't recognise under Passkeys.",
     )
     browser.remove()
   })
@@ -352,7 +453,7 @@ describe('SettingsPage passkeys', () => {
   it('has no section where passkeys are unsupported and the account has none', async () => {
     mockGetPlan.mockResolvedValue(plan)
     renderSettings()
-    await screen.findByLabelText('Exam date')
+    await studyLoaded()
     expect(screen.queryByRole('heading', { name: 'Passkeys' })).not.toBeInTheDocument()
   })
 })

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
+import { AuthError } from '../components/AuthError'
+import { AuthLayout } from '../components/AuthLayout'
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
@@ -26,27 +28,27 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <div className="login-page">
-      <h1>NCLEX Trainer v5</h1>
+    <AuthLayout>
       {result ? (
-        <p role="status">{result}</p>
+        <p className="auth-text" role="status">{result}</p>
       ) : (
         <form onSubmit={handleSubmit}>
           <h2>Forgot password</h2>
-          {error && <p className="error" role="alert">{error}</p>}
-          <input
-            type="email"
-            placeholder="Email"
-            aria-label="Email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <button type="submit" disabled={sending}>{sending ? 'Sending...' : 'Send reset link'}</button>
+          {error && <AuthError message={error} />}
+          <label className="acct-field">
+            Email
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </label>
+          <button type="submit" className="acct-btn" disabled={sending}>{sending ? 'Sending...' : 'Send reset link'}</button>
         </form>
       )}
-      <Link to="/login">Back to login</Link>
-    </div>
+      <Link className="acct-link" to="/login">Back to login</Link>
+    </AuthLayout>
   )
 }

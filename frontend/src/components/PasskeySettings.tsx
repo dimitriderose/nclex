@@ -3,13 +3,22 @@ import { useDialogKeys } from '../hooks/useDialogKeys'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
 import { addPasskey, addPasskeyProblem, deviceLabel, isPasskeySupported } from '../services/passkeys'
+import {
+  FormActions,
+  orElse,
+  SavedNote,
+  useReturnFocus,
+  useSave,
+  type SettingsRows,
+} from './SettingsRow'
 import type { Passkey } from '../types'
 
 const NAME_NEEDED = 'Enter a name for this passkey.'
 
-const formatDate = (value: string) => new Date(value).toLocaleDateString()
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
-export function PasskeySettings({ email }: { email: string }) {
+export function PasskeySettings({ email, rows }: { email: string; rows: SettingsRows }) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [loadError, setLoadError] = useState('')
   // With the button that asked, to give focus back to. Safari does not focus a clicked button.
@@ -29,27 +38,30 @@ export function PasskeySettings({ email }: { email: string }) {
   return (
     <section aria-labelledby="settings-passkeys">
       <h3 id="settings-passkeys">Passkeys</h3>
-      <p className="settings-help settings-intro">
+      <p className="acct-help set-intro">
         Sign in with your face, fingerprint or device PIN instead of typing your password.
       </p>
-      {loadError && <p className="settings-error" role="alert">{loadError}</p>}
-      {!passkeys && !loadError && <p>Loading your passkeys...</p>}
-      {passkeys?.length === 0 && <p className="settings-help settings-intro">You have no passkeys yet.</p>}
-      {passkeys && passkeys.length > 0 && (
-        <ul className="passkey-list">
-          {passkeys.map((passkey) => (
-            <PasskeyRow
-              key={passkey.id}
-              passkey={passkey}
-              onRenamed={(renamed) => setPasskeys((list) => list!.map((p) => (p.id === renamed.id ? renamed : p)))}
-              onRemove={(opener) => setRemoving({ passkey, opener })}
-            />
-          ))}
-        </ul>
-      )}
-      {supported && (
-        <AddPasskeyForm email={email} onAdded={(added) => setPasskeys((list) => [...(list ?? []), added])} />
-      )}
+      <div className="set-card">
+        {loadError && <p className="set-note acct-error" role="alert">{loadError}</p>}
+        {!passkeys && !loadError && <p className="set-note">Loading your passkeys...</p>}
+        {passkeys?.length === 0 && <p className="set-note">You have no passkeys yet.</p>}
+        {passkeys && passkeys.length > 0 && (
+          <ul className="passkey-list">
+            {passkeys.map((passkey) => (
+              <PasskeyRow
+                key={passkey.id}
+                rows={rows}
+                passkey={passkey}
+                onRenamed={(renamed) => setPasskeys((list) => list!.map((p) => (p.id === renamed.id ? renamed : p)))}
+                onRemove={(opener) => setRemoving({ passkey, opener })}
+              />
+            ))}
+          </ul>
+        )}
+        {supported && (
+          <AddPasskeyRow email={email} rows={rows} onAdded={(added) => setPasskeys((list) => [...(list ?? []), added])} />
+        )}
+      </div>
       {removing && (
         <RemovePasskeyDialog
           passkey={removing.passkey}
@@ -65,122 +77,175 @@ export function PasskeySettings({ email }: { email: string }) {
   )
 }
 
-function PasskeyRow({ passkey, onRenamed, onRemove }: {
+function PasskeyRow({ rows, passkey, onRenamed, onRemove }: {
+  rows: SettingsRows
   passkey: Passkey
   onRenamed: (passkey: Passkey) => void
   onRemove: (opener: HTMLElement) => void
 }) {
-  const [name, setName] = useState<string | null>(null) // null while not renaming
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const id = `rename:${passkey.id}`
+  const renameButton = useRef<HTMLButtonElement>(null)
+  useReturnFocus(rows, id, renameButton)
 
-  const stopRenaming = () => {
-    setName(null)
-    setError('')
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!name!.trim()) {
-      setError(NAME_NEEDED)
-      return
-    }
-    setSaving(true)
-    setError('')
-    try {
-      onRenamed(await api.renamePasskey(passkey.id, name!))
-      setName(null)
-    } catch (err) {
-      setError(errorMessage(err, 'Could not rename the passkey.'))
-    } finally {
-      setSaving(false)
-    }
+  if (rows.open === id) {
+    return (
+      <li className="set-open">
+        <RenameForm rows={rows} passkey={passkey} onRenamed={onRenamed} close={() => rows.close(id)} />
+      </li>
+    )
   }
 
   return (
-    <li>
-      <div className="passkey-details">
+    <li className="set-row">
+      <div className="set-value">
         <strong>{passkey.label}</strong>
-        <span>
-          Added {formatDate(passkey.createdAt)} ·{' '}
-          {passkey.lastUsedAt ? `Last used ${formatDate(passkey.lastUsedAt)}` : 'Never used'}
-        </span>
+        <span>Added {formatDate(passkey.createdAt)}</span>
+        <span>{passkey.lastUsedAt ? `Last used ${formatDate(passkey.lastUsedAt)}` : 'Never used'}</span>
       </div>
-      {name === null ? (
-        <div className="passkey-actions">
-          <button type="button" className="settings-secondary" aria-label={`Rename ${passkey.label}`} onClick={() => setName(passkey.label)}>
-            Rename
-          </button>
-          <button type="button" className="settings-secondary" aria-label={`Remove ${passkey.label}`} onClick={(e) => onRemove(e.currentTarget)}>
-            Remove
-          </button>
-        </div>
-      ) : (
-        <form className="passkey-rename" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            aria-label="Passkey name"
-            maxLength={60}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-          />
-          <button type="submit" className="settings-secondary" disabled={saving}>Save</button>
-          <button type="button" className="settings-secondary" onClick={stopRenaming} disabled={saving}>Cancel</button>
-        </form>
-      )}
-      {error && <p className="settings-error" role="alert">{error}</p>}
+      <button
+        type="button"
+        className="acct-link"
+        ref={renameButton}
+        aria-label={`Rename ${passkey.label}`}
+        disabled={rows.busy}
+        onClick={() => rows.show(id)}
+      >
+        Rename
+      </button>
+      <button
+        type="button"
+        className="acct-link"
+        aria-label={`Remove ${passkey.label}`}
+        disabled={rows.busy}
+        onClick={(e) => onRemove(e.currentTarget)}
+      >
+        Remove
+      </button>
     </li>
   )
 }
 
-function AddPasskeyForm({ email, onAdded }: { email: string; onAdded: (passkey: Passkey) => void }) {
+function RenameForm({ rows, passkey, onRenamed, close }: {
+  rows: SettingsRows
+  passkey: Passkey
+  onRenamed: (passkey: Passkey) => void
+  close: () => void
+}) {
+  const [name, setName] = useState(passkey.label)
+  const { saving, error, setError, save } = useSave(rows, orElse('Could not rename the passkey.'))
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) {
+      setError(NAME_NEEDED)
+      return
+    }
+    save(async () => {
+      onRenamed(await api.renamePasskey(passkey.id, name))
+      close()
+    })
+  }
+
+  return (
+    <form className="set-form" onSubmit={handleSubmit}>
+      <label className="acct-field">
+        Passkey name
+        <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </label>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit="Save" saving={saving} onCancel={close} />
+    </form>
+  )
+}
+
+function AddPasskeyRow({ email, rows, onAdded }: {
+  email: string
+  rows: SettingsRows
+  onAdded: (passkey: Passkey) => void
+}) {
+  const [saved, setSaved] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  useReturnFocus(rows, 'addPasskey', button)
+
+  if (rows.open === 'addPasskey') {
+    return (
+      <div className="set-open">
+        <h4>Add a passkey</h4>
+        <AddPasskeyForm
+          email={email}
+          rows={rows}
+          onAdded={(added) => {
+            onAdded(added)
+            setSaved(true)
+            rows.close('addPasskey')
+          }}
+          cancel={() => rows.close('addPasskey')}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="set-item">
+      <button
+        type="button"
+        className="acct-link set-add"
+        ref={button}
+        disabled={rows.busy}
+        onClick={() => {
+          setSaved(false)
+          rows.show('addPasskey')
+        }}
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        Add passkey on this device
+      </button>
+      {saved && <SavedNote>Passkey added.</SavedNote>}
+    </div>
+  )
+}
+
+function AddPasskeyForm({ email, rows, onAdded, cancel }: {
+  email: string
+  rows: SettingsRows
+  onAdded: (passkey: Passkey) => void
+  cancel: () => void
+}) {
   const [name, setName] = useState(() => deviceLabel())
   const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+  const { saving, error, setError, save } = useSave(rows, addPasskeyProblem)
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setSaved(false)
     // Checked first: the server would refuse it only after the device had made a passkey.
     const problem = name.trim() ? '' : NAME_NEEDED
     setError(problem)
     if (problem) return
-    setSaving(true)
-    try {
-      onAdded(await addPasskey(password, name))
-      setPassword('')
-      setSaved(true)
-    } catch (err) {
-      setError(addPasskeyProblem(err))
-    } finally {
-      setSaving(false)
-    }
+    save(async () => onAdded(await addPasskey(password, name)))
   }
 
   return (
-    <form className="settings-form" onSubmit={handleSubmit}>
+    <form className="set-form" onSubmit={handleSubmit}>
       {/* Tells password managers which account the password belongs to. */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
-      <label>
+      <label className="acct-field">
         Name for this device
-        <input type="text" maxLength={60} value={name} onChange={(e) => { setName(e.target.value); setSaved(false) }} required />
+        <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
       </label>
-      <label>
+      <label className="acct-field">
         Password, to confirm it's you
         <input
           type="password"
           autoComplete="current-password"
           value={password}
-          onChange={(e) => { setPassword(e.target.value); setSaved(false) }}
+          onChange={(e) => setPassword(e.target.value)}
           required
         />
       </label>
-      {error && <p className="settings-error" role="alert">{error}</p>}
-      {saved && <p className="settings-saved" role="status">Passkey added.</p>}
-      <button type="submit" disabled={saving}>{saving ? 'Adding...' : 'Add passkey on this device'}</button>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Adding...' : 'Add passkey'} saving={saving} onCancel={cancel} />
     </form>
   )
 }
@@ -237,12 +302,12 @@ function RemovePasskeyDialog({ passkey, opener, onClose, onRemoved }: {
           </p>
           <p>You may also want to delete the passkey from the device's password manager.</p>
         </div>
-        {error && <p className="settings-error" role="alert">{error}</p>}
+        {error && <p className="acct-error" role="alert">{error}</p>}
         <div className="settings-dialog-actions">
-          <button type="button" className="settings-secondary" onClick={onClose} disabled={removing} ref={cancelRef}>
+          <button type="button" className="acct-btn" onClick={onClose} disabled={removing} ref={cancelRef}>
             Cancel
           </button>
-          <button type="button" className="settings-danger-button" onClick={handleRemove} disabled={removing}>
+          <button type="button" className="acct-btn danger" onClick={handleRemove} disabled={removing}>
             {removing ? 'Removing...' : 'Remove passkey'}
           </button>
         </div>

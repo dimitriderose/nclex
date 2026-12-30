@@ -42,18 +42,18 @@ afterEach(() => {
 
 async function openLogin() {
   render(<MemoryRouter><App /></MemoryRouter>)
-  await screen.findByPlaceholderText('Email')
+  await screen.findByLabelText('Email')
 }
 
 function logInWithPassword() {
-  fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'a@b.com' } })
-  fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
 const passkeyButton = () => screen.getByRole('button', { name: 'Sign in with passkey' })
 const inApp = () => screen.findByText('TodayPage')
-const PROMPT = 'Add a passkey for faster login?'
+const PROMPT = 'Add a passkey for faster sign-in?'
 
 describe('passkey button', () => {
   it('is hidden where passkeys are not supported, and no offer follows', async () => {
@@ -75,8 +75,8 @@ describe('passkey button', () => {
     if (used) localStorage.setItem('passkeys:used_here', '1')
     await openLogin()
 
-    expect(screen.getByPlaceholderText('Email').compareDocumentPosition(passkeyButton()) & position).toBeTruthy()
-    expect(passkeyButton().classList.contains('passkey-secondary')).toBe(!used)
+    expect(screen.getByLabelText('Email').compareDocumentPosition(passkeyButton()) & position).toBeTruthy()
+    expect(passkeyButton().classList.contains('outline')).toBe(!used)
   })
 
   it('signs in without a password and without an offer', async () => {
@@ -227,7 +227,7 @@ describe('offer after a password login', () => {
       return <button onClick={() => navigate(-1)}>Back</button>
     }
     render(<MemoryRouter initialEntries={['/forgot-password', '/login']} initialIndex={1}><App /><Back /></MemoryRouter>)
-    await screen.findByPlaceholderText('Email')
+    await screen.findByLabelText('Email')
     logInWithPassword()
     await screen.findByText(PROMPT)
 

@@ -13,6 +13,15 @@ vi.mock('../../services/api', () => ({ api }))
 
 import { PasskeySettings } from '../../components/PasskeySettings'
 import { deviceLabel } from '../../services/passkeys'
+import { useSettingsRows } from '../../components/SettingsRow'
+
+function Passkeys() {
+  return <PasskeySettings email="a@b.com" rows={useSettingsRows()} />
+}
+
+const DATE = { month: 'short', day: 'numeric', year: 'numeric' } as const
+const day = (value: string) => new Date(value).toLocaleDateString(undefined, DATE)
+const openAdd = () => click('Add passkey on this device')
 
 const phone = { id: 'p1', label: 'iPhone', createdAt: '2026-03-01T12:00:00Z', lastUsedAt: null }
 const laptop = { id: 'p2', label: 'Mac', createdAt: '2026-03-02T12:00:00Z', lastUsedAt: '2026-04-05T12:00:00Z' }
@@ -29,7 +38,7 @@ beforeEach(() => {
 afterEach(() => browser.remove())
 
 async function renderSettings() {
-  render(<PasskeySettings email="a@b.com" />)
+  render(<Passkeys />)
   await waitFor(() => expect(screen.queryByText('Loading your passkeys...')).not.toBeInTheDocument())
 }
 
@@ -43,8 +52,9 @@ describe('PasskeySettings', () => {
 
     const [first, second] = screen.getAllByRole('listitem')
     expect(first).toHaveTextContent('iPhone')
-    expect(first).toHaveTextContent(`Added ${new Date(phone.createdAt).toLocaleDateString()} · Never used`)
-    expect(second).toHaveTextContent(`Last used ${new Date(laptop.lastUsedAt).toLocaleDateString()}`)
+    expect(first).toHaveTextContent(`Added ${day(phone.createdAt)}`)
+    expect(first).toHaveTextContent('Never used')
+    expect(second).toHaveTextContent(`Last used ${day(laptop.lastUsedAt)}`)
   })
 
   it('says when there are none, or they cannot be loaded', async () => {
@@ -53,7 +63,7 @@ describe('PasskeySettings', () => {
     expect(screen.getByText('You have no passkeys yet.')).toBeInTheDocument()
 
     api.listPasskeys.mockRejectedValue(new Error('Server down'))
-    render(<PasskeySettings email="a@b.com" />)
+    render(<Passkeys />)
     expect(await screen.findByText('Server down')).toBeInTheDocument()
   })
 
@@ -69,24 +79,28 @@ describe('PasskeySettings', () => {
     api.listPasskeys.mockResolvedValue([])
     api.registerPasskey.mockResolvedValue({ ...phone, label: 'Study laptop' })
     await renderSettings()
+    openAdd()
     expect(screen.getByLabelText('Name for this device')).toHaveValue(deviceLabel())
 
     type('Name for this device', 'Study laptop')
     type(PASSWORD, 'password123')
-    click('Add passkey on this device')
+    click('Add passkey')
 
     expect(await screen.findByText('Passkey added.')).toBeInTheDocument()
     expect(api.passkeyRegistrationOptions).toHaveBeenCalledWith('password123', 'Study laptop')
     expect(api.registerPasskey).toHaveBeenCalledWith('c1', expect.objectContaining({ id: '-_8' }), 'Study laptop')
     expect(screen.getByRole('listitem')).toHaveTextContent('Study laptop')
-    expect(screen.getByLabelText(PASSWORD)).toHaveValue('')
+    // The form, with the password in it, is gone, and the focus is back where it opened.
+    expect(screen.queryByLabelText(PASSWORD)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add passkey on this device' })).toHaveFocus()
   })
 
   it('refuses a blank name before the device makes a passkey', async () => {
     await renderSettings()
+    openAdd()
     type('Name for this device', '   ')
     type(PASSWORD, 'password123')
-    click('Add passkey on this device')
+    click('Add passkey')
 
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a name for this passkey.')
     expect(api.passkeyRegistrationOptions).not.toHaveBeenCalled()
@@ -94,14 +108,15 @@ describe('PasskeySettings', () => {
 
   it('reports a failure to add, but not a cancellation', async () => {
     await renderSettings()
+    openAdd()
     type(PASSWORD, 'password123')
 
     browser.create.mockRejectedValueOnce(browserError('InvalidStateError'))
-    click('Add passkey on this device')
+    click('Add passkey')
     expect(await screen.findByRole('alert')).toHaveTextContent('This device already has a passkey for your account.')
 
     browser.create.mockRejectedValueOnce(browserError('NotAllowedError'))
-    click('Add passkey on this device')
+    click('Add passkey')
     await waitFor(() => expect(browser.create).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
@@ -122,6 +137,22 @@ describe('PasskeySettings', () => {
     expect(await screen.findByText('Old phone')).toBeInTheDocument()
     expect(api.renamePasskey).toHaveBeenCalledWith('p1', 'Old phone')
     expect(screen.getByText('Mac')).toBeInTheDocument()
+  })
+
+  it('has one form open at a time, and a cancelled one forgets what was typed', async () => {
+    await renderSettings()
+    openAdd()
+    type(PASSWORD, 'password123')
+
+    click('Rename iPhone')
+    expect(screen.queryByLabelText(PASSWORD)).not.toBeInTheDocument()
+
+    openAdd()
+    expect(screen.queryByLabelText('Passkey name')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(PASSWORD)).toHaveValue('')
+
+    click('Cancel')
+    expect(screen.getByRole('button', { name: 'Add passkey on this device' })).toHaveFocus()
   })
 
   it('keeps the name field open when renaming fails', async () => {

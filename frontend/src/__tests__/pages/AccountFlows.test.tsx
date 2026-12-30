@@ -38,9 +38,9 @@ function renderApp(url: string) {
 }
 
 async function logIn() {
-  fireEvent.change(await screen.findByPlaceholderText('Email'), { target: { value: 'user@test.com' } })
-  fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+  fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'user@test.com' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
 const pendingMessage = 'This account is scheduled for deletion on January 21, 2027.'
@@ -67,11 +67,11 @@ describe('account flows', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Delete my account' })[1])
 
     expect(await screen.findByText(/Your account is scheduled for deletion on/)).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
     expect(mockApi.logout).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
-    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
   })
 
   it('clears study data when the account is deleted, not on logout', async () => {
@@ -113,7 +113,7 @@ describe('account flows', () => {
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'nclex:signed_in_user', newValue: '2' }))
     })
-    await screen.findByPlaceholderText('Email')
+    await screen.findByLabelText('Email')
 
     await act(async () => answer({ deletionScheduledAt: '2027-01-21T12:00:00Z', emailAvailable: false }))
 
@@ -168,7 +168,7 @@ describe('account flows', () => {
     ]))
     mockApi.login.mockResolvedValue({ message: 'ok' })
     renderApp('/login')
-    await screen.findByPlaceholderText('Email')
+    await screen.findByLabelText('Email')
 
     mockApi.getMe.mockResolvedValue(me)
     await logIn()
@@ -183,10 +183,10 @@ describe('account flows', () => {
     renderApp('/login')
     expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password')
 
-    fireEvent.click(screen.getByText(/need an account/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
     expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByText(/already have an account/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }))
     expect(screen.getByRole('heading', { name: 'Forgot password' })).toBeInTheDocument()
   })
@@ -268,7 +268,7 @@ describe('account flows', () => {
     await logIn()
     await screen.findByRole('button', { name: 'Cancel deletion' })
 
-    fireEvent.change(screen.getByPlaceholderText(field), { target: { value: 'changed@test.com' } })
+    fireEvent.change(screen.getByLabelText(field), { target: { value: 'changed@test.com' } })
 
     expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -285,12 +285,12 @@ describe('account flows', () => {
     expect(await screen.findByText(/Your password has been reset\./)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
-    expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
   })
 
   it.each(['/cancel-deletion#token=abc', '/forgot-password'])('opens %s when signed out', async (url) => {
     renderApp(url)
-    expect(await screen.findByRole('heading', { name: 'NCLEX Trainer v5' })).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Password')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'NCLEX Trainer' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 })

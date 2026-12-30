@@ -68,15 +68,15 @@ describe('forced password change', () => {
   it('comes first after signing in, without a passkey offer, and can be left by logging out', async () => {
     server.use(http.get('/api/auth/me', () => HttpResponse.json({ authenticated: false })))
     open('/login')
-    fireEvent.change(await screen.findByPlaceholderText('Email'), { target: { value: 's@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'temp-pass-123' } })
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 's@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'temp-pass-123' } })
     server.use(me(true))
-    fireEvent.click(screen.getByRole('button', { name: 'Login' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
     expect(localStorage.getItem('nclex:saved_login')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Logout' }))
-    expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   })
 
   it('takes over a running session that the server refuses', async () => {
@@ -149,6 +149,6 @@ describe('forced password change', () => {
     expect(localStorage.getItem('nclex:saved_login')).toBeNull()
 
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
-    expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   })
 })

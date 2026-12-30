@@ -120,12 +120,12 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'test@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password123' } })
-    fireEvent.submit(screen.getByRole('button', { name: /login/i }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'test@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.submit(screen.getByRole('button', { name: /^sign in$/i }))
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith('test@test.com', 'password123')
@@ -141,15 +141,15 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
     // Switch to register mode
-    fireEvent.click(screen.getByText(/need an account/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'new@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'newpassword' } })
-    fireEvent.submit(screen.getByRole('button', { name: /register/i }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'newpassword' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }))
 
     await waitFor(() => {
       expect(mockRegister).toHaveBeenCalledWith('new@test.com', 'newpassword')
@@ -163,12 +163,12 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'bad@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'wrong' } })
-    fireEvent.submit(screen.getByRole('button', { name: /login/i }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'bad@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } })
+    fireEvent.submit(screen.getByRole('button', { name: /^sign in$/i }))
 
     await waitFor(() => {
       expect(screen.getByText('Invalid credentials')).toBeInTheDocument()
@@ -182,12 +182,12 @@ describe('App — LoginPage submit', () => {
     render(<MemoryRouter><App /></MemoryRouter>)
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'bad@test.com' } })
-    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'wrong' } })
-    fireEvent.submit(screen.getByRole('button', { name: /login/i }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'bad@test.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } })
+    fireEvent.submit(screen.getByRole('button', { name: /^sign in$/i }))
 
     await waitFor(() => {
       expect(screen.getByText('An error occurred')).toBeInTheDocument()
@@ -201,7 +201,7 @@ describe('App — LoginPage submit', () => {
 
     // Should show login page after failure
     await waitFor(() => {
-      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByLabelText('Email')).toBeInTheDocument()
     })
   })
 

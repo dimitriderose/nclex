@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
+import { formatDay } from '../services/dates'
 import { isPasskeySupported } from '../services/passkeys'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { PasskeySettings } from '../components/PasskeySettings'
-import { PreferencesForm } from './StudyPlanPage'
+import {
+  FormActions,
+  orElse,
+  SavedNote,
+  SettingsRow,
+  useReturnFocus,
+  useSave,
+  useSettingsRows,
+  type SettingsRows,
+} from '../components/SettingsRow'
+import { STUDY_MINUTES } from './StudyPlanPage'
 import type { AccountDeletion, AuthUser, QuestionMode, StudyPlan } from '../types'
+import '../components/Account.css'
 import '../styles/SettingsPage.css'
 
 const QUESTION_MODES: { value: QuestionMode; label: string }[] = [
@@ -22,6 +34,7 @@ interface Props {
 
 export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
   const { email } = user
+  const rows = useSettingsRows()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
   const closeDialog = useCallback(() => setConfirmingDelete(false), [])
@@ -30,40 +43,47 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
     <div className="settings">
       <h2>Settings</h2>
 
-      <section aria-labelledby="settings-account">
-        <h3 id="settings-account">Account</h3>
-        <p className="settings-email">Signed in as <strong>{email}</strong></p>
-        <DisplayNameForm
-          email={email}
-          displayName={user.displayName ?? ''}
-          onSaved={(displayName) => onUserChanged({ displayName })}
-        />
-        <ChangeEmailForm email={email} onChanged={(next) => onUserChanged({ email: next })} />
-        <ChangePasswordForm email={email} />
-      </section>
+      <div className="set-columns">
+        <div className="set-column">
+          <section aria-labelledby="settings-study">
+            <h3 id="settings-study">Study</h3>
+            <div className="set-card">
+              <StudyRows rows={rows} />
+              <QuestionTypeRow
+                rows={rows}
+                mode={user.questionMode ?? 'MC'}
+                onSaved={(questionMode) => onUserChanged({ questionMode })}
+              />
+            </div>
+          </section>
 
-      <PasskeySettings email={email} />
+          <section aria-labelledby="settings-account">
+            <h3 id="settings-account">Account</h3>
+            <div className="set-card">
+              <NameRow
+                rows={rows}
+                email={email}
+                displayName={user.displayName ?? ''}
+                onSaved={(displayName) => onUserChanged({ displayName })}
+              />
+              <EmailRow rows={rows} email={email} onChanged={(next) => onUserChanged({ email: next })} />
+              <PasswordRow rows={rows} email={email} />
+            </div>
+          </section>
+        </div>
 
-      <section aria-labelledby="settings-study">
-        <h3 id="settings-study">Study preferences</h3>
-        <QuestionModeSelect
-          mode={user.questionMode ?? 'MC'}
-          onSaved={(questionMode) => onUserChanged({ questionMode })}
-        />
-        <StudyPreferencesSection />
-      </section>
-
-      <section className="settings-danger" aria-labelledby="settings-danger">
-        <h3 id="settings-danger">Danger zone</h3>
-        <button
-          type="button"
-          className="settings-danger-button"
-          ref={deleteButtonRef}
-          onClick={() => setConfirmingDelete(true)}
-        >
-          Delete my account
-        </button>
-      </section>
+        <div className="set-column">
+          <PasskeySettings email={email} rows={rows} />
+          <button
+            type="button"
+            className="acct-link set-delete"
+            ref={deleteButtonRef}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            Delete my account
+          </button>
+        </div>
+      </div>
 
       {confirmingDelete && (
         <DeleteAccountDialog
@@ -77,7 +97,8 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
   )
 }
 
-function StudyPreferencesSection() {
+// Exam date and daily time are one saved record, so each row sends the other one as it is.
+function StudyRows({ rows }: { rows: SettingsRows }) {
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [loadError, setLoadError] = useState('')
 
@@ -87,138 +108,118 @@ function StudyPreferencesSection() {
       .catch((err) => setLoadError(errorMessage(err, 'Could not load your study preferences.')))
   }, [])
 
-  if (loadError) return <p className="settings-error" role="alert">{loadError}</p>
-  if (!plan) return <p>Loading your study preferences...</p>
-  return <PreferencesForm plan={plan} onSaved={setPlan} />
+  if (loadError) return <p className="set-note acct-error" role="alert">{loadError}</p>
+  if (!plan) return <p className="set-note">Loading your study preferences...</p>
+
+  const examDate = plan.examDate ?? ''
+  return (
+    <>
+      <SettingsRow
+        rows={rows}
+        id="examDate"
+        label="Exam date"
+        value={examDate}
+        shown={examDate ? formatDay(examDate, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Not set'}
+      >
+        {(done, cancel) => <ExamDateForm rows={rows} plan={plan} onSaved={setPlan} done={done} cancel={cancel} />}
+      </SettingsRow>
+      <SettingsRow
+        rows={rows}
+        id="minutes"
+        label="Daily study time"
+        value={String(plan.dailyStudyMinutes)}
+        shown={`${plan.dailyStudyMinutes} minutes`}
+      >
+        {(done, cancel) => <MinutesForm rows={rows} plan={plan} onSaved={setPlan} done={done} cancel={cancel} />}
+      </SettingsRow>
+    </>
+  )
 }
 
-function DisplayNameForm({ email, displayName, onSaved }: {
-  email: string
-  displayName: string
-  onSaved: (displayName: string | null) => void
-}) {
-  const [name, setName] = useState(displayName)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+interface FormProps {
+  rows: SettingsRows
+  done: (value: string, message: ReactNode) => void
+  cancel: () => void
+}
 
-  // The name can change from outside: a late answer from the server, or another tab.
-  const [shownFor, setShownFor] = useState(displayName)
-  if (displayName !== shownFor) {
-    setShownFor(displayName)
-    // What the student has typed and not saved stays.
-    if (name === shownFor) setName(displayName)
-    if (name !== displayName) setSaved(false)
-  }
+type StudyFormProps = FormProps & { plan: StudyPlan; onSaved: (plan: StudyPlan) => void }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+const STUDY_PROBLEM = orElse('Could not save your study preferences.')
+
+function ExamDateForm({ rows, plan, onSaved, done, cancel }: StudyFormProps) {
+  const [examDate, setExamDate] = useState(plan.examDate ?? '')
+  const { saving, error, save } = useSave(rows, STUDY_PROBLEM)
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setSaving(true)
-    setError('')
-    setSaved(false)
-    try {
-      const result = await api.updateProfile(name)
-      setName(result.displayName ?? '')
-      onSaved(result.displayName)
-      setSaved(true)
-    } catch (err) {
-      setError(errorMessage(err, 'Could not save your display name.'))
-    } finally {
-      setSaving(false)
-    }
+    save(async () => {
+      const next = await api.updateStudyPreferences({
+        examDate: examDate || null,
+        dailyStudyMinutes: plan.dailyStudyMinutes,
+      })
+      onSaved(next)
+      done(next.examDate ?? '', 'Saved')
+    })
   }
 
   return (
-    <form className="settings-form" onSubmit={handleSubmit}>
-      <label>
-        Display name
-        <input
-          type="text"
-          autoComplete="nickname"
-          maxLength={50}
-          placeholder={emailPrefix(email)}
-          aria-describedby="settings-name-help"
-          value={name}
-          onChange={(e) => { setName(e.target.value); setSaved(false) }}
-        />
-      </label>
-      <p id="settings-name-help" className="settings-help">
-        Shown when we greet you. Leave it empty to use the part of your email before the @.
-      </p>
-      {error && <p className="settings-error" role="alert">{error}</p>}
-      {saved && <p className="settings-saved" role="status">Display name saved.</p>}
-      <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save name'}</button>
+    <form className="set-form" onSubmit={handleSubmit}>
+      <input
+        type="date"
+        aria-label="Exam date"
+        className="set-input"
+        value={examDate}
+        onChange={(e) => setExamDate(e.target.value)}
+        autoFocus
+      />
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Saving...' : 'Save'} saving={saving} onCancel={cancel} />
     </form>
   )
 }
 
-function ChangeEmailForm({ email, onChanged }: { email: string; onChanged: (email: string) => void }) {
-  const [newEmail, setNewEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+function MinutesForm({ rows, plan, onSaved, done, cancel }: StudyFormProps) {
+  const [minutes, setMinutes] = useState(plan.dailyStudyMinutes)
+  const { saving, error, save } = useSave(rows, STUDY_PROBLEM)
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setSaving(true)
-    setError('')
-    setSaved(false)
-    try {
-      const result = await api.changeEmail(password, newEmail)
-      setNewEmail('')
-      setPassword('')
-      onChanged(result.email)
-      setSaved(true)
-    } catch (err) {
-      setError(errorMessage(err, 'Could not change your email.'))
-    } finally {
-      setSaving(false)
-    }
+    save(async () => {
+      const next = await api.updateStudyPreferences({ examDate: plan.examDate, dailyStudyMinutes: minutes })
+      onSaved(next)
+      done(String(next.dailyStudyMinutes), 'Saved')
+    })
   }
 
   return (
-    <form className="settings-form" onSubmit={handleSubmit}>
-      {/* Tells password managers which account the password belongs to. */}
-      <input type="email" autoComplete="username" value={email} readOnly hidden />
-      <label>
-        New email
-        <input
-          type="email"
-          autoComplete="email"
-          maxLength={255}
-          aria-describedby="settings-email-help"
-          value={newEmail}
-          onChange={(e) => { setNewEmail(e.target.value); setSaved(false) }}
-          required
-        />
-      </label>
-      <p id="settings-email-help" className="settings-help">
-        We can't check that you own the new address, so type it carefully. You'll sign in with it from now on.
-      </p>
-      <label>
-        Your current password
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => { setPassword(e.target.value); setSaved(false) }}
-          required
-        />
-      </label>
-      {error && <p className="settings-error" role="alert">{error}</p>}
-      {saved && <p className="settings-saved" role="status">Email changed. Other devices have been signed out.</p>}
-      <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Change email'}</button>
+    <form className="set-form" onSubmit={handleSubmit}>
+      <select
+        aria-label="Daily study time"
+        className="set-input"
+        value={minutes}
+        onChange={(e) => setMinutes(Number(e.target.value))}
+        autoFocus
+      >
+        {STUDY_MINUTES.map((m) => <option key={m} value={m}>{m} minutes</option>)}
+      </select>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Saving...' : 'Save'} saving={saving} onCancel={cancel} />
     </form>
   )
 }
 
 // Saved as soon as it is picked, apart from the study plan's preferences.
-function QuestionModeSelect({ mode, onSaved }: { mode: QuestionMode; onSaved: (mode: QuestionMode) => void }) {
+function QuestionTypeRow({ rows, mode, onSaved }: {
+  rows: SettingsRows
+  mode: QuestionMode
+  onSaved: (mode: QuestionMode) => void
+}) {
   // What was picked here, shown over `mode` until that changes.
   const [picked, setPicked] = useState<QuestionMode | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState('')
+  const changeButton = useRef<HTMLButtonElement>(null)
+  useReturnFocus(rows, 'type', changeButton)
 
   // The mode can change from outside: a late answer from the server, or another tab.
   const [shownFor, setShownFor] = useState(mode)
@@ -232,6 +233,8 @@ function QuestionModeSelect({ mode, onSaved }: { mode: QuestionMode; onSaved: (m
   }
 
   const handleChange = async (next: QuestionMode) => {
+    // Ignored rather than disabled, which would drop the keyboard's place.
+    if (status === 'saving') return
     setPicked(next)
     setStatus('saving')
     setError('')
@@ -247,99 +250,269 @@ function QuestionModeSelect({ mode, onSaved }: { mode: QuestionMode; onSaved: (m
     }
   }
 
+  const current = picked ?? mode
+  const problem = error && <p className="set-note acct-error" role="alert">{error}</p>
+
+  if (rows.open === 'type') {
+    return (
+      <div className="set-open">
+        <div className="set-open-head">
+          <h4 id="settings-type">Question type</h4>
+          <button type="button" className="acct-link" onClick={() => rows.close('type')}>Close</button>
+        </div>
+        <div role="radiogroup" aria-labelledby="settings-type" aria-busy={status === 'saving'}>
+          {QUESTION_MODES.map((m) => (
+            <label key={m.value} className="set-radio">
+              <input
+                type="radio"
+                name="question-type"
+                value={m.value}
+                checked={current === m.value}
+                onChange={() => handleChange(m.value)}
+                autoFocus={current === m.value}
+              />
+              {m.label}
+            </label>
+          ))}
+        </div>
+        <p className="acct-help">Saved as soon as you pick one.</p>
+        {status !== 'idle' && <SavedNote>{status === 'saving' ? 'Saving...' : 'Saved'}</SavedNote>}
+        {problem}
+      </div>
+    )
+  }
+
   return (
-    <div className="settings-form">
-      <label>
-        Default question mode
-        <select
-          value={picked ?? mode}
-          disabled={status === 'saving'}
-          onChange={(e) => handleChange(e.target.value as QuestionMode)}
+    <div className="set-item">
+      <div className="set-row">
+        <div className="set-value">
+          <span>Question type</span>
+          <strong>{QUESTION_MODES.find((m) => m.value === current)?.label}</strong>
+        </div>
+        <button
+          type="button"
+          className="acct-link"
+          ref={changeButton}
+          aria-label="Change question type"
+          disabled={rows.busy}
+          onClick={() => {
+            if (status === 'saved') setStatus('idle')
+            setError('')
+            rows.show('type')
+          }}
         >
-          {QUESTION_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-      </label>
-      {status !== 'idle' && (
-        <p className="settings-saved" role="status">{status === 'saving' ? 'Saving...' : 'Saved'}</p>
-      )}
-      {error && <p className="settings-error" role="alert">{error}</p>}
+          Change
+        </button>
+      </div>
+      {status !== 'idle' && <SavedNote>{status === 'saving' ? 'Saving...' : 'Saved'}</SavedNote>}
+      {problem}
     </div>
   )
 }
 
-function ChangePasswordForm({ email }: { email: string }) {
-  const [current, setCurrent] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+function NameRow({ rows, email, displayName, onSaved }: {
+  rows: SettingsRows
+  email: string
+  displayName: string
+  onSaved: (displayName: string | null) => void
+}) {
+  return (
+    <SettingsRow rows={rows} id="name" label="Name" value={displayName} shown={displayName || emailPrefix(email)}>
+      {(done, cancel) => (
+        <NameForm rows={rows} email={email} displayName={displayName} onSaved={onSaved} done={done} cancel={cancel} />
+      )}
+    </SettingsRow>
+  )
+}
 
-  const handleSubmit = async (e: React.FormEvent) => {
+function NameForm({ rows, email, displayName, onSaved, done, cancel }: FormProps & {
+  email: string
+  displayName: string
+  onSaved: (displayName: string | null) => void
+}) {
+  const [name, setName] = useState(displayName)
+  const { saving, error, save } = useSave(rows, orElse('Could not save your display name.'))
+
+  // The name can change from outside: a late answer from the server, or another tab.
+  const [shownFor, setShownFor] = useState(displayName)
+  if (displayName !== shownFor) {
+    setShownFor(displayName)
+    // What the student has typed and not saved stays.
+    if (name === shownFor) setName(displayName)
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setSaved(false)
-    const problem = newPasswordProblem(password, confirmation)
-    setError(problem)
-    if (problem) return
-    setSaving(true)
-    try {
-      await api.changePassword(current, password)
-      setCurrent('')
-      setPassword('')
-      setConfirmation('')
-      setSaved(true)
-    } catch (err) {
-      setError(errorMessage(err, 'Could not change your password.'))
-    } finally {
-      setSaving(false)
-    }
+    save(async () => {
+      const result = await api.updateProfile(name)
+      onSaved(result.displayName)
+      done(result.displayName ?? '', 'Display name saved.')
+    })
   }
 
   return (
-    <form className="settings-form" onSubmit={handleSubmit}>
+    <form className="set-form" onSubmit={handleSubmit}>
+      <label className="acct-field">
+        Display name
+        <input
+          type="text"
+          autoComplete="nickname"
+          maxLength={50}
+          placeholder={emailPrefix(email)}
+          aria-describedby="settings-name-help"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoFocus
+        />
+      </label>
+      <p id="settings-name-help" className="acct-help">
+        Shown when we greet you. Leave it empty to use the part of your email before the @.
+      </p>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Saving...' : 'Save name'} saving={saving} onCancel={cancel} />
+    </form>
+  )
+}
+
+function EmailRow({ rows, email, onChanged }: {
+  rows: SettingsRows
+  email: string
+  onChanged: (email: string) => void
+}) {
+  return (
+    <SettingsRow rows={rows} id="email" label="Email" value={email} shown={email}>
+      {(done, cancel) => <EmailForm rows={rows} email={email} onChanged={onChanged} done={done} cancel={cancel} />}
+    </SettingsRow>
+  )
+}
+
+function EmailForm({ rows, email, onChanged, done, cancel }: FormProps & {
+  email: string
+  onChanged: (email: string) => void
+}) {
+  const [newEmail, setNewEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const { saving, error, save } = useSave(rows, orElse('Could not change your email.'))
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    save(async () => {
+      const result = await api.changeEmail(password, newEmail)
+      onChanged(result.email)
+      done(result.email, 'Email changed. Other devices have been signed out.')
+    })
+  }
+
+  return (
+    <form className="set-form" onSubmit={handleSubmit}>
+      {/* Tells password managers which account the password belongs to. */}
+      <input type="email" autoComplete="username" value={email} readOnly hidden />
+      <label className="acct-field">
+        New email
+        <input
+          type="email"
+          autoComplete="email"
+          maxLength={255}
+          aria-describedby="settings-email-help"
+          value={newEmail}
+          onChange={(e) => setNewEmail(e.target.value)}
+          required
+          autoFocus
+        />
+      </label>
+      <p id="settings-email-help" className="acct-help">
+        We can't check that you own the new address, so type it carefully. You'll sign in with it from now on.
+      </p>
+      <label className="acct-field">
+        Your current password
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+      </label>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Saving...' : 'Change email'} saving={saving} onCancel={cancel} />
+    </form>
+  )
+}
+
+function PasswordRow({ rows, email }: { rows: SettingsRows; email: string }) {
+  const dots = (
+    <>
+      <span aria-hidden="true" className="set-dots">••••••••••</span>
+      <span className="sr-only">Hidden</span>
+    </>
+  )
+  return (
+    <SettingsRow rows={rows} id="password" label="Password" value="" shown={dots}>
+      {(done, cancel) => <PasswordForm rows={rows} email={email} done={done} cancel={cancel} />}
+    </SettingsRow>
+  )
+}
+
+function PasswordForm({ rows, email, done, cancel }: FormProps & { email: string }) {
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const { saving, error, setError, save } = useSave(rows, orElse('Could not change your password.'))
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const problem = newPasswordProblem(password, confirmation)
+    setError(problem)
+    if (problem) return
+    save(async () => {
+      await api.changePassword(current, password)
+      done('', `Password changed. Other devices have been signed out.${
+        isPasskeySupported() ? " Your passkeys still work. Remove any you don't recognise under Passkeys." : ''
+      }`)
+    })
+  }
+
+  return (
+    <form className="set-form" onSubmit={handleSubmit}>
       {/* Tells password managers which account the new password belongs to. */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
-      <label>
+      <label className="acct-field">
         Current password
         <input
           type="password"
           autoComplete="current-password"
           value={current}
-          onChange={(e) => { setCurrent(e.target.value); setSaved(false) }}
+          onChange={(e) => setCurrent(e.target.value)}
           required
+          autoFocus
         />
       </label>
-      <label>
+      <label className="acct-field">
         New password
         <input
           type="password"
           autoComplete="new-password"
+          aria-describedby="settings-password-rule"
           value={password}
-          onChange={(e) => { setPassword(e.target.value); setSaved(false) }}
+          onChange={(e) => setPassword(e.target.value)}
           required
           minLength={8}
         />
       </label>
-      <label>
+      <p id="settings-password-rule" className="acct-help">At least 8 characters</p>
+      <label className="acct-field">
         Confirm new password
         <input
           type="password"
           autoComplete="new-password"
           value={confirmation}
-          onChange={(e) => { setConfirmation(e.target.value); setSaved(false) }}
+          onChange={(e) => setConfirmation(e.target.value)}
           required
           minLength={8}
         />
       </label>
-      {error && <p className="settings-error" role="alert">{error}</p>}
-      {saved && (
-        <p className="settings-saved" role="status">
-          Password changed. Other devices have been signed out.
-          {/* The passkey list comes after this form on the page. */}
-          {isPasskeySupported() && " Your passkeys still work. Remove any you don't recognise below."}
-        </p>
-      )}
-      <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Change password'}</button>
+      {error && <p className="acct-error" role="alert">{error}</p>}
+      <FormActions submit={saving ? 'Saving...' : 'Change password'} saving={saving} onCancel={cancel} />
     </form>
   )
 }

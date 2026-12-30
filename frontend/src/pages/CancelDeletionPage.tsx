@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
 import { useLinkToken } from '../hooks/useLinkToken'
+import { AuthError } from '../components/AuthError'
+import { AuthLayout } from '../components/AuthLayout'
 
 export function CancelDeletionPage() {
   const token = useLinkToken()
@@ -30,31 +32,30 @@ function CancelDeletion({ token }: { token: string }) {
   }
 
   return (
-    <div className="login-page">
-      <h1>NCLEX Trainer v5</h1>
+    <AuthLayout>
       {!token ? (
         <>
-          <p role="alert">
+          <p className="auth-text" role="alert">
             This cancellation link is incomplete. Open the full link from your email, or sign in with your password
             to cancel.
           </p>
-          <Link to="/login">Go to login</Link>
+          <Link className="acct-link" to="/login">Go to login</Link>
         </>
       ) : done ? (
         <>
-          <p role="status">Your account will not be deleted.</p>
-          <Link to="/login">Go to login</Link>
+          <p className="auth-text" role="status">Your account will not be deleted.</p>
+          <Link className="acct-link" to="/login">Go to login</Link>
         </>
       ) : (
         <>
-          <p>Your account is scheduled for deletion. Do you want to keep it?</p>
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="button" onClick={handleCancel} disabled={cancelling}>
+          <p className="auth-text">Your account is scheduled for deletion. Do you want to keep it?</p>
+          {error && <AuthError message={error} />}
+          <button type="button" className="acct-btn" onClick={handleCancel} disabled={cancelling}>
             {cancelling ? 'Cancelling deletion...' : 'Keep my account'}
           </button>
-          <Link to="/login">Go to login</Link>
+          <Link className="acct-link" to="/login">Go to login</Link>
         </>
       )}
-    </div>
+    </AuthLayout>
   )
 }

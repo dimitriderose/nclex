@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { addPasskey, addPasskeyProblem, deviceLabel, dismissPasskeyPrompt } from '../services/passkeys'
+import { AuthError } from './AuthError'
+import { AuthLayout } from './AuthLayout'
 
 /** Offered once, after signing in with a password. The password is held only while this shows. */
 export function AddPasskeyPrompt({ password, onDone }: { password: string; onDone: () => void }) {
@@ -27,15 +29,14 @@ export function AddPasskeyPrompt({ password, onDone }: { password: string; onDon
   }
 
   return (
-    <div className="login-page">
-      <h1>NCLEX Trainer v5</h1>
-      <h2>Add a passkey for faster login?</h2>
-      <p>Next time, sign in with your face, fingerprint or device PIN instead of your password.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" onClick={handleAdd} disabled={adding}>{adding ? 'Adding...' : 'Add passkey'}</button>
-      <button type="button" className="passkey-secondary" onClick={() => { dismissPasskeyPrompt(); finish() }}>
+    <AuthLayout>
+      <h2>Add a passkey for faster sign-in?</h2>
+      <p className="auth-text">Next time, sign in with your face, fingerprint or device PIN instead of your password.</p>
+      {error && <AuthError message={error} />}
+      <button type="button" className="acct-btn" onClick={handleAdd} disabled={adding}>{adding ? 'Adding...' : 'Add passkey'}</button>
+      <button type="button" className="acct-btn outline" onClick={() => { dismissPasskeyPrompt(); finish() }}>
         Not now
       </button>
-    </div>
+    </AuthLayout>
   )
 }
