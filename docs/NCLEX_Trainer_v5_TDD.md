@@ -370,7 +370,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8) |
 
-**Adding a migration.** The latest is V24. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V30. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
