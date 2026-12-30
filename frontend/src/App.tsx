@@ -491,12 +491,15 @@ function practiceLink(search: string | URLSearchParams) {
 
 function PracticeRoute({ user }: { user: AuthUser }) {
   const [params] = useSearchParams()
+  const location = useLocation()
+  // A suggestion can name the address already open, after the student has picked another topic there.
+  const restart = location.state?.suggestion ? location.key : ''
   const { planned, filter, isLink } = practiceLink(params)
   // Practice opened from a link is always multiple choice, whatever the student's default.
   const initialType = !isLink && user.questionMode === 'MIXED' ? 'mixed' : 'mc'
   return (
     <PracticePage
-      key={params.toString()}
+      key={params.toString() + restart}
       planned={planned}
       filter={filter}
       initialType={initialType}

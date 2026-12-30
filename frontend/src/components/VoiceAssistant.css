@@ -11,6 +11,8 @@
 
 .voice-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
@@ -29,6 +31,51 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.voice-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.answer-length {
+  display: flex;
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+}
+
+.answer-length label {
+  position: relative;
+  display: flex;
+  cursor: pointer;
+}
+
+/* The radio covers its label, unseen, so it still takes clicks and focus. */
+.answer-length input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.answer-length span {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: #1d4ed8;
+  border-radius: 7px;
+}
+
+.answer-length input:checked + span {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.answer-length input:focus-visible + span {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
 }
 
 .voice-messages {
@@ -71,6 +118,48 @@
   font-size: 11px;
   color: #94a3b8;
   margin-top: 4px;
+}
+
+.voice-suggestions {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voice-suggestion {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  color: #1e293b;
+  text-decoration: none;
+}
+
+.voice-suggestion:hover {
+  background: #eff6ff;
+}
+
+.voice-suggestion:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.suggestion-title {
+  font-weight: 600;
+  color: #1d4ed8;
+}
+
+.suggestion-detail {
+  font-size: 12px;
+  color: #475569;
 }
 
 .typing {

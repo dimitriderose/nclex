@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { Link } from 'react-router-dom';
 import { useSpeechRecognition, speak, stopSpeaking } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
@@ -19,6 +20,42 @@ const WAIT_BEEP_AFTER_MS = 60_000;
 const STOP_AFTER_BEEP_MS = 15_000;
 const RESTART_DELAY_MS = 250;
 const STOPPED_REPLY = "I've stopped listening. Tap Listen when you're ready.";
+
+const ANSWER_LENGTH_KEY = 'voice-answer-length';
+const ANSWER_LENGTHS = [
+  { value: 'short', label: 'Short answers' },
+  { value: 'full', label: 'Full answers' },
+] as const;
+type AnswerLength = (typeof ANSWER_LENGTHS)[number]['value'];
+
+function savedAnswerLength(): AnswerLength {
+  try {
+    return localStorage.getItem(ANSWER_LENGTH_KEY) === 'full' ? 'full' : 'short';
+  } catch {
+    return 'short';
+  }
+}
+
+interface Suggestion {
+  kind: 'PRACTICE' | 'VIDEO' | 'CHAPTER';
+  title: string;
+  detail: string;
+  url: string;
+}
+
+// One leading slash only; browsers read a backslash as a slash and drop tabs and newlines.
+const IN_APP_PATH = /^\/(?!\/)[^\\\s]*$/;
+
+/** The suggestions safe to link to. An older server sends none. */
+function toSuggestions(value: unknown): Suggestion[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Suggestion => {
+    const { kind, title, detail, url } = (item ?? {}) as Partial<Record<keyof Suggestion, unknown>>;
+    if (typeof title !== 'string' || !title || typeof detail !== 'string' || typeof url !== 'string') return false;
+    if (kind === 'VIDEO') return url.startsWith('https://www.youtube.com/');
+    return (kind === 'PRACTICE' || kind === 'CHAPTER') && IN_APP_PATH.test(url);
+  });
+}
 
 interface VoiceAssistantProps {
   /** Ignored when a question is given: it is active until there is a result. */
@@ -43,6 +80,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   source?: string;
+  suggestions?: Suggestion[];
 }
 
 /** A question Voice has asked, waiting for the student's answer. */
@@ -65,6 +103,8 @@ export function VoiceAssistant({
   const [isProcessing, setIsProcessing] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [answerLength, setAnswerLength] = useState(savedAnswerLength);
+  const answerLengthName = useId();
 
   const inPractice = question !== undefined;
   const currentKey = question ? questionKey ?? question.id : null;
@@ -83,6 +123,8 @@ export function VoiceAssistant({
   const replyExpectedRef = useRef(false);
   // Changes with the question, so a reply to the previous one is dropped.
   const generationRef = useRef(0);
+  // Changes when a suggestion is opened, so a reply still on its way is not read out.
+  const leftRef = useRef(0);
   // Until when a mic the browser closes is reopened; null once it has been closed on purpose.
   const listenUntilRef = useRef<number | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -103,8 +145,8 @@ export function VoiceAssistant({
     latest.current.transcript = '';
   }, [resetTranscript]);
 
-  const reply = useCallback((content: string, source?: string) => {
-    setMessages((prev) => [...prev, { role: 'assistant', content, source }]);
+  const reply = useCallback((content: string, source?: string, suggestions?: Suggestion[]) => {
+    setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions }]);
   }, []);
 
   const openMic = useCallback((beepAfter: number = BEEP_AFTER_MS) => {
@@ -276,13 +318,15 @@ export function VoiceAssistant({
     const offlineReply = 'Voice needs an internet connection to answer questions.'
       + (question ? ' I can still read the question aloud.' : '');
     const generation = generationRef.current;
+    const left = leftRef.current;
     const stale = () => generation !== generationRef.current;
     // Submitted while waiting: the reply shows, without talking over the result.
     const overtaken = () => !result && !!latest.current.result;
-    const answer = (content: string, source?: string) => {
-      reply(content, source);
-      if (latest.current.active && !overtaken()) say(content);
+    const answer = (content: string, source?: string, suggestions?: Suggestion[]) => {
+      reply(content, source, suggestions);
+      if (latest.current.active && left === leftRef.current && !overtaken()) say(content);
     };
+    const unanswered = question ? !result : isQuestionActive ?? false;
 
     if (!navigator.onLine) {
       answer(offlineReply);
@@ -297,9 +341,11 @@ export function VoiceAssistant({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: text,
-          isQuestionActive: question ? !result : isQuestionActive ?? false,
+          isQuestionActive: unanswered,
           conversationHistory: historyRef.current.slice(-6),
           currentQuestion: question ? toVoiceQuestion(question, result) : undefined,
+          answerLength,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
       if (stale()) return;
@@ -317,7 +363,8 @@ export function VoiceAssistant({
       if (data.answer && !data.error) {
         historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content });
       }
-      answer(content, data.source);
+      // Asked before submitting: none are kept, even to show afterwards.
+      answer(content, data.source, unanswered ? [] : toSuggestions(data.suggestions));
     } catch {
       if (stale()) return;
       answer(navigator.onLine ? 'Sorry, I encountered an error. Please try again.' : offlineReply);
@@ -427,6 +474,20 @@ export function VoiceAssistant({
     }
   };
 
+  const chooseAnswerLength = (value: AnswerLength) => {
+    setAnswerLength(value);
+    try {
+      localStorage.setItem(ANSWER_LENGTH_KEY, value);
+    } catch {
+      // Storage is full or blocked: the choice lasts while Voice is open.
+    }
+  };
+
+  const leave = () => {
+    leftRef.current++;
+    toggleHandsFree(false);
+  };
+
   const handleStopListening = () => {
     listenUntilRef.current = null;
     clearTimeout(silenceTimerRef.current);
@@ -438,18 +499,36 @@ export function VoiceAssistant({
     return <div className="voice-unsupported">{unsupported}</div>;
   }
 
+  // Never beside an unanswered question.
+  const showSuggestions = question ? !!result : inPractice || !isQuestionActive;
+
   return (
     <div className="voice-assistant">
       <div className="voice-header">
         <h3>NCLEX Voice Assistant</h3>
-        <label className="hands-free-toggle">
-          <input
-            type="checkbox"
-            checked={handsFree}
-            onChange={(e) => toggleHandsFree(e.target.checked)}
-          />
-          Hands-free
-        </label>
+        <div className="voice-settings">
+          <div className="answer-length" role="radiogroup" aria-label="Answer length">
+            {ANSWER_LENGTHS.map(({ value, label }) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name={answerLengthName}
+                  checked={answerLength === value}
+                  onChange={() => chooseAnswerLength(value)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          <label className="hands-free-toggle">
+            <input
+              type="checkbox"
+              checked={handsFree}
+              onChange={(e) => toggleHandsFree(e.target.checked)}
+            />
+            Hands-free
+          </label>
+        </div>
       </div>
 
       {question && (
@@ -465,12 +544,40 @@ export function VoiceAssistant({
         {messages.length === 0 && (
           <div className="voice-empty">
             {isSupported ? 'Tap the mic and ask an NCLEX-related question.' : 'Tap Read question to hear it.'}
+            {!inPractice && <p>Try "What am I weak on?" or "What should I study today?"</p>}
           </div>
         )}
         {messages.map((msg, i) => (
           <div key={i} className={`voice-msg voice-msg-${msg.role}`}>
             <div className="msg-content">{msg.content}</div>
             {msg.source && <div className="msg-source">Source: {msg.source}</div>}
+            {showSuggestions && !!msg.suggestions?.length && (
+              <ul className="voice-suggestions" aria-label="Suggestions">
+                {msg.suggestions.map((s, j) => {
+                  const body = (
+                    <>
+                      <span className="suggestion-title">{s.title}</span>
+                      <span className="suggestion-detail">{s.detail}</span>
+                    </>
+                  );
+                  return (
+                    <li key={j}>
+                      {s.kind === 'VIDEO' ? (
+                        <a className="voice-suggestion" href={s.url} target="_blank" rel="noopener noreferrer" onClick={leave}>
+                          {body}
+                          <span className="suggestion-detail">Opens in a new tab</span>
+                        </a>
+                      ) : (
+                        // The state makes Practice start over even when it is already at this address.
+                        <Link className="voice-suggestion" to={s.url} state={{ suggestion: true }} onClick={leave}>
+                          {body}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         ))}
         {isProcessing && <div className="voice-msg voice-msg-assistant"><div className="msg-content typing">Thinking...</div></div>}
