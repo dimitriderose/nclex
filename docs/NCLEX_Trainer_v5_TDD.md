@@ -95,8 +95,8 @@ nginx and the backend are separate containers. nginx serves the built app and th
 
 | Store | What it holds |
 |---|---|
-| localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences |
-| localStorage, per student | Offline question bank, sync queue, review schedule. Keys come from `studyKey()` and end in the user's id |
+| localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, the offline question bank and the saved case studies |
+| localStorage, per student | Sync queue, review schedule, saved Review Queue (only the latest student's is kept). Keys come from `studyKey()` and end in the user's id |
 | localStorage, saved login | `nclex:saved_login`: who was signed in, for 7 days, so the app can open offline. It holds no password or token |
 | IndexedDB `nclex-textbooks` | Store for extracted textbook chapters (section 4.1). Nothing reads it yet |
 | Service worker cache `nclex-v1` | The app's own files |
@@ -253,7 +253,7 @@ A report cannot be marked fixed while the question it names is still being serve
 | "Guessed" flag | 3, 7 and 7 days |
 | "Review" flag | 7, 7 and 7 days |
 
-Three passes clear a flagged question. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`.
+Three passes clear a flagged question. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
 
 Claude writes flashcards from a question's rationale. A student gets at most one card per rationale. When an admin withdraws a rationale, its cards are hidden.
 
@@ -289,7 +289,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 
 | Works | Needs a connection |
 |---|---|
-| Practice from the saved bank, study guides, opening the app with a saved login | New questions, case studies, exams, Voice, Review Queue, books not already open |
+| Practice from the saved bank, built-in case studies, Review Queue with flashcards, study guides, opening the app with a saved login | New questions and case studies, exams, Voice, making flashcards, books not already open |
 
 #### 9.8.2 Connectivity
 
@@ -297,15 +297,27 @@ The app relies on the browser's `online` and `offline` events. It does not poll 
 
 #### 9.8.3 Offline bank
 
-Up to 100 multiple-choice questions per student, in localStorage. When the tab is hidden, the bank is refilled in groups of five if it is missing, under 50 questions or more than 24 hours old.
+Up to 85 questions, plus every built-in case study that has not been pulled, in localStorage. Students who share a browser share them.
+
+| Questions | Topics |
+|---|---|
+| 20 multiple choice | The student's three weakest topics with at least 10 answers, or all eight |
+| 20 select all that apply | All eight |
+| 15 pharmacology | Pharmacological Therapies |
+| 15 dosage calculation | Pharmacological Therapies |
+| 15 multiple choice | All eight |
+
+When the tab is hidden, the bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. Each group is saved as it arrives, and old questions stay until the refill is done. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
+
+The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and after a missed or flagged question. The copy holds the items due soonest, up to about 1 MB. Questions missed while offline join the queue once they sync.
 
 #### 9.8.4 Serving questions offline
 
-Practice takes questions from the bank that match the chosen topic. Answers are graded in the browser from the saved question and queued.
+Practice takes questions from the bank that match the chosen topic, sub-topic and step. It prefers the chosen type, and says so when it has to show another. The case study page offers the saved cases. Answers are graded in the browser from the saved question and queued.
 
 #### 9.8.5 Sync queue
 
-Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for an answer to a question the server does not have. Network errors and server faults do not count as refusals. Attempts carry the time they were answered, so a repeat is not saved twice.
+Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, review grades, removals from review, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for something the server does not have. Network errors and server faults do not count as refusals. Attempts carry the time they were answered, so a repeat is not saved twice.
 
 #### 9.8.6 Service worker
 
@@ -405,7 +417,7 @@ Bucket4j, in memory.
 | Forgotten password | 3 per hour per address, and per email |
 | Password checks while signed in | 5 per 15 minutes per student |
 | Passkey sign-in | 5 per 15 minutes per address (20 for starting one) |
-| Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes |
+| Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them |
 | Flashcards | 30 per hour per student |
 
 The client address comes from `X-Real-IP`, which nginx sets. The backend must not be reachable directly, or callers could fake it.
@@ -451,7 +463,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me` |
 | `/api/account` | Password, email, profile, question mode, passkeys, deletion |
 | `/api/questions` | Generate one or a batch, list sub-topics, record an attempt |
-| `/api/ngn` | Generate a case, list templates and types, save results |
+| `/api/ngn` | Generate a case, fetch the built-in cases, list templates and types, save results |
 | `/api/exam` | Start, answer, finish, current, one exam, history |
 | `/api/flags`, `/api/flashcards` | Review Queue, flags, flashcards |
 | `/api/stats`, `/api/progress`, `/api/study-plan` | Student data |
@@ -507,7 +519,6 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | Admin viewing the app as a student, and setting temporary passwords | Not built |
 | Audit log archive and textbook reminder emails | Not built |
 | Unscored pilot questions, case studies and break reminders in exams | Not built |
-| Offline bank mixing question types | Multiple choice only |
 | Readiness score and bands shown to students | Plain counts and topics to work on |
 
 ## 15. Version history

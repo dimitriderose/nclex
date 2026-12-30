@@ -9,8 +9,12 @@ const mockHookReturn = {
   queueLength: 0,
   lastSyncAt: null as string | null,
   offlineBankSize: 50,
+  offlineCaseCount: 3,
   triggerSync: mockTriggerSync,
 }
+
+const mockRefreshReviewCopy = vi.fn()
+vi.mock('../../services/review-store', () => ({ refreshReviewCopy: () => mockRefreshReviewCopy() }))
 
 vi.mock('../../hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => mockHookReturn,
@@ -25,6 +29,7 @@ describe('OfflineBanner', () => {
     mockHookReturn.queueLength = 0
     mockHookReturn.lastSyncAt = null
     mockHookReturn.offlineBankSize = 50
+    mockHookReturn.offlineCaseCount = 3
     mockTriggerSync.mockClear()
   })
 
@@ -37,7 +42,18 @@ describe('OfflineBanner', () => {
     mockHookReturn.isOnline = false
     render(<OfflineBanner />)
     expect(screen.getByText(/you're offline/i)).toBeInTheDocument()
-    expect(screen.getByText(/50 available/i)).toBeInTheDocument()
+  })
+
+  it.each([
+    [50, 3, '50 saved questions and 3 case studies'],
+    [1, 1, '1 saved question and 1 case study'],
+    [0, 0, '0 saved questions and 0 case studies'],
+  ])('counts what is saved (%i, %i)', (questions, cases, text) => {
+    mockHookReturn.isOnline = false
+    mockHookReturn.offlineBankSize = questions
+    mockHookReturn.offlineCaseCount = cases
+    render(<OfflineBanner />)
+    expect(screen.getByText(`You're offline. You can practice with ${text}.`)).toBeInTheDocument()
   })
 
   it('shows pending sync items when online with queue', () => {
@@ -146,6 +162,19 @@ describe('SyncStatusIndicator', () => {
     render(<SyncStatusIndicator />)
     expect(mockTriggerSync).toHaveBeenCalledTimes(calls)
     spy.mockRestore()
+  })
+
+  it('saves the reviews for offline use once, after the sync', async () => {
+    mockRefreshReviewCopy.mockClear()
+    let synced!: () => void
+    mockTriggerSync.mockReturnValueOnce(new Promise<void>((resolve) => { synced = resolve }))
+    const { rerender } = render(<SyncStatusIndicator />)
+    expect(mockRefreshReviewCopy).not.toHaveBeenCalled()
+
+    synced()
+    await vi.waitFor(() => expect(mockRefreshReviewCopy).toHaveBeenCalledTimes(1))
+    rerender(<SyncStatusIndicator />)
+    expect(mockRefreshReviewCopy).toHaveBeenCalledTimes(1)
   })
 
   // The banner also renders on the login page, where a flush would be rejected.

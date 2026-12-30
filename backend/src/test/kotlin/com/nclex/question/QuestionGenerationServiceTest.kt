@@ -139,6 +139,16 @@ class QuestionGenerationServiceTest {
         }
 
         @Test
+        fun `background generation is refused by the background allowance`() {
+            every { rateLimitService.tryConsumeBackgroundClaude("user1") } returns false
+
+            assertThatThrownBy {
+                service.generateQuestion("topic", "mc", "medium", null, null, "user1", background = true)
+            }.isInstanceOf(RateLimitException::class.java)
+            verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+        }
+
+        @Test
         fun `successful generation returns validated question`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()

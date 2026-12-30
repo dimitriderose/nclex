@@ -293,6 +293,26 @@ class FlaggedQuestionsControllerTest {
         }
 
         @Test
+        fun `a review older than the stored one changes nothing and is not audited`() {
+            mockAuth()
+            val flagId = UUID.randomUUID()
+            val flag = createFlag()
+            val stored = Instant.parse("2026-06-07T08:30:00Z")
+            flag.lastReviewedAt = stored
+            flag.repetitionCount = 2
+            val body = UpdateFlagReviewRequest(2.0, 0, 1, "2026-06-08T00:00:00Z", "2026-06-07T08:29:59Z")
+            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+
+            val result = controller.updateFlagReview(flagId, body, httpRequest)
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            assertThat(result.body!!.repetitionCount).isEqualTo(2)
+            assertThat(result.body!!.lastReviewedAt).isEqualTo(stored)
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+            verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
+        }
+
+        @Test
         fun `null dates are persisted as null without parse exception`() {
             mockAuth()
             val flagId = UUID.randomUUID()

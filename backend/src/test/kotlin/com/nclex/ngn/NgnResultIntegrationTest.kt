@@ -86,6 +86,12 @@ class NgnResultIntegrationTest {
         jdbc.queryForMap("SELECT * FROM user_stats WHERE user_id = ?", student.id)
 
     @Test
+    fun `the built-in cases need a login`() {
+        mvc.get("/api/ngn/built-in").andExpect { status { isUnauthorized() } }
+        assertThat(read(newStudent(), "/api/ngn/built-in").map { it["id"].asText() }).contains("hf-case-1")
+    }
+
+    @Test
     fun `a saved result counts toward progress, readiness and the study plan`() {
         val student = newStudent()
         // 49 earlier answers in two topics: the case result is the 50th, in a third.

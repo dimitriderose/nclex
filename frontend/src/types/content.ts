@@ -154,7 +154,7 @@ export interface VoiceState {
 // Offline types
 export interface SyncQueueItem {
   id: string;
-  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create' | 'case_result' | 'attempt_record' | 'question_flag';
+  type: 'stats_update' | 'flag_create' | 'flag_update' | 'flag_delete' | 'history_append' | 'report_create' | 'case_result' | 'attempt_record' | 'question_flag' | 'flag_review';
   payload: Record<string, unknown>;
   createdAt: string;
   retries: number;

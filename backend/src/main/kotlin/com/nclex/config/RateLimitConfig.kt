@@ -11,6 +11,9 @@ import java.time.Duration
 
 private const val MAX_BUCKETS = 100_000L
 
+/** Claude calls that background work leaves the student, for case studies and Voice. */
+const val CLAUDE_CALLS_KEPT_FROM_BACKGROUND = 20
+
 @Service
 class RateLimitService(
     @Value("\${nclex.rate-limit.login.capacity}") private val loginCapacity: Long,
@@ -52,6 +55,10 @@ class RateLimitService(
     fun tryConsumeClaude(userId: String): Boolean =
         tryConsume(claudeBuckets, userId, claudeCapacity, claudeRefillMinutes)
 
+    /** For work the student didn't ask for. Not atomic: a race can dip into what is kept by a call or so. */
+    fun tryConsumeBackgroundClaude(userId: String): Boolean =
+        tryConsume(claudeBuckets, userId, claudeCapacity, claudeRefillMinutes, CLAUDE_CALLS_KEPT_FROM_BACKGROUND)
+
     fun tryConsumeForgotPasswordIp(ip: String): Boolean =
         tryConsume(forgotPasswordIpBuckets, ip, forgotPasswordCapacity, forgotPasswordRefillMinutes)
 
@@ -80,12 +87,18 @@ class RateLimitService(
             .ticker(ticker ?: Ticker.systemTicker())
             .build()
 
-    private fun tryConsume(buckets: Cache<String, Bucket>, key: String, capacity: Long, refillMinutes: Long): Boolean {
+    private fun tryConsume(
+        buckets: Cache<String, Bucket>,
+        key: String,
+        capacity: Long,
+        refillMinutes: Long,
+        keep: Int = 0
+    ): Boolean {
         val bucket = buckets.get(key) {
             Bucket.builder()
                 .addLimit(Bandwidth.simple(capacity, Duration.ofMinutes(refillMinutes)))
                 .build()
         }
-        return bucket.tryConsume(1)
+        return (keep == 0 || bucket.availableTokens > keep) && bucket.tryConsume(1)
     }
 }

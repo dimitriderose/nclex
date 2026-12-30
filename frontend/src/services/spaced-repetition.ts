@@ -4,32 +4,17 @@
  */
 
 import type { SM2Data, ReviewItem, GeneratedQuestion } from '../types/content';
-import type { FlagCategory, FlaggedQuestion, StudentFlagCategory } from '../types';
+import type { FlaggedQuestion, StudentFlagCategory } from '../types';
 import { api } from './api';
+import { patchReviewCopy } from './review-store';
+import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
-import { isSignedInAs } from './sync-queue';
+import { isSignedInAs, syncQueue } from './sync-queue';
 
 const SM2_STORAGE_KEY = 'nclex:sm2_data';
 const RECONCILED_KEY = 'nclex:sm2_reconciled';
 
-// Student flags follow fixed steps (PRD 5.7.3), not SM-2: days until the next review after
-// 0, 1 and 2 passes in a row. The first of each must match FlaggedQuestionsController.
-export const STUDENT_FLAG_STEPS: Record<StudentFlagCategory, number[]> = {
-  CONFUSED: [1, 3, 7],
-  GUESSED: [3, 7, 7],
-  REVIEW: [7, 7, 7],
-};
-
-const PASSES_TO_MASTER = 3;
-
-export function isStudentFlag(category: FlagCategory): category is StudentFlagCategory {
-  return category in STUDENT_FLAG_STEPS;
-}
-
-/** A mastered flag is never due again. */
-export function isMastered(category: FlagCategory, sm2: SM2Data): boolean {
-  return isStudentFlag(category) && sm2.repetitions >= PASSES_TO_MASTER;
-}
+export { STUDENT_FLAG_STEPS, isMastered, isStudentFlag };
 
 function calculateStudentReview(
   current: SM2Data,
@@ -138,6 +123,16 @@ function sm2FromFlag(flag: FlaggedQuestion): SM2Data {
   };
 }
 
+function toColumns(sm2: SM2Data) {
+  return {
+    easinessFactor: sm2.easeFactor,
+    repetitionCount: sm2.repetitions,
+    intervalDays: sm2.interval,
+    nextReviewDate: sm2.nextReviewDate,
+    lastReviewedAt: sm2.lastReviewDate,
+  };
+}
+
 /**
  * Reads the clock after `sm2` is resolved: an unreviewed flag defaults to "due now", so
  * comparing it with a timestamp taken earlier could make it look like it's in the future.
@@ -146,10 +141,45 @@ export function isDueNow(sm2: SM2Data): boolean {
   return sm2.nextReviewDate <= new Date().toISOString();
 }
 
+/**
+ * Queued before sending, so that neither a failure nor closing the tab loses the review.
+ */
+async function sendReview(flagId: string, columns: ReturnType<typeof toColumns>): Promise<void> {
+  const cleared = watchForStudyDataClear();
+  const student = getStudyDataUser();
+  const older = syncQueue.queuedFlagReview(flagId, student);
+  let queued: string | undefined;
+  try {
+    queued = syncQueue.enqueueFlagReview({ id: flagId, ...columns }, student);
+  } catch (e) {
+    // Storage is full: it can still be sent.
+    console.warn('Could not queue the review:', e);
+  }
+  if (!navigator.onLine) return;
+  if (older) {
+    // A flush may be sending the older review, and it must not land last.
+    await syncQueue.settled(student).catch(() => {});
+    if (cleared() || getStudyDataUser() !== student) return;
+    // A newer grade has replaced this one, or a flush has sent it.
+    if (queued && !syncQueue.getQueue(student).some((item) => item.id === queued)) return;
+  }
+  try {
+    await api.updateFlagReview(flagId, columns);
+  } catch (e) {
+    // 404: the flag is gone.
+    if ((e as { status?: number }).status !== 404) {
+      console.warn('Failed to sync review state to backend (it will be sent later):', e);
+      return;
+    }
+  }
+  const sent = queued ?? older?.id;
+  if (sent && !cleared()) syncQueue.remove(sent, student);
+}
+
 // Persistence layer — localStorage remains an offline-first cache, but the backend's
 // durable flagged_questions SM-2 columns (V8 migration) are now the source of truth.
 // Reads prefer backend-hydrated state once a flag has real progress there; writes go to
-// both (cache immediately, sync through PATCH /api/flags/{id}/review).
+// both (cache immediately, sync through PATCH /api/flags/{id}/review, queued until sent).
 export const spacedRepetitionService = {
   getAllSM2Data(student = getStudyDataUser()): Record<string, SM2Data> {
     try {
@@ -189,26 +219,16 @@ export const spacedRepetitionService = {
     return flag.nextReviewDate ? sm2FromFlag(flag) : createInitialSM2();
   },
 
-  /**
-   * Pushes durable SM-2 state to the backend (PATCH /api/flags/{id}/review). Best-effort —
-   * the localStorage cache write already happened by the time this is called, so a network
-   * failure here just means the next reconciliation pass (or a later review) catches up.
-   */
+  /** Pushes durable SM-2 state to the backend (PATCH /api/flags/{id}/review). */
   async pushReviewState(flagId: string, sm2: SM2Data): Promise<void> {
-    await api.updateFlagReview(flagId, {
-      easinessFactor: sm2.easeFactor,
-      repetitionCount: sm2.repetitions,
-      intervalDays: sm2.interval,
-      nextReviewDate: sm2.nextReviewDate,
-      lastReviewedAt: sm2.lastReviewDate,
-    });
+    await api.updateFlagReview(flagId, toColumns(sm2));
   },
 
   /**
    * Process a review grade for a flagged question. Writes through to both the localStorage
-   * cache (immediate, always succeeds, keeps the queue responsive offline) and the backend
-   * (durable — survives refresh/cache-clear/device switch): cache-then-sync, not
-   * cache-instead-of-sync. Pass the resolved state as `current` so progress made on another
+   * cache (immediate, keeps the queue responsive offline) and the backend
+   * (durable — survives refresh/cache-clear/device switch), by way of the sync queue:
+   * cache-then-sync, not cache-instead-of-sync. Pass the resolved state as `current` so progress made on another
    * device (or before the cache was cleared) carries on. Pass `student` for a student flag,
    * with whether the question was answered correctly.
    */
@@ -222,10 +242,14 @@ export const spacedRepetitionService = {
     const updated = student
       ? calculateStudentReview(from, grade, student.category, student.correct)
       : calculateSM2(from, grade);
-    this.saveSM2Data(flagId, updated);
-    this.pushReviewState(flagId, updated).catch((e) => {
-      console.warn('Failed to sync review state to backend (will retry on next review/reconciliation):', e);
-    });
+    try {
+      this.saveSM2Data(flagId, updated);
+    } catch (e) {
+      console.warn('Could not save the review on this device:', e);
+    }
+    const columns = toColumns(updated);
+    patchReviewCopy(flagId, columns);
+    sendReview(flagId, columns).catch((e) => console.warn('Could not save the review:', e));
     return updated;
   },
 
