@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 vi.mock('../../components/ReviewQueue.css', () => ({}))
@@ -384,7 +385,7 @@ describe('ReviewQueue flashcards', () => {
   async function renderWith(flags: ReturnType<typeof flag>[], items: ReturnType<typeof makeReviewItem>[]) {
     vi.mocked(api.getFlags).mockResolvedValue(flags)
     vi.mocked(spacedRepetitionService.getDueItems).mockReturnValue(items)
-    render(<ReviewQueue />)
+    render(<ReviewQueue />, { wrapper: MemoryRouter })
     await screen.findByRole('tablist')
   }
 
@@ -407,6 +408,21 @@ describe('ReviewQueue flashcards', () => {
 
     expect(await screen.findByRole('button', { name: /Read: 1\.2 Basics/ })).toBeInTheDocument()
     expect(api.findTextbookChapters).toHaveBeenCalledWith(expect.objectContaining({ text: 'Front c1\nBack c1' }))
+  })
+
+  it('closes an open textbook section when the tab changes', async () => {
+    vi.mocked(api.findTextbookChapters).mockResolvedValueOnce([
+      { bookKey: 'fundamentals', bookTitle: 'Nursing Fundamentals 2e', title: '1.3 More', href: 'c.xhtml' },
+    ])
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'))
+    await renderWith([flag('q1', 'REVIEW'), flag('c2', 'FLASHCARD')], [makeReviewItem('q1'), cardItem('c2')])
+    fireEvent.click(tab(/Flashcards/))
+    fireEvent.click(screen.getByRole('button', { name: /Front c2/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Read: 1\.3 More/ }))
+    expect(screen.getByRole('dialog', { name: /Textbook/ })).toBeInTheDocument()
+
+    fireEvent.click(tab(/Questions/))
+    expect(screen.queryByRole('dialog', { name: /Textbook/ })).toBeNull()
   })
 
   it('opens on Questions and keeps flashcards out of it, with one load for both tabs', async () => {

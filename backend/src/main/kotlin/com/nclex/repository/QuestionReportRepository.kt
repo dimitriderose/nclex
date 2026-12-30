@@ -15,6 +15,7 @@ interface QuestionReportRepository : JpaRepository<QuestionReport, UUID> {
     /**
      * Ids of the reports with [status], most-reported first. matchingReports is the number of distinct
      * users with an open report for the same reason on the same question (stem + scenario).
+     * A null [reason] or [topic] matches any, and part of a topic is enough; the filters don't narrow what matchingReports counts.
      * [pageable] must be unsorted: the order is fixed by the query.
      */
     @Query(
@@ -35,12 +36,28 @@ interface QuestionReportRepository : JpaRepository<QuestionReport, UUID> {
              AND m.scenario IS NOT DISTINCT FROM r.question_data->>'scenario'
              AND m.report_reason = r.report_reason
             WHERE r.status = :status
+              AND (CAST(:reason AS text) IS NULL OR r.report_reason = CAST(:reason AS text))
+              AND (CAST(:topic AS text) IS NULL OR strpos(lower(r.question_topic), lower(CAST(:topic AS text))) > 0)
+              AND r.created_at >= :createdFrom AND r.created_at < :createdBefore
             ORDER BY "matchingReports" DESC, r.created_at DESC, r.id
         """,
-        countQuery = "SELECT COUNT(*) FROM question_reports WHERE status = :status",
+        countQuery = """
+            SELECT COUNT(*) FROM question_reports r
+            WHERE r.status = :status
+              AND (CAST(:reason AS text) IS NULL OR r.report_reason = CAST(:reason AS text))
+              AND (CAST(:topic AS text) IS NULL OR strpos(lower(r.question_topic), lower(CAST(:topic AS text))) > 0)
+              AND r.created_at >= :createdFrom AND r.created_at < :createdBefore
+        """,
         nativeQuery = true
     )
-    fun findRankedByStatus(@Param("status") status: String, pageable: Pageable): Page<RankedReport>
+    fun findRankedByStatus(
+        @Param("status") status: String,
+        @Param("reason") reason: String?,
+        @Param("topic") topic: String?,
+        @Param("createdFrom") createdFrom: Instant,
+        @Param("createdBefore") createdBefore: Instant,
+        pageable: Pageable
+    ): Page<RankedReport>
 
     /**
      * The newest PENDING report by [userId] with the same reason, notes, and question stem and scenario

@@ -11,6 +11,7 @@ import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
+import { closeChapterDrawer } from './ChapterDrawer';
 import { ReadChapterButton } from './ReadChapterButton';
 import './ReviewQueue.css';
 
@@ -157,6 +158,7 @@ export function ReviewQueue() {
   };
 
   function selectTab(tab: Tab) {
+    if (tab !== activeTab) closeChapterDrawer();
     setActiveTab(tab);
     setVisited((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
   }

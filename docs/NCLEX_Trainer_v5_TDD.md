@@ -249,13 +249,21 @@ The top of the practice screen (`HomeSummary`) shows the exam countdown and the 
 
 | Tab | What it does |
 |---|---|
-| Users | Search, view, change role, deactivate and reactivate, permanently delete, remove passkeys |
-| Audit Log | Filter events and export CSV |
-| Reports | Review question reports; pull, correct or restore bank questions; pull or restore built-in cases |
-| Content Cache | See what is stored and refresh it |
-| KPIs | Usage counts, Claude calls and errors |
+| Users | Search and filter, edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, remove passkeys |
+| Audit Log | Filter events by type, student and date, and export CSV |
+| Reports | Filter and review question reports; pull, correct or restore bank questions; pull or restore built-in cases |
+| Content | See what is stored and refresh it; how much students use each library book |
+| KPIs | Active students, signups, retention, streaks, readiness bands, answers, weak topics, reports, Claude calls and estimated cost. Refreshes every minute |
 
-A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. The first admin is made with SQL (see the [README](../README.md#make-yourself-an-admin)).
+A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role.
+
+**Viewing as a student** shows the student's real Practice, Study Plan and Progress pages inside the Admin page. It is read-only, ends after 15 minutes, and works three times a day per admin and student. The student is not told, but the audit log records it. Those pages must load their data through `apiFetch`, and the GET endpoints behind them must not write.
+
+**A temporary password** is shown to the admin once. It signs the student out everywhere, and they must choose their own password before they can use the app. Passkeys keep working.
+
+**KPI definitions.** Retention is the share of new accounts active again on a later day within a week. Case completion covers the built-in cases only. The cost is an estimate from recorded tokens (section 12.3), not a bill. Which books a student has downloaded is unknown, because downloads are stored only in their browser.
+
+The first admin is made with SQL (see the [README](../README.md#make-yourself-an-admin)).
 
 ### 9.5 Review Queue, flags and flashcards
 
@@ -393,7 +401,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 
 | Table | Holds |
 |---|---|
-| `users` | Email, password hash, role, `token_version`, display name, question mode, deletion dates |
+| `users` | Email, password hash, role, `token_version`, display name, question mode, deletion dates, whether the password must be changed |
 | `refresh_tokens` | Refresh tokens and what replaced them |
 | `webauthn_credentials` | Passkeys |
 | `user_stats` | Practice history, computed scores, exam date, daily minutes |
@@ -409,7 +417,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8) |
 
-**Adding a migration.** The latest is V28. V24 to V27 were given to features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V30. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -422,13 +430,17 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | Voice | `claude-sonnet-5-6` | `CLAUDE_MODEL_VOICE` |
 | Flashcards | `claude-haiku-5-5` | `CLAUDE_MODEL_FLASHCARDS` |
 
-`CLAUDE_MODEL_SONNET` and `CLAUDE_MODEL_HAIKU` change every task that uses that model. There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING_LLM_PROVIDER.md) describes how one could be added. `POST /api/claude/chat` exists but no screen uses it.
+`CLAUDE_MODEL_SONNET` and `CLAUDE_MODEL_HAIKU` change every task that uses that model. Each call's model and token counts go to the audit log. The admin cost estimate multiplies them by `nclex.claude.prices` in `application.yml`, so update those when Anthropic's prices change. Failed calls cost nothing, and calls without token counts use the average cost.
+
+There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING_LLM_PROVIDER.md) describes how one could be added. `POST /api/claude/chat` exists but no screen uses it.
 
 ### 12.4 Login and sessions
 
 - Passwords are 8 to 72 characters, hashed with BCrypt (strength 12).
 - The access token is a 15-minute JWT in the `nclex_token` cookie. The refresh token lasts 7 days in the `nclex_refresh` cookie, limited to `/api/auth`, and is replaced on each use. The replaced token still works for 60 seconds, so two tabs can renew at once. Both cookies are HttpOnly, Secure and SameSite=Strict, which is why CSRF tokens are not used.
 - Every request checks the token's version against `users.token_version`. Changing a password, email or role, or closing an account, raises the version and ends other sessions.
+- While `users.must_change_password` is set, the API answers 403 `PasswordChangeRequired` to everything except signing in and out and changing the password.
+- Viewing as a student uses a separate 15-minute token in the `X-View-As` header, beside the admin's own cookie. It allows GET requests only, and none under `/api/admin`, `/api/auth` or `/api/account`.
 - Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries.
 - A reset link works once, for one hour, and also removes the account's passkeys. New email addresses are not verified.
 
@@ -449,6 +461,7 @@ Bucket4j, in memory.
 | Passkey sign-in | 5 per 15 minutes per address (20 for starting one) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them |
 | Flashcards | 30 per hour per student |
+| Viewing as a student | 3 per UTC day per admin and student (counted in the audit log) |
 
 The client address comes from `X-Real-IP`, which nginx sets. The backend must not be reachable directly, or callers could fake it.
 
@@ -505,7 +518,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/reports` | Report a question |
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
-| `/api/admin` | Users, audit log, reports, content cache, KPIs |
+| `/api/admin` | Users, viewing as a student, audit log, reports, content cache, library use, KPIs |
 
 ### 12.10 Deployment and settings
 
@@ -547,7 +560,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | Unsafe case studies discarded | Flagged only |
 | Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |
 | Reader opening beside a question, and showing outside websites | Textbook sections open beside a question. Outside websites are not shown |
-| Admin viewing the app as a student, and setting temporary passwords | Not built |
+| Admin viewing any screen as a student | Practice, Study Plan and Progress only |
 | Audit log archive and textbook reminder emails | Not built |
 | Unscored pilot questions, case studies and break reminders in exams | Not built |
 | Readiness score and bands shown to students | Plain counts and topics to work on |

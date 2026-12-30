@@ -1,6 +1,7 @@
 package com.nclex.exception
 
 import com.nclex.audit.AuditLogger
+import com.nclex.auth.VIEW_AS_ADMIN_ATTRIBUTE
 import com.nclex.config.resolveClientIp
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
@@ -48,6 +49,7 @@ class GlobalExceptionHandler(
         auditLogger.log(
             eventType = eventType,
             userId = request.getAttribute("userId") as? UUID,
+            actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
             ipAddress = resolveClientIp(request),
             metadata = mapOf(
                 "errorType" to (ex::class.simpleName ?: "Unknown"),
@@ -107,6 +109,7 @@ class GlobalExceptionHandler(
         auditLogger.log(
             eventType = "ERROR",
             userId = request.getAttribute("userId") as? UUID,
+            actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
             ipAddress = resolveClientIp(request),
             metadata = mapOf(
                 "errorType" to (ex::class.simpleName ?: "Unknown"),

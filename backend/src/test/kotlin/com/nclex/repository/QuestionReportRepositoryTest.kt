@@ -61,6 +61,10 @@ class QuestionReportRepositoryTest {
         }
     }
 
+    private fun ranked(status: String, page: PageRequest) = questionReportRepository.findRankedByStatus(
+        status, null, null, Instant.EPOCH, Instant.parse("9999-01-01T00:00:00Z"), page
+    )
+
     private fun report(
         user: Int = 0,
         stem: String = "Stem",
@@ -89,7 +93,7 @@ class QuestionReportRepositoryTest {
     }
 
     private fun counts(status: ReportStatus = ReportStatus.PENDING): Map<UUID, Long> =
-        questionReportRepository.findRankedByStatus(status.name, PageRequest.of(0, 50))
+        ranked(status.name, PageRequest.of(0, 50))
             .content.associate { it.id to it.matchingReports }
 
     @Test
@@ -146,7 +150,7 @@ class QuestionReportRepositoryTest {
         val pairB = report(user = 1, stem = "Pair", age = 20)
 
         val pages = (0..3).map {
-            questionReportRepository.findRankedByStatus("PENDING", PageRequest.of(it, 2))
+            ranked("PENDING", PageRequest.of(it, 2))
         }
 
         assertThat(pages.flatMap { page -> page.content.map { it.id } })

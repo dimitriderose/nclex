@@ -6,6 +6,7 @@
 import type { FlaggedQuestion, StudentFlagCategory } from '../types';
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
+import { isViewingStudent } from './session';
 import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
 import { syncQueue } from './sync-queue';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
@@ -195,6 +196,8 @@ export function refreshReviewCopy(): Promise<void> {
       // Callers reacting to the same event join first. A timer, as each event listener's microtasks run before the next listener.
       await new Promise((resolve) => setTimeout(resolve));
       if (cleared() || getStudyDataUser() !== student) break;
+      // The answer would be the viewed student's flags, not this admin's.
+      if (isViewingStudent()) break;
       run.sent = true;
       try {
         await fetchFlags(student);

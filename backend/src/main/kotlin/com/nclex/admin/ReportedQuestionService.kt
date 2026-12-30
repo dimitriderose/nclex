@@ -19,6 +19,7 @@ import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.PulledCaseStudyRepository
 import com.nclex.repository.QuestionReportRepository
+import com.nclex.repository.UserRepository
 import com.nclex.repository.WithdrawnRationaleRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -44,7 +45,8 @@ class ReportedQuestionService(
     private val flaggedQuestionRepository: FlaggedQuestionRepository,
     private val withdrawnRationaleRepository: WithdrawnRationaleRepository,
     private val caseStudyService: NGNCaseStudyService,
-    private val answerChecker: AnswerChecker
+    private val answerChecker: AnswerChecker,
+    private val userRepository: UserRepository
 ) {
     private val mapper = jacksonObjectMapper()
 
@@ -230,7 +232,8 @@ class ReportedQuestionService(
 
     private fun action(reportId: UUID, vararg metadata: Pair<String, Any>): ReportAction {
         val report = find(reportId)
-        val dto = AdminReportDto.from(report, questionReportRepository.countMatching(reportId), target(report))
+        val reporter = report.userId?.let { userRepository.findById(it).orElse(null) }?.let { reporterLabel(it.email) }
+        val dto = AdminReportDto.from(report, questionReportRepository.countMatching(reportId), target(report), reporter)
         return ReportAction(dto, mapOf("reportId" to reportId.toString(), *metadata))
     }
 

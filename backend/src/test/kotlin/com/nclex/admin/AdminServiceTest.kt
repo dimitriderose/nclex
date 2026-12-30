@@ -5,6 +5,7 @@ import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.*
 import com.nclex.scheduled.ContentCacheRefreshService
+import com.nclex.stats.ReadinessScoreService
 import com.nclex.repository.*
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
@@ -49,8 +50,10 @@ class AdminServiceTest {
             refreshService,
             questionAttemptRepository,
             ngnResultRepository,
-            reportedQuestionService
+            reportedQuestionService,
+            ReadinessScoreService()
         )
+        every { userRepository.findAllById(any()) } returns emptyList()
     }
 
     private fun createUser(
@@ -99,14 +102,14 @@ class AdminServiceTest {
         }
 
         @Test
-        fun `with search calls searchByEmail`() {
+        fun `a search is matched literally`() {
             val user = createUser(email = "admin@test.com")
             val page = PageImpl(listOf(user), PageRequest.of(0, 25), 1)
 
-            every { userRepository.searchByEmail("admin", any()) } returns page
+            every { userRepository.findFiltered("%a\\_\\%%", any(), any(), any(), any(), any(), any()) } returns page
             every { userStatsRepository.findByUserIdIn(listOf(user.id)) } returns emptyList()
 
-            val result = service.listUsers("admin", 0, 25)
+            val result = service.listUsers("A_%", 0, 25)
 
             @Suppress("UNCHECKED_CAST")
             val users = result["users"] as List<AdminUserDto>
@@ -114,7 +117,6 @@ class AdminServiceTest {
             assertThat(users[0].questionsAnswered).isEqualTo(0) // null stats
             assertThat(users[0].readinessScore).isNull()
             assertThat(users[0].lastActiveAt).isNull()
-            verify { userRepository.searchByEmail("admin", any()) }
         }
 
         @Test
@@ -215,6 +217,15 @@ class AdminServiceTest {
             assertThat(result.role).isEqualTo("ADMIN")
             assertThat(user.tokenVersion).isEqualTo(1)
             verify { userRepository.save(user) }
+        }
+
+        @Test
+        fun `an unknown role is refused`() {
+            val user = createUser()
+            every { userRepository.findByIdForUpdate(user.id) } returns user
+
+            assertThatThrownBy { service.updateRole(user.id, "OWNER") }.isInstanceOf(ValidationException::class.java)
+            assertThat(user.tokenVersion).isZero()
         }
 
         @Test
@@ -407,14 +418,14 @@ class AdminServiceTest {
 
             every {
                 auditLogRepository.findFiltered(
-                    eq("TEST"), eq(userId), any(), any(), any()
+                    eq("TEST"), eq(userId), any(), any(), eq(""), any()
                 )
             } returns page
 
             val result = service.getAuditLog("TEST", userId, null, null, 0, 50)
 
             @Suppress("UNCHECKED_CAST")
-            val logs = result["logs"] as List<AuditLog>
+            val logs = result["logs"] as List<AuditLogDto>
             assertThat(logs).hasSize(1)
             assertThat(result["currentPage"]).isEqualTo(0)
         }
@@ -424,7 +435,7 @@ class AdminServiceTest {
             val page = PageImpl(emptyList<AuditLog>())
 
             every {
-                auditLogRepository.findFiltered(isNull(), isNull(), any(), any(), any())
+                auditLogRepository.findFiltered(isNull(), isNull(), any(), any(), eq(""), any())
             } returns page
 
             val result = service.getAuditLog(null, null, null, null, 0, 50)
@@ -448,7 +459,7 @@ class AdminServiceTest {
                 metadata = mapOf("key" to "value")
             )
 
-            every { auditLogRepository.findAllFiltered(any(), any(), any(), any()) } returns listOf(log)
+            every { auditLogRepository.findAllFiltered(any(), any(), any(), any(), any()) } returns listOf(log)
 
             val csv = service.exportAuditLogCsv(null, null, null, null)
 
@@ -461,13 +472,13 @@ class AdminServiceTest {
         @Test
         fun `metadata with quotes, a comma and a newline stays in one quoted field`() {
             val metadata = mapOf("stem" to "The client says \"no\", then leaves.\nWhat next?")
-            every { auditLogRepository.findAllFiltered(any(), any(), any(), any()) } returns
+            every { auditLogRepository.findAllFiltered(any(), any(), any(), any(), any()) } returns
                 listOf(AuditLog(eventType = "QUESTION_REJECTED", metadata = metadata))
 
             val rows = service.exportAuditLogCsv(null, null, null, null).trimEnd().lines()
 
             assertThat(rows).hasSize(2)
-            val field = rows[1].substring(rows[1].indexOf(",\"") + 1)
+            val field = rows[1].substring(rows[1].indexOf(",\"") + 1).removeSuffix(",,") // no addresses
             assertThat(field).startsWith("\"").endsWith("\"")
             val inner = field.drop(1).dropLast(1)
             // Every quote is doubled, so none of them ends the field early.
@@ -485,7 +496,7 @@ class AdminServiceTest {
                 ipAddress = null
             )
 
-            every { auditLogRepository.findAllFiltered(any(), any(), any(), any()) } returns listOf(log)
+            every { auditLogRepository.findAllFiltered(any(), any(), any(), any(), any()) } returns listOf(log)
 
             val csv = service.exportAuditLogCsv(null, null, null, null)
             assertThat(csv).contains("TEST")
@@ -524,7 +535,7 @@ class AdminServiceTest {
             val page = PageImpl(emptyList<AuditLog>())
 
             every {
-                auditLogRepository.findFiltered(isNull(), isNull(), eq(from), eq(to), any())
+                auditLogRepository.findFiltered(isNull(), isNull(), eq(from), eq(to), eq(""), any())
             } returns page
 
             val result = service.getAuditLog(null, null, from, to, 0, 50)
@@ -542,7 +553,7 @@ class AdminServiceTest {
             val from = Instant.now().minusSeconds(7200)
             val to = Instant.now()
 
-            every { auditLogRepository.findAllFiltered(isNull(), isNull(), eq(from), eq(to)) } returns emptyList()
+            every { auditLogRepository.findAllFiltered(isNull(), isNull(), eq(from), eq(to), eq("")) } returns emptyList()
 
             val csv = service.exportAuditLogCsv(null, null, from, to)
             assertThat(csv).contains("id,event_type")
@@ -619,7 +630,7 @@ class AdminServiceTest {
             val pageable = PageRequest.of(1, 2)
             val page = PageImpl(listOf(ranked(first.id, 3), ranked(second.id, 1)), pageable, 4)
 
-            every { questionReportRepository.findRankedByStatus("PENDING", pageable) } returns page
+            every { questionReportRepository.findRankedByStatus("PENDING", null, null, any(), any(), pageable) } returns page
             every { questionReportRepository.findAllById(listOf(first.id, second.id)) } returns listOf(second, first)
 
             every { reportedQuestionService.targets(any()) } answers {

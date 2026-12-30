@@ -34,6 +34,14 @@ class ContentSourceClientTest {
     }
 
     @Test
+    fun `a drug with several uses is searched for by the one it is taught for`() {
+        sources.override = { Reply(body = labels(label("ADENOSINE"))) }
+
+        assertThat(genericName("adenosine")).isEqualTo("ADENOSINE")
+        assertThat(searches().single()).contains("indications_and_usage:\"supraventricular tachycardia\"")
+    }
+
+    @Test
     fun `a route is searched for, and only a label with that route is taken`() {
         sources.override = {
             Reply(

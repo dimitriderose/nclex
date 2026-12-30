@@ -77,6 +77,11 @@ tasks.withType<KotlinCompile> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Spring keeps every test context for the whole run, which outgrows Gradle's 512 MB.
+    maxHeapSize = "1536m"
+    // Otherwise each request to a test's fake server waits some 40 ms on TCP, and a content refresh makes hundreds.
+    // Read once per JVM, so a test can't set it itself.
+    systemProperty("sun.net.httpserver.nodelay", "true")
 }
 
 jacoco { toolVersion = "0.8.12" }

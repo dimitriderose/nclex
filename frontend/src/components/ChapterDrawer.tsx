@@ -12,6 +12,11 @@ interface ChapterDrawerProps {
 // Several buttons can open one, but only one is on screen: a new one closes the last.
 let closeOpen: (() => void) | null = null
 
+/** For a screen that hides the button without removing it, as a tab does. */
+export function closeChapterDrawer() {
+  closeOpen?.()
+}
+
 // Not modal: the student reads with the question still on screen and usable.
 export function ChapterDrawer({ chapter, onClose }: ChapterDrawerProps) {
   const [href, setHref] = useState(chapter.href)
