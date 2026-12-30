@@ -9,7 +9,7 @@
  *
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
  * annotation sync time of each book, spaced-repetition progress, the flags saved for offline review, each book's highlights and
- * bookmarks, and the study-plan practice counts in sessionStorage. (Reading positions, exam
+ * bookmarks, the chosen reading voice, and the study-plan practice counts in sessionStorage. (Reading positions, exam
  * and NGN progress are not stored in the browser.)
  *
  * Data saved before keys named a student is moved to the student whom the page load finds
@@ -36,6 +36,7 @@ const KEYS = [
   'nclex:sm2_data',
   'nclex:sm2_reconciled',
   'nclex:review_flags',
+  'voice-name',
 ]
 const KEY_PREFIXES = ['reader-highlights-', 'reader-bookmarks-']
 

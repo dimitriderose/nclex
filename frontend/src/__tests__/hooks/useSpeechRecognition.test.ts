@@ -291,12 +291,96 @@ describe('speak', () => {
     expect(spoken().every((u) => u.text.length <= 200)).toBe(true)
   })
 
+  const voice = (name: string, lang: string, localService: boolean) =>
+    ({ name, lang, localService, voiceURI: name }) as SpeechSynthesisVoice
+  const local = voice('Samantha', 'en-GB', true)
+  const online = voice('Google US English', 'en-US', false)
+
+  function withVoices(...voices: SpeechSynthesisVoice[]) {
+    Object.assign(window.speechSynthesis, { getVoices: () => voices })
+  }
+
+  it('speaks with the best voice on the device and its language', async () => {
+    withVoices(online, local)
+    const { speak } = await import('../../hooks/useSpeechRecognition')
+    speak('One.')
+    expect(spoken()[0]).toMatchObject({ voice: local, lang: 'en-GB' })
+  })
+
+  it('says the rest on the device, once, when a chosen online voice fails', async () => {
+    withVoices(online, local)
+    localStorage.setItem('voice-name', online.voiceURI)
+    const { speak } = await import('../../hooks/useSpeechRecognition')
+    const onEnd = vi.fn()
+    speak('One. Two. Three.', onEnd)
+    const [, second, last] = spoken()
+    expect(second.voice).toBe(online)
+    second.onerror({ error: 'canceled' })
+    expect(spoken()).toHaveLength(3)
+
+    second.onerror({ error: 'network' })
+    const retried = spoken().slice(3)
+    expect(retried.map((u) => u.text)).toEqual(['Two.', 'Three.'])
+    expect(retried.every((u) => u.voice === local)).toBe(true)
+    // Late events from the failed attempt change nothing.
+    last.onend()
+    last.onerror({ error: 'network' })
+    expect(onEnd).not.toHaveBeenCalled()
+    expect(spoken()).toHaveLength(5)
+
+    retried[0].onerror({ error: 'synthesis-failed' })
+    retried[1].onend()
+    expect(spoken()).toHaveLength(5)
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    localStorage.clear()
+  })
+
+  it("uses the browser's default when listed voices are all online and none was chosen", async () => {
+    withVoices(online)
+    const { speak } = await import('../../hooks/useSpeechRecognition')
+    speak('One.')
+    expect(spoken()[0].voice).toBeUndefined()
+  })
+
+  it('says the rest in a newly chosen voice, from the current sentence', async () => {
+    withVoices(online, local)
+    localStorage.setItem('voice-name', online.voiceURI)
+    const { speak, applyVoiceChange, stopSpeaking } = await import('../../hooks/useSpeechRecognition')
+    const onEnd = vi.fn()
+    speak('One. Two. Three.', onEnd)
+    spoken()[0].onend()
+    applyVoiceChange()
+    expect(spoken()).toHaveLength(3)
+
+    localStorage.setItem('voice-name', local.voiceURI)
+    applyVoiceChange()
+    const rest = spoken().slice(3)
+    expect(rest.map((u) => u.text)).toEqual(['Two.', 'Three.'])
+    expect(rest.every((u) => u.voice === local)).toBe(true)
+    spoken()[2].onend()
+    expect(onEnd).not.toHaveBeenCalled()
+    rest[0].onend()
+    rest[1].onend()
+    expect(onEnd).toHaveBeenCalledTimes(1)
+
+    // Nothing is said again once finished or stopped.
+    localStorage.setItem('voice-name', online.voiceURI)
+    applyVoiceChange()
+    speak('Four.')
+    stopSpeaking()
+    localStorage.setItem('voice-name', local.voiceURI)
+    applyVoiceChange()
+    expect(spoken()).toHaveLength(6)
+    localStorage.clear()
+  })
+
   it('calls onEnd once, after the last sentence', async () => {
     const { speak } = await import('../../hooks/useSpeechRecognition')
     const onEnd = vi.fn()
     speak('One. Two.', onEnd)
     const [first, last] = spoken()
-    expect(first.onend).toBeNull()
+    first.onend()
+    expect(onEnd).not.toHaveBeenCalled()
     last.onend()
     last.onend()
     expect(onEnd).toHaveBeenCalledTimes(1)

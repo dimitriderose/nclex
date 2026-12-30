@@ -103,6 +103,63 @@ describe('useAudioReader', () => {
     expect(result.current.speed).toBe(0.75)
   })
 
+  it('defaults to the best voice on the device as voices load, until one is picked', () => {
+    const voice = (voiceURI: string, name: string, localService = true) =>
+      ({ name, lang: 'en-US', voiceURI, default: voiceURI === 'david', localService }) as SpeechSynthesisVoice
+    const david = voice('david', 'Microsoft David')
+    mockSynthesis.getVoices.mockReturnValue([david, voice('aria', 'Aria (Natural)', false)])
+    const { result } = renderHook(() => useAudioReader())
+    expect(result.current.selectedVoiceURI).toBe('david')
+
+    const loadVoices = mockSynthesis.addEventListener.mock.calls[0][1] as () => void
+    mockSynthesis.getVoices.mockReturnValue([david, voice('zira', 'Microsoft Zira')])
+    act(() => loadVoices())
+    expect(result.current.selectedVoiceURI).toBe('zira')
+
+    act(() => result.current.setVoice('david'))
+    act(() => loadVoices())
+    expect(result.current.selectedVoiceURI).toBe('david')
+  })
+
+  const device = { name: 'Zira', lang: 'en-US', voiceURI: 'zira', localService: true } as SpeechSynthesisVoice
+  const cloud = { name: 'Cloud', lang: 'en-US', voiceURI: 'cloud', localService: false } as SpeechSynthesisVoice
+  const page = () => Object.assign(document.createElement('div'), { textContent: 'First. Second.' })
+  const said = () => mockSynthesis.speak.mock.calls.map(([u]) => u as MockUtterance)
+
+  it('retries a sentence on the device when an online voice fails, and stays there', () => {
+    mockSynthesis.getVoices.mockReturnValue([device, cloud])
+    const { result } = renderHook(() => useAudioReader())
+    act(() => result.current.setVoice('cloud'))
+    act(() => result.current.play(page()))
+    act(() => said()[0].onerror!({ error: 'network' }))
+    act(() => said()[1].onend!())
+    expect(said().map((u) => [u.text, u.voice])).toEqual([['First.', cloud], ['First.', device], ['Second.', device]])
+    expect(result.current.isPlaying).toBe(true)
+
+    // A failure on the device ends it, and the next Play tries the chosen voice again.
+    act(() => said()[2].onerror!({ error: 'synthesis-failed' }))
+    expect(result.current.isPlaying).toBe(false)
+    act(() => result.current.play(page()))
+    expect(said()[3].voice).toBe(cloud)
+  })
+
+  it('keeps its voice while voices load during a playback, until the next Play', () => {
+    const david = { ...device, name: 'Microsoft David', voiceURI: 'david' }
+    mockSynthesis.getVoices.mockReturnValue([david])
+    const { result } = renderHook(() => useAudioReader())
+    act(() => result.current.play(page()))
+    act(() => result.current.pause())
+    mockSynthesis.getVoices.mockReturnValue([david, device])
+    act(() => (mockSynthesis.addEventListener.mock.calls[0][1] as () => void)())
+    act(() => result.current.resume())
+    act(() => said()[0].onend!())
+    expect(said()[1].voice).toBe(david)
+
+    act(() => result.current.play(page()))
+    expect(said()[2].voice).toBe(device)
+    expect(result.current.selectedVoiceURI).toBe('zira')
+  })
+
   it('setVoice updates selected voice', () => {
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.setVoice('fr'))
