@@ -26,16 +26,19 @@ class ReadinessScoreService {
         const val UNLOCK_QUESTIONS = 50
         const val UNLOCK_TOPICS = 3
 
-        // 2026 NCLEX-RN Test Plan category weights (midpoint of percentage ranges)
+        // NCSBN 2026 NCLEX-RN Test Plan, in force April 1, 2026 to March 31, 2029.
+        // Each weight is the plan's own target percentage; the comment gives its range.
+        // The keys are stored in the database, so keep their names and order.
         val NCLEX_WEIGHTS = mapOf(
-            "Management of Care" to 0.21,                     // 18-24%
-            "Safety and Infection Control" to 0.12,            // 10-14%
-            "Health Promotion and Maintenance" to 0.09,        // 7-11%
-            "Psychosocial Integrity" to 0.09,                  // 7-11%
-            "Basic Care and Comfort" to 0.09,                  // 7-11%
+            "Management of Care" to 0.18,                      // 15-21%
+            // The plan now calls this "Safety and Infection Prevention and Control".
+            "Safety and Infection Control" to 0.13,            // 10-16%
+            "Health Promotion and Maintenance" to 0.09,        // 6-12%
+            "Psychosocial Integrity" to 0.09,                  // 6-12%
+            "Basic Care and Comfort" to 0.09,                  // 6-12%
             "Pharmacological and Parenteral Therapies" to 0.16,// 13-19%
-            "Reduction of Risk Potential" to 0.12,             // 10-14%
-            "Physiological Adaptation" to 0.12                 // 10-14%
+            "Reduction of Risk Potential" to 0.12,             // 9-15%
+            "Physiological Adaptation" to 0.14                 // 11-17%
         )
 
         // NCJMM (National Council Clinical Judgment Measurement Model) step weights

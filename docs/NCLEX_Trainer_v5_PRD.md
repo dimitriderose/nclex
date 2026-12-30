@@ -349,20 +349,22 @@ These replaced a March 2026 requirement. All were made in December 2026.
 - Privacy policy and terms of service
 - Emails reminding the administrator to update textbooks, and archiving of old audit log entries
 
-**Known difference from the test plan**
+**Match with the test plan**
 
-The study plan, exam and admin score weight the eight topics with figures that don't all match the 2026 NCLEX-RN test plan. Management of Care is set to 21%, the top of its range, where the midpoint is 18%. "Safety and Infection Control" also has its old name; the 2026 plan calls it "Safety and Infection Prevention and Control".
+The study plan, exam and admin score weight the eight topics by the target percentages in NCSBN's [2026 NCLEX-RN test plan](https://www.nclex.com/test-plans.page), checked on December 30, 2026. That plan is in force from April 1, 2026 through March 31, 2029. NCSBN replaces it every three years, so check these figures again before April 2029.
 
-| Category | 2026 test plan | App |
+| Category | Plan's range | Plan's target and app |
 |---|---|---|
-| Management of Care | 15 to 21% | 21% |
-| Safety and Infection Prevention and Control | 10 to 16% | 12% |
+| Management of Care | 15 to 21% | 18% |
+| Safety and Infection Prevention and Control | 10 to 16% | 13% |
 | Health Promotion and Maintenance | 6 to 12% | 9% |
 | Psychosocial Integrity | 6 to 12% | 9% |
 | Basic Care and Comfort | 6 to 12% | 9% |
 | Pharmacological and Parenteral Therapies | 13 to 19% | 16% |
 | Reduction of Risk Potential | 9 to 15% | 12% |
-| Physiological Adaptation | 11 to 17% | 12% |
+| Physiological Adaptation | 11 to 17% | 14% |
+
+One name still differs: the app says "Safety and Infection Control", the plan's earlier name for "Safety and Infection Prevention and Control". The exam also leans towards a student's weaker topics, so the mix in one exam can fall outside these ranges.
 
 **Not yet proven**
 

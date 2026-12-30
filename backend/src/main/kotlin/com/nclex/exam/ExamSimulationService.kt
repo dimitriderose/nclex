@@ -13,6 +13,7 @@ import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.ReadinessUpdater
 import com.nclex.stats.topicNames
 import com.nclex.audit.AuditLogger
@@ -69,16 +70,7 @@ class ExamSimulationService(
         private val OLD_PAGE_FIELDS = mapOf<String, Any?>("passPrediction" to null, "confidenceLevel" to null)
 
         // NCLEX-RN client needs category distribution
-        val TOPIC_DISTRIBUTION = mapOf(
-            "Management of Care" to 0.21,
-            "Safety and Infection Control" to 0.12,
-            "Health Promotion and Maintenance" to 0.09,
-            "Psychosocial Integrity" to 0.09,
-            "Basic Care and Comfort" to 0.09,
-            "Pharmacological and Parenteral Therapies" to 0.16,
-            "Reduction of Risk Potential" to 0.12,
-            "Physiological Adaptation" to 0.12
-        )
+        val TOPIC_DISTRIBUTION = ReadinessScoreService.NCLEX_WEIGHTS
 
         private const val PHARMACOLOGY = "Pharmacological and Parenteral Therapies"
 
