@@ -29,22 +29,22 @@ describe('exam-api', () => {
   describe('authedFetch error handling', () => {
     it('throws error with message from response body', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(400, { message: 'Invalid session' }))
-      await expect(examApi.startExam()).rejects.toThrow('Invalid session')
+      await expect(examApi.startExam(null)).rejects.toThrow('Invalid session')
     })
 
     it('throws fallback error when JSON parse fails', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(500))
-      await expect(examApi.startExam()).rejects.toThrow('Request failed')
+      await expect(examApi.startExam(null)).rejects.toThrow('Request failed')
     })
 
     it('throws fallback when body has no message field', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(400, {}))
-      await expect(examApi.startExam()).rejects.toThrow('Request failed')
+      await expect(examApi.startExam(null)).rejects.toThrow('Request failed')
     })
 
     it('sends credentials and Content-Type header', async () => {
       mockFetch.mockResolvedValue(mockOkResponse({}))
-      await examApi.startExam()
+      await examApi.startExam(null)
       expect(mockFetch).toHaveBeenCalledWith('/api/exam/start', expect.objectContaining({
         credentials: 'include',
         headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
@@ -77,14 +77,25 @@ describe('exam-api', () => {
     it('sends POST to /api/exam/start and returns parsed response', async () => {
       const data = { sessionId: 's1', status: 'active', timeLimitMinutes: 60 }
       mockFetch.mockResolvedValue(mockOkResponse(data))
-      const result = await examApi.startExam()
+      const result = await examApi.startExam(null)
       expect(result).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/exam/start', expect.objectContaining({ method: 'POST' }))
+      expect(mockFetch).toHaveBeenCalledWith('/api/exam/start', expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ questionCount: null }),
+      }))
+    })
+
+    it('sends the chosen length', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse({}))
+      await examApi.startExam(100)
+      expect(mockFetch).toHaveBeenCalledWith('/api/exam/start', expect.objectContaining({
+        body: JSON.stringify({ questionCount: 100 }),
+      }))
     })
 
     it('throws on network error', async () => {
       mockFetch.mockRejectedValue(new Error('Network error'))
-      await expect(examApi.startExam()).rejects.toThrow('Network error')
+      await expect(examApi.startExam(null)).rejects.toThrow('Network error')
     })
   })
 
@@ -93,17 +104,17 @@ describe('exam-api', () => {
     it('sends POST with answer data and returns response', async () => {
       const answerData = { correct: true, questionsAnswered: 5, currentDifficulty: 3, examContinues: true }
       mockFetch.mockResolvedValue(mockOkResponse(answerData))
-      const result = await examApi.submitAnswer('s1', 'q1', 'A', 30)
+      const result = await examApi.submitAnswer('s1', 'q1', ['A'], 30)
       expect(result).toEqual(answerData)
       expect(mockFetch).toHaveBeenCalledWith('/api/exam/s1/answer', expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ questionId: 'q1', selectedAnswer: 'A', timeSpentSeconds: 30 }),
+        body: JSON.stringify({ questionId: 'q1', selectedAnswers: ['A'], timeSpentSeconds: 30 }),
       }))
     })
 
     it('throws on server error', async () => {
       mockFetch.mockResolvedValue(mockErrorResponse(500, { message: 'Server error' }))
-      await expect(examApi.submitAnswer('s1', 'q1', 'A', 30)).rejects.toThrow('Server error')
+      await expect(examApi.submitAnswer('s1', 'q1', ['A'], 30)).rejects.toThrow('Server error')
     })
   })
 

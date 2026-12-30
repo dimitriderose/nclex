@@ -6,6 +6,7 @@ import com.nclex.model.GeneratedQuestion
 import com.nclex.model.QuestionAttempt
 import com.nclex.question.GeneratedQuestionResponse
 import com.nclex.question.QuestionBankService
+import com.nclex.question.QuestionGenerationService
 import com.nclex.question.WrongAnswerFlagger
 import com.nclex.question.toResponse
 import com.nclex.repository.ExamSessionRepository
@@ -78,17 +79,25 @@ class ExamSimulationService(
             "Reduction of Risk Potential" to 0.12,
             "Physiological Adaptation" to 0.12
         )
+
+        private const val PHARMACOLOGY = "Pharmacological and Parenteral Therapies"
+
+        // Dosage calculations only belong under pharmacology.
+        val PHARMACOLOGY_TYPE_WEIGHTS = mapOf("mc" to 0.55, "sata" to 0.25, "dosage" to 0.20)
+        val DEFAULT_TYPE_WEIGHTS = mapOf("mc" to 0.70, "sata" to 0.30)
     }
 
     // ── Start Exam ───────────────────────────────────────────────
 
+    /** A null [questionCount] gives an adaptive exam. */
     @Transactional
-    fun startExam(userId: UUID): ExamSession {
+    fun startExam(userId: UUID, questionCount: Int? = null): ExamSession {
         val session = ExamSession(
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             currentDifficulty = INITIAL_DIFFICULTY,
-            timeLimitMinutes = TIME_LIMIT_MINUTES
+            timeLimitMinutes = TIME_LIMIT_MINUTES,
+            questionCount = questionCount
         )
         val saved = examSessionRepository.save(session)
 
@@ -155,7 +164,7 @@ class ExamSimulationService(
 
         val servedQuestion = lookupServedQuestion(request.questionId)
             ?: throw ConflictException("That question is no longer available")
-        val isCorrect = evaluateAnswer(request, servedQuestion)
+        val isCorrect = gradeAnswer(servedQuestion, request.selectedAnswers)
 
         questionAttemptRepository.save(
             QuestionAttempt(
@@ -168,9 +177,10 @@ class ExamSimulationService(
         if (!isCorrect) wrongAnswerFlagger.flag(userId, servedQuestion)
 
         // Only the id is stored; results look the content up in the bank.
-        val historyEntry = mapOf(
+        // The step is kept too, so that the results don't depend on the row staying in the bank.
+        val historyEntry = listOfNotNull(servedQuestion.ncjmmStep?.let { "ncjmmStep" to it }).toMap() + mapOf(
             "questionId" to request.questionId,
-            "selectedAnswer" to request.selectedAnswer,
+            "selectedAnswers" to request.selectedAnswers,
             "correct" to isCorrect,
             "difficulty" to shownDifficulty(session, servedQuestion.difficulty),
             "timeSpentSeconds" to request.timeSpentSeconds,
@@ -304,7 +314,8 @@ class ExamSimulationService(
             "currentDifficulty" to session.currentDifficulty,
             "elapsedSeconds" to elapsed,
             "timeLimitMinutes" to session.timeLimitMinutes,
-            "startedAt" to session.startedAt.toString()
+            "startedAt" to session.startedAt.toString(),
+            "questionCount" to session.questionCount
         )
 
         if (session.status == ExamStatus.IN_PROGRESS) {
@@ -350,6 +361,7 @@ class ExamSimulationService(
                 "elapsedSeconds" to elapsed,
                 "timeLimitMinutes" to session.timeLimitMinutes,
                 "startedAt" to session.startedAt.toString(),
+                "questionCount" to session.questionCount,
                 "expired" to expired
             )
         )
@@ -382,7 +394,7 @@ class ExamSimulationService(
         val difficulty = toBankDifficulty(session.currentDifficulty)
         val served = questionBankService.getQuestions(
             topic = topic,
-            questionType = "mc",
+            questionType = selectQuestionType(topic),
             difficulty = difficulty,
             userId = session.userId,
             count = 1
@@ -422,19 +434,23 @@ class ExamSimulationService(
 
     private fun questionView(question: GeneratedQuestionResponse, session: ExamSession): Map<String, Any> {
         val difficulty = shownDifficulty(session, question.difficulty)
-        return mapOf(
+        val isDosage = question.type == "dosage"
+        val view = mapOf(
             "questionId" to question.id,
             "questionNumber" to session.totalQuestions + 1,
             "topic" to canonicalTopic(question.topic),
             "difficulty" to difficulty,
             "difficultyLabel" to getDifficultyLabel(difficulty),
             "stem" to question.stem,
-            "options" to question.options.map { mapOf("id" to it.id, "text" to it.text) },
+            // A typed answer has no options, and any stored with it could give it away.
+            "options" to if (isDosage) emptyList() else question.options.map { mapOf("id" to it.id, "text" to it.text) },
             "type" to question.type.uppercase(),
             "ncjmmStep" to question.ncjmmStep,
-            "maxQuestions" to MAX_QUESTIONS,
-            "minQuestions" to MIN_QUESTIONS
+            "maxQuestions" to (session.questionCount ?: MAX_QUESTIONS),
+            "minQuestions" to (session.questionCount ?: MIN_QUESTIONS)
         )
+        // Only the unit: the rest of the calculation is the answer.
+        return if (isDosage) view + ("unit" to (question.calculation?.unit ?: "")) else view
     }
 
     /** The exam's level, unless the question served is from another bank difficulty. */
@@ -463,13 +479,18 @@ class ExamSimulationService(
     // ── CAT Algorithm ────────────────────────────────────────────
 
     /**
-     * Evaluate CAT termination rules:
+     * Evaluate CAT termination rules. An exam of a chosen length ends at that length and no sooner.
+     * An adaptive one:
      * 1. Maximum questions reached (150) → decide on the final ability estimate
      * 2. Confidence interval rule: if 95% CI is entirely above or below pass line
      * 3. Minimum questions (85) must be reached before confidence rule applies
      */
     private fun evaluateCATRules(session: ExamSession): Boolean? {
         val totalAnswered = session.totalQuestions
+
+        session.questionCount?.let {
+            return if (totalAnswered >= it) calculatePassPrediction(session) else null
+        }
 
         // Rule 1: Max questions reached
         if (totalAnswered >= MAX_QUESTIONS) {
@@ -581,6 +602,18 @@ class ExamSimulationService(
         return topics.last()
     }
 
+    // ── Type Selection ───────────────────────────────────────────
+
+    internal fun selectQuestionType(topic: String, random: Random = Random.Default): String {
+        val weights = if (topic == PHARMACOLOGY) PHARMACOLOGY_TYPE_WEIGHTS else DEFAULT_TYPE_WEIGHTS
+        var remaining = random.nextDouble() * weights.values.sum()
+        for ((type, weight) in weights) {
+            remaining -= weight
+            if (remaining < 0) return type
+        }
+        return weights.keys.last()
+    }
+
     // The bank also has the practice name for a category, and a content-hash collision can serve a
     // row whose topic differs in case, spacing or punctuation.
     private fun canonicalTopic(topic: String): String {
@@ -614,14 +647,6 @@ class ExamSimulationService(
         return generatedQuestionRepository.findById(id).orElse(null)
     }
 
-    /** Exam questions are single-select: right if the chosen option is one of the correct ones. */
-    private fun evaluateAnswer(request: AnswerRequest, servedQuestion: GeneratedQuestion): Boolean {
-        val correctOptionIds = (servedQuestion.correctAnswer["correctOptionIds"] as? List<*>)
-            ?.mapNotNull { it as? String }
-            ?: emptyList()
-        return correctOptionIds.contains(request.selectedAnswer)
-    }
-
     // ── Results Builder ──────────────────────────────────────────
 
     @Suppress("UNCHECKED_CAST")
@@ -635,6 +660,8 @@ class ExamSimulationService(
         }
         val avgTimePerQuestion = if (questionTimes.isNotEmpty()) questionTimes.average() else 0.0
 
+        val questionsById = answeredQuestions(session)
+
         return mapOf(
             "sessionId" to session.id,
             "status" to session.status.name,
@@ -642,6 +669,7 @@ class ExamSimulationService(
             "correctCount" to session.correctCount,
             "accuracy" to accuracy,
             "topicBreakdown" to inTestPlanOrder(session.topicBreakdown, session.totalQuestions),
+            "stepBreakdown" to stepBreakdown(session, questionsById),
             "elapsedSeconds" to session.elapsedSeconds,
             "timeLimitMinutes" to session.timeLimitMinutes,
             "timeAnalysis" to mapOf(
@@ -652,7 +680,7 @@ class ExamSimulationService(
             "startedAt" to session.startedAt.toString(),
             "completedAt" to (session.completedAt?.toString() ?: ""),
             "examContinues" to false,
-            "questionReview" to buildQuestionReview(session)
+            "questionReview" to buildQuestionReview(session, questionsById)
         ) + OLD_PAGE_FIELDS
     }
 
@@ -678,26 +706,55 @@ class ExamSimulationService(
         return mapOf("correct" to correct, "total" to total, "accuracy" to accuracy)
     }
 
-    /**
-     * One entry per answered question. An id that is no longer in the bank gets empty content.
-     */
-    @Suppress("UNCHECKED_CAST")
-    private fun buildQuestionReview(session: ExamSession): List<Map<String, Any>> {
+    /** The bank rows of the answered questions. One deleted since is missing. */
+    private fun answeredQuestions(session: ExamSession): Map<UUID, GeneratedQuestion> {
         val questionIds = session.questionHistory
             .mapNotNull { (it["questionId"] as? String) }
             .mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
             .distinct()
-        val questionsById = if (questionIds.isNotEmpty()) {
-            generatedQuestionRepository.findAllById(questionIds).associateBy { it.id }
-        } else {
-            emptyMap()
-        }
+        if (questionIds.isEmpty()) return emptyMap()
+        return generatedQuestionRepository.findAllById(questionIds).associateBy { it.id }
+    }
 
+    private fun rowFor(entry: Map<String, Any>, questionsById: Map<UUID, GeneratedQuestion>): GeneratedQuestion? =
+        (entry["questionId"] as? String)
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            ?.let { questionsById[it] }
+
+    /**
+     * Right answers out of those given, by clinical judgment step. Steps with none are listed only
+     * when every answer's step is known.
+     */
+    private fun stepBreakdown(
+        session: ExamSession,
+        questionsById: Map<UUID, GeneratedQuestion>
+    ): Map<String, Any> {
+        val byStep = session.questionHistory.groupBy { entry ->
+            // Entries saved before the step was kept go by the bank row.
+            (entry["ncjmmStep"] as? String ?: rowFor(entry, questionsById)?.ncjmmStep)
+                ?.takeIf { it in QuestionGenerationService.NCJMM_STEPS }
+        }
+        val known = byStep.filterKeys { it != null }.values.sumOf { it.size }
+        val complete = session.totalQuestions > 0 && known == session.totalQuestions
+
+        return QuestionGenerationService.NCJMM_STEPS
+            .filter { complete || it in byStep }
+            .associateWith { step ->
+                val entries = byStep[step].orEmpty()
+                mapOf("correct" to entries.count { it["correct"] == true }, "total" to entries.size)
+            }
+    }
+
+    /**
+     * One entry per answered question. An id that is no longer in the bank gets empty content.
+     */
+    private fun buildQuestionReview(
+        session: ExamSession,
+        questionsById: Map<UUID, GeneratedQuestion>
+    ): List<Map<String, Any>> {
         return session.questionHistory.map { entry ->
             val questionIdStr = entry["questionId"] as? String ?: ""
-            val question = questionIdStr.let { idStr ->
-                runCatching { UUID.fromString(idStr) }.getOrNull()?.let { questionsById[it] }
-            }
+            val question = rowFor(entry, questionsById)
             val isCorrect = entry["correct"] as? Boolean ?: false
             val notice = question?.let { reviewNotice(it, entry["timestamp"]) } ?: ""
             val withdrawn = notice == "WITHDRAWN"
@@ -709,7 +766,8 @@ class ExamSimulationService(
                 "options" to (question?.options?.map {
                     mapOf("id" to (it["id"] as? String ?: ""), "text" to (it["text"] as? String ?: ""))
                 } ?: emptyList<Map<String, String>>()),
-                "selectedAnswer" to (entry["selectedAnswer"] as? String ?: ""),
+                "type" to (question?.questionType?.uppercase() ?: ""),
+                "selectedAnswers" to selectedAnswers(entry),
                 "correctAnswer" to (question?.correctAnswer?.takeUnless { withdrawn } ?: emptyMap<String, Any>()),
                 "rationale" to (question?.rationale?.takeUnless { withdrawn } ?: ""),
                 "topic" to (question?.topic ?: ""),
@@ -718,6 +776,11 @@ class ExamSimulationService(
             )
         }
     }
+
+    /** Exams saved before several could be chosen have a single `selectedAnswer`. */
+    private fun selectedAnswers(entry: Map<String, Any>): List<String> =
+        (entry["selectedAnswers"] as? List<*>)?.filterIsInstance<String>()
+            ?: listOfNotNull(entry["selectedAnswer"] as? String)
 
     /** What to tell the student about a question that has changed since they answered it. */
     private fun reviewNotice(question: GeneratedQuestion, answeredAt: Any?): String {

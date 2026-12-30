@@ -380,7 +380,7 @@ describe('each client renews an expired login', () => {
     guard('post', '/api/exam/:id/answer', { correct: true })
     guard('post', '/api/exam/:id/finish', { status: 'COMPLETED' })
 
-    await expect(examApi.submitAnswer('e1', 'q1', 'A', 5)).resolves.toEqual({ correct: true })
+    await expect(examApi.submitAnswer('e1', 'q1', ['A'], 5)).resolves.toEqual({ correct: true })
     expired = true
     await expect(examApi.finishExam('e1')).resolves.toEqual({ status: 'COMPLETED' })
     expect(count('refresh')).toBe(2)
