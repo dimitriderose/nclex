@@ -621,6 +621,7 @@ describe('PracticePage', () => {
           questionTypes: ['mc'],
           count: 5,
           difficulty: 'medium',
+          savedOnly: true,
         })
       })
 
@@ -635,6 +636,7 @@ describe('PracticePage', () => {
           questionTypes: ['mc'],
           count: 5,
           difficulty: 'medium',
+          savedOnly: true,
         })
       })
 
@@ -651,6 +653,7 @@ describe('PracticePage', () => {
           questionTypes: ['sata'],
           count: 5,
           difficulty: 'medium',
+          savedOnly: true,
         })
       })
       expect(vi.mocked(questionService.generateBatch).mock.calls.length).toBeGreaterThan(callsBeforeTypeChange)
@@ -675,8 +678,9 @@ describe('PracticePage', () => {
       const topicSelect = screen.getAllByRole('combobox')[0]
       fireEvent.change(topicSelect, { target: { value: 'Management of Care' } })
 
+      // The new topic's saved questions (none), then two written ones (none either).
       await waitFor(() => {
-        expect(questionService.generateBatch).toHaveBeenCalledTimes(2)
+        expect(questionService.generateBatch).toHaveBeenCalledTimes(4)
       })
 
       // Now resolve the stale batch with questions for the OLD topic — they must not
@@ -685,10 +689,9 @@ describe('PracticePage', () => {
         makeQuestion({ id: 'stale-1', stem: 'Stale question', topic: 'Pharmacological Therapies' }),
       ])
 
-      // Drain microtasks.
-      await waitFor(() => {
-        expect(questionService.generateBatch).toHaveBeenCalledTimes(2)
-      })
+      // Drain microtasks. The old fill asks for nothing more.
+      await act(async () => {})
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(4)
 
       vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {}))
       fireEvent.click(screen.getByText('New Question'))
@@ -704,12 +707,9 @@ describe('PracticePage', () => {
     it('replenishes the queue in the background once it drops to the threshold', async () => {
       const { questionService } = await import('../../services/question-service')
 
-      // QUEUE_REPLENISH_THRESHOLD is 2 — seed the queue with 3 (threshold + 1).
-      const seeded = [
-        makeQuestion({ id: 'seed-1', stem: 'Seed question one' }),
-        makeQuestion({ id: 'seed-2', stem: 'Seed question two' }),
-        makeQuestion({ id: 'seed-3', stem: 'Seed question three' }),
-      ]
+      // A full queue of saved questions (QUEUE_TARGET is 5), so that nothing needs writing.
+      const seeded = ['one', 'two', 'three', 'four', 'five'].map((n) =>
+        makeQuestion({ id: `seed-${n}`, stem: `Seed question ${n}` }))
       vi.mocked(questionService.generateBatch).mockResolvedValueOnce(seeded)
 
       let resolveReplenish: (value: any[]) => void = () => {}
@@ -722,12 +722,18 @@ describe('PracticePage', () => {
         expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
       })
 
-      // Consume one — queue goes from 3 to 2 (== threshold), which should trigger replenishment.
+      // QUEUE_REPLENISH_THRESHOLD is 2: serving down to 3 asks for nothing.
       fireEvent.click(screen.getByText('New Question'))
-
       await waitFor(() => {
         expect(screen.getByText('Seed question one')).toBeInTheDocument()
       })
+      fireEvent.click(screen.getByText('Next Question'))
+      expect(screen.getByText('Seed question two')).toBeInTheDocument()
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(1)
+
+      // Down to 2, which triggers replenishment.
+      fireEvent.click(screen.getByText('Next Question'))
+      expect(screen.getByText('Seed question three')).toBeInTheDocument()
 
       // The replenish call fires for the gap (QUEUE_TARGET(5) - remaining(2) = 3) without blocking the UI —
       // the question is already showing, no spinner.
@@ -739,6 +745,8 @@ describe('PracticePage', () => {
         questionTypes: ['mc'],
         count: 3,
         difficulty: 'medium',
+        excludeIds: undefined,
+        savedOnly: true,
       })
       expect(screen.queryByText('Generating...')).not.toBeInTheDocument()
 
@@ -821,6 +829,8 @@ describe('PracticePage', () => {
       single.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
       await renderPage()
 
+      // Only offline is the single call made while a batch is in flight.
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
       // The batch lands first, holding the question the single call then returns.
       await click('New Question')
       await act(async () => arrive([q(1), q(2)]))
@@ -828,11 +838,14 @@ describe('PracticePage', () => {
       await click('Next Question')
 
       expect(screen.getByText('Stem 2')).toBeInTheDocument()
+      onLine.mockRestore()
     })
 
     it('drops a question from a batch that arrives after it was shown', async () => {
       const { batch, single } = await mocks()
       let arrive!: (questions: GeneratedQuestion[]) => void
+      // Nothing saved and the first fill fails; the fill after the single call is the slow one.
+      batch.mockRejectedValueOnce(new Error('down'))
       batch.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve }))
       single.mockResolvedValueOnce(q(1))
       await renderPage()
@@ -1115,13 +1128,19 @@ describe('PracticePage focused practice', () => {
 
     await choose('Sub-topic', 'Beta-Blockers')
     await choose('Clinical judgment step', 'take_action')
-    expect(batch).not.toHaveBeenCalled()
+    // Only the saved questions of each choice; nothing is written yet.
+    expect(batch.mock.calls.map(([options]) => options.savedOnly)).toEqual([true, true])
+    batch.mockClear()
 
     await click('New Question')
     const chosen = { subtopic: 'Beta-Blockers', ncjmmStep: 'take_action' }
     expect(single).toHaveBeenLastCalledWith(expect.objectContaining(chosen))
-    expect(batch).toHaveBeenCalledTimes(1)
-    expect(batch).toHaveBeenLastCalledWith(expect.objectContaining({ ...chosen, count: 5 }))
+    expect(batch.mock.calls.map(([options]) => options)).toEqual([
+      expect.objectContaining({ ...chosen, count: 5, savedOnly: true }),
+      expect.objectContaining({ ...chosen, count: 1 }),
+      expect.objectContaining({ ...chosen, count: 1 }),
+    ])
+    expect(batch.mock.lastCall![0].savedOnly).toBeUndefined()
   })
 
   it('never shows a question queued for an earlier step', async () => {
@@ -1149,7 +1168,8 @@ describe('PracticePage focused practice', () => {
     await act(async () => answer(makeQuestion({ stem: 'For the old step' })))
 
     expect(screen.queryByText('For the old step')).not.toBeInTheDocument()
-    expect(batch).not.toHaveBeenCalled()
+    // The dropped question started no writing.
+    expect(batch.mock.calls.every(([options]) => options.savedOnly)).toBe(true)
 
     let fail!: (reason: Error) => void
     single.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
@@ -1161,7 +1181,7 @@ describe('PracticePage focused practice', () => {
   })
 
   it('keeps the newer fill locked when an older one finishes', async () => {
-    const { batch } = await mocks()
+    const { batch, single } = await mocks()
     let finishOld!: (questions: GeneratedQuestion[]) => void
     batch.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
     batch.mockReturnValue(new Promise(() => {}))
@@ -1169,12 +1189,12 @@ describe('PracticePage focused practice', () => {
     await choose('Topic', 'Management of Care')
     await act(async () => finishOld([]))
 
-    // The new fill is still in flight, so an empty queue must not start another.
+    // The new fill is still in flight, so an empty queue waits for it and starts no other.
     batch.mockClear()
-    await choose('Sub-topic', 'Beta-Blockers')
     await click('New Question')
-    await click('Next Question')
-    expect(batch).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Generating...' })).toBeDisabled()
+    expect(batch).not.toHaveBeenCalled()
+    expect(single).not.toHaveBeenCalled()
   })
 
   it('asks the offline bank for the choice, and suggests widening it when there is nothing', async () => {
@@ -1251,5 +1271,267 @@ describe('PracticePage saved questions and reviews', () => {
     await click(button)
 
     expect(refreshReviewCopy).toHaveBeenCalledTimes(calls)
+  })
+})
+
+describe('PracticePage fetching ahead', () => {
+  type Options = import('../../services/question-service').BatchGenerateOptions
+  interface Request {
+    options: Options
+    arrive: (questions: GeneratedQuestion[]) => Promise<void>
+    fail: () => Promise<void>
+  }
+
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+  const choose = (name: string, value: string) => act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  })
+  const stem = (text: string) => makeQuestion({ stem: text })
+
+  /** Renders with every batch request left open, to be settled by the test. */
+  async function setup(props: Parameters<typeof PracticePage>[0] = {}) {
+    const { questionService } = await import('../../services/question-service')
+    const { offlineBank } = await import('../../services/offline-bank')
+    const requests: Request[] = []
+    vi.mocked(questionService.generateBatch).mockReset().mockImplementation((options) =>
+      new Promise((resolve, reject) => {
+        requests.push({
+          options,
+          arrive: (questions) => act(async () => resolve(questions)),
+          fail: () => act(async () => reject(new Error('failed'))),
+        })
+      }))
+    const single = vi.mocked(questionService.generate).mockReset().mockResolvedValue(stem('From the single call'))
+    vi.mocked(questionService.getSubtopics).mockReset().mockResolvedValue(['Beta-Blockers'])
+    vi.mocked(offlineBank.getRandomQuestion).mockReset().mockReturnValue(null)
+    let unmount!: () => void
+    await act(async () => { unmount = render(<PracticePage {...props} />, { wrapper: MemoryRouter }).unmount })
+    const writing = () => requests.filter((r) => !r.options.savedOnly)
+    return { requests, writing, single, unmount }
+  }
+
+  it('serves saved questions while a written one is still pending', async () => {
+    const { requests, writing, single } = await setup()
+    expect(requests.map((r) => r.options)).toEqual([expect.objectContaining({ count: 5, savedOnly: true })])
+
+    await requests[0].arrive([stem('Saved one'), stem('Saved two'), stem('Saved three'), stem('Saved four')])
+    expect(writing()).toHaveLength(1)
+    expect(writing()[0].options.count).toBe(1)
+    await click('New Question')
+
+    expect(screen.getByText('Saved one')).toBeInTheDocument()
+    expect(single).not.toHaveBeenCalled()
+  })
+
+  it('shows the question of the fill in flight to a student waiting on it, without a second request', async () => {
+    const { requests, writing, single } = await setup()
+    await requests[0].arrive([])
+    await click('New Question')
+    expect(screen.getByRole('button', { name: 'Generating...' })).toBeDisabled()
+
+    await writing()[0].arrive([stem('Written')])
+
+    expect(screen.getByText('Written')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
+    expect(single).not.toHaveBeenCalled()
+  })
+
+  it('makes the single call as soon as a written request fails, and keeps what the other brings', async () => {
+    const { requests, writing, single } = await setup()
+    await requests[0].arrive([])
+    await click('New Question')
+
+    await writing()[0].fail()
+    expect(single).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('From the single call')).toBeInTheDocument()
+
+    await writing()[1].arrive([stem('Written')])
+    await click('Next Question')
+    expect(screen.getByText('Written')).toBeInTheDocument()
+  })
+
+  it('writes again after a failure once the student takes a question', async () => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([stem('Saved one'), stem('Saved two'), stem('Saved three')])
+    await writing()[0].fail()
+    expect(writing()).toHaveLength(2)
+
+    await click('New Question')
+
+    expect(writing()).toHaveLength(3)
+  })
+
+  it('goes on filling when both requests bring the same saved question', async () => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([])
+    const same = makeQuestion({ id: '00000000-0000-4000-8000-000000000001', stem: 'Same' })
+    await writing()[0].arrive([same])
+    await writing()[1].arrive([same])
+
+    expect(writing()).toHaveLength(4)
+    expect(writing()[3].options.excludeIds).toEqual([same.id])
+  })
+
+  it('writes the types a mixed selection has none saved of', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const { requests, writing } = await setup({ initialType: 'mixed' })
+    await requests[0].arrive([makeQuestion({ stem: 'mc one' }), makeQuestion({ stem: 'mc two' })])
+    await writing()[0].arrive([stem('Written')])
+
+    expect(writing().map((r) => r.options.questionTypes)).toEqual([['sata'], ['dosage'], ['pharmacology']])
+    vi.mocked(Math.random).mockRestore()
+  })
+
+  it('shows an error when neither the fill nor the fallbacks give a question', async () => {
+    const { requests, single } = await setup()
+    single.mockRejectedValue(new Error('down'))
+    await click('New Question')
+
+    await requests[0].fail()
+
+    expect(screen.getByText(/Could not generate a question/)).toBeInTheDocument()
+  })
+
+  it('does not wait for the fill when the browser is offline', async () => {
+    const { single } = await setup()
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    await click('New Question')
+
+    expect(single).toHaveBeenCalledTimes(1)
+    onLine.mockRestore()
+  })
+
+  it('writes at most two at a time, and no further ahead than five', async () => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([stem('Saved one'), stem('Saved two'), stem('Saved three')])
+    // Two short, and two at a time.
+    expect(writing()).toHaveLength(2)
+
+    await writing()[0].arrive([stem('Written one')])
+    // Four queued and one in flight make five.
+    expect(writing()).toHaveLength(2)
+
+    await click('New Question')
+    expect(writing()).toHaveLength(3)
+
+    await writing()[1].arrive([stem('Written two')])
+    await writing()[2].arrive([stem('Written three')])
+    expect(requests).toHaveLength(4)
+  })
+
+  it('leaves the second request out of what the first brought, and counts a repeat as nothing new', async () => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([])
+    const same = stem('Written')
+    await writing()[0].arrive([same])
+    expect(writing()).toHaveLength(3)
+
+    await writing()[1].arrive([same])
+    await writing()[2].arrive([stem('Written two')])
+
+    expect(writing()).toHaveLength(3)
+  })
+
+  it.each(['fails', 'brings nothing'])('does not retry in a loop when a written request %s', async (how) => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([])
+    for (const request of writing().slice(0, 2)) {
+      await (how === 'fails' ? request.fail() : request.arrive([]))
+    }
+    expect(requests).toHaveLength(3)
+
+    // The next question asked for starts a new fill.
+    await click('New Question')
+    expect(requests.slice(3).map((r) => r.options.savedOnly)).toEqual([true])
+  })
+
+  it('sends nothing more for a selection the student has left, and drops what arrives', async () => {
+    const { requests, writing } = await setup()
+    await requests[0].arrive([])
+    const old = writing().slice()
+    await choose('Topic', 'Management of Care')
+    const sent = requests.length
+
+    await old[0].arrive([stem('For the old topic')])
+    await old[1].fail()
+    expect(requests).toHaveLength(sent)
+
+    await requests[sent - 1].arrive([stem('For the new topic')])
+    await click('New Question')
+    expect(screen.getByText('For the new topic')).toBeInTheDocument()
+  })
+
+  it('releases a waiting student when the selection changes', async () => {
+    const { requests, writing, single } = await setup()
+    await requests[0].arrive([])
+    await click('New Question')
+
+    await choose('Topic', 'Management of Care')
+    expect(screen.getByRole('button', { name: 'New Question' })).toBeEnabled()
+    await writing()[0].arrive([stem('For the old topic')])
+
+    expect(screen.queryByText('For the old topic')).not.toBeInTheDocument()
+    expect(single).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing more once the student has left the page', async () => {
+    const { requests, writing, single, unmount } = await setup()
+    await requests[0].arrive([])
+    await click('New Question')
+
+    unmount()
+    await writing()[0].arrive([stem('Too late')])
+    await writing()[1].arrive([])
+
+    expect(requests).toHaveLength(3)
+    expect(single).not.toHaveBeenCalled()
+  })
+
+  it('only looks for saved questions on a narrow selection until one is asked for', async () => {
+    const { requests, writing, single } = await setup({ filter: { step: 'take_action' } })
+    await requests[0].arrive([])
+    expect(requests).toHaveLength(1)
+    expect(requests[0].options).toEqual(expect.objectContaining({ ncjmmStep: 'take_action', savedOnly: true }))
+
+    await click('New Question')
+
+    expect(single).toHaveBeenCalledTimes(1)
+    await requests[1].arrive([])
+    expect(writing()).toHaveLength(2)
+  })
+
+  it('takes a narrow selection to the single call once it has no saved question for a waiting student', async () => {
+    const { requests, writing, single } = await setup({ filter: { step: 'take_action' } })
+    await click('New Question')
+    expect(single).not.toHaveBeenCalled()
+
+    await requests[0].arrive([])
+
+    expect(single).toHaveBeenCalledTimes(1)
+    expect(writing()).toHaveLength(0)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('writes ahead for a narrow selection once a waiting student is given a saved question', async () => {
+    const { requests, writing, single } = await setup({ filter: { step: 'take_action' } })
+    await click('New Question')
+
+    await requests[0].arrive([stem('Saved')])
+
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(writing()).toHaveLength(2)
+    expect(single).not.toHaveBeenCalled()
+  })
+
+  it('takes the types of a mixed selection in turn, from a random start', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const { requests, writing } = await setup({ initialType: 'mixed' })
+    await requests[0].arrive([])
+    for (let i = 0; i < 3; i++) await writing()[i].arrive([stem(`Written ${i}`)])
+
+    expect(writing().slice(0, 4).map((r) => r.options.questionTypes)).toEqual(
+      [['dosage'], ['pharmacology'], ['mc'], ['sata']])
+    vi.mocked(Math.random).mockRestore()
   })
 })
