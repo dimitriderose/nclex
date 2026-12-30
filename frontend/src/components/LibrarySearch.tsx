@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
-import { chapterUrl, type TextbookSearchResult } from '../services/textbook'
+import { chapterUrl, type TextbookSearch } from '../services/textbook'
 
 const DEBOUNCE_MS = 300
 const MIN_CHARS = 2
@@ -11,7 +11,7 @@ const MAX_CHARS = 100
 const MAX_RESULTS = 20
 
 type Answer =
-  | { query: string; results: TextbookSearchResult[] }
+  | ({ query: string } & TextbookSearch)
   | { query: string; error: string }
 
 // Split on words as the server does, so that "beta-1" stays one.
@@ -30,6 +30,15 @@ function countText(count: number, query: string) {
   if (count === 0) return `Nothing found for "${query}". Try fewer words.`
   if (count >= MAX_RESULTS) return `${MAX_RESULTS} best matches`
   return `${count} ${count === 1 ? 'section' : 'sections'} found`
+}
+
+// Says whenever other words than those typed were searched for.
+function Correction({ to, notFound }: { to: string; notFound: string[] }) {
+  return (
+    <span className="library-search-correction">
+      Showing results for "<strong>{to}</strong>". The books don't have {notFound.map((word) => `"${word}"`).join(' or ')}.{' '}
+    </span>
+  )
 }
 
 /** One search box over all the books. The search is kept in ?q=, so that Back returns to it. */
@@ -61,8 +70,8 @@ export function LibrarySearch() {
     // An answer to an older query is dropped.
     let wanted = true
     api.searchTextbooks(query).then(
-      (results) => {
-        if (wanted) setAnswer({ query, results })
+      (found) => {
+        if (wanted) setAnswer({ query, ...found })
       },
       () => {
         const error = navigator.onLine ? "The search didn't work." : 'Search needs a connection.'
@@ -87,7 +96,7 @@ export function LibrarySearch() {
 
   const current = searching && answer?.query === query ? answer : null
   // The last results stay up while the next ones are on the way.
-  const shown = searching && answer && 'results' in answer ? answer : null
+  const shown = searching && answer && 'results' in answer && !(current && 'error' in current) ? answer : null
   let status = ''
   if (searching && !current) status = 'Searching…'
   else if (current && 'results' in current) status = countText(current.results.length, query)
@@ -106,14 +115,17 @@ export function LibrarySearch() {
           onChange={(e) => setTyped({ over: asked, text: e.target.value })}
         />
       </form>
-      <p className="library-search-status" role="status">{status}</p>
+      <p className="library-search-status" role="status">
+        {shown?.correctedTo && <Correction to={shown.correctedTo} notFound={shown.notFound} />}
+        {status}
+      </p>
       {current && 'error' in current && (
         <div className="library-search-error">
           <p role="alert">{current.error}</p>
           <button type="button" onClick={retry}>Retry</button>
         </div>
       )}
-      {shown && shown.results.length > 0 && !(current && 'error' in current) && (
+      {shown && shown.results.length > 0 && (
         <ul className="library-results" aria-label="Search results">
           {shown.results.map((result) => (
             <li key={`${result.bookKey}/${result.href}`}>

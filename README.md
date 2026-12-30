@@ -24,7 +24,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 **Reference**
 
 - **Study guides**: 14 guides, including drugs, labs, formulas and test strategies
-- **Library**: six OpenRN nursing textbooks to read in the app or download, with one search box over all six that opens the section found. After you answer a question, a Read button opens the matching section beside it. The books have little on maternity, newborns and medical-surgical conditions, so some questions have no button
+- **Library**: six OpenRN nursing textbooks to read in the app or download, with one search box over all six that forgives typos and opens the section found. After you answer a question, a Read button opens the matching section beside it. The books have little on maternity, newborns and medical-surgical conditions, so some questions have no button
 
 **Everything else**
 

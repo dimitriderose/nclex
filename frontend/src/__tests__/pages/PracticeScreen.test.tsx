@@ -290,6 +290,27 @@ describe('PracticePage after a change of filter', () => {
     vi.restoreAllMocks()
   })
 
+  it('waits for New Question after a failure where the filters are the page', async () => {
+    vi.mocked(questionService.generate).mockRejectedValueOnce(new Error('down'))
+    vi.spyOn(offlineBank, 'getRandomQuestion').mockReturnValue(null)
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    await press('New Question')
+    const topic = screen.getByRole('combobox', { name: 'Topic' })
+    topic.focus()
+
+    await choose('Topic', 'Psychosocial Integrity')
+    await pause(1000)
+
+    expect(screen.queryByText(/Could not generate a question/)).not.toBeInTheDocument()
+    expect(topic).toBeInTheDocument()
+    expect(topic).toHaveFocus()
+    expect(asked()).toHaveLength(1)
+
+    await press('New Question')
+    expect(screen.getByText('Psychosocial Integrity question')).toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+
   /** Requests that may write a question: single ones, and batches not limited to saved ones. */
   const written = () => [
     ...asked(),

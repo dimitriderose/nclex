@@ -406,6 +406,9 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey, replenishIfLow, startFill, excludeIds, show])
 
+  // The request a change of filter has yet to make.
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+
   // On a new selection, discard what was queued for the previous one (it no longer matches)
   // and prefetch so the first "New Question" is quick. A student who had asked for a question
   // gets a matching one by itself.
@@ -416,17 +419,18 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     setMissingType(null)
     startFill(selection, !isNarrow(selection))
     // These are still what they were before this change.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    if (question || loading || error) {
+    // After a failure the filters are what the student is using: they wait for New Question.
+    // From the plan they stay on the page, so there it tries again by itself.
+    if (question || loading || (error && planned)) {
       setQuestion(null)
       setResult(null)
       setLoading(true)
-      timer = setTimeout(() => generateQuestion(true), FILTER_DEBOUNCE_MS)
+      debounceRef.current = setTimeout(() => generateQuestion(true), FILTER_DEBOUNCE_MS)
     }
     // On leaving the selection or the page: a question that arrives afterwards must not be shown
     // or start a fill, the fill sends nothing more, and a student waiting on it is released.
     return () => {
-      clearTimeout(timer)
+      clearTimeout(debounceRef.current)
       requestRef.current = null
       const fill = fillRef.current
       fillRef.current = null
@@ -548,6 +552,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   }, [closed])
 
   const closeQuestion = () => {
+    clearTimeout(debounceRef.current)
     requestRef.current = null
     const fill = fillRef.current
     fill?.waiting?.(null)
@@ -676,7 +681,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
           card={cardRef}
           onNext={() => { if (!loading) generateQuestion() }}
           loadError={error}
-          startHandsFree={startHandsFree}
+          // Not after "‹ Questions", which mounts it afresh.
+          startHandsFree={startHandsFree && closed === 0}
         />
 
         {question && (

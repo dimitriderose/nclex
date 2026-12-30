@@ -34,11 +34,11 @@ describe('searchTextbooks', () => {
     server.use(
       http.get('/api/textbook/search', ({ request }) => {
         asked = new URL(request.url).searchParams.get('q')
-        return HttpResponse.json([])
+        return HttpResponse.json({ results: [], correctedTo: null, notFound: [] })
       })
     )
 
-    await expect(api.searchTextbooks('a&b c')).resolves.toEqual([])
+    await expect(api.searchTextbooks('a&b c')).resolves.toEqual({ results: [], correctedTo: null, notFound: [] })
     expect(asked).toBe('a&b c')
   })
 })

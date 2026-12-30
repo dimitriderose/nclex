@@ -579,6 +579,17 @@ describe('Practice hands-free from the Voice screen', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('stays off after "‹ Questions"', async () => {
+    render(<PracticePage handsFree />, { wrapper: MemoryRouter })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Exit' }))
+
+    await click(screen.getByRole('button', { name: 'Questions' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Question' })).toHaveFocus()
+  })
+
   it('is started by the link, once', async () => {
     fetchMock.mockImplementation((url: string) => String(url).includes('/api/auth/me')
       ? reply({ authenticated: true, userId: 'u', email: 'a@b.c', role: 'USER' })
