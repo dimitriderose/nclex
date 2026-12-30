@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { QuestionCard } from '../components/QuestionCard'
 import type { AnswerResult, QuestionCardHandle } from '../components/QuestionCard'
 import { QuestionVoice } from '../components/QuestionVoice'
@@ -114,9 +114,11 @@ interface PracticePageProps {
   filter?: PracticeFilter
   initialType?: PracticeType
   greetingName?: string
+  /** Set by "Practice hands-free" on the Voice screen. */
+  handsFree?: boolean
 }
 
-export function PracticePage({ planned, filter, initialType = 'mc', greetingName }: PracticePageProps) {
+export function PracticePage({ planned, filter, initialType = 'mc', greetingName, handsFree = false }: PracticePageProps) {
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   // A new object for each failure, so that Voice says it again when a retry fails too.
@@ -482,6 +484,19 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // From Voice: a question comes by itself, and Voice reads it.
+  const [startHandsFree] = useState(handsFree)
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!startHandsFree) return
+    // Forgotten, so that a reload or Back does not start it without a tap.
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    const timer = setTimeout(generateQuestion)
+    return () => clearTimeout(timer)
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Each new question starts at its top. The plan's first one is already there.
   const questionTopRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -575,34 +590,39 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
 
       {planned && loading && <p className="practice-loading">Loading your question...</p>}
 
-      {question && (
-        <div ref={questionTopRef} className="practice-question">
-          {missingType && (
-            <p role="status">No more saved {missingType} questions for this topic, so here's another type.</p>
-          )}
-          <QuestionCard
-            key={showing}
-            question={question}
-            onAnswer={handleAnswer}
-            missNote={missNote}
-            voiceRef={cardRef}
-          />
-          <div className={`practice-next${result ? ' answered' : ''}`}>
-            <button type="button" className={result ? undefined : 'practice-quiet'} onClick={generateQuestion} disabled={loading}>
-              {loading ? 'Generating...' : result ? 'Next Question' : 'Skip'}
-            </button>
-          </div>
-        </div>
-      )}
+      <div ref={questionTopRef} className="practice-question">
+        {/* Always here, so that hands-free carries on between questions. */}
+        <QuestionVoice
+          question={question}
+          questionKey={String(showing)}
+          questionNumber={showing}
+          result={result}
+          card={cardRef}
+          onNext={() => { if (!loading) generateQuestion() }}
+          loadError={error}
+          startHandsFree={startHandsFree}
+        />
 
-      <QuestionVoice
-        question={question}
-        questionKey={String(showing)}
-        result={result}
-        card={cardRef}
-        onNext={() => { if (!loading) generateQuestion() }}
-        loadError={error}
-      />
+        {question && (
+          <>
+            {missingType && (
+              <p role="status">No more saved {missingType} questions for this topic, so here's another type.</p>
+            )}
+            <QuestionCard
+              key={showing}
+              question={question}
+              onAnswer={handleAnswer}
+              missNote={missNote}
+              voiceRef={cardRef}
+            />
+            <div className={`practice-next${result ? ' answered' : ''}`}>
+              <button type="button" className={result ? undefined : 'practice-quiet'} onClick={generateQuestion} disabled={loading}>
+                {loading ? 'Generating...' : result ? 'Next Question' : 'Skip'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
 
       {(!planned || filtersOpen) && !question && !loading && !error && (
         <div className="practice-empty">

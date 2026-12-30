@@ -84,7 +84,23 @@ Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railw
 | `SKIP_BOOKS` | `1` builds without the books, for when the download is unavailable. The library then can't open or download them, and Read buttons lead to a "not available" note |
 | `BOOKS_BASE_URL` | Where to download from: the folder holding `epubs/` and `pdfs/`. Defaults to `docs/books` on this repo's `main`, so change it for a fork with different books |
 
-### 5. Set up a custom domain (optional)
+### 5. Add the natural voice (optional)
+
+Without this service the app works, and Voice speaks with each device's own voices.
+
+Add another service from the same GitHub repo:
+
+- **Root Directory:** `speech`
+- **Dockerfile Path:** `speech/Dockerfile`
+- **Config file path:** `/speech/railway.toml`, so the service doesn't use the backend's health check
+- **Variable:** `PORT` = `8090`
+- No public domain: only the backend talks to it
+
+Then set `SPEECH_URL` = `http://speech.railway.internal:8090` on the backend, using the service's private hostname.
+
+It needs about 0.7 GB of memory (up to about 0.9 GB while busy), and makes speech a few times faster than real time on 2 to 4 CPU cores. With about one core, long sentences take more than the 4 seconds the app waits, so the device voice says them. It says one thing at a time, so many students listening at once make each other wait. `SPEECH_THREADS` sets how many threads it uses (default: the CPU count, at most 4). The image build downloads the model from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) and verifies it; `MODEL_BASE_URL` downloads it from elsewhere.
+
+### 6. Set up a custom domain (optional)
 
 In Railway, go to your frontend service > **Settings > Networking > Custom Domain** and add your domain.
 
@@ -108,6 +124,7 @@ docker compose up --build
 # Frontend: http://localhost:3000
 # Backend:  http://localhost:8080
 # Database: localhost:5432
+# The speech service is reachable only from the backend
 ```
 
 To stop: `docker compose down`

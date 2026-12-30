@@ -1,0 +1,19 @@
+{
+  "name": "nclex-speech",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Natural voice for the NCLEX Trainer's Voice assistant (Kokoro-82M)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "misaki-js": "0.2.0",
+    "onnxruntime-node": "1.31.1"
+  }
+}

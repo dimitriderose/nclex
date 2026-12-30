@@ -1,0 +1,10 @@
+# For a Railway service built from this folder. The repository's own railway.toml checks the
+# backend's path, so point the service's config file setting at /speech/railway.toml.
+[build]
+builder = "dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3

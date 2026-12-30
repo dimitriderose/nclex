@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { VoiceAssistant } from '../../components/VoiceAssistant'
 
 vi.mock('../../components/VoiceAssistant.css', () => ({}))
@@ -39,108 +39,145 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const picker = () => screen.getByRole('combobox', { name: 'Voice' }) as HTMLSelectElement
-const tryIt = () => fireEvent.click(screen.getByRole('button', { name: 'Try it' }))
+const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
+const show = () => {
+  const view = render(<VoiceAssistant />)
+  openSettings()
+  return view
+}
+const voiceList = () => screen.queryByRole('radiogroup', { name: 'Voice' })
+const radio = (name: string) => within(voiceList()!).getByRole('radio', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) })
+const chosen = () => within(voiceList()!).queryAllByRole('radio', { checked: true })
+const choose = (name: string) => fireEvent.click(radio(name))
+const tryIt = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Try it: ${name}` }))
 const finishSpeech = () => act(() => spoken[spoken.length - 1].onend())
+const stop = () => screen.queryByRole('button', { name: 'Stop speaking' })
+const talk = () => fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
+const handsFree = () => fireEvent.click(screen.getByRole('checkbox'))
+const BROWSER_NOTICE = "This browser's voice may send what Voice says to its maker."
 
 describe('Voice picker', () => {
   it('appears once there are two voices, as they load', () => {
     voices = [zira]
-    const { unmount } = render(<VoiceAssistant />)
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    const { unmount } = show()
+    expect(voiceList()).not.toBeInTheDocument()
     voices = [zira, google]
     act(() => listeners.forEach((listener) => listener()))
-    expect(picker().value).toBe(zira.voiceURI)
+    expect(radio('Zira (US)')).toBeChecked()
     unmount()
     expect(listeners.size).toBe(0)
   })
 
   it('groups the voices and says where an online one sends the text', () => {
-    render(<VoiceAssistant />)
+    show()
     expect(screen.getByRole('group', { name: 'On this device' })).toHaveTextContent('Zira (US)')
     expect(screen.getByRole('group', { name: 'Online (more natural)' })).toHaveTextContent('Aria (US)')
     expect(screen.queryByText(/This voice sends/)).not.toBeInTheDocument()
-    for (const [chosen, maker] of [[google, 'Google'], [aria, 'Microsoft'], [other, "your browser's maker"]] as const) {
-      fireEvent.change(picker(), { target: { value: chosen.voiceURI } })
+    for (const [name, maker] of [['Google US English', 'Google'], ['Aria (US)', 'Microsoft'], ['Cloud Voice (US)', "your browser's maker"]]) {
+      choose(name)
       expect(screen.getByText(`This voice sends what Voice says to ${maker}.`)).toBeInTheDocument()
     }
     expect(localStorage.getItem('voice-name')).toBe(other.voiceURI)
   })
 
+  it('keeps the list open without natural voices, until it is closed', () => {
+    show()
+    const more = screen.getByRole('button', { name: 'Voices on this device' })
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('group', { name: 'On this device' })).not.toBeInTheDocument()
+  })
+
   it('shows the browser default when no voice is on the device', () => {
     voices = [google, aria]
-    render(<VoiceAssistant />)
-    expect(picker().value).toBe('')
+    show()
+    expect(radio('Browser default')).toBeChecked()
     expect(screen.queryByText(/This voice sends/)).not.toBeInTheDocument()
+    tryIt('Browser default')
+    expect(spoken[spoken.length - 1].voice).toBeUndefined()
+    choose('Aria (US)')
+    choose('Google US English')
+    expect(chosen()).toEqual([radio('Google US English')])
   })
 
   it('shows one online voice with a notice about the browser default', () => {
     voices = [google]
-    render(<VoiceAssistant />)
-    const notice = "This browser's voice may send what Voice says to its maker."
-    expect(picker().value).toBe('')
-    expect(screen.getByText(notice)).toBeInTheDocument()
-    fireEvent.change(picker(), { target: { value: google.voiceURI } })
-    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+    show()
+    expect(radio('Browser default')).toBeChecked()
+    expect(screen.getByText(BROWSER_NOTICE)).toBeInTheDocument()
+    choose('Google US English')
+    expect(screen.queryByText(BROWSER_NOTICE)).not.toBeInTheDocument()
     expect(screen.getByText('This voice sends what Voice says to Google.')).toBeInTheDocument()
   })
 
-  it('switches what is being said to the newly picked voice', () => {
-    render(<VoiceAssistant />)
-    fireEvent.change(picker(), { target: { value: google.voiceURI } })
-    tryIt()
-    fireEvent.change(picker(), { target: { value: zira.voiceURI } })
-    expect(spoken[spoken.length - 1].voice).toBe(zira)
-    finishSpeech()
-    expect(screen.queryByRole('button', { name: 'Stop Speaking' })).not.toBeInTheDocument()
+  it('tries a voice without choosing it', () => {
+    show()
+    tryIt('Google US English')
+    expect(spoken[spoken.length - 1]).toMatchObject({ text: "Hi, this is how I'll sound.", voice: google })
+    expect(radio('Zira (US)')).toBeChecked()
+    expect(localStorage.getItem('voice-name')).toBeNull()
   })
 
-  it('follows a choice made in another tab', () => {
-    render(<VoiceAssistant />)
-    const elsewhere = (key: string) => {
-      localStorage.setItem('voice-name', google.voiceURI)
+  it('switches what is being said to the newly picked voice', () => {
+    show()
+    tryIt('Google US English')
+    choose('Aria (US)')
+    expect(spoken[spoken.length - 1].voice).toBe(aria)
+    finishSpeech()
+    expect(stop()).not.toBeInTheDocument()
+  })
+
+  it('follows a choice made in another tab, with the settings open or not', () => {
+    show()
+    const elsewhere = (key: string, value: string) => {
+      localStorage.setItem('voice-name', value)
       act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
     }
-    elsewhere('other')
-    expect(picker().value).toBe(zira.voiceURI)
-    elsewhere('voice-name')
-    expect(picker().value).toBe(google.voiceURI)
+    elsewhere('other', google.voiceURI)
+    expect(radio('Zira (US)')).toBeChecked()
+    elsewhere('voice-name', google.voiceURI)
+    expect(radio('Google US English')).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    elsewhere('voice-name', aria.voiceURI)
+    openSettings()
+    expect(radio('Aria (US)')).toBeChecked()
   })
 
   it('cannot be tried while there are unsent words', () => {
-    render(<VoiceAssistant />)
-    fireEvent.click(screen.getByRole('button', { name: /listen/i }))
+    show()
+    talk()
     act(() => mics[0].onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'my words' }], { isFinal: true })] }))
-    expect(screen.getByRole('button', { name: 'Try it' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Try it: Zira (US)' })).toBeDisabled()
   })
 
   it('tries the voice without opening the mic', () => {
-    render(<VoiceAssistant />)
-    tryIt()
-    expect(spoken[0]).toMatchObject({ text: "Hi, this is how I'll sound.", voice: zira })
-    expect(screen.getByRole('button', { name: 'Stop Speaking' })).toBeInTheDocument()
+    show()
+    tryIt('Zira (US)')
+    expect(spoken[spoken.length - 1]).toMatchObject({ text: "Hi, this is how I'll sound.", voice: zira })
+    expect(stop()).toBeInTheDocument()
     finishSpeech()
-    expect(screen.queryByRole('button', { name: 'Stop Speaking' })).not.toBeInTheDocument()
+    expect(stop()).not.toBeInTheDocument()
     expect(mics).toHaveLength(0)
   })
 
   it('closes an open mic first, and reopens it in hands-free only', () => {
-    render(<VoiceAssistant />)
-    fireEvent.click(screen.getByRole('button', { name: /listen/i }))
-    tryIt()
+    show()
+    talk()
+    tryIt('Zira (US)')
     expect(mics[0].abort).toHaveBeenCalled()
     finishSpeech()
     expect(mics).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('checkbox'))
-    tryIt()
+    handsFree()
+    tryIt('Zira (US)')
     finishSpeech()
     expect(mics).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /listen/i }))
-    tryIt()
+    talk()
+    tryIt('Zira (US)')
     // A second try while the first is speaking still comes back to listening.
-    tryIt()
+    tryIt('Zira (US)')
     expect(mics[1].abort).toHaveBeenCalled()
     expect(mics).toHaveLength(2)
     finishSpeech()

@@ -52,6 +52,9 @@ flowchart LR
     API[Spring Boot API]
     JOBS[Scheduled jobs]
   end
+  subgraph SP [Speech container, optional]
+    TTS[Kokoro-82M service]
+  end
   DB[(PostgreSQL)]
   CL[Claude API]
   GOV[openFDA, RxNorm, MedlinePlus]
@@ -62,6 +65,7 @@ flowchart LR
   SW --> NG
   NG -->|"/api"| API
   API --> DB
+  API --> TTS
   API --> CL
   API --> MAIL
   JOBS --> DB
@@ -70,7 +74,14 @@ flowchart LR
   JOBS --> MAIL
 ```
 
-nginx and the backend are separate containers. nginx serves the built app and the books, and passes `/api/` to the backend, so the browser sees one origin.
+nginx and the backend are separate containers. nginx serves the built app and the books, and passes `/api/` to the backend, so the browser sees one origin. The speech service is a third, reached only by the backend, which starts and runs without it.
+
+| Container | Built from | Job |
+|---|---|---|
+| Frontend | `frontend/` (nginx) | The app, the books, the `/api/` proxy |
+| Backend | `backend/` (Spring Boot) | The API and scheduled jobs |
+| Speech | `speech/` (Node 20, Kokoro-82M on ONNX Runtime) | Says Voice's text as MP3 |
+| Database | `postgres:16-alpine` | Data |
 
 **One backend instance only.** Rate limits and passkey challenges are held in memory. Running two instances would give each student two sets of limits and make some passkey sign-ins fail.
 
@@ -359,11 +370,21 @@ Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags
 
 ## 10. Voice assistant
 
-Speech recognition and speech output run in the browser. `POST /api/voice/ask` sends the transcript, and the current question if there is one, to Claude. Voice is available on the Voice page and on practice and review questions, but not in case studies or exams.
+Speech recognition runs in the browser, and speech output by default on the app's own server (below). `POST /api/voice/ask` sends the transcript, and the current question if there is one, to Claude. Voice is available on the Voice page and on practice and review questions, but not in case studies or exams.
+
+**The screens.**
+
+- The Voice page has a "Voice settings" button, four starter questions that ask at once, "Practice hands-free", the conversation, and a bar with "Tap to talk" and a text box. With the textbook open on a wide screen, the conversation moves to the left of it.
+- A student can type wherever Voice appears, with or without speech recognition or a microphone. Typed and tapped questions go the same way as spoken ones, commands included, and replies are spoken. Words being heard show in the text box; editing them closes the mic.
+- On practice and review questions, a "Voice" button above the question opens a panel: a sheet at the bottom on narrow screens, and beside the question on wide ones (in the question's column while the textbook is open).
+- Voice settings (a sheet on phones, a dialog elsewhere) holds the voice, each with "Try it" (which does not choose it), the answer length and, on the Voice page, hands-free conversation.
+- "Practice hands-free" goes to Practice and starts hands-free with a question. The tap on it turns audio on.
 
 **Keeping the answer hidden.** Until the student has answered, the backend refuses requests for the answer and blocks any reply that states it. The browser does not send the answer to the backend until it has been submitted. A student can say "I give up"; the question then counts as missed and is explained.
 
-**Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time.
+**Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. While the text box holds something not yet sent, the mic stays closed.
+
+With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review the six grades are offered there too, and grading reads the next question. The card stays behind it, and Voice acts on the card.
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 
@@ -381,7 +402,19 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 
 **Off topic.** Claude decides, and answers with a fixed sentence.
 
-**Voice choice.** The browser's English voices are ranked by name, and the app uses the best one that runs on the device. Some voices run online and send the text they read to the browser's maker (such as Google or Microsoft). Voice's replies can include the student's own progress, so the app names an online voice only when the student has picked it, and then says where the text goes. When the browser lists English voices but none runs on the device, Voice still speaks, with the browser's default voice (so hands-free keeps working), and shows the picker, even with one voice, and the notice "This browser's voice may send what Voice says to its maker." While the browser lists no voices, it speaks with its default and shows nothing. The choice is remembered in the browser for each student, and the book reader starts with the same voice. If an online voice fails, the rest is read by one on the device, where there is one.
+**Natural voice.** Voice speaks by default with Kokoro-82M, run by the speech service (`speech/`), so the text goes to this app's own server only. It is free and open source (no GPL code is bundled; see `speech/THIRD_PARTY_NOTICES.md`). Running it in the browser was too slow (0.7 times real time on one thread) and a 92 MB download.
+
+- Voice settings lists Natural voices first (Heart, the default, then Bella, Emma and Michael: Heart and Bella are American women, Emma a British woman, Michael an American man). "Voices on this device" opens the browser's voices, those on the device and then online ones; it is open already when one of them is chosen or there are no natural voices. A student who picks a browser voice keeps it, and no natural voice is used offline.
+- Emma is given British pronunciations, which the service loads just after it is ready (about 70 MB). The corrections for drug names are kept in both alphabets.
+- The browser sends a sentence at a time (at most 130 characters) to `POST /api/voice/speak`, gets the next one while one plays, and plays them through the Web Audio context that a tap has turned on.
+- If a sentence is not ready 4 seconds after it is wanted (the start, or the end of the one before), or any sentence fails, the rest is said by a device voice, never an online one the student did not pick. The device voice is then used for a minute, unless the student changes or tries the voice, or the device has none it may use.
+- If nothing may say it (the browser has no voice, or only online ones the student did not pick), Voice shows "Voice can't speak right now. The text is on screen." until something is said again. Hands-free carries on.
+- On iOS 16.4 or later, the page declares playback while the natural voice speaks, so that the silent switch does not mute it, and play-and-record while the mic is open.
+- The first tap on Voice also unlocks the device voice, which some phones otherwise refuse later.
+- The service rewrites units, symbols and abbreviations into words (`normalize.mjs`). A spaced dash between numbers is "minus" in a calculation and "to" in a range, and a symbol with no words is dropped. It then turns them into phonemes with misaki-js, corrects some drug names, runs the model and encodes 48 kbps mono MP3 with `lame`. It makes one piece of speech at a time, turns requests away when 8 are waiting, drops those whose caller has gone or whose deadline (`X-Deadline-Ms`, the milliseconds the caller will wait) has passed before they could start, and logs no text.
+- The backend allows 500 characters in a request, waits 6 seconds (sending the service a deadline of 5) and answers with `Cache-Control: no-store`. `GET /api/voice/voices` lists the voices, each with a short description, or none when the service is off (`SPEECH_URL` blank) or not answering.
+
+**Device voices.** The browser's English voices are ranked by name. Where a device voice is wanted, the app uses the best one that runs on the device. Some voices run online and send the text they read to the browser's maker (such as Google or Microsoft). Voice's replies can include the student's own progress, so the app names an online voice only when the student has picked it, and then says where the text goes. When the browser lists English voices but none runs on the device, Voice still speaks, with the browser's default voice (so hands-free keeps working), and lists the voices in settings, even a single one, with the notice "This browser's voice may send what Voice says to its maker." While the browser lists no voices, it speaks with its default and shows nothing. The choice is remembered in the browser for each student, and the book reader, which uses only the browser's voices, starts with the same voice if it is one of them. If an online voice fails, the rest is read by one on the device, where there is one.
 
 ## 11. Library and reader
 
@@ -477,6 +510,7 @@ Bucket4j, in memory.
 | Passkey sign-in | 5 per 15 minutes per address (20 for starting one) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
+| Natural speech | 900 sentences per hour per student, apart from the Claude limit. A 20-question hands-free session is about 150 |
 | Viewing as a student | 3 per UTC day per admin and student (counted in the audit log) |
 
 The client address comes from `X-Real-IP`, which nginx sets. The backend must not be reachable directly, or callers could fake it.
@@ -532,6 +566,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/textbook/search` | Search all six books from the Library |
 | `/api/reading-positions`, `/api/annotations` | Library data |
 | `/api/voice/ask`, `/api/claude/chat` | Voice; general chat (unused) |
+| `/api/voice/voices`, `/api/voice/speak` | The natural voices; text to MP3 |
 | `/api/reports` | Report a question |
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
@@ -539,7 +574,14 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 
 ### 12.10 Deployment and settings
 
-Locally, `docker compose up --build` runs PostgreSQL, the backend and the frontend. For Railway and the full list of settings, see [DEPLOY.md](../DEPLOY.md). `.env.example` covers local settings.
+Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech service and the frontend. For Railway and the full list of settings, see [DEPLOY.md](../DEPLOY.md). `.env.example` covers local settings.
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `SPEECH_URL` | Backend | Address of the speech service. Docker Compose sets `http://speech:8090`; blank or unset elsewhere turns it off |
+| `PORT` | Speech | Port to listen on (default 8090) |
+| `SPEECH_THREADS` | Speech | Threads for the model (default: CPU count, at most 4) |
+| `MODEL_BASE_URL` | Speech build | Where the model is downloaded from |
 
 The frontend and backend must be deployed together.
 
@@ -551,6 +593,7 @@ GitHub Actions (`.github/workflows/test.yml`) runs on pull requests and on `main
 |---|---|
 | Backend | Tests against a real PostgreSQL (Testcontainers), 90% coverage |
 | Frontend | Lint, type check and build, tests, 90% coverage |
+| Speech service | Tests, without the model |
 
 A job is skipped when identical files have already passed. The frontend image does not type-check, so a deployment should wait for these checks.
 
