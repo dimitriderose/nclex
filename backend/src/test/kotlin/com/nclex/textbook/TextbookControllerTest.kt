@@ -1,6 +1,7 @@
 package com.nclex.textbook
 
 import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.ValidationException
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.servlet.http.HttpServletRequest
@@ -58,5 +59,25 @@ class TextbookControllerTest {
             )
         ).containsExactlyInAnyOrder("text", "topic", "subtopic", "source", "limit")
         assertThat(invalid(ChapterSearchRequest(limit = 0))).containsExactly("limit")
+    }
+
+    @Test
+    fun `searches with the query trimmed, for a signed-in user only`() {
+        assertThat(controller.search("  digox  ", request).body!!.map { it.title }).contains("6.7 Cardiac Glycosides")
+        assertThat(controller.search("zzzz", request).body).isEmpty()
+
+        val anonymous: HttpServletRequest = mockk { every { getAttribute("userId") } returns null }
+        assertThatThrownBy { controller.search("digoxin", anonymous) }.isInstanceOf(UnauthorizedException::class.java)
+    }
+
+    @Test
+    fun `a search is 2 to 100 characters`() {
+        listOf("", " a ", "a".repeat(101)).forEach {
+            assertThatThrownBy { controller.search(it, request) }
+                .isInstanceOf(ValidationException::class.java)
+                .hasMessage("q must be 2 to 100 characters")
+        }
+        assertThat(controller.search("iv", request).body).isNotEmpty
+        assertThat(controller.search("a".repeat(100), request).body).isEmpty()
     }
 }

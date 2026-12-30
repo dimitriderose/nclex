@@ -167,6 +167,8 @@ The backend carries the text of the 678 numbered sections and scenarios of the s
 
 The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
+The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. It indexes every word separately (about 6 MB), on the first search, and makes no Claude call.
+
 ## 5. App startup
 
 1. The app asks `/api/auth/me` who is signed in. If there is no answer within 5 seconds, or the device is offline, it opens with the saved login and checks again every 30 seconds.
@@ -421,6 +423,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - Six OpenRN books: Fundamentals, Skills, Pharmacology, Mental Health and Community Concepts, Management and Professional Concepts, and Advanced Skills. Each can be read in the app or downloaded as EPUB or PDF.
 - The books are in `docs/books` through Git LFS. Docker Compose mounts them. The deployed frontend image downloads them at build time and checks them against `frontend/books.sha256`.
 - `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 340 MB.
+- The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend.
@@ -562,6 +565,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/readiness` | Readiness score and history. No screen uses it |
 | `/api/content` | Read government source text |
 | `/api/textbook/chapters` | Find the textbook sections for a question |
+| `/api/textbook/search` | Search all six books from the Library |
 | `/api/reading-positions`, `/api/annotations` | Library data |
 | `/api/voice/ask`, `/api/claude/chat` | Voice; general chat (unused) |
 | `/api/voice/voices`, `/api/voice/speak` | The natural voices; text to MP3 |

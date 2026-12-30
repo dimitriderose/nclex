@@ -11,6 +11,16 @@ import kotlin.random.Random
 
 data class TextbookChapter(val bookKey: String, val bookTitle: String, val title: String, val href: String)
 
+/** A section a search found: [matches] are the words of [snippet] to mark, as written there. */
+data class TextbookSearchResult(
+    val bookKey: String,
+    val bookTitle: String,
+    val title: String,
+    val href: String,
+    val snippet: String,
+    val matches: List<String>
+)
+
 data class TextbookPassage(val chapter: TextbookChapter, val text: String)
 
 /** How a question's source line names a section; [TextbookService.findCited] reads it back. */
@@ -64,7 +74,6 @@ class TextbookService {
     private val subtopics: Map<String, Map<String, List<Int>>>
     private val subtopicNames: Map<String, List<String>>
     private val calculations: List<Int>
-
     internal val chapters: List<TextbookChapter> get() = sections.map { it.chapter }
 
     init {
@@ -96,8 +105,31 @@ class TextbookService {
         calculations = CALCULATION_REFS.map(byRef::getValue)
     }
 
+    // Holds every word, which only the search box needs, so it is built on the first search.
+    private val words: TextbookWords by lazy {
+        TextbookWords(sections.map { it.chapter.title }, sections.map { it.part }, sections.asSequence().map { it.text })
+    }
+
     fun findChapters(text: String = "", topic: String? = null, subtopic: String? = null, limit: Int = 3): List<TextbookChapter> =
         find(text, topic, subtopic, limit).map { sections[it].chapter }
+
+    /**
+     * The sections that have every word of [query], for a student typing into a search box. Unlike
+     * [findChapters] a passing mention is enough. Those with the words as typed come first, and among
+     * them those with the words in their title.
+     */
+    fun search(query: String, limit: Int = 20): List<TextbookSearchResult> {
+        val sought = words.parse(query)
+        val found = words.find(sought)
+        if (found.isEmpty()) return emptyList()
+        // Words like "of" are in too many places to order by or to mark.
+        val telling = sought.filter { it.telling }.ifEmpty { sought }
+        return words.rank(found, telling).take(limit).map {
+            val section = sections[it]
+            val (snippet, matches) = snippet(section.text, words.keysIn(it, telling))
+            with(section.chapter) { TextbookSearchResult(bookKey, bookTitle, title, href, snippet, matches) }
+        }
+    }
 
     fun findPassages(
         text: String = "",
