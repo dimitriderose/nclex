@@ -21,11 +21,6 @@ class FakeContentSources {
     @Volatile
     var override: (Request) -> Reply? = { null }
 
-    // Without this each request waits some 40 ms on TCP, and a refresh makes hundreds.
-    init {
-        System.setProperty("sun.net.httpserver.nodelay", "true")
-    }
-
     private val executor = Executors.newCachedThreadPool()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also {
         it.createContext("/", ::handle)
