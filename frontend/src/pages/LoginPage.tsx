@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, UNKNOWN_PASSKEY } from '../services/api'
 import {
-  canOfferPasskey, isPasskeyCancelled, isPasskeySupported, logPasskeyError, passkeyErrorName,
-  PASSKEY_WRONG_ADDRESS, signInWithPasskey,
+  canOfferPasskey, isExtensionFailure, isPasskeyCancelled, isPasskeySupported, logPasskeyError, passkeyErrorName,
+  PASSKEY_BLOCKED_BY_EXTENSION, PASSKEY_WRONG_ADDRESS, signInWithPasskey,
 } from '../services/passkeys'
 import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
 import { AuthError } from '../components/AuthError'
@@ -34,9 +34,14 @@ export function LoginPage({ onLogin, sessionEnded }: {
   const [passkeyUnused, setPasskeyUnused] = useState(false)
 
   const mounted = useRef(true)
+  // Closes the button's prompt if the student leaves the page.
+  const prompt = useRef<AbortController>()
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+      prompt.current?.abort()
+    }
   }, [])
 
   const autofill = usePasskeyAutofill(!isRegister, (prove) => completePasskeySignIn(prove))
@@ -111,7 +116,9 @@ export function LoginPage({ onLogin, sessionEnded }: {
     setPasskeyBusy(true)
     buttonAsking.current = true
     await autofill.stop()
-    await completePasskeySignIn(() => signInWithPasskey(() => mounted.current))
+    const request = (prompt.current = new AbortController())
+    if (!mounted.current) request.abort()
+    await completePasskeySignIn(() => signInWithPasskey(request.signal))
     buttonAsking.current = false
   }
 
@@ -224,6 +231,7 @@ function passkeyProblem(err: unknown): string {
   if (!(err instanceof ApiError)) logPasskeyError('Passkey sign-in failed', err)
   if (!navigator.onLine) return PASSKEY_OFFLINE
   if (!(err instanceof ApiError)) {
+    if (isExtensionFailure(err)) return PASSKEY_BLOCKED_BY_EXTENSION
     const name = passkeyErrorName(err)
     if (name === 'SecurityError') return PASSKEY_WRONG_ADDRESS
     const failed = name ? `Could not sign in with that passkey (${name}).` : PASSKEY_FAILED

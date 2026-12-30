@@ -3,7 +3,7 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import App from '../../App'
 import { endSession } from '../../services/session'
-import { browserError, creationOptions, fakePasskeySupport } from '../../test/mocks/passkeys'
+import { browserError, creationOptions, fakeExtension, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
 vi.mock('../../pages/TodayPage', () => ({ TodayPage: () => <div>TodayPage</div> }))
@@ -57,6 +57,20 @@ const PROMPT = 'Create a passkey for faster sign-in?'
 const createButton = () => screen.getByRole('button', { name: 'Create a passkey' })
 
 describe('passkey button', () => {
+  it('opens no other prompt once the page has gone, when an extension is then cancelled', async () => {
+    const extension = fakeExtension(browser)
+    let cancel: (err: Error) => void = () => {}
+    extension.get.mockReturnValue(new Promise((_, reject) => { cancel = reject }))
+    await openLogin()
+    fireEvent.click(passkeyButton())
+    await waitFor(() => expect(extension.get).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }))
+    await act(async () => cancel(new Error('Something went wrong.')))
+
+    expect(browser.get).not.toHaveBeenCalled()
+  })
+
   it('is hidden where passkeys are not supported, and no offer follows', async () => {
     browser.remove()
     vi.stubGlobal('fetch', vi.fn(async (url: string) => reply(url === '/api/auth/me' && signedIn ? student : {})))
@@ -137,6 +151,16 @@ describe('passkey button', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(logged).toHaveBeenCalledWith('Passkey sign-in failed:', error.name, error.message)
+  })
+
+  it('blames a password manager that stopped the sign-in', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    browser.get.mockRejectedValue(new Error('Something went wrong.'))
+    await openLogin()
+
+    fireEvent.click(passkeyButton())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('A password manager extension, such as Bitwarden, stopped the passkey.')
   })
 
   it('says that it needs the internet', async () => {
@@ -298,6 +322,22 @@ describe('offer after a password login', () => {
     await act(async () => {})
     expect(screen.queryByText('Passkey created')).not.toBeInTheDocument()
     expect(screen.getByText('TodayPage')).toBeInTheDocument()
+  })
+
+  it('opens no other prompt after "Not now", when an extension is then cancelled', async () => {
+    const extension = fakeExtension(browser)
+    let cancel: (err: Error) => void = () => {}
+    extension.create.mockReturnValue(new Promise((_, reject) => { cancel = reject }))
+    await openLogin()
+    logInWithPassword()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create a passkey' }))
+    await waitFor(() => expect(extension.create).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await inApp()
+    await act(async () => cancel(new Error('Something went wrong.')))
+
+    expect(browser.create).not.toHaveBeenCalled()
   })
 
   it('counts the student as signed in before they answer', async () => {

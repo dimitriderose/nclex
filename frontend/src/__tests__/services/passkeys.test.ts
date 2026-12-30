@@ -21,7 +21,7 @@ import {
 } from '../../services/passkeys'
 import { api, ApiError } from '../../services/api'
 import { isLogoutPending, setLogoutPending, watchForLoginChange } from '../../services/session'
-import { browserError, creationOptions, fakePasskeySupport } from '../../test/mocks/passkeys'
+import { browserError, creationOptions, fakeExtension, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 const fetchMock = vi.fn()
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -266,6 +266,11 @@ describe('errors', () => {
       expect(createPasskeyProblem(browserError('SecurityError'))).toBe(wrongAddress)
     })
 
+    it('blames a password manager for a plain Error, which no browser throws', () => {
+      expect(createPasskeyProblem(new Error('Something went wrong.'))).toMatch(/^A password manager extension, such as Bitwarden, stopped the passkey\./)
+      expect(logged).toHaveBeenCalledWith('Passkey creation failed:', 'Error', 'Something went wrong.')
+    })
+
     it('names the error and says what to check', () => {
       expect(createPasskeyProblem(new DOMException('The authenticator failed', 'NotReadableError'))).toBe(
         "Your browser or password manager couldn't create a passkey (NotReadableError). Check that this device has a PIN or screen lock, then try again."
@@ -276,7 +281,6 @@ describe('errors', () => {
     it.each([
       [new TypeError('Failed to fetch'), ' (TypeError: Failed to fetch)'],
       [new SyntaxError('Unexpected token <'), ' (SyntaxError: Unexpected token <)'],
-      [new Error('An extension gave up'), ' (Error: An extension gave up)'],
       [null, ''],
     ])('blames no device for %s, but shows it', (err, detail) => {
       expect(createPasskeyProblem(err)).toBe(general + detail)
@@ -356,5 +360,149 @@ describe('creating and signing in', () => {
     await expect(request()).rejects.toMatchObject({ status: 500 })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a password manager in the place of the browser', () => {
+  const SHORT = 'The operation either timed out or was not allowed.'
+  const refusal = (message: string) => new DOMException(message, 'NotAllowedError')
+  const methods = {
+    create: () => createCredential(creationOptions),
+    get: () => getCredential({ challenge: 'AQID' }),
+  }
+  let extension: ReturnType<typeof fakeExtension>
+  let warned: ReturnType<typeof vi.spyOn>
+  let focus: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    extension = fakeExtension(browser)
+    warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    warned.mockRestore()
+    focus.mockRestore()
+    vi.useRealTimers()
+  })
+
+  describe.each(['create', 'get'] as const)('on %s', (method) => {
+    const ask = methods[method]
+
+    it('keeps its turn: what it answers is used', async () => {
+      extension[method].mockResolvedValue(await browser[method]())
+      browser[method].mockClear()
+
+      await expect(ask()).resolves.toMatchObject({ id: '-_8' })
+
+      expect(extension[method]).toHaveBeenCalledTimes(1)
+      expect(browser[method]).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a plain Error', new Error('Something went wrong.')],
+      ['a plain Error for a cancel', new Error(SHORT)],
+      ['its own refusal', refusal(SHORT)],
+      ['a refusal in words of its own', refusal('User dismissed the request')],
+      ['an abort nobody asked for', browserError('AbortError')],
+      ['finding one in its own vault', browserError('InvalidStateError')],
+      ['a TypeError of its own', new TypeError('Cannot read properties of undefined')],
+      ['nothing', null],
+    ])('gives way to the browser after %s', async (_, outcome) => {
+      if (outcome) extension[method].mockRejectedValue(outcome)
+      else extension[method].mockResolvedValue(null)
+
+      await expect(ask()).resolves.toMatchObject({ id: '-_8' })
+
+      expect(browser[method]).toHaveBeenCalledTimes(1)
+      expect(browser[method].mock.contexts[0]).toBe(navigator.credentials)
+      expect(browser[method].mock.calls[0][0]).toBe(extension[method].mock.calls[0][0])
+      expect(warned).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['Chromium', refusal(`${SHORT} See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.`)],
+      ['Safari', refusal('This request has been cancelled by the user.')],
+      ['Firefox', refusal('The request is not allowed by the user agent or the platform in the current context.')],
+      ['Chromium, for a passkey already here', new DOMException('The user attempted to register an authenticator that contains one of the credentials already registered with the relying party.', 'InvalidStateError')],
+    ])('is not followed by a second prompt when the first was one of its own (%s)', async (_, err) => {
+      extension[method].mockRejectedValue(err)
+
+      await expect(ask()).rejects.toBe(err)
+
+      expect(browser[method]).not.toHaveBeenCalled()
+    })
+
+    it('reports how the second request failed', async () => {
+      const err = browserError('NotAllowedError')
+      browser[method].mockRejectedValue(err)
+      await expect(ask()).rejects.toBe(err)
+      expect(browser[method]).toHaveBeenCalledTimes(1)
+
+      browser[method].mockResolvedValue(null)
+      await expect(ask()).rejects.toMatchObject({ name: 'UnknownError' })
+    })
+
+    it('waits for the page to have focus again', async () => {
+      focus.mockReturnValue(false)
+      const result = ask()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(browser[method]).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new Event('focus'))
+
+      await expect(result).resolves.toMatchObject({ id: '-_8' })
+      expect(browser[method]).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes on without focus after ten seconds', async () => {
+      vi.useFakeTimers()
+      focus.mockReturnValue(false)
+      const result = ask()
+
+      await vi.advanceTimersByTimeAsync(9999)
+      expect(browser[method]).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+
+      await expect(result).resolves.toMatchObject({ id: '-_8' })
+    })
+
+    it('fails as it did where the browser function cannot be told apart', async () => {
+      const err = new Error('Something went wrong.')
+      vi.stubGlobal('CredentialsContainer', undefined)
+      extension[method].mockRejectedValue(err)
+      await expect(ask()).rejects.toBe(err)
+
+      extension[method].mockResolvedValue(null)
+      await expect(ask()).rejects.toMatchObject({ name: 'UnknownError', message: 'No passkey was returned' })
+      expect(browser[method]).not.toHaveBeenCalled()
+    })
+  })
+
+  it('hands autofill to the browser with the same signal, without waiting for focus', async () => {
+    focus.mockReturnValue(false)
+    extension.get.mockResolvedValue(null)
+    const { signal } = new AbortController()
+
+    await getCredential({ challenge: 'AQID' }, { mediation: 'conditional', signal })
+
+    expect(browser.get).toHaveBeenCalledTimes(1)
+    expect(browser.get.mock.calls[0][0]).toMatchObject({ mediation: 'conditional', signal })
+  })
+
+  it.each([false, true])('asks nothing more once abandoned (while waiting for focus: %s)', async (whileWaiting) => {
+    focus.mockReturnValue(false)
+    const request = new AbortController()
+    if (!whileWaiting) request.abort()
+    const result = getCredential({ challenge: 'AQID' }, { signal: request.signal })
+    const refused = expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    if (whileWaiting) {
+      await new Promise((resolve) => setTimeout(resolve))
+      request.abort()
+      window.dispatchEvent(new Event('focus'))
+    }
+
+    await refused
+    expect(browser.get).not.toHaveBeenCalled()
   })
 })

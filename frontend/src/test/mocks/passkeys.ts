@@ -50,4 +50,19 @@ export function fakePasskeySupport() {
   }
 }
 
+/**
+ * A password manager in the browser's place, as Bitwarden does it: its functions go on
+ * navigator.credentials, and the browser's own (those of `browser`) stay on the prototype.
+ * `browser.remove()` takes it away too.
+ */
+export function fakeExtension(browser: ReturnType<typeof fakePasskeySupport>) {
+  function CredentialsContainer() {}
+  Object.assign(CredentialsContainer.prototype, { create: browser.create, get: browser.get })
+  vi.stubGlobal('CredentialsContainer', CredentialsContainer)
+  const create = vi.fn().mockRejectedValue(new Error('Something went wrong.'))
+  const get = vi.fn().mockRejectedValue(new Error('Something went wrong.'))
+  Object.assign(navigator.credentials, { create, get })
+  return { create, get }
+}
+
 export const browserError = (name: string) => Object.assign(new Error(name), { name })

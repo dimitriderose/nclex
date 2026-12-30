@@ -517,6 +517,7 @@ In the app:
 - **The offer.** After a password sign-in, only on a device with a built-in authenticator, and the passkey is created on that device.
 - **Names** are chosen from the kind of device, numbered if the account already has one. Students can rename them.
 - **Deleting.** The app calls `signalUnknownCredential`, where the browser has it, so the device stops offering the passkey. It does the same when a sign-in is refused with `UnknownPasskeyException` (401), which is returned only when the credential id is not stored at all. Every other refusal has one general message.
+- **Password manager extensions.** A password manager's extension takes each passkey request first. If it is cancelled or fails there, for whatever reason, the app asks the browser's own function (`CredentialsContainer.prototype`), so that the device's own passkeys (Windows Hello, Touch ID and the like) can still be picked. Extensions that also replace that function can't be passed. Cancelling the browser's prompt does not ask again.
 
 ### 12.5 Rate limits
 

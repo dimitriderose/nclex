@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { browserError, creationOptions, fakePasskeySupport } from '../../test/mocks/passkeys'
+import { browserError, creationOptions, fakeExtension, fakePasskeySupport } from '../../test/mocks/passkeys'
 
 const api = vi.hoisted(() => ({
   listPasskeys: vi.fn(),
@@ -113,6 +113,25 @@ describe('PasskeySettings', () => {
     // The form, with the password in it, is gone, and the focus is back where it opened.
     expect(screen.queryByLabelText(PASSWORD)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create a passkey' })).toHaveFocus()
+  })
+
+  it("opens the browser's prompt when a password manager's is cancelled", async () => {
+    const extension = fakeExtension(browser)
+    extension.create.mockRejectedValue(new Error('The operation either timed out or was not allowed.'))
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    api.registerPasskey.mockResolvedValue(phone)
+    await renderSettings()
+
+    openCreate()
+    type(PASSWORD, 'password123')
+    click('Continue')
+
+    expect(await screen.findByText('Passkey created.')).toBeInTheDocument()
+    expect(extension.create).toHaveBeenCalledTimes(1)
+    expect(browser.create).toHaveBeenCalledTimes(1)
+    focus.mockRestore()
+    warn.mockRestore()
   })
 
   it('numbers the name if the account already has it', async () => {

@@ -26,9 +26,14 @@ export function CreatePasskeyPrompt({ password, onPasswordUsed, onDone }: {
   const [label] = useState(newPasskeyLabel)
   // "Not now" stays usable while creating, so the student is never stuck here.
   const gone = useRef(false)
+  // Closed with the offer: they have just declined it.
+  const prompt = useRef<AbortController>()
   useEffect(() => {
     gone.current = false
-    return () => { gone.current = true }
+    return () => {
+      gone.current = true
+      prompt.current?.abort()
+    }
   }, [])
 
   const finish = () => {
@@ -45,11 +50,12 @@ export function CreatePasskeyPrompt({ password, onPasswordUsed, onDone }: {
   }
 
   const handleCreate = async () => {
+    const request = (prompt.current = new AbortController())
     setCreating(true)
     setCancelled(false)
     setError('')
     try {
-      await createPasskey(password, await label, { thisDeviceOnly: true })
+      await createPasskey(password, await label, { thisDeviceOnly: true, signal: request.signal })
       showResult('created')
     } catch (err) {
       // Trying again could only fail the same way.

@@ -236,14 +236,18 @@ function CreatePasskeyForm({ email, rows, passkeys, onCreated, cancel }: {
   const [password, setPassword] = useState('')
   const [cancelled, setCancelled] = useState(false)
   const { saving, error, save } = useSave(rows, createPasskeyProblem)
+  // Closes the prompt if the student leaves Settings.
+  const prompt = useRef<AbortController>()
+  useEffect(() => () => prompt.current?.abort(), [])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setCancelled(false)
+    const { signal } = (prompt.current = new AbortController())
     save(async () => {
       const label = passkeys ? unusedLabel(passkeys) : await newPasskeyLabel()
       try {
-        onCreated(await createPasskey(password, label))
+        onCreated(await createPasskey(password, label, { signal }))
       } catch (err) {
         if (!isPasskeyCancelled(err)) throw err
         setCancelled(true)

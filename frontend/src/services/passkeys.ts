@@ -15,10 +15,18 @@ export const PASSKEY_NOT_CREATED = 'No passkey was created. Try again, or create
 export const PASSKEY_ALREADY_HERE = 'This device already has a passkey for your account.'
 const CREATE_FAILED = "Couldn't create a passkey. Please try again or use your password."
 export const PASSKEY_WRONG_ADDRESS = "Passkeys don't work at this address. Open the app at its usual address and try again."
+export const PASSKEY_BLOCKED_BY_EXTENSION =
+  'A password manager extension, such as Bitwarden, stopped the passkey. Turn the extension off or restart your browser, reload this page, then try again.'
 // How long sign-in waits to hear whether this device can hold a passkey.
 const DEVICE_CHECK_MS = 1000
 // Short: Safari opens its passkey sheet only shortly after the tap, which waits for the name.
 const NAMES_WAIT_MS = 1000
+// How long the browser's prompt waits for focus to come back from an extension's window.
+const FOCUS_WAIT_MS = 10_000
+// How Chromium, Safari and Firefox word a prompt of their own that was closed, or a passkey
+// already on the device. Extensions use the same error names but words of their own.
+const BROWSER_ANSWERED =
+  /w3\.org\/TR\/webauthn|page does not have focus|cancelled by the user|not allowed by the user agent|already registered|matches an entry of the excludeCredentials/i
 
 /** The promise's answer, or `late` if none has come after `ms`. */
 export function answerWithin<T>(ms: number, promise: Promise<T>, late: T): Promise<T> {
@@ -136,15 +144,69 @@ function credentialJson(credential: PublicKeyCredential, response: Record<string
   return { id, rawId: id, type: credential.type, response, clientExtensionResults: {} }
 }
 
-export async function createCredential(options: PasskeyCreationOptions): Promise<PasskeyCredentialJson> {
-  const credential = (await navigator.credentials.create({
+/** The browser refuses a passkey prompt to a page without focus. */
+function pageFocused(): Promise<void> {
+  if (document.hasFocus()) return Promise.resolve()
+  let onFocus = () => {}
+  const focused = new Promise<void>((resolve) => {
+    onFocus = () => resolve()
+    window.addEventListener('focus', onFocus)
+  })
+  return answerWithin(FOCUS_WAIT_MS, focused, undefined).finally(() => window.removeEventListener('focus', onFocus))
+}
+
+type AskForCredential = (options: CredentialCreationOptions | CredentialRequestOptions) => Promise<Credential | null>
+
+/**
+ * Asks whatever stands at navigator.credentials, so a password manager keeps its turn. If one is
+ * there and is cancelled or fails, the browser's own function is asked next, so that students
+ * can keep a passkey in the extension or on this device.
+ */
+async function askForCredential(
+  method: 'create' | 'get',
+  options: Pick<CredentialRequestOptions, 'mediation' | 'signal'> & { publicKey: object }
+): Promise<PublicKeyCredential> {
+  const current = navigator.credentials[method] as AskForCredential
+  // An extension puts its functions on the object itself; the browser's stay on the prototype.
+  const browserOwn = window.CredentialsContainer?.prototype[method] as AskForCredential | undefined
+  const stopIfAborted = () => {
+    if (options.signal?.aborted) throw new DOMException('Passkey request abandoned', 'AbortError')
+  }
+  stopIfAborted()
+  let failure: unknown
+  try {
+    const credential = await current.call(navigator.credentials, options as CredentialRequestOptions)
+    if (credential) return credential as PublicKeyCredential
+    failure = new DOMException('No passkey was returned', 'UnknownError')
+  } catch (err) {
+    // Extensions may open the browser's prompt themselves, and it is not opened twice.
+    if (BROWSER_ANSWERED.test((err as Error | null)?.message ?? '')) throw err
+    failure = err
+  }
+  if (!browserOwn || current === browserOwn) throw failure
+
+  stopIfAborted()
+  console.warn('An extension did not finish the passkey, so the browser is asked:', errorName(failure), (failure as Error | null)?.message)
+  // Autofill shows no prompt, so it needs no focus.
+  if (options.mediation !== 'conditional') {
+    await pageFocused()
+    stopIfAborted()
+  }
+  const credential = await browserOwn.call(navigator.credentials, options as CredentialRequestOptions)
+  if (!credential) throw new DOMException('No passkey was returned', 'UnknownError')
+  return credential as PublicKeyCredential
+}
+
+export async function createCredential(options: PasskeyCreationOptions, signal?: AbortSignal): Promise<PasskeyCredentialJson> {
+  const credential = await askForCredential('create', {
+    signal,
     publicKey: {
       ...options,
       challenge: fromBase64url(options.challenge),
       user: withBinaryId(options.user),
       excludeCredentials: options.excludeCredentials?.map(withBinaryId),
     },
-  })) as PublicKeyCredential
+  })
   const response = credential.response as AuthenticatorAttestationResponse
   return credentialJson(credential, {
     clientDataJSON: toBase64url(response.clientDataJSON),
@@ -156,14 +218,14 @@ export async function getCredential(
   options: PasskeyRequestOptions,
   request?: Pick<CredentialRequestOptions, 'mediation' | 'signal'>
 ): Promise<PasskeyCredentialJson> {
-  const credential = (await navigator.credentials.get({
+  const credential = await askForCredential('get', {
     ...request,
     publicKey: {
       ...options,
       challenge: fromBase64url(options.challenge),
       allowCredentials: options.allowCredentials?.map(withBinaryId),
     },
-  })) as PublicKeyCredential
+  })
   const response = credential.response as AuthenticatorAssertionResponse
   return credentialJson(credential, {
     clientDataJSON: toBase64url(response.clientDataJSON),
@@ -188,6 +250,13 @@ export function passkeyErrorName(err: unknown): string | undefined {
   return name
 }
 
+/**
+ * Password managers put themselves in place of the browser's passkey functions. The browser fails
+ * with a DOMException or a TypeError, so a plain Error is an extension's own: Bitwarden's says
+ * "Something went wrong." when its background process does not answer.
+ */
+export const isExtensionFailure = (err: unknown) => err instanceof Error && errorName(err) === 'Error'
+
 /** So that support can see why. Never the credential or the options. */
 export function logPasskeyError(what: string, err: unknown): void {
   console.error(`${what}:`, errorName(err), (err as Error | null)?.message)
@@ -200,18 +269,21 @@ export function createPasskeyProblem(err: unknown): string {
   // The server's own words, such as a wrong password.
   if (errorName(err) === 'ApiError') return (err as Error).message
   logPasskeyError('Passkey creation failed', err)
+  if (isExtensionFailure(err)) return PASSKEY_BLOCKED_BY_EXTENSION
   const name = passkeyErrorName(err)
-  // Password manager extensions fail in ways of their own, so the reason is shown, not guessed at.
   if (!name) return `${CREATE_FAILED}${errorName(err) ? ` (${errorName(err)}: ${(err as Error).message.slice(0, 120)})` : ''}`
   if (name === 'SecurityError') return PASSKEY_WRONG_ADDRESS
   return `Your browser or password manager couldn't create a passkey (${name}). Check that this device has a PIN or screen lock, then try again.`
 }
 
-/** With `thisDeviceOnly`, the browser goes straight to this device, not to a phone or security key. */
+/**
+ * With `thisDeviceOnly`, the browser goes straight to this device, not to a phone or security key.
+ * `signal` closes the prompt, for a student who has moved on. A passkey already made is still saved.
+ */
 export async function createPasskey(
   password: string,
   label: string,
-  { thisDeviceOnly = false } = {}
+  { thisDeviceOnly = false, signal }: { thisDeviceOnly?: boolean; signal?: AbortSignal } = {}
 ): Promise<Passkey> {
   const { ceremonyId, publicKey } = await api.passkeyRegistrationOptions(password, label)
   const options: PasskeyCreationOptions = thisDeviceOnly
@@ -219,7 +291,7 @@ export async function createPasskey(
     : publicKey
   let credential: PasskeyCredentialJson
   try {
-    credential = await createCredential(options)
+    credential = await createCredential(options, signal)
   } catch (err) {
     // The device holds one already, so there is no need to offer it again.
     if (errorName(err) === 'InvalidStateError') setFlag(USED_KEY)
@@ -245,14 +317,10 @@ export async function finishPasskeySignIn(
   setFlag(USED_KEY)
 }
 
-/** Once `wanted` says no, as when the student has left the page, nothing more is asked or sent. */
-export async function signInWithPasskey(wanted: () => boolean = () => true): Promise<void> {
-  const stopIfUnwanted = () => {
-    if (!wanted()) throw new DOMException('Passkey sign-in abandoned', 'AbortError')
-  }
+/** Once `signal` is aborted, as when the student has left the page, nothing more is asked or sent. */
+export async function signInWithPasskey(signal?: AbortSignal): Promise<void> {
   const ceremony = await api.passkeyLoginOptions()
-  stopIfUnwanted()
-  const credential = await getCredential(ceremony.publicKey)
-  stopIfUnwanted()
+  const credential = await getCredential(ceremony.publicKey, { signal })
+  if (signal?.aborted) throw new DOMException('Passkey sign-in abandoned', 'AbortError')
   await finishPasskeySignIn(ceremony, credential)
 }
