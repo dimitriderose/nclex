@@ -401,8 +401,12 @@ describe('offline-bank', () => {
       expect(pick('Psychosocial Integrity', 'dosage')).toBe('s2')
     })
 
-    it('repeats within the type rather than change it', () => {
-      for (let i = 0; i < 20; i++) expect(pick('Management of Care', 'sata', ['s1'])).toBe('s1')
+    it('serves an unshown question of another type before repeating', () => {
+      for (let i = 0; i < 20; i++) expect(pick('Management of Care', 'sata', ['s1'])).toBe('mc1')
+    })
+
+    it('repeats within the type once everything was shown', () => {
+      for (let i = 0; i < 20; i++) expect(pick('Management of Care', 'sata', ['s1', 'mc1'])).toBe('s1')
     })
   })
 
@@ -464,6 +468,14 @@ describe('offline-bank', () => {
       await offlineBank.populateBank()
 
       expect(requests()[0].topics).toEqual(BANK_TOPICS.slice(0, 5))
+    })
+
+    it('marks every request as background work', async () => {
+      serveBatches()
+
+      await offlineBank.populateBank()
+
+      expect(requests().every((options) => options.background === true)).toBe(true)
     })
 
     it('excludes what it has, sending UUIDs only, and drops repeats', async () => {

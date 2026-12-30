@@ -3,10 +3,10 @@
  * to reach the server are laid over both the server's answer and the saved copy.
  */
 
-import type { FlaggedQuestion } from '../types';
+import type { FlaggedQuestion, StudentFlagCategory } from '../types';
 import type { SyncQueueItem } from '../types/content';
 import { api } from './api';
-import { isMastered } from './student-flags';
+import { STUDENT_FLAG_STEPS, isMastered, isStudentFlag } from './student-flags';
 import { syncQueue } from './sync-queue';
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data';
 
@@ -25,17 +25,45 @@ interface SavedCopy {
 }
 
 // A grade's columns, or null for a removed flag.
-interface Change {
+interface GradeChange {
   id: string;
   columns: ReviewColumns | null;
 }
 
-// For each fetch in flight: what was changed since it began, even if already sent and dequeued.
-const watchers = new Set<{ student: string | null; changes: Change[] }>();
-const refreshing = new Map<string, Promise<void>>();
+// The student's own flag on a bank question, set or removed (null).
+interface FlagChange {
+  questionId: string;
+  category: StudentFlagCategory | null;
+  changedAt: string;
+}
 
+type Change = GradeChange | FlagChange;
+
+// For each fetch in flight: what was changed since it began, even if already sent and dequeued.
+const watchers = new Set<{ student: string | null; changes: GradeChange[] }>();
+
+interface Refresh {
+  done: Promise<void>;
+  // The request has gone out, so it may not see what has changed since.
+  sent: boolean;
+  again: boolean;
+}
+
+const refreshing = new Map<string, Refresh>();
+
+/** In queue order. Of several choices for one question, only the last counts. */
 function queuedChanges(queue: SyncQueueItem[]): Change[] {
-  return queue.flatMap((item): Change[] => {
+  const items = new Map<string, SyncQueueItem>();
+  for (const item of queue) {
+    const key = item.type === 'question_flag' ? `question:${item.payload.questionId}` : item.id;
+    items.delete(key);
+    items.set(key, item);
+  }
+  return [...items.values()].flatMap((item): Change[] => {
+    if (item.type === 'question_flag') {
+      const { questionId, category } = item.payload as Omit<FlagChange, 'changedAt'>;
+      return [{ questionId, category, changedAt: item.createdAt }];
+    }
     if (item.type === 'flag_delete') return [{ id: item.payload.id as string, columns: null }];
     if (item.type !== 'flag_review') return [];
     const { id, ...columns } = item.payload as { id: string } & ReviewColumns;
@@ -43,14 +71,38 @@ function queuedChanges(queue: SyncQueueItem[]): Change[] {
   });
 }
 
+/** As the server will have it once the choice arrives: a new schedule, from the day it was made. */
+function restarted(flag: FlaggedQuestion, category: StudentFlagCategory, changedAt: string): FlaggedQuestion {
+  const intervalDays = STUDENT_FLAG_STEPS[category][0];
+  const next = new Date(changedAt);
+  next.setDate(next.getDate() + intervalDays);
+  next.setHours(0, 0, 0, 0);
+  return { ...flag, category, repetitionCount: 0, intervalDays, nextReviewDate: next.toISOString(), lastReviewedAt: null };
+}
+
+// False when either is missing.
+const isOlder = (a?: string | null, b?: string | null) => Date.parse(a ?? '') < Date.parse(b ?? '');
+
 function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
-  return changes.reduce(
-    (result, { id, columns }) =>
-      columns
-        ? result.map((f) => (f.id === id ? { ...f, ...columns } : f))
-        : result.filter((f) => f.id !== id),
-    flags
-  );
+  // The server replaces a changed flag, so a grade for the old one no longer counts.
+  const replaced = new Set<string>();
+  return changes.reduce((result, change) => {
+    if ('questionId' in change) {
+      const { questionId, category, changedAt } = change;
+      return result.flatMap((f) => {
+        if (f.questionId !== questionId || !isStudentFlag(f.category)) return [f];
+        if (!category) return [];
+        replaced.add(f.id);
+        return [restarted(f, category, changedAt)];
+      });
+    }
+    const { id, columns } = change;
+    if (!columns) return result.filter((f) => f.id !== id);
+    if (replaced.has(id)) return result;
+    return result.map((f) =>
+      f.id === id && !isOlder(columns.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...columns } : f
+    );
+  }, flags);
 }
 
 function readCopy(student: string | null): SavedCopy | null {
@@ -75,7 +127,12 @@ function writeCopy(flags: FlaggedQuestion[], savedAt: string, student: string): 
     kept.push(flag);
   }
   try {
-    localStorage.setItem(studyKey(COPY_KEY, student), JSON.stringify({ savedAt, flags: kept }));
+    // Only the last student to sign in can open the app offline, and the sync queues need the room.
+    const own = studyKey(COPY_KEY, student);
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(`${COPY_KEY}:user:`) && key !== own)
+      .forEach((key) => localStorage.removeItem(key));
+    localStorage.setItem(own, JSON.stringify({ savedAt, flags: kept }));
   } catch (e) {
     console.warn('Could not save reviews for offline use:', e);
   }
@@ -83,7 +140,7 @@ function writeCopy(flags: FlaggedQuestion[], savedAt: string, student: string): 
 
 async function fetchFlags(student: string | null): Promise<FlaggedQuestion[]> {
   const cleared = watchForStudyDataClear();
-  const watcher = { student, changes: [] as Change[] };
+  const watcher = { student, changes: [] as GradeChange[] };
   watchers.add(watcher);
   try {
     // Read before and after: a flush may send an item while an older answer is in flight.
@@ -92,11 +149,7 @@ async function fetchFlags(student: string | null): Promise<FlaggedQuestion[]> {
     // Another tab may have signed in as someone else, whose flags these then are.
     const theirs = student === null || answer.every((f) => !f.userId || f.userId === student);
     if (cleared() || getStudyDataUser() !== student || !theirs) throw new Error('The student has changed');
-    const flags = apply(answer, [
-      ...queuedChanges(before),
-      ...queuedChanges(syncQueue.getQueue(student)),
-      ...watcher.changes,
-    ]);
+    const flags = apply(answer, [...queuedChanges([...before, ...syncQueue.getQueue(student)]), ...watcher.changes]);
     if (student !== null) writeCopy(flags, new Date().toISOString(), student);
     return flags;
   } finally {
@@ -121,26 +174,42 @@ export async function loadReviewFlags(): Promise<{ flags: FlaggedQuestion[]; sav
   return { flags: apply(copy.flags, queuedChanges(syncQueue.getQueue(student))), savedAt: copy.savedAt };
 }
 
-/** Saves a fresh copy for offline use. Best-effort: never rejects. */
+/**
+ * Saves a fresh copy for offline use. Best-effort: never rejects. A call made once a run's request
+ * has gone out has it fetch once more, and waits for that too.
+ */
 export function refreshReviewCopy(): Promise<void> {
   const student = getStudyDataUser();
   if (student === null || !navigator.onLine) return Promise.resolve();
-  let run = refreshing.get(student);
-  if (!run) {
-    run = fetchFlags(student)
-      .then(
-        () => {},
-        (e) => console.warn('Could not refresh the saved reviews:', e)
-      )
-      .finally(() => refreshing.delete(student));
-    refreshing.set(student, run);
+  const running = refreshing.get(student);
+  if (running) {
+    if (running.sent) running.again = true;
+    return running.done;
   }
-  return run;
+  const run: Refresh = { done: Promise.resolve(), sent: false, again: false };
+  refreshing.set(student, run);
+  const cleared = watchForStudyDataClear();
+  run.done = (async () => {
+    do {
+      run.sent = run.again = false;
+      // Callers reacting to the same event join first. A timer, as each event listener's microtasks run before the next listener.
+      await new Promise((resolve) => setTimeout(resolve));
+      if (cleared() || getStudyDataUser() !== student) break;
+      run.sent = true;
+      try {
+        await fetchFlags(student);
+      } catch (e) {
+        console.warn('Could not refresh the saved reviews:', e);
+      }
+    } while (run.again);
+    refreshing.delete(student);
+  })();
+  return run.done;
 }
 
 /** After a grade, or a removal (null), so that going offline does not undo it. Never throws. */
 export function patchReviewCopy(id: string, columns: ReviewColumns | null, student = getStudyDataUser()): void {
-  const change = { id, columns };
+  const change: GradeChange = { id, columns };
   watchers.forEach((watcher) => {
     if (watcher.student === student) watcher.changes.push(change);
   });

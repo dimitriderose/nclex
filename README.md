@@ -26,7 +26,7 @@ NCLEX Trainer writes practice questions for the 2026 NCLEX-RN test plan, tracks 
 
 **Everything else**
 
-- **Offline mode**: up to 100 saved questions to practice without internet; your answers sync when you reconnect
+- **Offline mode**: practice up to 85 saved questions of every type, the built-in case studies and your Review Queue without internet; your answers and grades sync when you reconnect
 - **Passkeys**: sign in with a fingerprint, face or device PIN
 - **Admin dashboard**: users, reported questions, source content and usage
 

@@ -41,6 +41,8 @@ export interface BatchGenerateOptions {
   ncjmmStep?: NCJMMStep;
   subtopic?: string;
   excludeIds?: string[];
+  /** Not asked for by the student: the server leaves part of their hourly Claude allowance unused. */
+  background?: boolean;
 }
 
 export const questionService = {
@@ -71,6 +73,7 @@ export const questionService = {
         ncjmmStep: options.ncjmmStep,
         subtopic: options.subtopic,
         excludeIds: options.excludeIds,
+        background: options.background,
       }),
     });
     return res.json();

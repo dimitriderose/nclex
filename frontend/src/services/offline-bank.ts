@@ -144,8 +144,8 @@ export const offlineBank = {
 
   /**
    * Get a random question from the offline bank, optionally filtered by topic, clinical
-   * judgment step and sub-topic. A question type is preferred, not required.
-   * shownIds (oldest first) are repeated only when nothing else is left.
+   * judgment step and sub-topic. A question type is preferred, not required: an unshown question
+   * of another type beats a repeat. shownIds (oldest first) are repeated only when nothing else is left.
    */
   getRandomQuestion(
     topic?: string,
@@ -162,13 +162,16 @@ export const offlineBank = {
     if (subtopic) {
       bank = bank.filter((q) => normalise(q.subtopic ?? '') === normalise(subtopic));
     }
-    const ofType = bank.filter((q) => q.type === questionType);
-    if (ofType.length > 0) bank = ofType;
     if (bank.length === 0) return null;
+    const ofType = bank.filter((q) => q.type === questionType);
     const shown = new Set(shownIds);
-    let pool = bank.filter((q) => !shown.has(q.id));
-    if (pool.length === 0) pool = bank.filter((q) => q.id !== shownIds[shownIds.length - 1]);
-    if (pool.length === 0) pool = bank;
+    let pool = ofType.filter((q) => !shown.has(q.id));
+    if (pool.length === 0) pool = bank.filter((q) => !shown.has(q.id));
+    if (pool.length === 0) {
+      const repeats = ofType.length > 0 ? ofType : bank;
+      pool = repeats.filter((q) => q.id !== shownIds[shownIds.length - 1]);
+      if (pool.length === 0) pool = repeats;
+    }
     return pool[Math.floor(Math.random() * pool.length)];
   },
 
@@ -217,6 +220,7 @@ export const offlineBank = {
             count,
             questionTypes: [slot.type],
             difficulty: 'medium',
+            background: true,
             ...(excludeIds.length > 0 ? { excludeIds } : {}),
           });
           const fresh = batch.filter((q) => {

@@ -114,6 +114,14 @@ describe('question-service', () => {
       }))
     })
 
+    it('says when a batch is background work', async () => {
+      mockFetch.mockResolvedValue(mockOkResponse([]))
+
+      await questionService.generateBatch({ topics: ['pharm'], background: true })
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).background).toBe(true)
+    })
+
     it('uses provided optional parameters', async () => {
       mockFetch.mockResolvedValue(mockOkResponse([]))
 

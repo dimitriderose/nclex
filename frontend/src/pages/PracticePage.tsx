@@ -401,7 +401,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
       {question && (
         <>
           {missingType && (
-            <p role="status">No saved {missingType} questions for this topic, so here's another type.</p>
+            <p role="status">No more saved {missingType} questions for this topic, so here's another type.</p>
           )}
           <QuestionCard
             key={showing}

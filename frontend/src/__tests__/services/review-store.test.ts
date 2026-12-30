@@ -341,3 +341,128 @@ describe('reviewQuestion and the queue', () => {
     expect(syncQueue.getQueue('u2')).toEqual([])
   })
 })
+
+describe('a queued grade older than the flag', () => {
+  it('is not laid over it, comparing times rather than text', async () => {
+    // As text, the first of these sorts after the second.
+    syncQueue.enqueueFlagReview({ id: 'f1', ...later, lastReviewedAt: '2026-01-01T10:00:00.000Z' })
+    syncQueue.enqueueFlagReview({ id: 'f2', ...later, lastReviewedAt: '2026-01-01T10:00:00.500Z' })
+    serve(
+      flag('f1', { lastReviewedAt: '2026-01-01T11:00:00+00:00' }),
+      flag('f2', { lastReviewedAt: '2026-01-01T10:00:00Z' }),
+    )
+
+    const { flags } = await loadReviewFlags()
+
+    expect(flags.map((f) => f.repetitionCount)).toEqual([1, 2])
+  })
+})
+
+describe('a queued question flag', () => {
+  const student = (id: string, questionId = 'q1', overrides: Partial<FlaggedQuestion> = {}) =>
+    flag(id, { questionId, category: 'GUESSED', lastReviewedAt: PAST, ...overrides })
+  const choose = (category: string | null, questionId = 'q1') =>
+    syncQueue.enqueue('question_flag', { questionId, category })
+
+  it("removes the student's flag, and no other on the question", async () => {
+    choose(null)
+    serve(student('s'), flag('w', { questionId: 'q1' }), flag('c', { questionId: 'q1', category: 'FLASHCARD' }), student('other', 'q2'))
+
+    expect(ids((await loadReviewFlags()).flags).sort()).toEqual(['c', 'other', 'w'])
+  })
+
+  it('changes the category and restarts the schedule from the day of the choice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 0, 10, 15, 30))
+    choose('CONFUSED')
+    vi.useRealTimers()
+    serve(student('s'), flag('w', { questionId: 'q1' }))
+
+    const { flags } = await loadReviewFlags()
+
+    expect(flags[0]).toMatchObject({
+      category: 'CONFUSED', repetitionCount: 0, intervalDays: 1, lastReviewedAt: null,
+      nextReviewDate: new Date(2026, 0, 11).toISOString(),
+    })
+    expect(flags[1]).toMatchObject({ category: 'WRONG', nextReviewDate: PAST })
+    // The same from the saved copy.
+    goOffline()
+    expect((await loadReviewFlags()).flags).toEqual(expect.arrayContaining(flags))
+  })
+
+  it('adds nothing when there is no student flag', async () => {
+    choose('REVIEW')
+    serve(flag('w', { questionId: 'q1' }))
+
+    expect((await loadReviewFlags()).flags).toEqual([flag('w', { questionId: 'q1' })])
+  })
+
+  it('is not undone by a grade queued before it, or one made while the flags were on their way', async () => {
+    syncQueue.enqueueFlagReview({ id: 's', ...later })
+    choose('REVIEW')
+    const answer = heldAnswer()
+    const load = loadReviewFlags()
+    patchReviewCopy('s', later)
+    answer([student('s')])
+
+    expect((await load).flags[0]).toMatchObject({ category: 'REVIEW', repetitionCount: 0, lastReviewedAt: null })
+  })
+
+  it('counts only the newest of two choices seen during one fetch', async () => {
+    const first = choose(null)
+    const answer = heldAnswer()
+    const load = loadReviewFlags()
+    syncQueue.remove(first, 'u1')
+    choose('CONFUSED')
+    answer([student('s')])
+
+    expect((await load).flags).toEqual([expect.objectContaining({ id: 's', category: 'CONFUSED' })])
+  })
+})
+
+describe('refreshReviewCopy during a run', () => {
+  it('fetches once more, shared, and waits for it', async () => {
+    const first = heldAnswer()
+    const run = refreshReviewCopy()
+    await vi.waitFor(() => expect(api.getFlags).toHaveBeenCalledTimes(1))
+    const second = heldAnswer()
+    let done = false
+    const later1 = refreshReviewCopy()
+    const later2 = refreshReviewCopy()
+    later1.then(() => { done = true })
+    expect(later1).toBe(run)
+    expect(later2).toBe(run)
+
+    first([flag('old')])
+    await vi.waitFor(() => expect(api.getFlags).toHaveBeenCalledTimes(2))
+    expect(done).toBe(false)
+    second([flag('new')])
+    await later1
+
+    expect(api.getFlags).toHaveBeenCalledTimes(2)
+    expect(ids(stored().flags)).toEqual(['new'])
+  })
+
+  it('takes calls made before the request went out into that request', async () => {
+    serve(flag('f1'))
+    const run = refreshReviewCopy()
+    // As between two listeners of one event.
+    await Promise.resolve()
+    refreshReviewCopy()
+    await run
+
+    expect(api.getFlags).toHaveBeenCalledTimes(1)
+  })
+})
+
+it("saving a copy removes other students' copies, and nothing else of theirs", async () => {
+  localStorage.setItem('nclex:review_flags:user:u2', '{}')
+  localStorage.setItem('nclex:sync_queue:user:u2', '[]')
+  serve(flag('f1'))
+
+  await loadReviewFlags()
+
+  expect(localStorage.getItem('nclex:review_flags:user:u2')).toBeNull()
+  expect(localStorage.getItem('nclex:sync_queue:user:u2')).toBe('[]')
+  expect(stored().flags).toHaveLength(1)
+})

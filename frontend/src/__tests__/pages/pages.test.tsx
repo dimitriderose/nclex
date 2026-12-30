@@ -1184,7 +1184,7 @@ describe('PracticePage saved questions and reviews', () => {
   const choose = (name: string, value: string) => act(async () => {
     fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
   })
-  const note = "No saved Select All That Apply questions for this topic, so here's another type."
+  const note = "No more saved Select All That Apply questions for this topic, so here's another type."
 
   it('says when a saved question of another type is shown, until the next question or selection', async () => {
     const { offline } = await mocks()
