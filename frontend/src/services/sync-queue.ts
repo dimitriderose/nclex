@@ -99,6 +99,24 @@ export const syncQueue = {
     if (queued) this.remove(queued.id, student);
   },
 
+  /** The flag's review that has yet to be sent, if any. */
+  queuedFlagReview(flagId: string, student = getStudyDataUser()): SyncQueueItem | undefined {
+    return this.getQueue(student).find((item) => item.type === 'flag_review' && item.payload.id === flagId);
+  },
+
+  /** A flag has one queued review: this one replaces any older one. Returns the item's id. */
+  enqueueFlagReview(payload: { id: string } & Record<string, unknown>, student = getStudyDataUser()): string {
+    const older = this.queuedFlagReview(payload.id, student);
+    const id = this.enqueue('flag_review', payload, student);
+    if (older) this.remove(older.id, student);
+    return id;
+  },
+
+  removeFlagReview(flagId: string, student = getStudyDataUser()): void {
+    const queued = this.queuedFlagReview(flagId, student);
+    if (queued) this.remove(queued.id, student);
+  },
+
   /**
    * Flush the queue - process all pending operations
    * Returns number of successful operations.
@@ -137,8 +155,9 @@ export const syncQueue = {
       if (cleared()) return { success, failed };
       // The rest waits until this student is signed in again.
       if (getStudyDataUser() !== student) break;
-      // A newer choice has replaced this one since the flush began.
-      if (item.type === 'question_flag' && !this.getQueue(student).some((q) => q.id === item.id)) continue;
+      // A newer choice or grade has replaced this one since the flush began.
+      const replaceable = item.type === 'question_flag' || item.type === 'flag_review';
+      if (replaceable && !this.getQueue(student).some((q) => q.id === item.id)) continue;
 
       try {
         await this.processItem(item);
@@ -146,11 +165,18 @@ export const syncQueue = {
         done.add(item.id);
       } catch (e) {
         console.warn(`Sync failed for ${item.type}:`, e);
+        const { status } = (e ?? {}) as { status?: number };
+        // The flag is gone, so there is nothing left to send.
+        const flagItem = item.type === 'flag_review' || item.type === 'flag_delete';
+        if (flagItem && status === 404 && getStudyDataUser() === student) {
+          done.add(item.id);
+          if (item.type === 'flag_delete') success++;
+          continue;
+        }
         // Nor does a refusal that arrives after the student has changed.
         if (!isTransient(e) && getStudyDataUser() === student) {
           const retries = item.retries + 1;
           // An attempt on a question that the server does not have will never be taken.
-          const { status } = (e ?? {}) as { status?: number };
           const refused = item.type === 'attempt_record' && (status === 400 || status === 404);
           if (!refused && retries < MAX_RETRIES) {
             retried.set(item.id, retries);
@@ -190,6 +216,11 @@ export const syncQueue = {
       case 'flag_delete':
         await api.deleteFlag(item.payload.id as string);
         break;
+      case 'flag_review': {
+        const { id, ...data } = item.payload as { id: string } & Parameters<typeof api.updateFlagReview>[1];
+        await api.updateFlagReview(id, data);
+        break;
+      }
       case 'history_append':
         await api.appendHistory(item.payload);
         break;

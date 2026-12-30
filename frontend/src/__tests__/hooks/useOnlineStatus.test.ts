@@ -25,8 +25,20 @@ vi.mock('../../services/offline-bank', () => ({
   },
 }))
 
+const mockRefreshReviewCopy = vi.fn()
+vi.mock('../../services/review-store', () => ({
+  refreshReviewCopy: () => mockRefreshReviewCopy(),
+}))
+
+const mockGetCases = vi.fn()
+vi.mock('../../services/offline-cases', () => ({
+  offlineCases: { getCases: () => mockGetCases() },
+}))
+
 describe('useOnlineStatus', () => {
   beforeEach(() => {
+    mockRefreshReviewCopy.mockReset()
+    mockGetCases.mockReset().mockReturnValue([])
     vi.useFakeTimers()
     mockFlush.mockReset().mockResolvedValue({ success: 0, failed: 0 })
     mockGetQueueLength.mockReset().mockReturnValue(0)
@@ -328,5 +340,46 @@ describe('useOnlineStatus', () => {
       expect(docRemoveSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
       expect(winRemoveSpy).toHaveBeenCalledWith('pagehide', expect.any(Function))
     })
+  })
+
+  it('counts the saved case studies, updating on the interval', () => {
+    mockGetCases.mockReturnValue([{}])
+    const { result } = renderHook(() => useOnlineStatus())
+    expect(result.current.offlineCaseCount).toBe(1)
+
+    mockGetCases.mockReturnValue([{}, {}])
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(result.current.offlineCaseCount).toBe(2)
+  })
+
+  it.each([
+    [1, 1],
+    [0, 0],
+  ])('refreshes the saved reviews after a flush that sent %i', async (success, calls) => {
+    mockFlush.mockResolvedValue({ success, failed: 0 })
+    const { result } = renderHook(() => useOnlineStatus())
+
+    await act(async () => {
+      await result.current.triggerSync()
+    })
+
+    expect(mockRefreshReviewCopy).toHaveBeenCalledTimes(calls)
+  })
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('refreshes the saved reviews when the page is left while online (%s)', (online, calls) => {
+    renderHook(() => useOnlineStatus())
+    Object.defineProperty(navigator, 'onLine', { value: online, configurable: true })
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+
+    expect(mockRefreshReviewCopy).toHaveBeenCalledTimes(calls)
   })
 })

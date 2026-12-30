@@ -1,26 +1,81 @@
 /**
  * Offline question bank management
- * Stores 100 pre-generated questions in localStorage for offline use
+ * Stores 85 pre-generated questions in localStorage for offline use. With the saved case studies
+ * (offline-cases.ts), they make up the 100 of the PRD.
  */
 
 import { ANY_TOPIC, PRACTICE_TOPICS } from '../types/content';
-import type { GeneratedQuestion, NCJMMStep } from '../types/content';
+import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
+import { api } from './api';
+import { offlineCases } from './offline-cases';
 import { questionService } from './question-service';
+import { getStudyDataUser } from './user-study-data';
 
 const BANK_KEY = 'nclex:offline_bank';
 const BANK_META_KEY = 'nclex:offline_bank_meta';
-const BANK_SIZE = 100;
+// Banks before version 2 held multiple choice only.
+const BANK_VERSION = 2;
 // Signed-off PRD policy (docs/NCLEX_Trainer_v5_PRD.md:953) is a 24-hour regeneration window —
 // was previously mismatched at 7 days, leaving the bank stale far longer than playtesters agreed to.
 const BANK_MAX_AGE_DAYS = 1;
 
+const PHARMACOLOGY = ['Pharmacological Therapies'];
+// PRD §5.11, less its case studies. `weakest` stands for the student's weakest topics.
+const COMPOSITION: { type: QuestionType; count: number; topics: string[] | 'weakest' }[] = [
+  { type: 'mc', count: 20, topics: 'weakest' },
+  { type: 'sata', count: 20, topics: PRACTICE_TOPICS },
+  { type: 'pharmacology', count: 15, topics: PHARMACOLOGY },
+  { type: 'dosage', count: 15, topics: PHARMACOLOGY },
+  { type: 'mc', count: 15, topics: PRACTICE_TOPICS },
+];
+const BANK_SIZE = COMPOSITION.reduce((total, slot) => total + slot.count, 0);
+// Fewer answers than this say too little about a topic.
+const MIN_ANSWERS_TO_RANK = 10;
+const WEAKEST_TOPICS = 3;
+// The server's limit, and the only form of id it accepts.
+const MAX_EXCLUDE_IDS = 500;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // The server writes a batch's new questions one after another, two Claude calls each, and nginx
 // gives up on a request after 120s. Small chunks (round-robin across PRACTICE_TOPICS per request)
-// stay inside that while still reaching ~100 questions total.
+// stay inside that while still reaching the whole bank.
 const POPULATE_BATCH_SIZE = 5;
 
 // "Beta-Blockers" and "beta blockers" are the same sub-topic.
 const normalise = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+async function weakestTopics(): Promise<string[]> {
+  if (getStudyDataUser() === null) return PRACTICE_TOPICS;
+  try {
+    const { topics } = await api.getProgress();
+    const weakest = topics
+      .filter((t) => t.total >= MIN_ANSWERS_TO_RANK && PRACTICE_TOPICS.includes(t.topic))
+      .sort((a, b) => a.correct / a.total - b.correct / b.total)
+      .slice(0, WEAKEST_TOPICS)
+      .map((t) => t.topic);
+    return weakest.length > 0 ? weakest : PRACTICE_TOPICS;
+  } catch (e) {
+    console.warn('Offline bank population: progress unavailable, using all topics', e);
+    return PRACTICE_TOPICS;
+  }
+}
+
+/** The old bank, less one question of the same type for each new one, then the new ones. */
+function merge(old: GeneratedQuestion[], added: GeneratedQuestion[]): GeneratedQuestion[] {
+  const ids = new Set(added.map((q) => q.id));
+  const toDrop = new Map<string, number>();
+  for (const { type } of added) toDrop.set(type, (toDrop.get(type) ?? 0) + 1);
+  const kept = old.filter((q) => {
+    if (ids.has(q.id)) return false;
+    const drop = toDrop.get(q.type) ?? 0;
+    if (drop === 0) return true;
+    toDrop.set(q.type, drop - 1);
+    return false;
+  });
+  return [...kept, ...added];
+}
+
+let regenerating: Promise<boolean> | null = null;
 
 interface BankMeta {
   generatedAt: string;
@@ -39,14 +94,16 @@ export const offlineBank = {
     }
   },
 
-  setBank(questions: GeneratedQuestion[]): void {
+  setBank(
+    questions: GeneratedQuestion[],
+    stamp = { generatedAt: new Date().toISOString(), version: BANK_VERSION }
+  ): void {
     try {
       localStorage.setItem(BANK_KEY, JSON.stringify(questions));
       const meta: BankMeta = {
-        generatedAt: new Date().toISOString(),
+        ...stamp,
         count: questions.length,
         topics: [...new Set(questions.map((q) => q.topic))],
-        version: 1,
       };
       localStorage.setItem(BANK_META_KEY, JSON.stringify(meta));
     } catch (e) {
@@ -80,20 +137,20 @@ export const offlineBank = {
     if (age > maxAge) return true;
 
     // Version mismatch
-    if (meta.version < 1) return true;
+    if (meta.version < BANK_VERSION) return true;
 
     return false;
   },
 
   /**
    * Get a random question from the offline bank, optionally filtered by topic, clinical
-   * judgment step and sub-topic.
+   * judgment step and sub-topic. A question type is preferred, not required.
    * shownIds (oldest first) are repeated only when nothing else is left.
    */
   getRandomQuestion(
     topic?: string,
     shownIds: string[] = [],
-    { ncjmmStep, subtopic }: { ncjmmStep?: NCJMMStep; subtopic?: string } = {},
+    { ncjmmStep, subtopic, questionType }: { ncjmmStep?: NCJMMStep; subtopic?: string; questionType?: QuestionType } = {},
   ): GeneratedQuestion | null {
     let bank = this.getBank();
     if (topic && topic !== ANY_TOPIC) {
@@ -105,6 +162,8 @@ export const offlineBank = {
     if (subtopic) {
       bank = bank.filter((q) => normalise(q.subtopic ?? '') === normalise(subtopic));
     }
+    const ofType = bank.filter((q) => q.type === questionType);
+    if (ofType.length > 0) bank = ofType;
     if (bank.length === 0) return null;
     const shown = new Set(shownIds);
     let pool = bank.filter((q) => !shown.has(q.id));
@@ -126,42 +185,55 @@ export const offlineBank = {
   },
 
   /**
-   * Populate the offline bank per PRD §5.9: fetch ~BANK_SIZE questions spread across a
-   * variety of topics (now bank-first server-side, so this mostly reuses existing
-   * generated_questions rows rather than spending fresh Claude calls) and persist them
-   * via setBank(). Intended to run on session end when shouldRegenerateBank() is true
-   * (see useOnlineStatus's session-end trigger).
+   * Populate the offline bank per PRD §5.11: fetch BANK_SIZE questions in the composition
+   * above (bank-first server-side, so this mostly reuses existing generated_questions rows
+   * rather than spending fresh Claude calls). Intended to run on session end when
+   * shouldRegenerateBank() is true (see useOnlineStatus's session-end trigger).
    *
-   * Requests are chunked at POPULATE_BATCH_SIZE and
-   * round-robin across PRACTICE_TOPICS so every category gets representation. Failures on
-   * individual chunks are swallowed (best-effort) — a partially-filled bank from whatever
-   * succeeded is still more useful offline than none, and shouldRegenerateBank() will
-   * retry on the next session if the result lands below BANK_SIZE * 0.5.
+   * The tab is often closed part way, so each batch is saved as it arrives. Until every batch
+   * has run and at least half the target was collected, the old bank's other questions are
+   * kept and the bank stays due. Failures on individual batches are swallowed (best-effort).
    */
   async populateBank(): Promise<GeneratedQuestion[]> {
+    const old = this.getBank();
+    const meta = this.getMeta();
+    const stale = { generatedAt: meta?.generatedAt ?? new Date(0).toISOString(), version: meta?.version ?? 0 };
+    const weakest = await weakestTopics();
     const collected: GeneratedQuestion[] = [];
-    let remaining = BANK_SIZE;
-    let topicOffset = 0;
+    const taken = new Set<string>();
 
-    while (remaining > 0) {
-      const count = Math.min(POPULATE_BATCH_SIZE, remaining);
-      const topics = Array.from(
-        { length: Math.min(count, PRACTICE_TOPICS.length) },
-        (_, i) => PRACTICE_TOPICS[(topicOffset + i) % PRACTICE_TOPICS.length]
-      );
-      topicOffset += topics.length;
-
-      try {
-        const batch = await questionService.generateBatch({ topics, count, difficulty: 'medium' });
-        collected.push(...batch);
-      } catch (e) {
-        console.warn('Offline bank population: batch failed, continuing with what we have', e);
+    for (const slot of COMPOSITION) {
+      const pool = slot.topics === 'weakest' ? weakest : slot.topics;
+      for (let asked = 0; asked < slot.count; asked += POPULATE_BATCH_SIZE) {
+        const count = Math.min(POPULATE_BATCH_SIZE, slot.count - asked);
+        const topics = Array.from(
+          { length: Math.min(count, pool.length) },
+          (_, i) => pool[(asked + i) % pool.length]
+        );
+        const excludeIds = [...taken].filter((id) => UUID.test(id)).slice(-MAX_EXCLUDE_IDS);
+        try {
+          const batch = await questionService.generateBatch({
+            topics,
+            count,
+            questionTypes: [slot.type],
+            difficulty: 'medium',
+            ...(excludeIds.length > 0 ? { excludeIds } : {}),
+          });
+          const fresh = batch.filter((q) => {
+            if (taken.has(q.id)) return false;
+            taken.add(q.id);
+            return true;
+          });
+          if (fresh.length === 0) continue;
+          collected.push(...fresh);
+          this.setBank(merge(old, collected), stale);
+        } catch (e) {
+          console.warn('Offline bank population: batch failed, continuing with what we have', e);
+        }
       }
-
-      remaining -= count;
     }
 
-    if (collected.length > 0) {
+    if (collected.length >= BANK_SIZE * 0.5) {
       this.setBank(collected);
     }
     return collected;
@@ -169,13 +241,22 @@ export const offlineBank = {
 
   /**
    * Convenience wrapper: regenerate the bank only if it's due (per shouldRegenerateBank),
-   * otherwise no-op. Safe to call opportunistically (e.g., on session end / going offline)
-   * without re-checking staleness at every call site.
+   * and save the case studies with it, or when none are saved. Safe to call opportunistically
+   * (e.g., on session end / going offline) without re-checking staleness at every call site.
+   * Calls that arrive during a run share it.
    */
-  async maybeRegenerateBank(): Promise<boolean> {
-    if (!this.shouldRegenerateBank()) return false;
-    const questions = await this.populateBank();
-    return questions.length > 0;
+  maybeRegenerateBank(): Promise<boolean> {
+    regenerating ??= (async () => {
+      const due = this.shouldRegenerateBank();
+      // Alongside the bank, so that closing the tab part way still leaves them saved.
+      const cases = due || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;
+      const added = due ? await this.populateBank() : [];
+      await cases;
+      return added.length > 0;
+    })().finally(() => {
+      regenerating = null;
+    });
+    return regenerating;
   },
 
   clearBank(): void {

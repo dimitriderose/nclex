@@ -6,6 +6,14 @@ vi.mock('../../services/question-service', () => ({
   },
 }))
 
+vi.mock('../../services/api', () => ({ api: { getProgress: vi.fn() } }))
+vi.mock('../../services/offline-cases', () => ({
+  offlineCases: { getCases: vi.fn(() => []), refresh: vi.fn() },
+}))
+
+import { api } from '../../services/api'
+import { offlineCases } from '../../services/offline-cases'
+import { setStudyDataUser } from '../../services/user-study-data'
 import { offlineBank } from '../../services/offline-bank'
 import { questionService } from '../../services/question-service'
 import type { GeneratedQuestion } from '../../types/content'
@@ -15,8 +23,27 @@ const BANK_TOPICS = [
   'Physiological Adaptation', 'Reduction of Risk Potential', 'Basic Care and Comfort',
   'Health Promotion and Maintenance', 'Psychosocial Integrity',
 ]
-const POPULATE_BATCH_SIZE = 20
-const BANK_SIZE = 100
+const BANK_SIZE = 85
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+/** Answers each request with new questions of the type asked for. */
+function serveBatches(fail: (call: number) => boolean = () => false) {
+  let call = 0
+  let next = 0
+  vi.mocked(questionService.generateBatch).mockImplementation(async ({ topics, count, questionTypes }) => {
+    if (fail(call++)) throw new Error('batch failed')
+    return Array.from({ length: count ?? 0 }, (_, i) =>
+      makeQuestion({ id: uuid(next++), type: questionTypes![0], topic: topics[i % topics.length] })
+    )
+  })
+}
+
+const oldBank = () => Array.from({ length: 100 }, (_, i) => makeQuestion({ id: `old-${i}` }))
+const storeOldBank = (generatedAt: string) => {
+  localStorage.setItem('nclex:offline_bank', JSON.stringify(oldBank()))
+  localStorage.setItem('nclex:offline_bank_meta', JSON.stringify({ generatedAt, count: 100, topics: [], version: 1 }))
+}
 
 function makeQuestion(overrides: Partial<GeneratedQuestion> = {}): GeneratedQuestion {
   return {
@@ -43,6 +70,11 @@ describe('offline-bank', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.mocked(questionService.generateBatch).mockReset()
+    vi.mocked(api.getProgress).mockReset()
+    vi.mocked(offlineCases.getCases).mockReset().mockReturnValue([])
+    vi.mocked(offlineCases.refresh).mockReset().mockResolvedValue(undefined)
+    setStudyDataUser(null)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   describe('getBank', () => {
@@ -79,7 +111,7 @@ describe('offline-bank', () => {
       expect(meta.count).toBe(2)
       expect(meta.topics).toContain('pharmacology')
       expect(meta.topics).toContain('fundamentals')
-      expect(meta.version).toBe(1)
+      expect(meta.version).toBe(2)
       expect(meta.generatedAt).toBeTruthy()
     })
 
@@ -120,12 +152,12 @@ describe('offline-bank', () => {
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
     })
 
-    it('returns true when bank is too small (< 50% of 100)', () => {
+    it('returns true when bank is too small (< half the target)', () => {
       const meta = {
         generatedAt: new Date().toISOString(),
         count: 30,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -134,20 +166,20 @@ describe('offline-bank', () => {
     it('returns true when bank size is just below the regeneration threshold', () => {
       const meta = {
         generatedAt: new Date().toISOString(),
-        count: 49,
+        count: 42,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
     })
 
-    it('returns false when bank is at 50 (threshold)', () => {
+    it('returns false when bank is at half the target', () => {
       const meta = {
         generatedAt: new Date().toISOString(),
-        count: 50,
+        count: 43,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -159,7 +191,7 @@ describe('offline-bank', () => {
         generatedAt: oldDate,
         count: 100,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -171,7 +203,7 @@ describe('offline-bank', () => {
         generatedAt: recentDate,
         count: 100,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -183,7 +215,7 @@ describe('offline-bank', () => {
         generatedAt: justOverDate,
         count: 100,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -195,18 +227,18 @@ describe('offline-bank', () => {
         generatedAt: justUnderDate,
         count: 100,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
     })
 
-    it('returns true when version is less than 1', () => {
+    it('returns true for a bank from before every question type', () => {
       const meta = {
         generatedAt: new Date().toISOString(),
         count: 100,
         topics: ['pharm'],
-        version: 0,
+        version: 1,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -217,7 +249,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 100,
         topics: ['pharm', 'fundamentals'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -351,134 +383,194 @@ describe('offline-bank', () => {
     })
   })
 
+  describe('getRandomQuestion for a type', () => {
+    beforeEach(() => offlineBank.setBank([
+      makeQuestion({ id: 'mc1', topic: 'Management of Care', type: 'mc' }),
+      makeQuestion({ id: 's1', topic: 'Management of Care', type: 'sata' }),
+      makeQuestion({ id: 's2', topic: 'Psychosocial Integrity', type: 'sata' }),
+      makeQuestion({ id: 'd1', topic: 'Pharmacological Therapies', type: 'dosage' }),
+    ]))
+    const pick = (topic: string, questionType: 'mc' | 'sata' | 'dosage', shown: string[] = []) =>
+      offlineBank.getRandomQuestion(topic, shown, { questionType })!.id
+
+    it('serves the type asked for, within the topic', () => {
+      for (let i = 0; i < 20; i++) expect(pick('Management of Care', 'sata')).toBe('s1')
+    })
+
+    it('serves another type when the topic has none of it', () => {
+      expect(pick('Psychosocial Integrity', 'dosage')).toBe('s2')
+    })
+
+    it('repeats within the type rather than change it', () => {
+      for (let i = 0; i < 20; i++) expect(pick('Management of Care', 'sata', ['s1'])).toBe('s1')
+    })
+  })
+
   describe('populateBank', () => {
-    it('chunks requests at POPULATE_BATCH_SIZE, round-robins topics, and persists the concatenation via setBank', async () => {
-      vi.mocked(questionService.generateBatch).mockImplementation(async ({ topics, count }) => {
-        return Array.from({ length: count ?? 0 }, (_, i) =>
-          makeQuestion({ id: `${topics?.[0] ?? 'unknown'}-${i}`, topic: topics?.[0] })
-        )
-      })
+    const requests = () => vi.mocked(questionService.generateBatch).mock.calls.map(([options]) => options)
+
+    it('asks for the PRD composition in batches of 5, one type each', async () => {
+      serveBatches()
 
       const result = await offlineBank.populateBank()
 
-      const calls = vi.mocked(questionService.generateBatch).mock.calls
-      // BANK_SIZE (100) / POPULATE_BATCH_SIZE (20) => 5 chunked calls.
-      expect(calls.length).toBeGreaterThanOrEqual(5)
-
-      let totalRequested = 0
-      let topicCursor = 0
-      for (const [options] of calls) {
-        expect(options.count).toBeLessThanOrEqual(POPULATE_BATCH_SIZE)
-        expect(options.difficulty).toBe('medium')
-        totalRequested += options.count ?? 0
-
-        // Topics cycle through BANK_TOPICS round-robin starting where the previous
-        // call's cursor left off.
-        const expectedTopics = Array.from(
-          { length: Math.min(options.count ?? 0, BANK_TOPICS.length) },
-          (_, i) => BANK_TOPICS[(topicCursor + i) % BANK_TOPICS.length]
-        )
-        expect(options.topics).toEqual(expectedTopics)
-        topicCursor += expectedTopics.length
-      }
-      expect(totalRequested).toBe(BANK_SIZE)
-
-      const stored = JSON.parse(localStorage.getItem('nclex:offline_bank')!)
-      expect(stored).toHaveLength(BANK_SIZE)
+      expect(requests().every((r) => r.count === 5 && r.questionTypes!.length === 1)).toBe(true)
+      expect(requests().map((r) => r.questionTypes![0])).toEqual([
+        ...Array(4).fill('mc'), ...Array(4).fill('sata'), ...Array(3).fill('pharmacology'),
+        ...Array(3).fill('dosage'), ...Array(3).fill('mc'),
+      ])
+      // SATA goes round the topics, all different within a batch.
+      expect(requests()[4].topics).toEqual(BANK_TOPICS.slice(0, 5))
+      expect(requests()[5].topics).toEqual([...BANK_TOPICS.slice(5), ...BANK_TOPICS.slice(0, 2)])
+      expect(requests()[8].topics).toEqual(['Pharmacological Therapies'])
+      expect(requests()[11].topics).toEqual(['Pharmacological Therapies'])
       expect(result).toHaveLength(BANK_SIZE)
-
-      const meta = JSON.parse(localStorage.getItem('nclex:offline_bank_meta')!)
-      expect(meta.count).toBe(BANK_SIZE)
+      expect(offlineBank.getBank()).toEqual(result)
+      expect(offlineBank.getMeta()).toMatchObject({ count: BANK_SIZE, version: 2 })
+      expect(offlineBank.shouldRegenerateBank()).toBe(false)
     })
 
-    it('is resilient to a partial failure: one chunk rejects, others succeed, setBank called with the successful subset', async () => {
-      let callIndex = 0
-      vi.mocked(questionService.generateBatch).mockImplementation(async ({ topics, count }) => {
-        const i = callIndex++
-        if (i === 1) {
-          throw new Error('chunk failed')
-        }
-        return Array.from({ length: count ?? 0 }, (_, j) =>
-          makeQuestion({ id: `chunk${i}-${j}`, topic: topics?.[0] })
-        )
+    it('takes the first 20 from the 3 weakest topics with enough answers', async () => {
+      setStudyDataUser('u1')
+      const topic = (name: string, correct: number, total: number) => ({ topic: name, correct, total })
+      vi.mocked(api.getProgress).mockResolvedValue({
+        topics: [
+          topic('Management of Care', 9, 10),
+          topic('Psychosocial Integrity', 2, 10),
+          topic('Basic Care and Comfort', 5, 10),
+          topic('Reduction of Risk Potential', 0, 9),
+          topic('Heart Failure', 0, 20),
+          topic('Physiological Adaptation', 6, 20),
+        ],
+      } as never)
+      serveBatches()
+
+      await offlineBank.populateBank()
+
+      const weakest = ['Psychosocial Integrity', 'Physiological Adaptation', 'Basic Care and Comfort']
+      expect(requests()[0].topics).toEqual(weakest)
+      // The next batch carries on where the last left off.
+      expect(requests()[1].topics).toEqual([weakest[2], weakest[0], weakest[1]])
+    })
+
+    it.each([
+      ['there are none', () => vi.mocked(api.getProgress).mockResolvedValue({ topics: [] } as never)],
+      ['the call fails', () => vi.mocked(api.getProgress).mockRejectedValue(new Error('down'))],
+    ])('uses every topic for the weakest when %s', async (_name, arrange) => {
+      setStudyDataUser('u1')
+      arrange()
+      serveBatches()
+
+      await offlineBank.populateBank()
+
+      expect(requests()[0].topics).toEqual(BANK_TOPICS.slice(0, 5))
+    })
+
+    it('excludes what it has, sending UUIDs only, and drops repeats', async () => {
+      vi.mocked(questionService.generateBatch).mockResolvedValue([
+        makeQuestion({ id: uuid(1) }), makeQuestion({ id: uuid(1) }), makeQuestion({ id: 'fallback' }),
+      ])
+
+      const result = await offlineBank.populateBank()
+
+      expect(result.map((q) => q.id)).toEqual([uuid(1), 'fallback'])
+      expect(requests()[0].excludeIds).toBeUndefined()
+      expect(requests()[1].excludeIds).toEqual([uuid(1)])
+    })
+
+    it('saves after each batch, replacing old questions of the same type, and stays due', async () => {
+      const generatedAt = '2020-01-01T00:00:00.000Z'
+      storeOldBank(generatedAt)
+      const sizes: number[] = []
+      let call = 0
+      vi.mocked(questionService.generateBatch).mockImplementation(async ({ questionTypes }) => {
+        sizes.push(offlineBank.getBankSize())
+        // The tab closes during the sixth request.
+        if (call === 5) return new Promise(() => {})
+        const n = call++ * 5
+        return Array.from({ length: 5 }, (_, i) => makeQuestion({ id: uuid(n + i), type: questionTypes![0] }))
       })
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-      const result = await offlineBank.populateBank()
+      void offlineBank.populateBank()
+      await vi.waitFor(() => expect(sizes).toHaveLength(6))
 
-      const calls = vi.mocked(questionService.generateBatch).mock.calls
-      expect(calls.length).toBeGreaterThanOrEqual(5)
-
-      // The failed chunk's questions are absent — total is less than BANK_SIZE but
-      // setBank is still called with whatever succeeded.
-      expect(result.length).toBeGreaterThan(0)
-      expect(result.length).toBeLessThan(BANK_SIZE)
-      expect(result.some((q) => q.id.startsWith('chunk1-'))).toBe(false)
-
-      const stored = JSON.parse(localStorage.getItem('nclex:offline_bank')!)
-      expect(stored).toEqual(result)
-
-      const meta = JSON.parse(localStorage.getItem('nclex:offline_bank_meta')!)
-      expect(meta.count).toBe(result.length)
-
-      expect(warnSpy).toHaveBeenCalled()
-      warnSpy.mockRestore()
+      // 20 MC took the place of 20 old ones; there was no old SATA to drop.
+      expect(sizes).toEqual([100, 100, 100, 100, 100, 105])
+      expect(offlineBank.getBank().filter((q) => q.id.startsWith('old-'))).toHaveLength(80)
+      expect(offlineBank.getMeta()).toMatchObject({ generatedAt, version: 1 })
+      expect(offlineBank.shouldRegenerateBank()).toBe(true)
     })
 
-    it('does not call setBank when every chunk fails', async () => {
-      vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('all chunks failed'))
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    it('drops the old questions once every batch has run and half was collected', async () => {
+      storeOldBank('2020-01-01T00:00:00.000Z')
+      serveBatches((call) => call === 1)
 
       const result = await offlineBank.populateBank()
 
-      expect(result).toEqual([])
+      expect(result).toHaveLength(BANK_SIZE - 5)
+      expect(offlineBank.getBank()).toEqual(result)
+      expect(offlineBank.shouldRegenerateBank()).toBe(false)
+    })
+
+    it('keeps the bank due when under half was collected', async () => {
+      serveBatches((call) => call > 2)
+
+      await offlineBank.populateBank()
+
+      expect(offlineBank.getBankSize()).toBe(15)
+      expect(offlineBank.getMeta()!.generatedAt).toBe(new Date(0).toISOString())
+      expect(offlineBank.shouldRegenerateBank()).toBe(true)
+    })
+
+    it('saves nothing when every batch fails', async () => {
+      vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('all failed'))
+
+      expect(await offlineBank.populateBank()).toEqual([])
       expect(localStorage.getItem('nclex:offline_bank')).toBeNull()
       expect(localStorage.getItem('nclex:offline_bank_meta')).toBeNull()
-
-      warnSpy.mockRestore()
     })
   })
 
   describe('maybeRegenerateBank', () => {
-    it('calls populateBank (and persists a new bank) when the bank is stale', async () => {
-      // No meta stored => shouldRegenerateBank() is true.
-      vi.mocked(questionService.generateBatch).mockImplementation(async ({ count }) =>
-        Array.from({ length: count ?? 0 }, (_, i) => makeQuestion({ id: `regen-${i}` }))
-      )
+    const fresh = () => offlineBank.setBank(
+      Array.from({ length: BANK_SIZE }, (_, i) => makeQuestion({ id: `existing-${i}` }))
+    )
 
-      const didRegenerate = await offlineBank.maybeRegenerateBank()
+    it('refills a stale bank and saves the case studies', async () => {
+      vi.mocked(offlineCases.getCases).mockReturnValue([{} as never])
+      serveBatches()
 
-      expect(didRegenerate).toBe(true)
-      expect(questionService.generateBatch).toHaveBeenCalled()
-      expect(offlineBank.getBankSize()).toBeGreaterThan(0)
+      expect(await offlineBank.maybeRegenerateBank()).toBe(true)
+      expect(offlineBank.getBankSize()).toBe(BANK_SIZE)
+      expect(offlineCases.refresh).toHaveBeenCalledTimes(1)
     })
 
-    it('is a no-op when the bank is fresh', async () => {
-      const meta = {
-        generatedAt: new Date().toISOString(),
-        count: BANK_SIZE,
-        topics: BANK_TOPICS,
-        version: 1,
-      }
-      localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
-      localStorage.setItem('nclex:offline_bank', JSON.stringify(
-        Array.from({ length: BANK_SIZE }, (_, i) => makeQuestion({ id: `existing-${i}` }))
-      ))
+    it('leaves a fresh bank alone, fetching case studies only when none are saved', async () => {
+      fresh()
 
-      const didRegenerate = await offlineBank.maybeRegenerateBank()
+      expect(await offlineBank.maybeRegenerateBank()).toBe(false)
+      expect(offlineCases.refresh).toHaveBeenCalledTimes(1)
+      vi.mocked(offlineCases.getCases).mockReturnValue([{} as never])
+      expect(await offlineBank.maybeRegenerateBank()).toBe(false)
 
-      expect(didRegenerate).toBe(false)
+      expect(offlineCases.refresh).toHaveBeenCalledTimes(1)
       expect(questionService.generateBatch).not.toHaveBeenCalled()
     })
 
-    it('returns false when stale but populateBank yields nothing', async () => {
+    it('runs once for calls that overlap', async () => {
+      serveBatches()
+
+      const [first, second] = await Promise.all([offlineBank.maybeRegenerateBank(), offlineBank.maybeRegenerateBank()])
+
+      expect([first, second]).toEqual([true, true])
+      expect(questionService.generateBatch).toHaveBeenCalledTimes(17)
+      expect(offlineCases.refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns false when stale but nothing could be fetched', async () => {
       vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('failed'))
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-      const didRegenerate = await offlineBank.maybeRegenerateBank()
-
-      expect(didRegenerate).toBe(false)
-      warnSpy.mockRestore()
+      expect(await offlineBank.maybeRegenerateBank()).toBe(false)
     })
   })
 })

@@ -77,6 +77,8 @@ vi.mock('../../services/sync-queue', () => ({
 vi.mock('../../services/api', () => ({
   api: { appendHistory: vi.fn() },
 }))
+const { refreshReviewCopy } = vi.hoisted(() => ({ refreshReviewCopy: vi.fn() }))
+vi.mock('../../services/review-store', () => ({ refreshReviewCopy }))
 
 import { ExamPage } from '../../pages/ExamPage'
 import { ProgressPage } from '../../pages/ProgressPage'
@@ -836,7 +838,7 @@ describe('PracticePage', () => {
       await click('Next Question')
       await click('Next Question')
 
-      expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'], {})
+      expect(offlineBank.getRandomQuestion).toHaveBeenLastCalledWith('Pharmacological Therapies', ['b', 'a'], { questionType: 'mc' })
     })
   })
 
@@ -886,7 +888,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('New Question'))
 
       await waitFor(() => {
-        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies', [], {})
+        expect(offlineBank.getRandomQuestion).toHaveBeenCalledWith('Pharmacological Therapies', [], { questionType: 'mc' })
       })
       await waitFor(() => {
         expect(screen.getByText('Offline fallback question')).toBeInTheDocument()
@@ -1160,7 +1162,71 @@ describe('PracticePage focused practice', () => {
     await click('New Question')
 
     expect(offline).toHaveBeenLastCalledWith(
-      'Pharmacological Therapies', [], { subtopic: 'Insulin', ncjmmStep: 'take_action' })
+      'Pharmacological Therapies', [], { subtopic: 'Insulin', ncjmmStep: 'take_action', questionType: 'mc' })
     expect(screen.getByText(/choose all sub-topics or all steps/)).toBeInTheDocument()
+  })
+})
+
+describe('PracticePage saved questions and reviews', () => {
+  async function mocks() {
+    const { questionService } = await import('../../services/question-service')
+    const { offlineBank } = await import('../../services/offline-bank')
+    const { api } = await import('../../services/api')
+    vi.mocked(questionService.generateBatch).mockReset().mockResolvedValue([])
+    vi.mocked(questionService.generate).mockReset().mockRejectedValue(new Error('offline'))
+    vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
+    vi.mocked(api.appendHistory).mockReset().mockResolvedValue({} as never)
+    refreshReviewCopy.mockClear()
+    return { offline: vi.mocked(offlineBank.getRandomQuestion).mockReset() }
+  }
+
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)) })
+  const choose = (name: string, value: string) => act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  })
+  const note = "No saved Select All That Apply questions for this topic, so here's another type."
+
+  it('says when a saved question of another type is shown, until the next question or selection', async () => {
+    const { offline } = await mocks()
+    offline.mockReturnValue(makeQuestion({ type: 'mc' }))
+    render(<PracticePage initialType="sata" />, { wrapper: MemoryRouter })
+
+    await click('New Question')
+    expect(screen.getByRole('status')).toHaveTextContent(note)
+
+    offline.mockReturnValue(makeQuestion({ type: 'sata' }))
+    await click('Next Question')
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+
+    offline.mockReturnValue(makeQuestion({ type: 'mc' }))
+    await click('Next Question')
+    expect(screen.getByText(note)).toBeInTheDocument()
+    await choose('Question type', 'dosage')
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+
+  it('does not restrict the type for Mixed', async () => {
+    const { offline } = await mocks()
+    offline.mockReturnValue(makeQuestion({ type: 'sata' }))
+    render(<PracticePage initialType="mixed" />, { wrapper: MemoryRouter })
+
+    await click('New Question')
+
+    expect(offline).toHaveBeenLastCalledWith('Pharmacological Therapies', [], {})
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['SubmitAnswer', 0],
+    ['SubmitWrongAnswer', 1],
+  ])('refreshes the saved reviews after a missed question is recorded (%s)', async (button, calls) => {
+    const { offline } = await mocks()
+    offline.mockReturnValue(makeQuestion())
+    render(<PracticePage />, { wrapper: MemoryRouter })
+    await click('New Question')
+
+    await click(button)
+
+    expect(refreshReviewCopy).toHaveBeenCalledTimes(calls)
   })
 })

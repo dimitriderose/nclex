@@ -1,0 +1,343 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+vi.mock('../../services/api', () => ({
+  api: { getFlags: vi.fn(), getMe: vi.fn(), updateFlagReview: vi.fn(), deleteFlag: vi.fn() },
+}))
+
+import { api } from '../../services/api'
+import { loadReviewFlags, patchReviewCopy, refreshReviewCopy } from '../../services/review-store'
+import { spacedRepetitionService } from '../../services/spaced-repetition'
+import { syncQueue } from '../../services/sync-queue'
+import { clearUserStudyData, setStudyDataUser } from '../../services/user-study-data'
+import type { FlaggedQuestion } from '../../types'
+
+const COPY_KEY = 'nclex:review_flags:user:u1'
+const PAST = '2020-01-01T00:00:00.000Z'
+
+function flag(id: string, overrides: Partial<FlaggedQuestion> = {}): FlaggedQuestion {
+  return {
+    id, userId: 'u1', topic: 'Test', question: {}, category: 'WRONG', notes: null,
+    nextReviewDate: PAST, repetitionCount: 1, createdAt: '', updatedAt: '', ...overrides,
+  }
+}
+
+const later = { easinessFactor: 2.6, repetitionCount: 2, intervalDays: 6, nextReviewDate: '2099-01-01T00:00:00.000Z', lastReviewedAt: PAST }
+
+const serve = (...flags: FlaggedQuestion[]) => vi.mocked(api.getFlags).mockResolvedValue(flags)
+const goOffline = () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+const ids = (flags: FlaggedQuestion[]) => flags.map((f) => f.id)
+const stored = () => JSON.parse(localStorage.getItem(COPY_KEY)!) as { savedAt: string; flags: FlaggedQuestion[] }
+
+/** A getFlags call that answers when told to. */
+function heldAnswer() {
+  let answer!: (flags: FlaggedQuestion[]) => void
+  vi.mocked(api.getFlags).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  return (flags: FlaggedQuestion[]) => answer(flags)
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.restoreAllMocks()
+  vi.mocked(api.getFlags).mockReset()
+  vi.mocked(api.getMe).mockReset().mockResolvedValue({ authenticated: true, userId: 'u1' })
+  vi.mocked(api.updateFlagReview).mockReset().mockResolvedValue({} as never)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  setStudyDataUser('u1')
+})
+
+afterEach(() => setStudyDataUser(null))
+
+describe('loadReviewFlags', () => {
+  it("returns the server's flags and saves them, soonest due first and without mastered ones", async () => {
+    serve(
+      flag('later', { nextReviewDate: '2030-01-01' }),
+      flag('mastered', { category: 'GUESSED', repetitionCount: 3 }),
+      flag('new', { nextReviewDate: null }),
+      flag('soon'),
+    )
+
+    const result = await loadReviewFlags()
+
+    expect(result.savedAt).toBeNull()
+    expect(result.flags).toHaveLength(4)
+    expect(ids(stored().flags)).toEqual(['new', 'soon', 'later'])
+  })
+
+  it('uses the saved copy offline, without the network', async () => {
+    serve(flag('f1'))
+    await loadReviewFlags()
+    vi.mocked(api.getFlags).mockClear()
+    goOffline()
+
+    const result = await loadReviewFlags()
+
+    expect(ids(result.flags)).toEqual(['f1'])
+    expect(result.savedAt).toBe(stored().savedAt)
+    expect(api.getFlags).not.toHaveBeenCalled()
+  })
+
+  it('uses the saved copy when the fetch fails', async () => {
+    serve(flag('f1'))
+    await loadReviewFlags()
+    vi.mocked(api.getFlags).mockRejectedValue(new Error('boom'))
+
+    expect((await loadReviewFlags()).savedAt).toBe(stored().savedAt)
+  })
+
+  it('throws when there is no copy, or it is corrupt', async () => {
+    vi.mocked(api.getFlags).mockRejectedValue(new Error('boom'))
+    await expect(loadReviewFlags()).rejects.toThrow('boom')
+
+    localStorage.setItem(COPY_KEY, '{nope')
+    goOffline()
+    await expect(loadReviewFlags()).rejects.toThrow('Offline')
+  })
+
+  it('lays unsent grades and removals over a stale answer and the saved copy', async () => {
+    syncQueue.enqueueFlagReview({ id: 'f1', ...later })
+    syncQueue.enqueue('flag_delete', { id: 'f2' })
+    serve(flag('f1'), flag('f2'))
+
+    const { flags } = await loadReviewFlags()
+
+    expect(flags).toEqual([expect.objectContaining({ id: 'f1', ...later })])
+    expect(spacedRepetitionService.getDueItems(flags)[0].dueToday).toBe(false)
+
+    localStorage.setItem(COPY_KEY, JSON.stringify({ savedAt: PAST, flags: [flag('f1'), flag('f2')] }))
+    goOffline()
+    expect((await loadReviewFlags()).flags).toEqual(flags)
+  })
+
+  it('keeps a grade that was sent and dequeued while an older answer was on its way', async () => {
+    const answer = heldAnswer()
+    const load = loadReviewFlags()
+
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    await vi.waitFor(() => expect(syncQueue.getQueue()).toEqual([]))
+    answer([flag('f1', { repetitionCount: 0 })])
+
+    expect((await load).flags[0].repetitionCount).toBe(1)
+    expect(stored().flags[0].repetitionCount).toBe(1)
+  })
+
+  it('applies an item that was queued when the fetch began and sent before it ended', async () => {
+    const id = syncQueue.enqueueFlagReview({ id: 'f1', ...later })
+    const answer = heldAnswer()
+    const load = loadReviewFlags()
+    syncQueue.remove(id, 'u1')
+    answer([flag('f1')])
+
+    expect((await load).flags[0].nextReviewDate).toBe(later.nextReviewDate)
+  })
+
+  it.each([
+    ['the student changed', () => setStudyDataUser('u2')],
+    ['their data was cleared', () => clearUserStudyData('u1')],
+  ])('saves and returns nothing when %s mid-fetch', async (_name, happen) => {
+    const answer = heldAnswer()
+    const load = loadReviewFlags()
+    happen()
+    answer([flag('f1')])
+
+    await expect(load).rejects.toThrow()
+    expect(localStorage.getItem(COPY_KEY)).toBeNull()
+    expect(localStorage.getItem('nclex:review_flags:user:u2')).toBeNull()
+  })
+
+  it("does not save another account's flags", async () => {
+    serve(flag('f1', { userId: 'u2' }))
+
+    await expect(loadReviewFlags()).rejects.toThrow()
+    expect(localStorage.getItem(COPY_KEY)).toBeNull()
+  })
+
+  it('still returns the flags when the copy cannot be saved', async () => {
+    serve(flag('f1'))
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+
+    expect(ids((await loadReviewFlags()).flags)).toEqual(['f1'])
+  })
+
+  it('stops the copy at about a million characters, keeping the soonest due', async () => {
+    const big = { stem: 'x'.repeat(300_000) }
+    serve(...[5, 4, 3, 2, 1].map((n) => flag(`f${n}`, { question: big, nextReviewDate: `2020-01-0${n}` })))
+
+    await loadReviewFlags()
+
+    expect(ids(stored().flags)).toEqual(['f1', 'f2', 'f3'])
+    expect(localStorage.getItem(COPY_KEY)!.length).toBeLessThanOrEqual(1_000_000)
+  })
+})
+
+describe('patchReviewCopy', () => {
+  it('updates or removes a saved flag, keeping when the copy was saved', async () => {
+    serve(flag('f1'), flag('f2'))
+    await loadReviewFlags()
+    const { savedAt } = stored()
+
+    patchReviewCopy('f1', later)
+    patchReviewCopy('f2', null)
+
+    expect(stored()).toEqual({ savedAt, flags: [expect.objectContaining({ id: 'f1', ...later })] })
+  })
+
+  it('creates no copy where there is none', () => {
+    patchReviewCopy('f1', later)
+    expect(localStorage.getItem(COPY_KEY)).toBeNull()
+  })
+})
+
+describe('refreshReviewCopy', () => {
+  it('shares a run that is in flight', async () => {
+    const answer = heldAnswer()
+    const first = refreshReviewCopy()
+    expect(refreshReviewCopy()).toBe(first)
+    answer([flag('f1')])
+    await first
+
+    expect(api.getFlags).toHaveBeenCalledTimes(1)
+    expect(ids(stored().flags)).toEqual(['f1'])
+  })
+
+  it('never rejects', async () => {
+    vi.mocked(api.getFlags).mockRejectedValue(new Error('boom'))
+    await expect(refreshReviewCopy()).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['offline', () => goOffline()],
+    ['signed out', () => setStudyDataUser(null)],
+  ])('does nothing %s', async (_name, arrange) => {
+    arrange()
+    await refreshReviewCopy()
+    expect(api.getFlags).not.toHaveBeenCalled()
+  })
+})
+
+describe('a grade given offline', () => {
+  it('is queued, sent on flush, and not due again', async () => {
+    serve(flag('f1'))
+    await loadReviewFlags()
+    const offline = goOffline()
+
+    const [item] = spacedRepetitionService.getDueItems((await loadReviewFlags()).flags)
+    spacedRepetitionService.reviewQuestion('f1', 4, item.sm2)
+
+    expect(api.updateFlagReview).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toEqual([expect.objectContaining({ type: 'flag_review' })])
+    expect(spacedRepetitionService.getDueCount((await loadReviewFlags()).flags)).toBe(0)
+
+    offline.mockReturnValue(true)
+    expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
+
+    expect(api.updateFlagReview).toHaveBeenCalledWith('f1', expect.objectContaining({ repetitionCount: 2 }))
+    expect(syncQueue.getQueue()).toEqual([])
+    offline.mockReturnValue(false)
+    expect(spacedRepetitionService.getDueCount((await loadReviewFlags()).flags)).toBe(0)
+  })
+})
+
+it("deleting the account removes that student's saved copy", async () => {
+  serve(flag('f1'))
+  await loadReviewFlags()
+
+  clearUserStudyData('u1')
+
+  expect(localStorage.getItem(COPY_KEY)).toBeNull()
+})
+
+describe('reviewQuestion and the queue', () => {
+  const columns = () => vi.mocked(api.updateFlagReview).mock.calls.map(([, data]) => data.repetitionCount)
+
+  it('keeps one queued review per flag, the newest', () => {
+    goOffline()
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    spacedRepetitionService.reviewQuestion('f2', 4)
+    spacedRepetitionService.reviewQuestion('f1', 1)
+
+    expect(syncQueue.getQueue().map((i) => [i.payload.id, i.payload.repetitionCount])).toEqual([['f2', 1], ['f1', 0]])
+  })
+
+  it('dequeues a review the server has, or whose flag is gone', async () => {
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    vi.mocked(api.updateFlagReview).mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }))
+    spacedRepetitionService.reviewQuestion('f2', 4)
+
+    await vi.waitFor(() => expect(syncQueue.getQueue()).toEqual([]))
+  })
+
+  it('leaves a failed review queued', async () => {
+    vi.mocked(api.updateFlagReview).mockRejectedValue(new TypeError('Failed to fetch'))
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
+
+    expect(syncQueue.getQueue()).toHaveLength(1)
+  })
+
+  it('waits for a flush that may be sending an older review, so the new one lands last', async () => {
+    syncQueue.enqueueFlagReview({ id: 'f1', ...later, repetitionCount: 7 })
+    let release!: () => void
+    vi.mocked(api.updateFlagReview).mockImplementationOnce(
+      () => new Promise((resolve) => { release = () => resolve({} as never) })
+    )
+    const flushed = syncQueue.flush()
+    await vi.waitFor(() => expect(api.updateFlagReview).toHaveBeenCalledTimes(1))
+
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    expect(api.updateFlagReview).toHaveBeenCalledTimes(1)
+    release()
+    await flushed
+
+    await vi.waitFor(() => expect(syncQueue.getQueue()).toEqual([]))
+    expect(columns()).toEqual([7, 1])
+  })
+
+  it('does not send a queued review that was replaced since the flush began', async () => {
+    syncQueue.enqueue('flag_delete', { id: 'other' })
+    syncQueue.enqueueFlagReview({ id: 'f1', ...later, repetitionCount: 7 })
+    vi.mocked(api.deleteFlag).mockImplementationOnce(async () => {
+      syncQueue.enqueueFlagReview({ id: 'f1', ...later, repetitionCount: 8 })
+    })
+
+    await syncQueue.flush()
+
+    expect(api.updateFlagReview).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue()).toMatchObject([{ payload: { repetitionCount: 8 } }])
+  })
+
+  it.each([
+    ['flag_review', 0],
+    ['flag_delete', 1],
+  ] as const)('a flush drops a %s for a flag that is gone', async (type, success) => {
+    const gone = Object.assign(new Error('gone'), { status: 404 })
+    vi.mocked(api.updateFlagReview).mockRejectedValue(gone)
+    vi.mocked(api.deleteFlag).mockRejectedValue(gone)
+    syncQueue.enqueue(type, { id: 'f1' })
+
+    expect(await syncQueue.flush()).toEqual({ success, failed: 0 })
+    expect(syncQueue.getQueue()).toEqual([])
+  })
+
+  it('still sends an online review when storage is full', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+
+    expect(() => spacedRepetitionService.reviewQuestion('f1', 4)).not.toThrow()
+
+    await vi.waitFor(() => expect(api.updateFlagReview).toHaveBeenCalledTimes(1))
+  })
+
+  it("does not send a student's review once another has signed in", async () => {
+    syncQueue.enqueueFlagReview({ id: 'f1', ...later })
+    spacedRepetitionService.reviewQuestion('f1', 4)
+    setStudyDataUser('u2')
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(api.updateFlagReview).not.toHaveBeenCalled()
+    expect(syncQueue.getQueue('u1')).toHaveLength(1)
+    expect(syncQueue.getQueue('u2')).toEqual([])
+  })
+})
