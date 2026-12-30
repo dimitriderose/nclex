@@ -23,7 +23,8 @@
  * must not be treated as content. It is removed at logout, session end and account deletion.
  *
  * Shared, because it is shared content or a display preference: static modules
- * (nclex:<module>), db:meta, the offline question bank and case studies, the textbooks in IndexedDB, reader
+ * (nclex:<module>), db:meta, the offline question bank (with when a refill of it last failed) and
+ * case studies, the textbooks in IndexedDB, reader
  * font size, font, line height, margin and theme, Voice's answer length, and the reader-debug
  * switch.
  */

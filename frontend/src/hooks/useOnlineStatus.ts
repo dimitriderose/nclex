@@ -61,8 +61,8 @@ export function useOnlineStatus(): OfflineState & {
   // most reliable cross-browser proxy for "wrapping up a session", unlike 'beforeunload'
   // which is unreliable for async work) and the connection actually going offline as the
   // two practical "session end" signals. Both are while-online checks (regeneration needs
-  // network); `maybeRegenerateBank` itself no-ops when the bank isn't stale, so this is
-  // safe to fire opportunistically without throttling here.
+  // network); `maybeRegenerateBank` itself decides whether to do anything (signed in, bank
+  // stale, no recent failed refill), so this is safe to fire opportunistically.
   useEffect(() => {
     const maybeRegenerate = () => {
       if (!navigator.onLine) return;

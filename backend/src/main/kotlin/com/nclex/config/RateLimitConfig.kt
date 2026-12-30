@@ -59,6 +59,12 @@ class RateLimitService(
     fun tryConsumeBackgroundClaude(userId: String): Boolean =
         tryConsume(claudeBuckets, userId, claudeCapacity, claudeRefillMinutes, CLAUDE_CALLS_KEPT_FROM_BACKGROUND)
 
+    /** Gives back a call that Claude never served. The bucket never goes above its capacity. */
+    fun refundClaude(userId: String) {
+        // A bucket that has been dropped is full anyway.
+        claudeBuckets.getIfPresent(userId)?.addTokens(1)
+    }
+
     fun tryConsumeForgotPasswordIp(ip: String): Boolean =
         tryConsume(forgotPasswordIpBuckets, ip, forgotPasswordCapacity, forgotPasswordRefillMinutes)
 

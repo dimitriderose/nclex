@@ -197,6 +197,26 @@ class QuestionBankServiceTest {
         }
 
         @Test
+        fun `when Claude is unavailable the rest are not tried, in the foreground or background`() {
+            every {
+                generatedQuestionRepository.findUnattemptedForUser(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns listOf(bankRow())
+            every { persistence.bumpUsage(any()) } returns Unit
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            } throws ClaudeUnavailableException("Claude answered 404")
+
+            for (background in listOf(false, true)) {
+                assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 5, background = background)).hasSize(1)
+            }
+
+            // Once for each request.
+            verify(exactly = 2) {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            }
+        }
+
+        @Test
         fun `generates and persists exactly the gap between bank rows and requested count`() {
             val bankRows = listOf(bankRow(), bankRow())
             every {

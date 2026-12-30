@@ -14,8 +14,14 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import reactor.core.publisher.Mono
+import java.io.IOException
+import java.net.URI
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
@@ -516,12 +522,96 @@ class QuestionGenerationServiceTest {
                 model = "test-model"
             )
             every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { rateLimitService.refundClaude(any()) } just runs
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
 
             assertThatThrownBy {
                 serviceNoKey.generateQuestion("topic", "mc", "medium", null, null, "user1")
-            }.isInstanceOf(ExternalServiceException::class.java)
+            }.isInstanceOf(ClaudeUnavailableException::class.java)
                 .hasMessageContaining("API key not configured")
+            verify { rateLimitService.refundClaude("user1") }
+        }
+    }
+
+    // ── Claude not serving a call ──────────────────────────────────
+
+    @Nested
+    inner class Unavailable {
+
+        private val allowance = RateLimitService(1, 1, 1, 1, 5, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+        private val questionJson = """{"stem":"Q","rationale":"R","ncjmmStep":"recognize_cues",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+
+        @BeforeEach
+        fun emptyContent() {
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+        }
+
+        private fun generate() = QuestionGenerationService(
+            webClientBuilder, contentCacheRepository, allowance, auditLogger, AnswerChecker(), sharedTextbooks,
+            "test-key", "https://api.test.com", "test-model"
+        ).generateQuestion("topic", "mc", "medium", null, null, "user1")
+
+        private fun claudeFails(error: Throwable) {
+            mockClaudeCall("{}")
+            every { responseSpec.bodyToMono(Map::class.java) } returns Mono.error(error)
+        }
+
+        private fun left() = allowance.claudeBuckets.getIfPresent("user1")!!.availableTokens
+
+        private fun httpError(status: Int) =
+            WebClientResponseException.create(status, "No", HttpHeaders(), "secret body".toByteArray(), null)
+
+        @Test
+        fun `an HTTP error says only the status and leaves the allowance unchanged`() {
+            for (status in listOf(404, 529)) {
+                claudeFails(httpError(status))
+
+                assertThatThrownBy { generate() }
+                    .isInstanceOf(ClaudeUnavailableException::class.java)
+                    .hasMessage("Claude answered $status")
+                assertThat(left()).isEqualTo(5)
+            }
+        }
+
+        @Test
+        fun `no connection leaves the allowance unchanged`() {
+            claudeFails(
+                WebClientRequestException(
+                    IOException("refused"), HttpMethod.POST, URI("https://api.test.com"), HttpHeaders()
+                )
+            )
+
+            assertThatThrownBy { generate() }.isInstanceOf(ClaudeUnavailableException::class.java)
+            assertThat(left()).isEqualTo(5)
+        }
+
+        @Test
+        fun `a timeout is counted, as Claude may have done the work`() {
+            claudeFails(TimeoutException())
+
+            assertThatThrownBy { generate() }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .isNotInstanceOf(ClaudeUnavailableException::class.java)
+            assertThat(left()).isEqualTo(4)
+        }
+
+        @Test
+        fun `a reply that can't be decoded is counted`() {
+            claudeFails(httpError(200))
+
+            assertThatThrownBy { generate() }.isInstanceOf(WebClientResponseException::class.java)
+            assertThat(left()).isEqualTo(4)
+        }
+
+        @Test
+        fun `a question written but not checked is counted`() {
+            mockClaude(questionJson, solves = arrayOf(Mono.error(httpError(529))))
+
+            assertThatThrownBy { generate() }
+                .isInstanceOf(ExternalServiceException::class.java)
+                .isNotInstanceOf(ClaudeUnavailableException::class.java)
+            assertThat(left()).isEqualTo(4)
         }
     }
 
