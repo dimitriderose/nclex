@@ -8,6 +8,7 @@ import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { refreshReviewCopy } from '../services/review-store'
 import { syncQueue } from '../services/sync-queue'
+import { trackAnswerSave } from '../services/answer-saves'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
 import { ANY_TOPIC, NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content'
@@ -342,11 +343,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
     if (!navigator.onLine) {
       queueHistory()
     } else {
-      try {
-        await api.appendHistory(historyEntry)
-      } catch {
-        queueHistory()
-      }
+      // Tracked, so that Today can wait for it when the student leaves straight after answering.
+      await trackAnswerSave(api.appendHistory(historyEntry).then(() => {}, queueHistory))
     }
     setSaves((n) => n + 1)
     // Counted once the answer is saved, so the plan already includes it when the student goes back.
@@ -490,7 +488,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', greetingName
         loadError={error}
       />
 
-      {!planned && !question && !loading && !error && (
+      {(!planned || filtersOpen) && !question && !loading && !error && (
         <div className="practice-empty">
           <h2>Ready to Practice?</h2>
           <p>Select a topic and question type, then click "New Question" to start.</p>

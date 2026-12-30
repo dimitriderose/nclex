@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { answersSaved } from '../services/answer-saves'
 import { api } from '../services/api'
 import { logger } from '../services/logger'
 import { isViewingStudent } from '../services/session'
@@ -47,6 +48,7 @@ export function useTodaySummary(saves: number) {
     async function load() {
       // Signing in and coming online also start a sync, right after this effect or event.
       await new Promise((resolve) => setTimeout(resolve))
+      await answersSaved()
       // Its answers stay in the queue until it ends, so counting before that could count them twice.
       await syncQueue.settled(getStudyDataUser()).catch(() => {})
       if (stale) return

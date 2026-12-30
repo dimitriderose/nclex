@@ -127,6 +127,18 @@ describe('PracticePage screen', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
+  it('says what to do when the topic is changed before the first planned question arrives', async () => {
+    vi.mocked(questionService.generate).mockReturnValue(new Promise(() => {}))
+    render(<MemoryRouter><PracticePage planned={planned} /></MemoryRouter>)
+    await settle()
+    expect(screen.getByText('Loading your question...')).toBeInTheDocument()
+
+    await press('Change topic')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Topic' }), { target: { value: 'Psychosocial Integrity' } })
+    expect(screen.queryByText('Loading your question...')).not.toBeInTheDocument()
+    expect(screen.getByText('Ready to Practice?')).toBeInTheDocument()
+  })
+
   it('does not ask again once the planned questions are done', async () => {
     sessionStorage.setItem('nclex:planned:entry:Management of Care:3', '3')
     render(

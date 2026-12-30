@@ -47,6 +47,8 @@ export interface AnswerResult {
 
 interface Outcome {
   correct: boolean;
+  /** Counted as correct, but a select-all with a wrong or missed option. */
+  partial?: boolean;
   gaveUp?: boolean;
   note?: string;
 }
@@ -98,6 +100,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   function finish(answer: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
     setOutcome({
       correct: answer.correct,
+      partial: answer.correct && isSATA && sataCounts(question.options, answer.selectedIds) !== '',
       gaveUp: answer.gaveUp,
       note: answer.correct ? undefined : missNote?.(question),
     });
@@ -184,9 +187,9 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       <div
         ref={resultRef}
         role="status"
-        className={outcome ? `question-result ${outcome.correct ? 'right' : 'wrong'}` : undefined}
+        className={outcome ? `question-result ${outcome.partial ? 'partial' : outcome.correct ? 'right' : 'wrong'}` : undefined}
       >
-        {outcome && <p className="question-result-title">{outcome.correct ? 'Correct' : 'Not quite'}</p>}
+        {outcome && <p className="question-result-title">{outcome.partial ? 'Partially correct' : outcome.correct ? 'Correct' : 'Not quite'}</p>}
         {detail && <p>{detail}</p>}
       </div>
 
