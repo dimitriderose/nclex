@@ -54,6 +54,9 @@ internal class SoughtWord(val text: String, val exact: Set<String>, val longer: 
     val telling = text !in FUNCTION_WORDS
 }
 
+/** A query respelt: [replaced] are the words of the original that were changed, as typed there. */
+internal class Correction(val query: String, val replaced: List<String>)
+
 // Below this the last word of a query is taken as whole.
 private const val MIN_PREFIX = 3
 private const val SNIPPET_CHARS = 160
@@ -103,6 +106,25 @@ internal class TextbookWords(titles: List<String>, parts: List<String>, bodies: 
             val halfTyped = i == typed.lastIndex && word.length >= MIN_PREFIX
             SoughtWord(word, exact, if (halfTyped) startingWith(word).filterTo(HashSet()) { it !in exact } else emptySet())
         }.distinctBy { it.text }
+    }
+
+    /**
+     * [query] with each word the books lack respelt as the closest of theirs, or null if there is no
+     * such word or one of them has no clear respelling.
+     */
+    fun correct(query: String): Correction? {
+        val missing = parse(query).filter { it.exact.isEmpty() && it.longer.isEmpty() }.mapTo(HashSet()) { it.text }
+        if (missing.isEmpty()) return null
+        val typed = buildList { forEachSearchWord(query, plain = false) { word, start, end -> add(word to (start until end)) } }
+        val spellings = missing.associateWith { word ->
+            closestSpelling(word, word == typed.last().first, sorted) { anywhere.getValue(it).cardinality() }
+                ?: return null
+        }
+        val wrong = typed.filter { it.first in missing }
+        val corrected = StringBuilder(query)
+        // From the end, so that the places before stay right.
+        wrong.asReversed().forEach { (word, at) -> corrected.replace(at.first, at.last + 1, spellings.getValue(word)) }
+        return Correction(corrected.toString(), wrong.distinctBy { it.first }.map { query.substring(it.second) })
     }
 
     private fun startingWith(prefix: String): List<String> {
