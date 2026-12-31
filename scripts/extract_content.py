@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-NCLEX Trainer v5 -- Content Extraction Script
+NCLEX Trainer -- Content Extraction Script
 Extracts text from OpenRN EPUBs into public/bundled-content.json
 
 Usage:
@@ -133,7 +133,7 @@ def extract_book(key: str, config: dict) -> dict | None:
 
 
 def main():
-    print("\nNCLEX Trainer v5 -- Content Extraction\n")
+    print("\nNCLEX Trainer -- Content Extraction\n")
     bundled = {"openrn": {}, "openstax": {"ngn": {}}}
     total_chapters = 0
     total_chars = 0

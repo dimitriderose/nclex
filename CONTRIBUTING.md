@@ -1,4 +1,4 @@
-# Contributing to NCLEX Trainer v5
+# Contributing to NCLEX Trainer
 
 Thank you for your interest in contributing! This project benefits from both technical and non-technical contributions.
 

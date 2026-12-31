@@ -1,4 +1,4 @@
-# Deploying NCLEX Trainer v5
+# Deploying NCLEX Trainer
 
 This guide covers deploying to [Railway](https://railway.app), but the Docker setup works anywhere that runs containers.
 

@@ -1,4 +1,4 @@
-# NCLEX Trainer v5 — Test Strategy
+# NCLEX Trainer — Test Strategy
 **Author:** QA Lead  
 **Version:** 1.2  
 **Date:** March 2026  
@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-This document defines the complete test strategy for NCLEX Trainer v5. It covers all layers: unit, integration, end-to-end, security, performance, and accessibility. Coverage targets of ≥90% across line, branch, and instruction metrics apply to the Kotlin backend. Frontend coverage is measured by component/function coverage using Vitest.
+This document defines the complete test strategy for NCLEX Trainer. It covers all layers: unit, integration, end-to-end, security, performance, and accessibility. Coverage targets of ≥90% across line, branch, and instruction metrics apply to the Kotlin backend. Frontend coverage is measured by component/function coverage using Vitest.
 
 **Tools:**
 - **Backend:** JUnit 5, MockK, Spring Boot Test, Testcontainers (PostgreSQL), AssertJ

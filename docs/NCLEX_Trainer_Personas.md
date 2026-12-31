@@ -1,15 +1,15 @@
-# NCLEX Trainer v5 — Open Source Personas
+# NCLEX Trainer — Open Source Personas
 
 **Author:** Product Manager  
 **Version:** 1.0  
 **Date:** March 2026  
-**Purpose:** Defines the expanded user personas for the open source release of NCLEX Trainer v5. Extends the original three playtester personas (Destiny, Prof. Linda, Marcus) to cover the full spectrum of users who will engage with this project once open sourced. **All of them are invented. None is a real person, and none has reviewed or endorsed this project.**
+**Purpose:** Defines the expanded user personas for the open source release of NCLEX Trainer. Extends the original three playtester personas (Destiny, Prof. Linda, Marcus) to cover the full spectrum of users who will engage with this project once open sourced. **All of them are invented. None is a real person, and none has reviewed or endorsed this project.**
 
 ---
 
-## Original Personas (v5 Core)
+## Original Personas
 
-These three personas drove all v5 design decisions and remain the primary target users.
+These three personas drove all design decisions and remain the primary target users.
 
 ---
 
@@ -117,7 +117,7 @@ Second-career student in an accelerated BSN program. Spent five years as a QA en
 
 ## New Open Source Personas
 
-These personas emerge from the open source release and were not part of the original v5 design. They inform future feature prioritization and community decisions.
+These personas emerge from the open source release and were not part of the original design. They inform future feature prioritization and community decisions.
 
 ---
 
@@ -241,7 +241,7 @@ Director of Nursing Education at a mid-size community college with 180 pre-licen
 **What she needs from the project:**  
 - A clear "deploy for your institution" guide in plain language (not developer docs)
 - FERPA compliance documentation (student data stored on college's own server)
-- The admin dashboard to support multiple faculty accounts, not just one admin (currently v5 limitation — v6 candidate)
+- The admin dashboard to support multiple faculty accounts, not just one admin (current limitation — candidate for a later version)
 - An institutional citation for procurement conversations ("it's built on OpenRN, which is DoE-funded")
 
 **Quote:** *"I don't need the fanciest tool. I need a tool I can deploy for free, that my faculty can monitor, and that actually prepares students for the NGN format."*
@@ -285,7 +285,7 @@ BSN student in their second year. Has never contributed to an open source projec
 | Prof. Linda T. | Nursing faculty | Medium | Clinically credible, faculty-reviewable | One wrong rationale ends her endorsement |
 | Marcus D. | Student / QA engineer | High | Data transparency, self-host | Will file issues faster than they can be resolved |
 | Taiwo A. | International student | Low-medium | Free, offline, no payment required | High-latency connection; needs lightweight first load |
-| Dr. Rajesh K. | Faculty / Contributor | High | Customizable, citable, researchable | Needs LMS integration and multi-admin (v6) |
+| Dr. Rajesh K. | Faculty / Contributor | High | Customizable, citable, researchable | Needs LMS integration and multi-admin (later version) |
 | Amara S. | Developer / Fork | Very high | Non-NCLEX adaptation, self-host | Will expose every NCLEX-specific hardcoding |
 | Sofia M. | Program director | Low | Institutional deploy, cohort monitoring | Blocked without FERPA docs and IT-friendly guide |
 | Jordan T. | Nursing student | Very low | Use it, maybe contribute one PR | Abandoned if contribution pathway is too complex |
@@ -300,14 +300,14 @@ BSN student in their second year. Has never contributed to an open source projec
 - `FERPA.md` — brief data handling summary for institutional procurement conversations
 - `good first issue` labels on GitHub for markdown-only contributions (Jordan)
 
-**v6 candidates driven by new personas:**
+**Candidates for a later version, driven by new personas:**
 - Multi-admin roles (Sofia — faculty need dashboard access without full admin)
 - LMS integration / grade passback (Sofia — FERPA and student success tracking)
 - International nursing board adaptation guide (Amara)
 - Low-bandwidth mode: serve `bundled-content.json` in chunks (Taiwo)
 - DOI / academic citation via Zenodo (Dr. Rajesh — needed for paper citations)
 
-*Personas 1-3 remain the primary design constraint. Personas 4-8 inform open source community decisions and v6 prioritization but should not pull v5 scope.*
+*Personas 1-3 remain the primary design constraint. Personas 4-8 inform open source community decisions and later prioritization but should not pull current scope.*
 
 ---
 
