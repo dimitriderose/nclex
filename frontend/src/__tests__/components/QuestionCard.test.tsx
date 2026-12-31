@@ -435,25 +435,14 @@ describe('QuestionCard', () => {
 
   // ── Source attribution ───────────────────────────────────────
 
-  it('shows sourceKey in parens when different from topic', () => {
+  it('shows the source without the sourceKey', () => {
     const q = makeMCQuestion({ source: 'Saunders', sourceKey: 'cardio_ch5', topic: 'Cardiovascular' })
     render(<QuestionCard question={q} onAnswer={onAnswer} />)
 
     fireEvent.click(screen.getByText('60-100 bpm'))
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
-    expect(screen.getByText(/cardio_ch5/)).toBeInTheDocument()
-  })
-
-  it('does not show sourceKey in parens when same as topic', () => {
-    const q = makeMCQuestion({ source: 'Saunders', sourceKey: 'Cardiovascular', topic: 'Cardiovascular' })
-    render(<QuestionCard question={q} onAnswer={onAnswer} />)
-
-    fireEvent.click(screen.getByText('60-100 bpm'))
-    fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
-
-    const sourceEl = screen.getByText(/Source: Saunders/)
-    expect(sourceEl.textContent).not.toContain('(Cardiovascular)')
+    expect(screen.getByText(/Source: Saunders/).textContent).not.toContain('cardio_ch5')
   })
 
   // ── Correct/incorrect visual feedback ────────────────────────

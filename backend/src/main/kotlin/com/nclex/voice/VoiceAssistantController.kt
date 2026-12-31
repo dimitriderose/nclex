@@ -468,7 +468,7 @@ class VoiceAssistantController(
             contentCacheRepository.findUnexpiredBySubject(subjects, 3).flatten().map { entry ->
                 // Every field, each cut short: jsonb keeps no useful order to pick the first few by.
                 val fields = entry.data.entries.joinToString("; ") { "${it.key}: ${it.value.toString().take(600)}" }
-                ContentEntry("${sourceName(entry.source)}: ${entry.contentKey.substringAfter(':')}", fields)
+                ContentEntry(ContentCatalogue.label(entry.source, entry.contentKey), fields)
             }
         } catch (e: Exception) {
             unavailable = true
@@ -518,13 +518,6 @@ class VoiceAssistantController(
     } catch (e: Exception) {
         logger.warn("Textbook lookup failed", e)
         emptyList()
-    }
-
-    private fun sourceName(source: String): String = when (source) {
-        ContentCatalogue.FDA_LABELS -> "FDA label"
-        ContentCatalogue.MEDLINEPLUS -> "MedlinePlus"
-        ContentCatalogue.RXNORM -> "RxNorm"
-        else -> source
     }
 
     private fun callClaude(systemPrompt: String, messages: List<Map<String, Any?>>): String {

@@ -430,6 +430,22 @@ class QuestionGenerationServiceTest {
         }
 
         @Test
+        fun `a copied stored key is made readable, and sourceKey is the topic`() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            mockClaude(
+                """{"stem":"Q","options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}],"rationale":"R","source":"[Source: fda_labels/fda_labels:canagliflozin]","sourceKey":"fda_labels:canagliflozin"}"""
+            )
+
+            val result = service.generateQuestion("topic", "mc", "medium", null, null, "user1")
+
+            assertThat(result.source).isEqualTo("FDA label: canagliflozin")
+            assertThat(result.sourceKey).isEqualTo("topic")
+            val system = sentBodies.toList().single { kind(it) == "generation" }["system"] as String
+            assertThat(system).contains("\"FDA label: warfarin\". Join several with \"; \".").doesNotContain("sourceKey")
+        }
+
+        @Test
         fun `sata question type sets partialCredit to true`() {
             every { rateLimitService.tryConsumeClaude(any()) } returns true
             every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
@@ -960,7 +976,7 @@ class QuestionGenerationServiceTest {
 
             val result = service.generateQuestion("mytopic", "mc", "medium", null, null, "user1")
             assertThat(result.source).isEqualTo("Generated") // default when missing
-            assertThat(result.sourceKey).isEqualTo("mytopic") // default to topic
+            assertThat(result.sourceKey).isEqualTo("mytopic")
         }
 
         @Test
@@ -1229,7 +1245,9 @@ class QuestionGenerationServiceTest {
                 .contains("10. The question MUST test metformin: it is the drug the client takes")
                 .contains("the drug tested is fixed by rule 10")
                 .doesNotContain("rotate among")
-            assertThat(userPrompt()).contains("[Source: OpenRN Nursing Pharmacology 3e, 9.4 ")
+            assertThat(userPrompt())
+                .contains("[Source: FDA label: metformin] {text=about fda_labels:metformin}")
+                .contains("[Source: OpenRN Nursing Pharmacology 3e, 9.4 ")
         }
 
         @Test

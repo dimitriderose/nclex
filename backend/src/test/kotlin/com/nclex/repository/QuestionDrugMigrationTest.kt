@@ -51,7 +51,7 @@ class QuestionDrugMigrationTest {
             id
         }
 
-        flyway().load().migrate()
+        flyway().target("32").load().migrate()
 
         val found = ids.mapValues { (_, id) ->
             jdbc.queryForList("SELECT drug FROM generated_questions WHERE id = ?", String::class.java, id).single()

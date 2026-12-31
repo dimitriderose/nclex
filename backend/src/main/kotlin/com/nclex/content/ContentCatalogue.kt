@@ -73,6 +73,33 @@ object ContentCatalogue {
 
     fun key(source: String, subject: String) = "$source:$subject"
 
+    private fun sourceName(source: String) = when (source) {
+        FDA_LABELS -> "FDA label"
+        MEDLINEPLUS -> "MedlinePlus"
+        RXNORM -> "RxNorm"
+        else -> source
+    }
+
+    /** How a stored entry is named to students and in prompts, such as "FDA label: warfarin". */
+    fun label(source: String, contentKey: String) = "${sourceName(source)}: ${contentKey.substringAfter(':')}"
+
+    private val ADJACENT_SOURCES = Regex("""\] *(?=\[ *source:)""", RegexOption.IGNORE_CASE)
+    private val WRAPPED_SOURCE = Regex("""\[ *source: *([^\[\]]*)]""", RegexOption.IGNORE_CASE)
+    private val KEY_PREFIXES = SOURCES.map { Regex("(?:$it/)?$it: *", RegexOption.IGNORE_CASE) to "${sourceName(it)}: " }
+    private val BARE_FDA_LABELS = Regex("""\b$FDA_LABELS\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * A source line Claude wrote, with any stored key or [Source: ...] wrapper it copied made readable.
+     * V34__readable_question_sources.sql does the same to saved rows.
+     */
+    fun tidySource(line: String): String {
+        val unwrapped = line.replace(ADJACENT_SOURCES, "]; ").replace(WRAPPED_SOURCE, "$1")
+        val named = KEY_PREFIXES.fold(unwrapped) { text, (prefix, name) ->
+            text.replace(prefix, name)
+        }
+        return named.replace(BARE_FDA_LABELS, sourceName(FDA_LABELS)).trim()
+    }
+
     fun subjects(source: String): List<String> = when (source) {
         MEDLINEPLUS -> HEALTH_TOPICS.values.flatten()
         RXNORM -> CATALOGUE.filterNot { it.noClass }.map { it.name }
