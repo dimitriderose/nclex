@@ -1,8 +1,7 @@
 /**
  * NCLEX-RN High-Yield Drug List
- * Curated by Prof. Linda T., MSN, RN, CNE
  * 304 drugs across multiple categories
- * Auto-generated from docs/NCLEX_Drug_List_Prof_Linda.md
+ * Auto-generated from docs/NCLEX_Drug_List.md
  */
 
 export interface NCLEXDrug {

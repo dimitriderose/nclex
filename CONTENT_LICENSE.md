@@ -26,15 +26,13 @@ These two books are **not** under CC BY 4.0. They are licensed under the [Creati
 
 **The MIT and CC BY licenses of this project do not cover these books, their text in `chapters.jsonl.gz`, or material adapted from them**, such as questions and case studies written from their passages. That material may not be used commercially, and if you share it you must credit the books and license it under CC BY-NC-SA 4.0. **Anyone using this project commercially must remove these two books, their text and that material.**
 
-## Other Educational Content (CC-BY 4.0)
+## OpenStax
 
-### OpenStax Anatomy & Physiology
+No OpenStax text is included in this project or used in prompts. Four built-in case studies (`gi-bleed`, `maternal-health`, `pediatric-assessment` and `preeclampsia` in `backend/src/main/resources/ngn-cases/`) list OpenStax pages among the sources their facts were checked against. Two older cases, heart failure and diabetic ketoacidosis, are labeled "OpenStax Template", with no record of what they were based on.
 
-- **Source:** [OpenStax](https://openstax.org/details/books/anatomy-and-physiology-2e)
-- **License:** CC-BY 4.0
-- **Usage:** Anatomy and physiology reference content for question context.
+The OpenStax textbooks have their own terms, so check them before you add any text. [Anatomy and Physiology 2e](https://openstax.org/books/anatomy-and-physiology-2e/pages/preface), for example, is under CC BY-NC-SA 4.0, and OpenStax does not allow its use with large language models without permission.
 
-### Drug Reference Data
+## Drug Reference Data
 
 - **FDA Drug Labels:** Public domain (U.S. government work)
 - **MedlinePlus:** Public domain (National Library of Medicine)
@@ -50,7 +48,7 @@ The application source code (Kotlin, TypeScript, configuration files) is license
 
 If you use the educational content from this project, please provide attribution as follows:
 
-> Educational content adapted from OpenRN and OpenStax, licensed under CC-BY 4.0. Drug reference data from FDA, MedlinePlus, and RxNorm (public domain).
+> Educational content adapted from OpenRN, licensed under CC-BY 4.0. Drug reference data from FDA, MedlinePlus, and RxNorm (public domain).
 
 For material from the two noncommercial books:
 

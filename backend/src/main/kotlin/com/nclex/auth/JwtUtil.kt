@@ -39,11 +39,14 @@ class JwtUtil(
         private const val RESET_EXPIRATION_MS = 3_600_000L
     }
 
-    fun getRefreshExpirationMs(): Long = refreshExpirationMs
-
-    private val key: SecretKey by lazy {
-        Keys.hmacShaKeyFor(secret.toByteArray())
+    // Checked here, so that the server does not start with a secret others could know.
+    init {
+        requireUsableJwtSecret(secret)
     }
+
+    private val key: SecretKey = Keys.hmacShaKeyFor(secret.toByteArray())
+
+    fun getRefreshExpirationMs(): Long = refreshExpirationMs
 
     fun createToken(userId: UUID, email: String, role: String, tokenVersion: Int): String {
         val now = Date()

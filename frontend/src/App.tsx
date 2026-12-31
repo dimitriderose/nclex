@@ -13,6 +13,7 @@ import {
 } from './services/user-study-data'
 import {
   endSession,
+  isLogoutPending,
   onPasswordChangeRequired,
   onSessionEnded,
   resendPendingLogout,
@@ -21,6 +22,7 @@ import {
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
 import { emailPrefix, initialPracticeType } from './services/form-helpers'
+import { hasNoAnswer, isUnreachable } from './services/unreachable'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
 import { OfflineBanner } from './components/OfflineBanner'
@@ -55,12 +57,6 @@ import { AccountDeletedPage } from './pages/AccountDeletedPage'
 const STARTUP_WAIT_MS = 5_000
 const RECHECK_MS = 30_000
 
-function isUnreachable(err: unknown): boolean {
-  const { name, status = 0 } = (err ?? {}) as { name?: string; status?: number }
-  // Not JSON: a Wi-Fi sign-in page answered instead of the server.
-  return err instanceof TypeError || err instanceof SyntaxError || name === 'AbortError' || status >= 500
-}
-
 // With a temporary password, the login is not saved: offline, nothing could be changed, and
 // the app must not open around the change.
 function rememberLogin(user: AuthUser): void {
@@ -75,6 +71,8 @@ function App() {
   const [setupDone, setSetupDone] = useState(false)
   const [deletion, setDeletion] = useState<AccountDeletion | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
+  // Started with no saved login to fall back on, and no server.
+  const [serverDown, setServerDown] = useState(false)
 
   // Opened with the saved login, which the server has yet to confirm.
   const [unconfirmed, setUnconfirmed] = useState(false)
@@ -219,17 +217,19 @@ function App() {
           rememberLogin(data as unknown as AuthUser)
         } else if (data.renewable) {
           // The login could not be renewed because the server could not be reached.
-          openSaved()
+          if (!openSaved()) setServerDown(true)
           return
         } else {
           clearSavedLogin()
+          // A logout is still waiting to reach the server.
+          if (isLogoutPending()) setServerDown(true)
         }
         open()
       })
       .catch((err) => {
         if (opened) return
-        if (isUnreachable(err)) openSaved()
-        else open()
+        if (!isUnreachable(err)) open()
+        else if (!openSaved() && hasNoAnswer(err)) setServerDown(true)
       })
     return () => {
       opened = true
@@ -317,6 +317,8 @@ function App() {
                   user ? <Navigate to="/" /> : (
                     <LoginPage
                       sessionEnded={sessionEnded}
+                      serverDown={serverDown}
+                      onAttempt={() => setServerDown(false)}
                       onLogin={(signedIn, offerPassword) => {
                         setSessionEnded(false)
                         changeUser(signedIn, true)

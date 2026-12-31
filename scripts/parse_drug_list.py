@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Parses NCLEX_Drug_List_Prof_Linda.md into a TypeScript data file.
+Parses NCLEX_Drug_List.md into a TypeScript data file.
 Output: frontend/src/data/nclex-drugs.ts
 """
 
@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from collections import OrderedDict
 
-INPUT = Path(__file__).resolve().parent.parent / "docs" / "NCLEX_Drug_List_Prof_Linda.md"
+INPUT = Path(__file__).resolve().parent.parent / "docs" / "NCLEX_Drug_List.md"
 OUTPUT = Path(__file__).resolve().parent.parent / "frontend" / "src" / "data" / "nclex-drugs.ts"
 
 SKIP_NAMES = {'Drug', 'Supplement', 'IV Fluid', 'Category', '---'}
@@ -83,9 +83,8 @@ def generate_ts(drugs: OrderedDict) -> str:
     lines = [
         "/**",
         " * NCLEX-RN High-Yield Drug List",
-        " * Curated by Prof. Linda T., MSN, RN, CNE",
         f" * {count} drugs across multiple categories",
-        " * Auto-generated from docs/NCLEX_Drug_List_Prof_Linda.md",
+        " * Auto-generated from docs/NCLEX_Drug_List.md",
         " */",
         "",
         "export interface NCLEXDrug {",

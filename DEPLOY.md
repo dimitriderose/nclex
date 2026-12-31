@@ -26,7 +26,7 @@ Add these environment variables in the Railway dashboard:
 
 | Variable | Value | Notes |
 |----------|-------|-------|
-| `JWT_SECRET` | (random 48+ char string) | Generate with `openssl rand -base64 48` |
+| `JWT_SECRET` | (random 48+ char string) | Generate with `openssl rand -base64 48`. The backend does not start without it, or with the example value |
 | `CLAUDE_API_KEY` | `sk-ant-...` | From [console.anthropic.com](https://console.anthropic.com) |
 | `SPRING_DATASOURCE_URL` | (auto from Railway PostgreSQL) | Railway injects this as `DATABASE_URL` |
 | `SPRING_PROFILES_ACTIVE` | `prod` | |

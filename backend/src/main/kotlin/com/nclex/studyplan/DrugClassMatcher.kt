@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Names the drug class a question is about, from the drug named in its stem.
  *
  * Questions saved before the subtopic column (V10) have only their stem to go by.
- * nclex-drug-classes.json holds the drugs that have a subcategory in Prof. Linda's list
+ * nclex-drug-classes.json holds the drugs that have a subcategory in docs/NCLEX_Drug_List.md
  * (frontend/src/data/nclex-drugs.ts), with some parts of combination drugs added as names of
  * their own; update both together.
  */

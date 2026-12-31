@@ -37,7 +37,7 @@ server:
 
 nclex:
   jwt:
-    secret: ${JWT_SECRET:change-me-in-production-this-must-be-at-least-256-bits-long-for-hs256}
+    secret: ${JWT_SECRET:}  # required; the server does not start without one
     expiration-ms: ${JWT_EXPIRATION_MS:900000}  # 15 minutes
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}  # 7 days
   cors:

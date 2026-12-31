@@ -6,7 +6,7 @@ If you discover a security vulnerability in NCLEX Trainer, please report it resp
 
 **Do NOT open a public GitHub issue for security vulnerabilities.**
 
-Instead, please email: **dimitri.derose@gmail.com**
+Instead, use [GitHub's private reporting form](https://github.com/dimitriderose/nclex/security/advisories/new). Only the maintainers can see the report. You need a GitHub account.
 
 Include:
 

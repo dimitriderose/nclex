@@ -5,6 +5,7 @@ import {
   canOfferPasskey, isExtensionFailure, isPasskeyCancelled, isPasskeySupported, logPasskeyError, passkeyErrorName,
   PASSKEY_BLOCKED_BY_EXTENSION, PASSKEY_WRONG_ADDRESS, signInWithPasskey,
 } from '../services/passkeys'
+import { hasNoAnswer, SERVER_UNREACHABLE } from '../services/unreachable'
 import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
 import { AuthError } from '../components/AuthError'
 import { AuthLayout } from '../components/AuthLayout'
@@ -12,12 +13,16 @@ import type { AuthUser } from '../types'
 
 const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign in.'
 const PASSKEY_FAILED = 'Could not sign in with that passkey.'
+const REGISTERED_ONLY = 'Your account was created, but the server stopped answering. Please wait a moment, then sign in.'
 const PASSKEY_UNUSED = 'No passkey was used. Try again, or sign in with your password.'
 
-export function LoginPage({ onLogin, sessionEnded }: {
+export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   /** With `offerPassword`, a passkey is offered next. */
   onLogin: (user: AuthUser, offerPassword?: string) => void
   sessionEnded: boolean
+  /** The app started without reaching the server. */
+  serverDown?: boolean
+  onAttempt?: () => void
 }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -57,6 +62,7 @@ export function LoginPage({ onLogin, sessionEnded }: {
     setError('')
     setPendingDeletion(false)
     setPasskeyUnused(false)
+    onAttempt?.()
   }
 
   const signIn = async () => {
@@ -71,7 +77,12 @@ export function LoginPage({ onLogin, sessionEnded }: {
       } else {
         await api.login(email, password)
       }
-      const me = await api.getMe()
+      const me = await api.getMe().catch((err) => {
+        if (!isRegister || !hasNoAnswer(err)) throw err
+        // Registering again would be refused.
+        setIsRegister(false)
+        throw new Error(REGISTERED_ONLY)
+      })
       if (me.authenticated) {
         const offerPassword = (await offer) ? password : undefined
         signedIn = true
@@ -91,8 +102,10 @@ export function LoginPage({ onLogin, sessionEnded }: {
   const completePasskeySignIn = async (prove: () => Promise<void>) => {
     clearMessages()
     setPasskeyBusy(true)
+    let proved = false
     try {
       await prove()
+      proved = true
       const me = await api.getMe()
       // Even if the student has left this page: the cookies are set, and the app outlives it.
       if (me.authenticated) onLogin(me as unknown as AuthUser)
@@ -100,7 +113,8 @@ export function LoginPage({ onLogin, sessionEnded }: {
     } catch (err: unknown) {
       if (!mounted.current) return
       if (isPasskeyCancelled(err)) setPasskeyUnused(true)
-      else setError(passkeyProblem(err))
+      // Before `proved`, an error without a status may be the browser's own.
+      else setError(proved && hasNoAnswer(err) && navigator.onLine ? SERVER_UNREACHABLE : passkeyProblem(err))
       autofill.resume()
     } finally {
       if (mounted.current) setPasskeyBusy(false)
@@ -123,14 +137,10 @@ export function LoginPage({ onLogin, sessionEnded }: {
   }
 
   const showError = (err: unknown) => {
-    if (!(err instanceof Error)) {
-      setError('An error occurred')
-      return
-    }
-    const { status, code } = err as ApiError
+    const { status, code } = (err ?? {}) as ApiError
     setPendingDeletion(code === 'AccountPendingDeletionException')
     // authedFetch words every 401 as "Authentication required", which misleads here.
-    setError(status === 401 && !isRegister ? 'Incorrect email or password.' : err.message)
+    setError(status === 401 && !isRegister ? 'Incorrect email or password.' : messageOf(err))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -149,7 +159,7 @@ export function LoginPage({ onLogin, sessionEnded }: {
       await api.cancelDeletion({ email, password })
     } catch (err: unknown) {
       // Keeps the button, so the student can try again.
-      setError(err instanceof Error ? err.message : 'An error occurred')
+      setError(messageOf(err))
       setCancelling(false)
       return
     }
@@ -168,6 +178,7 @@ export function LoginPage({ onLogin, sessionEnded }: {
     <AuthLayout>
       <h2>{isRegister ? 'Create your account' : 'Sign in'}</h2>
       {sessionEnded && <p className="auth-note" role="status">Your session has ended. Please sign in again.</p>}
+      {serverDown && !sessionEnded && <p className="auth-note" role="status">{SERVER_UNREACHABLE}</p>}
       {passkeyUnused && <p className="auth-note" role="status">{PASSKEY_UNUSED}</p>}
       {error && <AuthError message={error} />}
       {pendingDeletion && (
@@ -224,6 +235,11 @@ export function LoginPage({ onLogin, sessionEnded }: {
       </p>
     </AuthLayout>
   )
+}
+
+function messageOf(err: unknown): string {
+  if (hasNoAnswer(err)) return SERVER_UNREACHABLE
+  return err instanceof Error ? err.message : 'An error occurred'
 }
 
 function passkeyProblem(err: unknown): string {

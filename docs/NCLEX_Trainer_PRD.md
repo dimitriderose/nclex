@@ -97,8 +97,8 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 
 **Status: Built.**
 
-- The [drug list](NCLEX_Drug_List_Prof_Linda.md) sets which drugs are in scope. The drug guide has 304 entries, with separate guides for herbals, IV fluids and vaccines.
-- The list was compiled under the invented "Prof. Linda" persona. **No nurse has reviewed it.**
+- The [drug list](NCLEX_Drug_List.md) sets which drugs are in scope. The drug guide has 304 entries, with separate guides for herbals, IV fluids and vaccines.
+- **No nurse has reviewed the list.**
 
 ### 5.4 Next Generation NCLEX (NGN) case studies
 

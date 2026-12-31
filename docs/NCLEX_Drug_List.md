@@ -1,9 +1,6 @@
 # NCLEX-RN High-Yield Drug List
-## Curated by Prof. Linda T., MSN, RN, CNE
-### 14 Years Nursing Faculty | NCLEX Educator
 
-> Compiled from: 2023 NCSBN NCLEX-RN Test Plan, ATI Pharmacology, Saunders NCLEX-RN,
-> Davis's Drug Guide for Nurses, and 14 years of tracking what actually appears on the exam.
+> **No nurse has reviewed this list.** It was compiled for this project, not by a nursing educator.
 > Organized by NCLEX Client Needs category and drug class.
 > Total: 231 drugs across 14 categories.
 
@@ -783,11 +780,11 @@
 - Category 17: IV fluids (not prescription drugs with drug labels)
 For these 15 entries, pre-populate `content_cache` with static curated content at app initialization rather than making live API calls.
 
-**Antidote question type:** Prof. Linda recommends building a dedicated antidote question mode that specifically pairs drugs with their antidotes. All high-yield antidote pairs are now documented across the list.
+**Antidote question type:** Consider building a dedicated antidote question mode that specifically pairs drugs with their antidotes. All high-yield antidote pairs are now documented across the list.
 
 ---
 
-## Prof. Linda's Notes for the Development Team
+## Notes for the Development Team
 
 **On drug class understanding vs. individual drugs:**
 The NCLEX increasingly tests drug class mechanisms rather than individual drug facts. A student who understands that beta-blockers work by blocking catecholamine binding at beta-adrenergic receptors can answer questions about any beta-blocker. Build questions that test mechanisms, not just isolated facts.
@@ -811,18 +808,16 @@ Every drug with a black box warning is high-yield. NCLEX tests whether students 
 
 Build dedicated antidote questions into the pharmacology mode.
 
-**On what I intentionally excluded:**
+**On what is intentionally excluded:**
 Highly specialized oncology chemotherapy regimens (CHOP, FOLFOX, etc.) are rarely tested at the RN level. Most topical and ophthalmic antibiotics, OTC antihistamines beyond diphenhydramine and cetirizine, and dermatology-specific agents appear rarely and are lower yield than the drugs listed here.
 
 ---
 
 *This list reflects the 2023 NCLEX-RN Test Plan emphasis areas and current nursing pharmacology curricula. It should be reviewed annually as the NCSBN updates its test plans and as new high-yield drugs enter clinical practice.*
 
-*Prof. Linda T., MSN, RN, CNE*
-
 ---
 
-## 2025–2026 Clinical Updates — Prof. Linda's Addendum
+## 2025–2026 Clinical Updates
 
 *Added March 2026 after cross-reference against FDA novel drug approvals 2024–2025 and current NCLEX 2026 test plan.*
 
