@@ -15,11 +15,10 @@ BOOKS_DIR = Path(__file__).resolve().parent.parent / "docs" / "books" / "epubs"
 
 BOOKS = {
     "pharmacology": {
-        "file": BOOKS_DIR / "Nursing-Pharmacology-1714529271.epub",
-        "title": "Nursing Pharmacology 2e",
-        "source": "OpenRN (CC-BY 4.0)",
-        "source_url": "https://wtcs.pressbooks.pub/pharmacology/",
-        "ncbi_url": "https://www.ncbi.nlm.nih.gov/books/NBK595000/",
+        "file": BOOKS_DIR / "Nursing-Pharmacology-Third-Edition-1797958727.epub",
+        "title": "Nursing Pharmacology 3e",
+        "source": "OpenRN (CC BY-NC-SA 4.0)",
+        "source_url": "https://wtcs.pressbooks.pub/pharmacology3e/",
     },
     "fundamentals": {
         "file": BOOKS_DIR / "Nursing-Fundamentals-2e-1771870888.epub",
@@ -50,11 +49,23 @@ BOOKS = {
         "ncbi_url": "https://www.ncbi.nlm.nih.gov/books/NBK598384/",
     },
     "advancedskills": {
-        "file": BOOKS_DIR / "Nursing-Advanced-Skills-1720731356.epub",
-        "title": "Nursing Advanced Skills",
+        "file": BOOKS_DIR / "Nursing-Advanced-Skills-Second-Edition-1797959960.epub",
+        "title": "Nursing Advanced Skills 2e",
+        "source": "OpenRN (CC BY-NC-SA 4.0)",
+        "source_url": "https://wtcs.pressbooks.pub/advancedskills2e/",
+    },
+    "healthalterations": {
+        "file": BOOKS_DIR / "Health-Alterations-1781195315.epub",
+        "title": "Health Alterations",
         "source": "OpenRN (CC-BY 4.0)",
-        "source_url": "https://wtcs.pressbooks.pub/nursingadvancedskills/",
-        "ncbi_url": "https://www.ncbi.nlm.nih.gov/books/n/openrnas/",
+        "source_url": "https://wtcs.pressbooks.pub/healthalts/",
+        "ncbi_url": "https://www.ncbi.nlm.nih.gov/books/NBK613078/",
+    },
+    "healthpromotion": {
+        "file": BOOKS_DIR / "Nursing-Health-Promotion-1781194547.epub",
+        "title": "Nursing Health Promotion",
+        "source": "OpenRN (CC-BY 4.0)",
+        "source_url": "https://wtcs.pressbooks.pub/healthpromo/",
     },
 }
 

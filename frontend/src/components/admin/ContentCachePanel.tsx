@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { adminApi } from '../../services/admin-api'
 import { logger } from '../../services/logger'
 import type { ContentCacheStatusDto, KpiDto, TextbookUsage } from '../../types/admin'
+import { OPENRN_BOOKS } from '../../data/books'
 
 const REFRESH_POLL_MS = 10_000
 const REFRESH_POLL_FOR_MS = 5 * 60_000
@@ -127,14 +128,11 @@ function LastRefresh({ pollRun }: { pollRun: number }) {
   )
 }
 
-// The keys and titles of the library's books.
+// What students' places are saved under: the library's books, and the editions they replaced.
 const BOOK_TITLES: Record<string, string> = {
-  'openrn:pharmacology': 'Nursing Pharmacology 2e',
-  'openrn:fundamentals': 'Nursing Fundamentals 2e',
-  'openrn:skills': 'Nursing Skills 2e',
-  'openrn:mentalhealth': 'Nursing: Mental Health & Community Concepts 2e',
-  'openrn:management': 'Nursing Management & Professional Concepts 2e',
-  'openrn:advancedskills': 'Nursing Advanced Skills',
+  'openrn:pharmacology': 'Nursing Pharmacology (1st edition)',
+  'openrn:advancedskills': 'Nursing Advanced Skills (1st edition)',
+  ...Object.fromEntries(OPENRN_BOOKS.map((book) => [book.contentKey, book.title])),
 }
 
 function TextbookUsageTable() {

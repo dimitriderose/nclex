@@ -39,10 +39,17 @@ describe('books.sha256', () => {
   })
 
   it('unpacks every book under the key the app asks for', () => {
-    const cases = [...unpackScript.matchAll(/^\s*(Nursing-[\w-]+-)\*\) key=(\w+)/gm)]
+    const cases = [...unpackScript.matchAll(/^\s*([A-Z][\w-]+-)\*\) key=(\w+)/gm)]
     for (const { key, epubFile } of OPENRN_BOOKS) {
       expect(cases.filter(([, prefix]) => epubFile.startsWith(prefix)).map((m) => m[2])).toEqual([key])
     }
+  })
+
+  it('keeps a place in a replaced edition from opening a page of the new one', () => {
+    const replaced = ['openrn:pharmacology', 'openrn:advancedskills']
+    const keys = OPENRN_BOOKS.map((b) => b.contentKey)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(keys.filter((key) => replaced.includes(key))).toEqual([])
   })
 
   it.each(inRepo)('has the checksum of %s', (path) => {

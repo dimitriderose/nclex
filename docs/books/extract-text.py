@@ -30,6 +30,8 @@ BOOKS = {
     "mentalhealth": "Nursing-Mental-Health-",
     "management": "Nursing-Management-",
     "advancedskills": "Nursing-Advanced-Skills-",
+    "healthalterations": "Health-Alterations-",
+    "healthpromotion": "Nursing-Health-Promotion-",
 }
 
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -43,12 +45,25 @@ SKIPPED_CLASSES = {"footnotes", "footnote", "wp-caption-text", "chapter-author",
 
 NUMBERED = re.compile(r"^(\d+\.\d+)\.?\s+(.+)$")
 SCENARIO = re.compile(r"learning activit|spotlight (application|activity)|putting it (all )?together", re.I)
-# Sections with nothing to teach from: forms, video lists, and advice on finding a job.
+# Sections with nothing to teach from: forms, video lists, glossaries, and advice on finding a job.
 LEFT_OUT = re.compile(r"supplementary video|sample documentation|^\d+\.\d+ (rn role|preparing for the nclex|obtaining your"
-                      r"|applying for a nursing position|nclex next generation|nursing education and the nclex)", re.I)
+                      r"|applying for a nursing position|nclex next generation|nursing education and the nclex|glossary)", re.I)
 NOISE = re.compile(r"interactive H5P element|Answers to .Learning Activities|Answers to interactive|unlimited number of times"
-                   r"|is licensed under|^Interactive Activit|^Media Attributions|^View the|^Watch the|^↵|\(Answers to", re.I)
+                   r"|is licensed under|^Interactive Activit|^Media Attributions|^View the|^Watch the|^↵|\(Answers to"
+                   r"|^Read (each|the) (case study|question) carefully|^Answers to case studies"
+                   r"|^\(?(Case Study )?answers are located", re.I)
 MIN_CHARS = 400
+
+# Chapters written for practical nurses. The Management book covers the same for registered nurses.
+LEFT_OUT_PARTS = {("healthalterations", "Leadership Principles"), ("healthalterations", "Transition to Practice")}
+
+# Facts that went out of date after a book was printed: (book, section, what it says, what to say instead).
+# The books in the Library stay as published. Name every change in CONTENT_LICENSE.md.
+CORRECTIONS = [
+    # Andexxa has not been sold in the US since December 22, 2025.
+    ("pharmacology", "6.12", ", and Andexxa is a reversal agent", ""),
+    ("pharmacology", "6.12", "Activated charcoal or Andexxa can be used in overdose", "Activated charcoal can be used in overdose"),
+]
 
 
 class Text(HTMLParser):
@@ -116,6 +131,15 @@ def plain(fragment):
     return " ".join(parser.lines)
 
 
+def corrected(book, number, text):
+    for in_book, section, printed, now in CORRECTIONS:
+        if (in_book, section) == (book, number):
+            if printed not in text:
+                sys.exit(f"{book} {section} no longer says \"{printed}\": check whether CORRECTIONS still needs it")
+            text = text.replace(printed, now)
+    return text
+
+
 def sections(key, path):
     archive = zipfile.ZipFile(path)
     container = archive.read("META-INF/container.xml").decode()
@@ -132,12 +156,12 @@ def sections(key, path):
         heading = re.search(r"<h1[^>]*>(.*?)</h1>", xhtml, re.S)
         title = plain(heading[1]) if heading else ""
         if href.startswith("part-"):
-            part = re.sub(r"^Chapter \d+\s*(-\s*)?", "", title)
+            part = re.sub(r"^Chapter \d+\s*([-:]\s*)?", "", title)
             continue
         numbered = NUMBERED.match(title)
-        if not numbered or LEFT_OUT.search(title):
+        if not numbered or LEFT_OUT.search(title) or (key, part) in LEFT_OUT_PARTS:
             continue
-        text = text_of(xhtml)
+        text = corrected(key, numbered[1], text_of(xhtml))
         if len(text) < MIN_CHARS:
             continue
         yield {"book": key, "href": href, "title": f"{numbered[1]} {numbered[2]}", "part": part,

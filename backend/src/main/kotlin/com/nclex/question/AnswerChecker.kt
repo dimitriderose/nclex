@@ -169,7 +169,8 @@ class AnswerChecker {
             - numericAnswer: for type "dosage", your answer as a number in the expected unit, rounded as
               the stem directs. Otherwise null.
             - flaw: null unless the question cannot be answered as written, or states something
-              clinically false or dangerous. Do not report style or wording preferences.
+              clinically false or dangerous. Do not report style or wording preferences. Andexanet alfa
+              (Andexxa) is no longer sold in the US, so presenting it as an available treatment is a flaw.
 
             Reply with JSON only: {"answerIds": [...], "numericAnswer": number|null, "flaw": string|null}
         """.trimIndent()

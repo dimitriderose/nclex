@@ -44,7 +44,7 @@ export function LibraryPage() {
         key={`${reading.key}:${linked ? href : ''}`}
         epubUrl={`/books/epubs/${reading.epubFile}`}
         bookTitle={reading.title}
-        contentKey={`openrn:${reading.key}`}
+        contentKey={reading.contentKey}
         initialChapter={linked ? href : undefined}
         onClose={() => (linked ? navigate(library) : setActiveBook(null))}
       />

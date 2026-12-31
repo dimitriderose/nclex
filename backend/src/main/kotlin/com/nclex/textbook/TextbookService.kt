@@ -48,12 +48,73 @@ internal data class ChapterRow(
 internal data class TopicRefs(val overview: List<String>, val subtopics: Map<String, List<String>>)
 
 private val BOOK_TITLES = mapOf(
-    "pharmacology" to "Nursing Pharmacology",
+    "pharmacology" to "Nursing Pharmacology 3e",
     "fundamentals" to "Nursing Fundamentals 2e",
     "skills" to "Nursing Skills 2e",
     "mentalhealth" to "Nursing: Mental Health and Community Concepts 2e",
     "management" to "Nursing Management and Professional Concepts 2e",
+    "advancedskills" to "Nursing Advanced Skills 2e",
+    "healthalterations" to "Health Alterations",
+    "healthpromotion" to "Nursing Health Promotion"
+)
+
+// What the replaced editions were called in the source lines of stored questions.
+private val FORMER_TITLES = mapOf(
+    "pharmacology" to "Nursing Pharmacology",
     "advancedskills" to "Nursing Advanced Skills"
+)
+
+// Everyday phrases, so a source line names these books only as a citation writes them.
+private val PLAIN_TITLES = setOf("healthalterations", "healthpromotion")
+
+// Sections of the replaced editions that are now numbered or worded differently, old to new. One with no
+// counterpart is left out, so the usual search answers for it.
+private val RENAMED_SECTIONS = mapOf(
+    "pharmacology" to mapOf(
+        "1.8 Medication Types" to "1.8 Types of Medications",
+        "3.2 Antimicrobial Basics" to "3.2 Basic Concepts of Antimicrobial Therapy",
+        "3.3 Administration Considerations" to "3.3 Antimicrobial Administration Considerations",
+        "3.4 Nursing Process" to "3.4 Applying the Nursing Process to Administering Antimicrobials",
+        "3.5 Penicillins" to "3.5 Penicillin",
+        "3.18 Antihelmintic" to "3.18 Antihelmintics",
+        "4.2 Autonomic Nervous System Basics" to "4.2 Basic Concepts of the Autonomic Nervous System",
+        "4.3 Using the Nursing Process with ANS Medications" to "4.3 Applying the Nursing Process to ANS Medications",
+        "4.4 ANS Medication Classes and Nursing Considerations" to "4.4 ANS Medication Classes",
+        "4.10 Alpha-2 Agonist" to "4.10 Alpha-2 Agonists",
+        "4.15 Alpha and Beta Receptor Agonists (Catecholamines)" to
+            "4.15 Alpha- and Beta-Receptor Agonists (Catecholamines)",
+        "5.2 Respiratory Basics" to "5.2 Basic Concepts of the Respiratory System",
+        "5.3 Diseases of the Respiratory System" to "5.3 Common Respiratory Disorders",
+        "5.4 Nursing Process Considerations" to "5.4 Applying the Nursing Process to Administering Respiratory Medications",
+        "5.10 Beta-2 Agonist" to "5.10 Beta-2 Agonists",
+        "5.12 Corticosteriods" to "5.12 Corticosteroids",
+        "6.2 Review of Basic Concepts" to "6.2 Basic Concepts of the Cardiovascular and Renal Systems",
+        "6.3 Common Cardiac Disorders" to "6.3 Common Cardiovascular Disorders",
+        "6.4 Nursing Process Related to Cardiovascular and Renal Medications" to
+            "6.4 Applying the Nursing Process to Administering Cardiovascular and Renal Medications",
+        "7.2 Basics: Gastrointestinal System Review" to "7.2 Basic Concepts of the Gastrointestinal System",
+        "7.3 Anti-Ulcer Medications" to "7.3 Antiulcer Medications",
+        "8.2 Review of Basic Concepts of the Central Nervous System" to
+            "8.2 Basic Concepts of the Central Nervous System",
+        "8.4 Nursing Process: CNS Medications" to "8.4 Applying the Nursing Process to Administering CNS Medications",
+        "8.8 Antimania" to "8.8 Antimanias",
+        "8.11 Antiparkinson Medications" to "8.11 Anti-Parkinson's Medications",
+        "9.2 Endocrine System Basics" to "9.2 Basic Concepts of the Endocrine System",
+        "9.3 Corticosteriods" to "9.3 Corticosteroids",
+        "10.2 Review of Basic Concepts" to "10.2 Basic Concepts of Analgesics and the Musculoskeletal System",
+        "10.3 Conditions and Diseases" to "10.3 Acute Pain, Chronic Pain, and Musculoskeletal Disorders",
+        "10.4 Nursing Process for Analgesics and Musculoskeletal Medications" to
+            "10.4 Applying the Nursing Process to Pain Management",
+        "10.6 Non-Opioid Analgesics" to "10.6 Nonopioid Analgesics",
+        "10.9 Antigout" to "10.9 Antigout Medications",
+        "10.10 Anesthetics" to "10.11 Anesthetics"
+    ),
+    "advancedskills" to mapOf(
+        "1.2 Basic Concepts of Venipuncture and Intravenous Therapy" to "1.2 Basic Concepts",
+        "1.5 Checklist: Perform IV Insertion & IV Removal" to "1.5 Checklist: Perform IV Insertion and IV Removal",
+        "1.7 Specialized Infusions" to "1.6 Specialized Infusions",
+        "2.2 Basic Concepts of IV Push Medication" to "2.2 Basic Concepts"
+    )
 )
 
 // A heading word counts for this much more than a word of the student's question.
@@ -81,6 +142,7 @@ class TextbookService {
     private val subtopics: Map<String, Map<String, List<Int>>>
     private val subtopicNames: Map<String, List<String>>
     private val calculations: List<Int>
+    private val renamed: Map<String, TextbookChapter>
     internal val chapters: List<TextbookChapter> get() = sections.map { it.chapter }
 
     init {
@@ -110,6 +172,13 @@ class TextbookService {
         }
         subtopicNames = topics.mapValues { (_, refs) -> refs.subtopics.filterValues { it.isNotEmpty() }.keys.toList() }
         calculations = CALCULATION_REFS.map(byRef::getValue)
+        val byName = sections.associate { "${it.chapter.bookKey} ${it.chapter.title}" to it.chapter }
+        renamed = RENAMED_SECTIONS.flatMap { (book, titles) ->
+            titles.map { (old, new) ->
+                val chapter = checkNotNull(byName["$book $new"]) { "\"$new\" is not a section of $book" }
+                "${FORMER_TITLES.getValue(book)}, $old" to chapter
+            }
+        }.toMap()
     }
 
     // Holds every word, which only the search box needs, so it is built on the first search.
@@ -183,11 +252,17 @@ class TextbookService {
     fun overview(topic: String): List<TextbookChapter> =
         overviews[practiceTopicName(topic)].orEmpty().map { sections[it].chapter }
 
-    /** The section a question's source line names by book and section title. */
+    /** The section a question's source line names by book and section title, in this edition or the one before. */
     fun findCited(source: String): TextbookChapter? = sections.asSequence()
         .map { it.chapter }
-        .filter { source.contains(it.bookTitle) && names(source, it.title) }
+        .filter { namesBook(source, it) && names(source, it.title) }
         .maxByOrNull { it.title.length }
+        ?: renamed.entries.firstOrNull { names(source, it.key) }?.value
+
+    private fun namesBook(source: String, chapter: TextbookChapter): Boolean {
+        val title = FORMER_TITLES[chapter.bookKey] ?: chapter.bookTitle
+        return source.contains(if (chapter.bookKey in PLAIN_TITLES) "OpenRN $title, " else title)
+    }
 
     // "6.1 Introduction" must not be found inside "16.1 Introduction".
     private fun names(source: String, title: String): Boolean {
@@ -206,7 +281,7 @@ class TextbookService {
                 overviews[practiceTopicName(topic)].orEmpty().take(limit)
             } else emptyList()
         }
-        return index.search(query, limit)
+        return index.search(query, limit, givesChildAge(text))
     }
 
     private fun mapped(topic: String?, subtopic: String): List<Int>? {

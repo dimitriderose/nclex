@@ -56,8 +56,10 @@ describe('ChapterReader', () => {
     expect(screen.queryByAltText('Icon')).toBeNull()
     expect(container.querySelector('script, [onclick]')).toBeNull()
     expect(container.querySelector('.chapter-table > table')).not.toBeNull()
-    expect(screen.getByText('Nursing Pharmacology · 6.7 Cardiac Glycosides')).toBeInTheDocument()
-    expect(screen.getByText('OpenRN (CC BY 4.0)')).toBeInTheDocument()
+    expect(screen.getByText('Nursing Pharmacology 3e · 6.7 Cardiac Glycosides')).toBeInTheDocument()
+    expect(screen.getByText(/not for commercial use/)).toHaveTextContent('OpenRN, CC BY-NC-SA 4.0')
+    expect(screen.getByRole('link', { name: 'CC BY-NC-SA 4.0' }))
+      .toHaveAttribute('href', 'https://creativecommons.org/licenses/by-nc-sa/4.0/')
     expect(screen.getByRole('link', { name: 'Open the whole book here' })).toHaveAttribute(
       'href',
       '/library?book=pharmacology&chapter=chapter.xhtml&whole=1'
@@ -104,7 +106,7 @@ describe('ChapterReader', () => {
     renderReader({ title: '6.7 Cardiac Glycosides' })
 
     expect(await screen.findByRole('alert')).toHaveTextContent("This chapter isn't available right now.")
-    expect(screen.getByText('Nursing Pharmacology · 6.7 Cardiac Glycosides')).toBeInTheDocument()
+    expect(screen.getByText('Nursing Pharmacology 3e · 6.7 Cardiac Glycosides')).toBeInTheDocument()
   })
 
   it.each([

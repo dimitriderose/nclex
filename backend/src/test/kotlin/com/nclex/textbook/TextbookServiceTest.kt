@@ -35,17 +35,29 @@ class TextbookServiceTest {
             "Arterial blood gas shows pH 7.30, PaCO2 55, HCO3 24. How should the nurse interpret this? Rationale: Low pH with high carbon dioxide is uncompensated respiratory acidosis.|fundamentals 15.5",
             "A client with a chest tube has continuous bubbling in the water seal chamber. Rationale: Continuous bubbling indicates an air leak in the chest tube drainage system.|advancedskills 6.4",
             "A client's peripheral IV site is cool, pale and swollen. Rationale: This is infiltration; stop the infusion and remove the catheter.|skills 23.4",
-            "A client going through alcohol withdrawal is tremulous and diaphoretic. Rationale: Use the CIWA scale and give benzodiazepines to prevent seizures and delirium tremens.|mentalhealth 14.3",
+            "A client going through alcohol withdrawal is tremulous and diaphoretic. Rationale: Use the CIWA scale and give benzodiazepines to prevent seizures and delirium tremens.|healthpromotion 6.6",
             "A client with schizophrenia says voices are telling him to hurt himself. Rationale: Command hallucinations require assessing safety and presenting reality without arguing.|mentalhealth 11.4",
             "what does OpenRN say about digoxin toxicity?|pharmacology 6.7",
             "what is therapeutic communication|mentalhealth 2.3",
             "Sepsis|fundamentals 9.4",
             "Metformin|pharmacology 9.4",
-            "Pressure injuries|fundamentals 10.4"
+            "Pressure injuries|fundamentals 10.4",
+            "A client with gestational diabetes asks about diet. Rationale: Controlled carbohydrate intake keeps glucose in range.|healthpromotion 19.8",
+            "A 4-year-old has a barking cough and stridor. Rationale: Croup narrows the upper airway; cool mist and dexamethasone help.|healthpromotion 15.8"
         ]
     )
     fun `finds the section that covers a question or condition`(text: String, expected: String) {
         assertThat(first(text)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `labored breathing is not childbirth`() {
+        val found = service.findChapters(
+            text = "A client has labored breathing and cyanosis. What should the nurse do first? Rationale: Labored " +
+                "breathing signals respiratory distress; raise the head of the bed and give oxygen."
+        )
+
+        assertThat(found.map { it.bookKey }).isNotEmpty.doesNotContain("healthpromotion")
     }
 
     @ParameterizedTest
@@ -60,22 +72,36 @@ class TextbookServiceTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Postpartum Hemorrhage|healthpromotion 19.3",
+            "Breastfeeding technique|healthpromotion 11.5",
+            "Breastfeeding|healthpromotion 11.5",
+            "malignant hyperthermia|healthalterations 2.2",
+            "compartment syndrome|healthalterations 10.6",
+            "Appendicitis|healthalterations 11.5",
+            "Pancreatitis|healthalterations 11.16",
+            "A client 2 hours postpartum has a boggy uterus and saturates a pad in 15 minutes. What is the priority? Rationale: Fundal massage firms the uterus to stop postpartum hemorrhage; then give oxytocin.|healthpromotion 19.3",
+            "A client with migraine is prescribed sumatriptan. Which history is a contraindication? Rationale: Sumatriptan causes vasoconstriction and is contraindicated in coronary artery disease.|pharmacology 10.10",
+            "A client in active labor has late decelerations on the fetal monitor. Rationale: Turn the client to the left side, give oxygen, and stop oxytocin because of uteroplacental insufficiency.|healthpromotion 10.5",
+            "A toddler has a barking cough and stridor at night. Rationale: Croup; give nebulized epinephrine and corticosteroids.|healthpromotion 15.8",
+            "A client with COPD has an oxygen saturation of 86 percent. Rationale: Give low-flow oxygen and position upright.|healthalterations 6.6",
+            // Not the section on children's heart defects, which also covers it.
+            "A client with heart failure has crackles and weight gain of 2 kg overnight. Rationale: Fluid overload; give the loop diuretic.|fundamentals 15.6"
+        ]
+    )
+    fun `finds what the books cover of maternity, children and adult conditions`(text: String, expected: String) {
+        assertThat(first(text)).isEqualTo(expected)
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
-            "Postpartum Hemorrhage",
-            "Breastfeeding technique",
-            "Breastfeeding",
             "Cushing's triad",
             "sumatriptan",
-            "malignant hyperthermia",
-            "compartment syndrome",
-            "Appendicitis",
-            "Pancreatitis",
-            "A client 2 hours postpartum has a boggy uterus and saturates a pad in 15 minutes. What is the priority? Rationale: Fundal massage firms the uterus to stop postpartum hemorrhage; then give oxytocin.",
             "A client with a head injury has widened pulse pressure, bradycardia and irregular respirations. Rationale: Cushing's triad signals increased intracranial pressure and possible brain herniation.",
-            "A client with migraine is prescribed sumatriptan. Which history is a contraindication? Rationale: Sumatriptan causes vasoconstriction and is contraindicated in coronary artery disease.",
-            "A client has burns over the anterior trunk and both arms. Using the rule of nines, calculate the total body surface area.",
-            "A client in active labor has late decelerations on the fetal monitor. Rationale: Turn the client to the left side, give oxygen, and stop oxytocin because of uteroplacental insufficiency."
+            "A client has burns over the anterior trunk and both arms. Using the rule of nines, calculate the total body surface area."
         ]
     )
     fun `offers nothing for a subject the books do not cover`(text: String) {
@@ -103,7 +129,7 @@ class TextbookServiceTest {
 
     @Test
     fun `a sub-topic the books do not cover gives nothing, whatever the text`() {
-        assertThat(service.findChapters("digoxin toxicity", "Pharmacological Therapies", "Migraine")).isEmpty()
+        assertThat(service.findChapters("digoxin toxicity", "Physiological Adaptation", "Shock")).isEmpty()
         assertThat(service.findPassages("", "Physiological Adaptation", "Burns")).isEmpty()
     }
 
@@ -111,7 +137,7 @@ class TextbookServiceTest {
     fun `a category alone gives its overview`() {
         val overview = service.overview("Pharmacological and Parenteral Therapies")
 
-        assertThat(numbers(overview)).containsExactly("pharmacology 1.10", "pharmacology 2.5")
+        assertThat(numbers(overview)).containsExactly("pharmacology 2.5", "pharmacology 1.10")
         assertThat(service.findChapters(topic = "Pharmacological Therapies")).isEqualTo(overview)
         assertThat(service.overview("Cardiology")).isEmpty()
         assertThat(service.findChapters()).isEmpty()
@@ -119,16 +145,54 @@ class TextbookServiceTest {
 
     @Test
     fun `a source line names its section`() {
-        val cited = service.findCited("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+        val cited = service.findCited("OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides")
 
         assertThat(cited).isEqualTo(
             TextbookChapter(
-                "pharmacology", "Nursing Pharmacology", "6.7 Cardiac Glycosides",
-                "chapter-082-slug-6-7-cardiac-glycosides.xhtml"
+                "pharmacology", "Nursing Pharmacology 3e", "6.7 Cardiac Glycosides",
+                "chapter-099-slug-6-7-cardiac-glycosides.xhtml"
             )
         )
-        assertThat(service.findCited("OpenRN Nursing Pharmacology")).isNull()
+        assertThat(service.findCited("OpenRN Nursing Pharmacology 3e")).isNull()
         assertThat(service.findCited("Some other book, 6.7 Cardiac Glycosides")).isNull()
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "OpenRN Nursing Pharmacology, 9.4 Antidiabetics|pharmacology|9.4 Antidiabetics",
+            "OpenRN Nursing Advanced Skills, 1.7 Specialized Infusions|advancedskills|1.6 Specialized Infusions",
+            "OpenRN Nursing Pharmacology, 10.10 Anesthetics|pharmacology|10.11 Anesthetics",
+            "OpenRN Nursing Pharmacology, 1.8 Medication Types|pharmacology|1.8 Types of Medications",
+            "OpenRN Nursing Pharmacology, 5.10 Beta-2 Agonist|pharmacology|5.10 Beta-2 Agonists",
+            "OpenRN Nursing Pharmacology, 6.3 Common Cardiac Disorders|pharmacology|6.3 Common Cardiovascular Disorders",
+            "OpenRN Nursing Advanced Skills, 2.2 Basic Concepts of IV Push Medication|advancedskills|2.2 Basic Concepts",
+            "OpenRN Nursing Advanced Skills, 3.2 Basic Concepts|advancedskills|3.2 Basic Concepts"
+        ]
+    )
+    fun `a source line from a replaced edition finds the same section in the new one`(
+        source: String, book: String, title: String
+    ) {
+        val cited = checkNotNull(service.findCited(source))
+
+        assertThat(cited.bookKey to cited.title).isEqualTo(book to title)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            // Sections the new edition lacks, though their numbers are still in use.
+            "OpenRN Nursing Pharmacology, 1.10 Medication Safety",
+            "OpenRN Nursing Pharmacology, 1.11 Preparing for Administration",
+            "OpenRN Nursing Advanced Skills, 1.6 Documentation for IV Initiation",
+            // These books' names are everyday phrases.
+            "OpenStax Medical-Surgical Nursing: Health Alterations, 5.8 Heart Failure",
+            "Lippincott Nursing Health Promotion, 19.3 Hemorrhage"
+        ]
+    )
+    fun `a source line that names no section of these books finds none`(source: String) {
+        assertThat(service.findCited(source)).isNull()
     }
 
     @Test
@@ -219,7 +283,8 @@ class TextbookServiceTest {
         fun titleFor(topic: String) = service.findChapters(subtopic = topic, limit = 1).firstOrNull()?.title
         assertThat(titleFor("Hypertensive Crisis")).isEqualTo("6.10 Antihypertensives")
         assertThat(titleFor("Falls in Older Adults")).isEqualTo("5.6 Preventing Falls")
-        assertThat(titleFor("Postpartum Hemorrhage")).isNull()
+        assertThat(titleFor("Postpartum Hemorrhage")).isEqualTo("19.3 Hemorrhage")
+        assertThat(titleFor("Burns")).isNull()
         assertThat(titleFor("Heat Stroke")).isNull()
     }
 
@@ -286,17 +351,17 @@ class TextbookServiceTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "heart|advancedskills 7.2",
+            "heart|healthalterations 5.8",
             "pain|fundamentals 11.3",
             "ace|mentalhealth 15.2",
             "cardiovascular assessment|skills 9.3",
-            "vitamin k|pharmacology 6.12",
+            "vitamin k|healthalterations 3.2",
             "beta agonist|pharmacology 5.10",
-            "beta 2 agonists|pharmacology 4.13",
+            "beta 2 agonists|pharmacology 5.10",
             "digoxin|pharmacology 6.7",
             "digox|pharmacology 6.7",
             "blood pressure|skills 3.2",
-            "hepatitis b|pharmacology 3.14"
+            "hepatitis b|healthalterations 11.15"
         ]
     )
     fun `search puts the likeliest section first`(query: String, expected: String) {
@@ -341,7 +406,7 @@ class TextbookServiceTest {
 
         assertThat(marked("vitamin k")).contains("k")
         assertThat(marked("hepatitis b")).contains("b")
-        assertThat(marked("type 2")).contains("2")
+        assertThat(marked("type 2 diabetes")).contains("2")
         assertThat(marked("nursing assessment")).contains("nursing", "assessment")
     }
 
@@ -400,12 +465,12 @@ class TextbookServiceTest {
     @ValueSource(
         strings = [
             // Real terms the books lack, and one half typed.
-            "ampicillin", "prednisolone", "prednisolo", "croup", "hypolipidemia", "hyperalbuminemia",
-            "rubeola", "dilantin", "pentobarbital", "triazolam", "hypocapnia", "colposcopy", "clorazepa", "polycy", "gravid",
+            "achalasia", "otosclerosis", "achalas", "bronchiectasis", "sugammadex", "hypolipidemia", "hyperalbuminemia",
+            "dilantin", "pentobarbital", "triazolam", "hypocapnia", "clorazepa",
             // Forms of such terms.
-            "hydroceles", "interferons", "choreas", "acidemias",
+            "fibromas", "lobotomies", "choreas",
             // As close to such a term as to a word of the books, or closer.
-            "prednisalone", "lactlose", "gastectomy", "nephitis", "nimdipine",
+            "lactlose", "gastectomy",
             // As close to one word as to another.
             "hearr",
             "ulser",

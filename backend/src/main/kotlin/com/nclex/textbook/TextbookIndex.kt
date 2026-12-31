@@ -5,6 +5,27 @@ import kotlin.math.ln
 /** A word of a search: [boost] is how much it counts, [count] how often it was given. */
 internal class QueryTerm(val term: String, val boost: Double, val count: Int)
 
+// Chapters about mothers, babies and children.
+private val MATERNAL_CHILD_PARTS = setOf(
+    "Antepartum Care", "Labor & Delivery Care", "Postpartum Care", "High-Risk Perinatal Client Care",
+    "Healthy Newborn Care", "High-Risk Newborn Care", "Nursing Care for Infancy Through Adolescence",
+    "Planning Care For The Ill Child", "Congenital Heart Defects", "Childhood Respiratory Disorders",
+    "Other Childhood Disorders"
+)
+
+private val MATERNAL_CHILD_TERMS = termsOf(
+    "newborn neonatal neonate infant infancy baby child children childhood pediatric toddler preschooler adolescent " +
+        "teenager mother maternal fetal fetus pregnant pregnancy prenatal perinatal antepartum intrapartum postpartum " +
+        "gestation gestational trimester preterm labor birth childbirth cesarean placenta placental uterus " +
+        "uterine fundus fundal preeclampsia eclampsia amniotic oxytocin breastfeeding"
+).toSet()
+
+// "A 6-year-old", "a 4-month-old": anyone up to 17 years.
+private val CHILD_AGE = Regex("""\b(\d{1,2}[- ](day|week|month)s?|([1-9]|1[0-7])[- ]years?)[- ]old\b""", RegexOption.IGNORE_CASE)
+
+/** Whether [text] gives a child's age, which its terms leave out. */
+internal fun givesChildAge(text: String): Boolean = CHILD_AGE.containsMatchIn(text)
+
 /**
  * BM25 over the sections, with the title and the chapter they are in counting for more than the body.
  * [eachTerm] says which words of a text are counted, and in what form.
@@ -21,6 +42,8 @@ internal class TextbookIndex(
     private val lengths = IntArray(size)
     private val postings: Map<String, Postings>
     private val averageLength: Double
+    private val titleTerms = titles.map { termsOf(it.substringAfter(' ')) }
+    private val maternalChild = parts.map { it in MATERNAL_CHILD_PARTS }
 
     init {
         val building = HashMap<String, MutableList<Pair<Int, Int>>>()
@@ -46,6 +69,10 @@ internal class TextbookIndex(
         return ln(1 + (size - found + 0.5) / (found + 0.5))
     }
 
+    /** Less than 1 for a maternal or child section when [asked] is about neither: it is likelier about an adult. */
+    fun populationWeight(doc: Int, asked: Set<String>): Double =
+        if (maternalChild[doc] && asked.none { it in MATERNAL_CHILD_TERMS }) OTHER_POPULATION else 1.0
+
     private fun countsIn(term: String, doc: Int): Int {
         val list = postings[term] ?: return 0
         val at = list.docs.binarySearch(doc)
@@ -69,9 +96,9 @@ internal class TextbookIndex(
     /**
      * The sections that are really about what [query] asks, best first. A high score is not enough: one
      * rare word, mentioned once, can give it. So the words that say most about the subject are picked
-     * out, and a section counts only if it treats enough of them at some length.
+     * out, and a section counts only if it treats enough of them at some length. [aboutChild] says the text gives a child's age.
      */
-    fun search(query: List<QueryTerm>, limit: Int): List<Int> {
+    fun search(query: List<QueryTerm>, limit: Int, aboutChild: Boolean = false): List<Int> {
         val short = query.size <= SHORT_QUERY
         // Capped, so that one odd word in the story of a long question cannot outweigh its subject; a
         // word the question comes back to is likely the subject.
@@ -92,6 +119,10 @@ internal class TextbookIndex(
             for (i in list.docs.indices) scores[list.docs[i]] += score(term, idf, list.docs[i], list.counts[i])
         }
 
+        // A section whose whole title is asked about is likelier the subject than one that only treats it.
+        val asked = query.mapTo(HashSet()) { it.term }
+        fun named(doc: Int) = titleTerms[doc].let { it.isNotEmpty() && asked.containsAll(it) }
+
         val ranked = (0 until size).filter { scores[it] > 0 }.mapNotNull { doc ->
             val evidence = subject.map { evidence(countsIn(it.term, doc), lengths[doc], if (short) SHORT_REPEATS else REPEATS) }
             val covered = subject.indices.sumOf { weights[it] * evidence[it] } / total
@@ -101,7 +132,8 @@ internal class TextbookIndex(
             } else {
                 evidence.count { it == 1.0 } >= LONG_SUBSTANTIVE && covered >= LONG_COVERAGE
             }
-            if (enough) doc to scores[doc] * covered * covered else null
+            val leaning = (if (aboutChild) 1.0 else populationWeight(doc, asked)) * if (named(doc)) NAMED_TITLE else 1.0
+            if (enough) doc to scores[doc] * covered * covered * leaning else null
         }.sortedByDescending { it.second }
 
         val best = ranked.firstOrNull()?.second ?: return emptyList()
@@ -140,5 +172,7 @@ internal class TextbookIndex(
         const val PER_THOUSAND_WORDS = 1.0
         const val MENTION = 0.35
         const val NEAR_BEST = 0.45
+        const val NAMED_TITLE = 1.4
+        const val OTHER_POPULATION = 0.7
     }
 }

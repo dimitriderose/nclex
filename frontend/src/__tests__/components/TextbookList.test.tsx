@@ -13,12 +13,26 @@ describe('TextbookList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Read Nursing Skills 2e' }))
 
     expect(onRead).toHaveBeenCalledWith(expect.objectContaining({ key: 'skills' }))
-    expect(screen.getAllByText(/OpenRN \(CC-BY 4\.0\)/)).toHaveLength(1)
+    expect(screen.getAllByText(/OpenRN/)).toHaveLength(1)
+  })
+
+  it('says which books are not for commercial use, with their licence', () => {
+    render(<TextbookList onRead={vi.fn()} />)
+
+    const marked = screen.getAllByText(/Not for commercial use/).map((note) => note.closest('.library-card')!)
+
+    expect(marked.map((card) => card.querySelector('h2')!.textContent))
+      .toEqual(['Nursing Pharmacology 3e', 'Nursing Advanced Skills 2e'])
+    for (const link of screen.getAllByRole('link', { name: 'CC BY-NC-SA 4.0' })) {
+      expect(link).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-nc-sa/4.0/')
+    }
+    expect(screen.getByRole('link', { name: 'CC BY 4.0' }))
+      .toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/')
   })
 
   it('opens the downloads from the keyboard, and Escape folds them away', async () => {
     render(<TextbookList onRead={vi.fn()} />)
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'EPUB' })).not.toBeInTheDocument()
 
     download().focus()
     await userEvent.keyboard('{Enter}')
@@ -29,7 +43,7 @@ describe('TextbookList', () => {
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
 
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'EPUB' })).not.toBeInTheDocument()
     expect(download()).toHaveFocus()
   })
 
@@ -37,7 +51,7 @@ describe('TextbookList', () => {
     render(<TextbookList onRead={vi.fn()} />)
 
     await userEvent.click(download())
-    await userEvent.click(screen.getByRole('button', { name: 'Read Nursing Pharmacology' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Read Nursing Pharmacology 3e' }))
     expect(download()).toHaveAttribute('aria-expanded', 'false')
 
     await userEvent.click(download())

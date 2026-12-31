@@ -26,6 +26,16 @@
   overflow-wrap: break-word;
 }
 
+.textbook-licence {
+  color: #52607a;
+  font-size: 13px;
+}
+
+.textbook-licence a,
+.textbook-credit a {
+  color: #1d4ed8;
+}
+
 .textbook-download {
   position: relative;
   display: inline-block;

@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/dimitriderose/nclex/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dimitriderose/nclex/actions/workflows/test.yml)
 [![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
-[![Content: CC BY 4.0](https://img.shields.io/badge/content-CC%20BY%204.0-blue.svg)](CONTENT_LICENSE.md)
+[![Content: CC BY 4.0, two books noncommercial](https://img.shields.io/badge/content-CC%20BY%204.0%20%2B%202%20NC%20books-blue.svg)](CONTENT_LICENSE.md)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 A free, open source study app for the NCLEX-RN nursing exam. Claude writes the practice questions from nursing textbooks and FDA drug labels, and the app plans what to study next.
@@ -40,7 +40,7 @@ A free, open source study app for the NCLEX-RN nursing exam. Claude writes the p
 - **Study plan**: what to work on today, based on your answers, exam date and daily study time.
 - **Review Queue**: missed questions, flagged questions and flashcards come back on a schedule.
 - **Progress**: plain counts of what you got right, and which topics to work on.
-- **Textbooks**: six OpenRN nursing books to read, search or download. After you answer a question, one tap opens the matching section.
+- **Textbooks**: eight OpenRN nursing books to read, search or download. After you answer a question, one tap opens the matching section.
 - **Study guides**: 14 guides, including drugs, lab values, formulas and test strategies.
 
 **Everywhere**
@@ -186,7 +186,8 @@ Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes
 ## License
 
 - **Code:** [MIT](LICENSE)
-- **Educational content:** CC BY 4.0, with FDA, RxNorm and MedlinePlus text in the public domain. The textbooks are by [Open RN](https://wtcs.pressbooks.pub/). See [CONTENT_LICENSE.md](CONTENT_LICENSE.md).
+- **Educational content:** CC BY 4.0, with FDA, RxNorm and MedlinePlus text in the public domain, except the two books below. The textbooks are by [Open RN](https://wtcs.pressbooks.pub/). See [CONTENT_LICENSE.md](CONTENT_LICENSE.md).
+- **Noncommercial books:** Nursing Pharmacology 3e and Nursing Advanced Skills 2e are [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The MIT and CC BY licenses do not cover them, their text in `chapters.jsonl.gz` or material adapted from them. Anyone using this project commercially must remove them.
 - **Speech service:** its model and libraries have their own open source licenses. See [THIRD_PARTY_NOTICES.md](speech/THIRD_PARTY_NOTICES.md).
 
 NCLEX-RN is a trademark of the National Council of State Boards of Nursing (NCSBN), which has no connection with this project.

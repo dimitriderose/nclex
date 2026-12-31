@@ -1458,7 +1458,7 @@ class VoiceAssistantControllerTest {
                 VoiceRequest("what does OpenRN say about digoxin toxicity?"), httpRequest
             ).body!!
 
-            assertThat(response.source).isEqualTo("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+            assertThat(response.source).isEqualTo("OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides")
             assertThat(response.suggestions.single().url).startsWith("/library?book=pharmacology&chapter=")
             assertThat(systemPrompt()).containsIgnoringCase("toxicity").contains("[C1] ", "[C2] ")
         }

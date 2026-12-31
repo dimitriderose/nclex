@@ -167,13 +167,15 @@ describe('report filters', () => {
 describe('content tab', () => {
   it('shows textbook usage and the last refresh', async () => {
     adminApi.getTextbookUsage.mockResolvedValue([
-      { contentKey: 'openrn:pharmacology', readers: 3, averagePage: 12.4, averagePercent: 8.6, lastReadAt: '2026-12-01T00:00:00Z' },
+      { contentKey: 'openrn:pharmacology-3e', readers: 3, averagePage: 12.4, averagePercent: 8.6, lastReadAt: '2026-12-01T00:00:00Z' },
+      { contentKey: 'openrn:pharmacology', readers: 2, averagePage: 1, averagePercent: null, lastReadAt: '2026-12-01T00:00:00Z' },
       { contentKey: 'other', readers: 1, averagePage: 1, averagePercent: null, lastReadAt: '2026-12-01T00:00:00Z' },
     ])
     await open('Content')
-    const book = within((await screen.findByText('Nursing Pharmacology 2e')).closest('tr') as HTMLElement)
+    const book = within((await screen.findByText('Nursing Pharmacology 3e')).closest('tr') as HTMLElement)
     expect(book.getByText('12')).toBeInTheDocument()
     expect(book.getByText('9%')).toBeInTheDocument()
+    expect(screen.getByText('Nursing Pharmacology (1st edition)')).toBeInTheDocument()
     expect(screen.getByText('other')).toBeInTheDocument()
     expect(screen.getByText(/Last refresh: .+ 8 refreshed, 1 failed\./)).toBeInTheDocument()
   })

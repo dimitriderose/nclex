@@ -1,6 +1,6 @@
 import './TextbookList.css'
 import { useState, type FocusEvent, type KeyboardEvent } from 'react'
-import { OPENRN_BOOKS, type BookInfo } from '../data/books'
+import { CC_BY, OPENRN_BOOKS, type BookInfo } from '../data/books'
 import { StudyIcon } from './StudyIcons'
 
 /** EPUB and PDF behind one button. Escape, or moving on, folds them away. */
@@ -54,6 +54,12 @@ export function TextbookList({ onRead }: { onRead: (book: BookInfo) => void }) {
           <div key={book.key} className="library-card">
             <div>
               <h2>{book.title}</h2>
+              {book.licence.noncommercial && (
+                <p className="textbook-licence">
+                  Not for commercial use:{' '}
+                  <a href={book.licence.url} target="_blank" rel="noopener noreferrer">{book.licence.name}</a>
+                </p>
+              )}
               <Download book={book} />
             </div>
             <button type="button" className="textbook-read" aria-label={`Read ${book.title}`} onClick={() => onRead(book)}>
@@ -62,7 +68,10 @@ export function TextbookList({ onRead }: { onRead: (book: BookInfo) => void }) {
           </div>
         ))}
       </div>
-      <p className="textbook-credit">Free textbooks from OpenRN (CC-BY 4.0)</p>
+      <p className="textbook-credit">
+        Free textbooks from OpenRN by WisTech Open. Licensed{' '}
+        <a href={CC_BY.url} target="_blank" rel="noopener noreferrer">{CC_BY.name}</a> unless a book says otherwise.
+      </p>
     </>
   )
 }
