@@ -281,7 +281,7 @@ class FlaggedQuestionsController(
                     put("ncjmmStep", it)
                     put("ncjmmValidated", true)
                 }
-                // The card prints sourceKey after the source unless it is the topic.
+                // A generated question's sourceKey is its topic.
                 question.source?.let {
                     put("source", it)
                     put("sourceKey", question.topic)
