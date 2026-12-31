@@ -131,7 +131,7 @@ Section 6 has the rules and limits.
 | `/exam` | Exam simulation, results and past exams |
 | `/library` | Textbook library and reader |
 | `/guides`, `/guides/:guideId` | Study guides |
-| `/settings` | Profile, password, passkeys, study preferences, data download, account deletion, link to the privacy policy |
+| `/settings` | Profile, password, passkeys, study preferences, data download, account deletion, link to the privacy policy, links to the GitHub issue forms (`services/feedback-links.ts`, also used by the error screen) |
 | `/admin` | Admin dashboard (admins only) |
 | `/admin/view/:userId` | The app as one student sees it, read-only (admins only) |
 | `/login`, `/forgot-password`, `/reset-password`, `/cancel-deletion` | Signed-out pages |

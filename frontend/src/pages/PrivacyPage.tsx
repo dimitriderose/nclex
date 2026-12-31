@@ -194,6 +194,8 @@ export function PrivacyPage() {
         <p>
           We don’t track you across other websites, so the app doesn’t respond differently to “Do Not Track” or
           similar browser signals. Voice may suggest YouTube links. If you open one, YouTube’s own policy applies.
+          Settings and the error screen link to GitHub. Anything you post there is public, and GitHub’s own policy
+          applies.
         </p>
 
         <h2>How long we keep it</h2>
