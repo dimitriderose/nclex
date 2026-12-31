@@ -50,20 +50,20 @@ function renderAt(url = '/library') {
 }
 
 describe('LibraryPage', () => {
-  it('renders all 6 book cards', () => {
+  it('renders all 8 book cards', () => {
     renderAt()
     const cards = document.querySelectorAll('.library-card')
-    expect(cards.length).toBe(6)
+    expect(cards.length).toBe(8)
   })
 
   it('each card has Read, EPUB, and PDF buttons', () => {
     renderAt()
     const readButtons = screen.getAllByText('Read')
-    expect(readButtons).toHaveLength(6)
+    expect(readButtons).toHaveLength(8)
     const epubLinks = screen.getAllByText('EPUB')
-    expect(epubLinks).toHaveLength(6)
+    expect(epubLinks).toHaveLength(8)
     const pdfLinks = screen.getAllByText('PDF')
-    expect(pdfLinks).toHaveLength(6)
+    expect(pdfLinks).toHaveLength(8)
   })
 
   it('clicking Read opens ContentReader', () => {
@@ -71,19 +71,19 @@ describe('LibraryPage', () => {
     const readButtons = screen.getAllByText('Read')
     fireEvent.click(readButtons[0])
     expect(screen.getByTestId('content-reader')).toBeInTheDocument()
-    expect(screen.getByText('Nursing Pharmacology')).toBeInTheDocument()
+    expect(screen.getByText('Nursing Pharmacology 3e')).toBeInTheDocument()
   })
 
   it('EPUB download link has correct href', () => {
     renderAt()
     const epubLinks = screen.getAllByText('EPUB')
-    expect(epubLinks[0].getAttribute('href')).toBe('/books/epubs/Nursing-Pharmacology-1714529271.epub')
+    expect(epubLinks[0].getAttribute('href')).toBe('/books/epubs/Nursing-Pharmacology-Third-Edition-1797958727.epub')
   })
 
   it('PDF download link has correct href', () => {
     renderAt()
     const pdfLinks = screen.getAllByText('PDF')
-    expect(pdfLinks[0].getAttribute('href')).toBe('/books/pdfs/Nursing-Pharmacology-1714529312.pdf')
+    expect(pdfLinks[0].getAttribute('href')).toBe('/books/pdfs/Nursing-Pharmacology-Third-Edition-1797958705.pdf')
   })
 
   it('closing ContentReader returns to library grid', () => {
@@ -141,7 +141,7 @@ const found = (n: number, correctedTo: string | null = null, notFound: string[] 
 
 describe('LibraryPage search', () => {
   const search = vi.mocked(api.searchTextbooks)
-  const box = () => screen.getByRole('searchbox', { name: 'Search all six books' })
+  const box = () => screen.getByRole('searchbox', { name: 'Search all eight books' })
   const type = (text: string) => fireEvent.change(box(), { target: { value: text } })
   const wait = (ms = 300) => act(() => vi.advanceTimersByTimeAsync(ms))
   const url = () => screen.getByTestId('url').textContent
@@ -268,13 +268,13 @@ describe('LibraryPage search', () => {
     expect(url()).toBe('')
     expect(status()).toBe('')
     expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull()
-    expect(document.querySelectorAll('.library-card')).toHaveLength(6)
+    expect(document.querySelectorAll('.library-card')).toHaveLength(8)
   })
 
   it('empties the box with its clear button and returns to the books', async () => {
     renderAt()
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
-    expect(box()).toHaveAttribute('placeholder', 'Search all six books')
+    expect(box()).toHaveAttribute('placeholder', 'Search all eight books')
     type('digoxin')
     await wait()
 
@@ -284,7 +284,7 @@ describe('LibraryPage search', () => {
     expect(box()).toHaveValue('')
     expect(box()).toHaveFocus()
     expect(url()).toBe('')
-    expect(document.querySelectorAll('.library-card')).toHaveLength(6)
+    expect(document.querySelectorAll('.library-card')).toHaveLength(8)
   })
 
   it.each([

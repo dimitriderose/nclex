@@ -409,8 +409,9 @@ class QuestionGenerationService(
                - pharmacology: Drug-focused with mechanism, side effects, nursing considerations
             5. Include a detailed rationale explaining why each option is correct/incorrect
             6. source must name the source you used, in under 255 characters. For a textbook, copy the name
-               in its [Source: ...] label exactly, in the form "OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides".
+               in its [Source: ...] label exactly, in the form "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides".
                Never name a textbook section that is not in the source content.
+               Never present andexanet alfa (Andexxa) as an available treatment: it is no longer sold in the US.
             7. Assign one NCJMM step: recognize_cues, analyze_cues, prioritize_hypotheses, generate_solutions, take_action, evaluate_outcomes
             8. Vary the clinical scenario's surface details from question to question on the same
                topic — this question will be added to a shared, growing bank alongside many other

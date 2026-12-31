@@ -29,7 +29,7 @@ Change this document in the same pull request as the code it describes. What the
 | Database | PostgreSQL 16, schema managed by Flyway |
 | AI | Anthropic Claude, called directly over HTTPS by the backend |
 | Source content | openFDA, RxNorm and MedlinePlus text, refreshed nightly into the database |
-| Textbooks | Six OpenRN books as EPUB and PDF, served by the frontend container |
+| Textbooks | Eight OpenRN books as EPUB and PDF, served by the frontend container |
 | Login | Email and password, or a passkey; JWT in an HttpOnly cookie |
 | Speech | Listening: the browser's Web Speech API. Speaking: Kokoro-82M in an optional service of its own, or the device's voices |
 | Email | Optional: Resend or SMTP |
@@ -190,17 +190,17 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 
 ### 4.4 Textbook sections
 
-The backend carries the text of the 678 numbered sections and scenarios of the six Library books, in `textbook/chapters.jsonl.gz`. `docs/books/extract-text.py` makes that file from the EPUBs; run it again when a book changes. The text is kept in memory (about 12 MB), so it needs no database or refresh.
+The backend carries the text of the 1,030 numbered sections and scenarios of the eight Library books, in `textbook/chapters.jsonl.gz`. `docs/books/extract-text.py` makes that file from the EPUBs; run it again when a book changes. The text is kept in memory (about 20 MB), so it needs no database or refresh.
 
 `TextbookService` finds the section for a question:
 
-1. If the question's source line names a section, such as "OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides", that one comes first.
+1. If the question's source line names a section, such as "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides", that one comes first. A source line from a replaced edition (Pharmacology 1st ed., Advanced Skills 1st ed.) finds the same section by its title, or by the old-to-new title list in `TextbookService.kt`. One with no counterpart finds nothing here.
 2. A known sub-topic, health topic or case study topic uses the hand-made map in `textbook/topics.json`. An empty list there means the books don't cover it, and nothing is offered. A new sub-topic needs an entry; a test checks this.
-3. Anything else is a text search (BM25). It returns nothing unless enough of the words are found.
+3. Anything else is a text search (BM25). It returns nothing unless enough of the words are found. A section whose whole title is in the text ranks higher, and a section about mothers, babies or children ranks lower unless the text is about them.
 
 The same service supplies the passages for question and case study prompts (section 6) and for Voice (section 10). Only this bundled text is quoted, because generated questions go into the shared bank.
 
-The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. It indexes every word separately (about 6 MB), on the first search, and makes no Claude call. When nothing is found, a word of five letters or more that the books lack is searched for by its closest spelling in them (`Spelling.kt`), and the page says so with both spellings. There is no correction when two different words are as close, for a real term named in `content-drugs.json` or `textbook/not-typos.txt` or a form of one, or when such a term that the books lack is as close as their closest word.
+The Library's search box (`GET /api/textbook/search?q=`, 2 to 100 characters) is looser than the search above. It returns up to 20 sections that have every word typed, in the title, chapter or text, with a plain-text snippet. The last word may be half typed (from three letters), and sections with the words in their title come first. Among otherwise equal sections, maternal and child ones come after the rest unless the query is about them. It indexes every word separately (about 10 MB), on the first search, and makes no Claude call. When nothing is found, a word of five letters or more that the books lack is searched for by its closest spelling in them (`Spelling.kt`), and the page says so with both spellings. There is no correction when two different words are as close, for a real term named in `content-drugs.json` or `textbook/not-typos.txt` or a form of one, or when such a term that the books lack is as close as their closest word.
 
 ## 5. App startup
 
@@ -465,9 +465,9 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 
 ## 11. Library and reader
 
-- Six OpenRN books: Fundamentals, Skills, Pharmacology, Mental Health and Community Concepts, Management and Professional Concepts, and Advanced Skills. Each can be read in the app or downloaded as EPUB or PDF.
+- Eight OpenRN books: Fundamentals 2e, Skills 2e, Pharmacology 3e, Mental Health and Community Concepts 2e, Management and Professional Concepts 2e, Advanced Skills 2e, Health Alterations, and Health Promotion. Each can be read in the app or downloaded as EPUB or PDF. `frontend/src/data/books.ts` holds each book's licence, shown in the Library and under a section, and the key its reading position, bookmarks and highlights are saved under. A new edition gets a new key, because these are page numbers and places on a page. A link to a section of a replaced edition says the chapter isn't available.
 - The books are in `docs/books` through Git LFS. Docker Compose mounts them. The deployed frontend image downloads them at build time and checks them against `frontend/books.sha256`.
-- `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 340 MB.
+- `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 500 MB.
 - The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
@@ -619,7 +619,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/readiness` | Readiness score and history. No screen uses it |
 | `/api/content` | Read government source text |
 | `/api/textbook/chapters` | Find the textbook sections for a question |
-| `/api/textbook/search` | Search all six books from the Library |
+| `/api/textbook/search` | Search all eight books from the Library |
 | `/api/reading-positions`, `/api/annotations` | Library data |
 | `/api/voice/ask`, `/api/claude/chat` | Voice; general chat (unused) |
 | `/api/voice/voices`, `/api/voice/speak` | The natural voices; text to MP3 |

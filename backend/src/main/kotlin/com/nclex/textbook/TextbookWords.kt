@@ -166,6 +166,8 @@ internal class TextbookWords(titles: List<String>, parts: List<String>, bodies: 
                 docs.forEachIndexed { i, doc -> relevance[doc] += best[i] }
             }
         }
+        val asked = words.mapNotNullTo(HashSet()) { termOf(it.text) }
+        found.forEach { relevance[it] *= index.populationWeight(it, asked) }
         return found.sortedWith(
             compareByDescending<Int> { asTyped[it] }
                 .thenByDescending { inTitle[it] }

@@ -23,6 +23,8 @@ for epub in "$epubs"/*.epub; do
         Nursing-Mental-Health-*) key=mentalhealth ;;
         Nursing-Management-*) key=management ;;
         Nursing-Advanced-Skills-*) key=advancedskills ;;
+        Health-Alterations-*) key=healthalterations ;;
+        Nursing-Health-Promotion-*) key=healthpromotion ;;
         *)
             echo "ERROR: no book key for $name" >&2
             exit 1

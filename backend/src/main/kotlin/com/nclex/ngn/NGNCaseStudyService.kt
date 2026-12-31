@@ -167,7 +167,8 @@ class NGNCaseStudyService(
             2. Multiple tabs: Nurses Notes, HCP Orders, Vital Signs, Lab Results
             3. 2-4 NGN-style questions tied to the scenario
             4. Each question tagged with an NCJMM cognitive step
-            5. Clinically accurate content
+            5. Clinically accurate content. Never present andexanet alfa (Andexxa) as an available treatment:
+               it is no longer sold in the US.
             6. clientNeedsCategory: the NCLEX Client Needs category the case mainly tests, copied exactly from:
                ${ReadinessScoreService.NCLEX_WEIGHTS.keys.joinToString("; ")}
             

@@ -71,6 +71,7 @@ const IMAGE_MIME: Record<string, string> = {
   gif: 'image/gif',
   svg: 'image/svg+xml',
   webp: 'image/webp',
+  avif: 'image/avif',
 }
 
 // ---------------------------------------------------------------------------

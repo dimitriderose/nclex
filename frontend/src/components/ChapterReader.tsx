@@ -164,9 +164,12 @@ export function ChapterReader({ bookKey, href, title, onOpen, action, search }: 
             dangerouslySetInnerHTML={{ __html: current.html }}
           />
         )}
-        {url && (
+        {url && book && (
           <footer className="chapter-footer">
-            <span>OpenRN (CC BY 4.0)</span>
+            <span>
+              OpenRN, <a href={book.licence.url} target="_blank" rel="noopener noreferrer">{book.licence.name}</a>
+              {book.licence.noncommercial && ', not for commercial use'}
+            </span>
             <Link to={`${chapterUrl({ bookKey, href, search })}&whole=1`}>Open the whole book here</Link>
           </footer>
         )}

@@ -74,7 +74,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 
 **Status: Built, except OpenStax text and textbook reading offline.**
 
-- Questions, case studies and Voice draw on the text of six OpenRN textbooks, FDA drug labels and RxNorm classes for 274 drugs, and 50 MedlinePlus health topics.
+- Questions, case studies and Voice draw on the text of eight OpenRN textbooks, FDA drug labels and RxNorm classes for 273 drugs, and 50 MedlinePlus health topics.
 - The server refreshes the government text nightly. Students never wait for it or call those services.
 - Fourteen study guides ship with the app and work offline.
 - Setting up a new device needs no action from the student.
@@ -218,10 +218,10 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built, except asking Voice about a page and opening outside websites.**
 
-- Six OpenRN textbooks, to read in the app or download as EPUB or PDF.
-- One search box covers all six, forgives typos and opens the section found.
+- Eight OpenRN textbooks, to read in the app or download as EPUB or PDF. Six are CC BY 4.0. Pharmacology 3e and Advanced Skills 2e are CC BY-NC-SA 4.0, and the Library says they are not for commercial use.
+- One search box covers all eight, forgives typos and opens the section found.
 - After an answer, **Read** opens the matching textbook section beside the question, or over it on a phone. Review, case results, Voice and the study plan link to sections too.
-- When the books don't cover a subject, no link is shown. They have little on maternity, newborns and medical-surgical conditions.
+- When the books don't cover a subject, no link is shown. A few subjects, such as burns, shock and heat stroke, have no section to link to.
 - The reader has text size, spacing, margin and color settings, highlights, bookmarks and read-aloud. The reading position, highlights and bookmarks follow the student between devices.
 - Videos open on YouTube, not in the app.
 

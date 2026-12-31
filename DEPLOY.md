@@ -77,7 +77,7 @@ The frontend's nginx config proxies `/api/` requests to the backend. In Railway,
 
 Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railway's service networking.
 
-**Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 0.7 GB of the repository owner's GitHub LFS bandwidth. It also unpacks the books' sections, which makes the image about 340 MB larger. Set these as service variables if needed:
+**Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 1 GB of the repository owner's GitHub LFS bandwidth. It also unpacks the books' sections, which makes the image about 500 MB larger. Set these as service variables if needed:
 
 | Variable | Effect |
 |----------|--------|

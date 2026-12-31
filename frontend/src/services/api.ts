@@ -455,7 +455,7 @@ export const api = {
     return res.json()
   },
 
-  // The Library's search box, over all six books
+  // The Library's search box, over all the books
   async searchTextbooks(q: string): Promise<TextbookSearch> {
     const res = await authedFetch(`/textbook/search?${new URLSearchParams({ q })}`)
     return res.json()

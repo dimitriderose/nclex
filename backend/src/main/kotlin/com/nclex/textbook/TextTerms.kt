@@ -70,6 +70,8 @@ internal fun normalised(word: String): String {
 
 /** Only has to give the same result for the forms of one word, not a real word. */
 private fun stem(word: String): String {
+    // Labored breathing is not labor.
+    if (word == "labored") return word
     var w = word
     if (w.length > 4 && w.endsWith("ies")) w = w.dropLast(3) + "y"
     else if (w.length > 4 && w.endsWith("sses")) w = w.dropLast(2)

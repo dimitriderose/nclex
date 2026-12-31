@@ -124,12 +124,12 @@ export function LibrarySearch({ children }: { children?: ReactNode }) {
   return (
     <div className="library-search">
       <form role="search" onSubmit={submit}>
-        <label className="sr-only" htmlFor="library-q">Search all six books</label>
+        <label className="sr-only" htmlFor="library-q">Search all eight books</label>
         <StudyIcon name="search" />
         <input
           ref={input}
           id="library-q"
-          placeholder="Search all six books"
+          placeholder="Search all eight books"
           type="search"
           value={text}
           maxLength={MAX_CHARS}

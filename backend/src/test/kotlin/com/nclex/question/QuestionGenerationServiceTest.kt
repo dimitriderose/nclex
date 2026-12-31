@@ -1266,7 +1266,7 @@ class QuestionGenerationServiceTest {
             prompt("topic")
 
             assertThat(sentBodies.toList().single { kind(it) == "generation" }["system"] as String)
-                .contains("OpenRN Nursing Pharmacology, 6.7 Cardiac Glycosides")
+                .contains("OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides")
         }
     }
 }
