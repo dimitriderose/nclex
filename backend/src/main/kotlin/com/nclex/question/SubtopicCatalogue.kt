@@ -59,6 +59,12 @@ object SubtopicCatalogue {
         )
     )
 
+    /** Renamed sub-topics by the key of their old name, for links, open pages and Claude, which may still use it. */
+    private val renamed = mapOf("oral antidiabetics" to "Non-Insulin Diabetes Drugs")
+
+    /** What the sub-topic [name] is called now. */
+    fun currentName(name: String): String = renamed[subtopicKey(name)] ?: name
+
     /** Empty for a topic that is not a practice category. */
     fun namesFor(topic: String): List<String> = byCategory[practiceTopicName(topic)].orEmpty()
 

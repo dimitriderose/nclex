@@ -19,8 +19,8 @@ const FAILED_AT_KEY = 'nclex:offline_bank_failed_at';
 const RETRY_WAIT_MS = 60 * 60 * 1000;
 // In a row. One may be about a single group, such as nginx's 504 for a slow one.
 const MAX_REFUSALS = 2;
-// Banks before version 2 held multiple choice only.
-const BANK_VERSION = 2;
+// Banks before version 2 held multiple choice only. Those before 3 may have "Oral Antidiabetics", since renamed.
+const BANK_VERSION = 3;
 // Signed-off policy (March 2026 PRD) is a 24-hour regeneration window —
 // was previously mismatched at 7 days, leaving the bank stale far longer than playtesters agreed to.
 const BANK_MAX_AGE_DAYS = 1;
