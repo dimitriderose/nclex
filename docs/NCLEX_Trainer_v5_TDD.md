@@ -1,6 +1,6 @@
 # NCLEX Trainer v5: Technical Design Document
 
-**Version:** 5.1
+**Version:** 5.2
 **Date:** December 2026
 **Status:** Describes the app as built, checked against `main` at commit 1536db7 (pull request 87)
 
@@ -368,7 +368,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - The student picks a length: adaptive, or exactly 85, 100, 125 or 150 questions. It is stored in `exam_sessions.question_count`, null for adaptive. The server accepts any number from 85 to 150.
 - Questions are multiple choice (`mc`), select all that apply (`sata`, about 3 in 10) and, under pharmacology only, dosage calculations (1 in 5). NGN case studies are not part of the exam.
 - `gradeAnswer` marks each question right or wrong on the server. Select all that apply is all or nothing, stricter than practice, which counts 80% as right. A dose may be off by the question's tolerance, but never by more than 5%.
-- Topics are picked by weight (`TOPIC_DISTRIBUTION`) and the student's weaker areas. These weights, and the matching `NCLEX_WEIGHTS` in `ReadinessScoreService` that the study plan uses, don't all match the 2026 test plan; the [PRD](NCLEX_Trainer_v5_PRD.md#8-not-built-and-not-yet-proven) compares them. Difficulty moves up after a right answer and down after a wrong one.
+- Topics are picked by weight (`TOPIC_DISTRIBUTION`) and the student's weaker areas. The weights are `NCLEX_WEIGHTS` in `ReadinessScoreService`, which the study plan also uses. They are the target percentages of the 2026 test plan, in force through March 31, 2029; the [PRD](NCLEX_Trainer_v5_PRD.md#8-not-built-and-not-yet-proven) lists them. Difficulty moves up after a right answer and down after a wrong one.
 - After 85 questions an adaptive exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions. An exam of a set length runs to that length. Either ends when time runs out.
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
@@ -688,3 +688,4 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | 1.0 to 4.2 | March 2026 | The design written before the app was built. See git history |
 | 5.0 | December 2026 | Rewritten to describe the app as built |
 | 5.1 | December 2026 | Brought up to pull request 87: how a question is made, speech, admin view and CI corrected |
+| 5.2 | December 2026 | Topic weights set to the 2026 test plan's targets |
