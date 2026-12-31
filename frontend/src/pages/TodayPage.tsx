@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useNoticeWait } from '../hooks/useNoticeWait'
 import { useTodaySummary } from '../hooks/useTodaySummary'
 import { examHeadline } from '../services/dates'
 import { isViewingStudent } from '../services/session'
@@ -17,6 +18,8 @@ export function TodayPage({ greetingName }: { greetingName: string }) {
   if (welcome === null && (plan || failed)) setWelcome(!!plan && !failed && isNewStudent(plan, today))
   // The questions were answered on another device meanwhile: asking again could overwrite that.
   if (welcome && (plan?.examDate || plan?.firstAnsweredOn)) setWelcome(false)
+  // Not over the welcome questions, nor before it is known whether they are coming.
+  useNoticeWait(welcome !== false)
   const unavailable = !plan && failed
   const reading = plan?.items[0]?.reading
 

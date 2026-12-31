@@ -120,6 +120,8 @@ class JwtCookieFilter(
         request.setAttribute("displayName", user.displayName)
         request.setAttribute("questionMode", user.questionMode.name)
         request.setAttribute("mustChangePassword", user.mustChangePassword)
+        request.setAttribute("createdAt", user.createdAt)
+        request.setAttribute("privacyNoticeDate", user.privacyNoticeDate)
 
         // MDC for structured logging
         MDC.put("userId", user.id.toString())

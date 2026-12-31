@@ -1,12 +1,26 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { BackChevron } from '../components/BackChevron'
+import { PRIVACY_CHANGE } from '../data/privacy-change'
+import { hasTakenEffect, isMentioned, longDate, noticeText } from '../services/privacy-notice'
 import '../components/PlaceHeader.css'
 import '../styles/PrivacyPage.css'
 
 const CONTACT = 'dimitri.derose@gmail.com'
 
 const contact = <strong><a href={`mailto:${CONTACT}`}>{CONTACT}</a></strong>
+
+/** The announced change, from its announcement until a month after it takes effect. */
+function ChangeBox() {
+  const change = PRIVACY_CHANGE
+  if (!change || !isMentioned(change)) return null
+  return (
+    <div className="privacy-change">
+      <h2>What {hasTakenEffect(change) ? 'changed' : 'changes'} on {longDate(change.effectiveOn)}</h2>
+      <p>{noticeText(change)} You can download your data or delete your account in Settings.</p>
+    </div>
+  )
+}
 
 // A change to what the app stores, logs or sends to other companies must update this page.
 export function PrivacyPage() {
@@ -27,6 +41,7 @@ export function PrivacyPage() {
       <article>
         <h1>NCLEX Trainer privacy policy</h1>
         <p>Last updated: December 31, 2026</p>
+        <ChangeBox />
         <p>
           NCLEX Trainer is a free study app for the NCLEX-RN exam. We collect what the app needs to run your account
           and track your studying. We don’t sell your information, show ads, or use tracking or analytics services.
@@ -46,7 +61,10 @@ export function PrivacyPage() {
             If you create a passkey: its public key and ID, a device name such as “iPhone”, a use counter, and when
             it was created and last used. Your face, fingerprint or PIN never leaves your device.
           </li>
-          <li>Your settings: exam date, daily study time and default question type.</li>
+          <li>
+            Your settings: exam date, daily study time and default question type, and which privacy notice you last
+            closed.
+          </li>
         </ul>
         <p><strong>Your studying</strong></p>
         <ul>

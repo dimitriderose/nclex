@@ -44,7 +44,8 @@ data class ExportedAccount(
 data class ExportedSettings(
     val questionMode: QuestionMode,
     val examDate: LocalDate?,
-    val dailyStudyMinutes: Int?
+    val dailyStudyMinutes: Int?,
+    val privacyNoticeDate: LocalDate?
 )
 
 data class ExportedStats(

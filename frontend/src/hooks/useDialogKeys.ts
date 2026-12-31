@@ -10,7 +10,7 @@ export function useDialogKeys(dialogRef: RefObject<HTMLElement>, busy: boolean, 
         return
       }
       if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('input, button:not([disabled])'))
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('a[href], input, button:not([disabled])'))
       const index = focusable.indexOf(document.activeElement as HTMLElement)
       const leaving = index === -1 || index === (e.shiftKey ? 0 : focusable.length - 1)
       if (leaving) {

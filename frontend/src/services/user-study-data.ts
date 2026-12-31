@@ -10,7 +10,8 @@
  * Per student: queued stats/flag/history changes, queued bookmark and highlight changes, the
  * annotation sync time of each book, spaced-repetition progress, the flags saved for offline review, when a refill of the
  * offline question bank last failed, each book's highlights and
- * bookmarks, the chosen reading voice, whether the first sign-in questions were answered or skipped, and
+ * bookmarks, the chosen reading voice, whether the first sign-in questions were answered or skipped, the date of the
+ * privacy change notice closed here, and
  * the study-plan practice counts in sessionStorage. (Reading positions, exam and NGN progress are not
  * stored in the browser.)
  *
@@ -39,6 +40,7 @@ const KEYS = [
   'nclex:sm2_reconciled',
   'nclex:review_flags',
   'nclex:welcomed',
+  'nclex:privacy_notice',
   'voice-name',
   'nclex:offline_bank_failed_at',
 ]

@@ -215,6 +215,14 @@ export const api = {
     return res.json()
   },
 
+  async closePrivacyNotice(date: string): Promise<{ privacyNoticeDate: string }> {
+    const res = await authedFetch('/account/privacy-notice', {
+      method: 'PUT',
+      body: JSON.stringify({ date }),
+    })
+    return res.json()
+  },
+
   async updateQuestionMode(questionMode: QuestionMode): Promise<{ questionMode: QuestionMode }> {
     const res = await authedFetch('/account/question-mode', {
       method: 'PUT',

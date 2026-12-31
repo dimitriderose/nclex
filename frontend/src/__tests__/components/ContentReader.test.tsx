@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { ContentReader } from '../../components/ContentReader'
+import { isNoticeWaiting } from '../../hooks/useNoticeWait'
 
 // Mock all the hooks and modules that ContentReader depends on
 vi.mock('../../reader/readerLogger', () => ({
@@ -65,6 +66,13 @@ describe('ContentReader', () => {
   afterEach(() => {
     // Only restore spies (like fetch), not all mocks
     vi.mocked(globalThis.fetch).mockRestore?.()
+  })
+
+  it('holds the privacy notice back while open, as it would cover it', () => {
+    const { unmount } = render(<ContentReader {...defaultProps} />)
+    expect(isNoticeWaiting()).toBe(true)
+    unmount()
+    expect(isNoticeWaiting()).toBe(false)
   })
 
   it('shows loading state initially', () => {
