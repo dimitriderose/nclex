@@ -9,6 +9,9 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
       minimum-idle: 2
+      data-source-properties:
+        # A failed statement's detail quotes the stored values, such as an email address, into logs.
+        logServerErrorDetail: false
   jpa:
     hibernate:
       ddl-auto: validate
@@ -91,6 +94,9 @@ nclex:
     speech:  # sentences said aloud; a 20-question hands-free session is about 150
       capacity: 900
       refill-minutes: 60
+    export:  # downloads of a student's own data, per user
+      capacity: 5
+      refill-minutes: 60
   app:
     base-url: ${APP_BASE_URL:http://localhost:3000}  # used to build emailed links; passkeys are tied to it
   email:
@@ -107,6 +113,10 @@ nclex:
     batch-size: ${ANSWER_CHECK_BATCH_SIZE:20}  # 0 turns it off
   account-deletion:
     cron: ${ACCOUNT_DELETION_CRON:0 0 3 * * *}
+  audit-log:
+    # Older rows are deleted nightly. At least 30, which the dashboard's month figures need.
+    retention-days: ${AUDIT_LOG_RETENTION_DAYS:90}
+    cron: "${AUDIT_LOG_CRON:0 30 3 * * *}"
   cache:
     # Nightly reference-content refresh; CACHE_REFRESH_CRON="-" turns it off.
     refresh-cron: "${CACHE_REFRESH_CRON:0 30 2 * * *}"

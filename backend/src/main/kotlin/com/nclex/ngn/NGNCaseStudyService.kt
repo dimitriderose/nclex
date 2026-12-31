@@ -64,13 +64,14 @@ class NGNCaseStudyService(
             // The topic was turned down, so a built-in case would not be what was asked for.
             throw e
         } catch (e: Exception) {
-            logger.warn("LLM generation failed, trying a built-in case: ${e.message}")
+            // The class only: the message can quote Claude's reply, or the topic typed.
+            logger.warn("LLM generation failed, trying a built-in case: {}", e.javaClass.simpleName)
             val r = generateFromTemplate(subject)
                 ?: throw ExternalServiceException(noCaseMessage(), e)
             auditLogger.log(
                 eventType = "NGN_CASE_GENERATED",
                 userId = runCatching { UUID.fromString(userId) }.getOrNull(),
-                metadata = mapOf("topic" to subject, "source" to "template")
+                metadata = mapOf("category" to r.category, "source" to "template")
             )
             r
         }
@@ -117,7 +118,7 @@ class NGNCaseStudyService(
             )
             parseSafetyResponse(response)
         } catch (e: Exception) {
-            logger.error("Safety validation failed: ${e.message}")
+            logger.error("Safety validation failed: {}", e.javaClass.simpleName)
             SafetyValidationResult(
                 safe = false,
                 issues = listOf("Safety validation service unavailable"),
@@ -311,7 +312,7 @@ class NGNCaseStudyService(
         } catch (e: ValidationException) {
             throw e
         } catch (e: Exception) {
-            logger.error("Failed to parse case study: ${e.message}")
+            logger.error("Failed to parse case study: {}", e.javaClass.simpleName)
             throw e
         }
     }

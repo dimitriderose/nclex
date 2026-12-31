@@ -34,6 +34,8 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.passkey-options.refill-minutes}") private val passkeyOptionsRefillMinutes: Long,
     @Value("\${nclex.rate-limit.speech.capacity}") private val speechCapacity: Long,
     @Value("\${nclex.rate-limit.speech.refill-minutes}") private val speechRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.export.capacity}") private val exportCapacity: Long,
+    @Value("\${nclex.rate-limit.export.refill-minutes}") private val exportRefillMinutes: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -49,6 +51,7 @@ class RateLimitService(
     internal val passkeyLoginBuckets = bucketCache(passkeyLoginRefillMinutes)
     internal val passkeyOptionsBuckets = bucketCache(passkeyOptionsRefillMinutes)
     internal val speechBuckets = bucketCache(speechRefillMinutes)
+    internal val exportBuckets = bucketCache(exportRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
@@ -94,6 +97,9 @@ class RateLimitService(
 
     fun tryConsumeSpeech(userId: String): Boolean =
         tryConsume(speechBuckets, userId, speechCapacity, speechRefillMinutes)
+
+    fun tryConsumeExport(userId: String): Boolean =
+        tryConsume(exportBuckets, userId, exportCapacity, exportRefillMinutes)
 
     // A bucket idle for a whole refill window is full again, so dropping it changes nothing.
     // The size cap bounds memory when callers send endless new keys.

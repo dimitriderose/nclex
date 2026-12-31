@@ -551,7 +551,7 @@ class QuestionGenerationServiceTest {
     @Nested
     inner class Unavailable {
 
-        private val allowance = RateLimitService(1, 1, 1, 1, 5, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+        private val allowance = RateLimitService(1, 1, 1, 1, 5, 60, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
         private val questionJson = """{"stem":"Q","rationale":"R","ncjmmStep":"recognize_cues",
             "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
 

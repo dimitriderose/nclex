@@ -333,3 +333,21 @@ describe('useHighlights with several students', () => {
     expect(localStorage.getItem('reader-highlights-book:user:u2')).toBeNull()
   })
 })
+
+describe('useHighlights and a deleted row the server has blanked', () => {
+  it('shows nothing of it, on a device that never had it', async () => {
+    localStorage.clear()
+    mockFullSync.mockReset().mockResolvedValue({
+      bookmarks: [],
+      highlights: [{
+        clientId: 'gone', contentKey: 'test-book', color: 'yellow', text: '', note: null, startXpath: '', startOffset: 0, endXpath: '', endOffset: 4,
+        createdAt: '2025-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', deletedAt: '2026-01-01T00:00:00Z',
+      }],
+    })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { result } = renderHook(() => useHighlights('test-book'))
+    await act(async () => {})
+    expect(mockFullSync).toHaveBeenCalled()
+    expect(result.current.highlights).toEqual([])
+  })
+})

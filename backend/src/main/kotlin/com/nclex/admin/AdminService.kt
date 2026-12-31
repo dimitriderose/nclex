@@ -143,6 +143,9 @@ class AdminService(
     fun hardDeleteUser(userId: UUID) {
         if (!userRepository.existsById(userId)) throw NotFoundException("User not found: $userId")
         userStatsRepository.deleteByUserId(userId)
+        // audit_log would only be anonymised by its foreign key, keeping the IP address.
+        auditLogRepository.deleteByUserId(userId)
+        auditLogRepository.anonymiseActor(userId)
         flaggedQuestionRepository.deleteByUserId(userId)
         userRepository.deleteById(userId)
         logger.warn("Hard deleted user and related data: {}", userId)

@@ -215,3 +215,21 @@ describe('useBookmarks with several students', () => {
     expect(localStorage.getItem('reader-bookmarks-book:user:u2')).toBeNull()
   })
 })
+
+describe('useBookmarks and a deleted row the server has blanked', () => {
+  it('shows nothing of it, on a device that never had it', async () => {
+    localStorage.clear()
+    mockFullSync.mockReset().mockResolvedValue({
+      highlights: [],
+      bookmarks: [{
+        clientId: 'gone', contentKey: 'test-book', page: 2, label: null,
+        createdAt: '2025-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', deletedAt: '2026-01-01T00:00:00Z',
+      }],
+    })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const { result } = renderHook(() => useBookmarks('test-book'))
+    await act(async () => {})
+    expect(mockFullSync).toHaveBeenCalled()
+    expect(result.current.bookmarks).toEqual([])
+  })
+})

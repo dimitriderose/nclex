@@ -23,6 +23,7 @@ class AccountPurger(
         val user = userRepository.findDueForDeletionForUpdate(userId, now) ?: return false
         // audit_log would only be anonymised by its foreign key; its rows must go entirely.
         auditLogRepository.deleteByUserId(user.id)
+        auditLogRepository.anonymiseActor(user.id)
         userRepository.delete(user)
         return true
     }

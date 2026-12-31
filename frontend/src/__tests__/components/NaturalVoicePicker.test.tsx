@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, within, fireEvent, act } from '@testing-library/react'
 import { VoiceAssistant } from '../../components/VoiceAssistant'
 
 vi.mock('../../components/VoiceAssistant.css', () => ({}))
@@ -65,7 +65,8 @@ describe('Voice picker with natural voices', () => {
     expect(more()).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('radio', { name: 'Google US English' })).not.toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Browser default' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/may send|sends what/)).not.toBeInTheDocument()
+    // In the settings only: the screen behind has its own privacy note.
+    expect(within(screen.getByRole('dialog')).queryByText(/may send|sends what/)).not.toBeInTheDocument()
   })
 
   it('keeps a picked voice, and says where an online one sends the text', async () => {

@@ -388,12 +388,11 @@ class ExamFlowTest {
     }
 
     @Test
-    fun `responses give the score and no prediction, which stays on the saved exam`() {
+    fun `responses give the score and no prediction, and none is audited`() {
         bankQuestion()
         val old = sessions.save(
             ExamSession(
-                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 90, correctCount = 60,
-                passPrediction = true, confidenceLevel = 0.99
+                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 90, correctCount = 60
             )
         )
         val (sessionId, questionId) = start()
@@ -406,6 +405,10 @@ class ExamFlowTest {
         val history = get("/api/exam/history").body()
         assertThat(history).hasSize(2)
         history.forEach { it.assertScoreOnly() }
-        assertThat(sessions.findById(old.id).orElseThrow().passPrediction).isTrue()
+        val audited = jdbc.queryForList(
+            "SELECT metadata::text FROM audit_log WHERE event_type = 'EXAM_COMPLETED' AND user_id = ?",
+            String::class.java, userId
+        )
+        assertThat(audited).isNotEmpty().allSatisfy { assertThat(it).doesNotContain("passPrediction", "confidence") }
     }
 }

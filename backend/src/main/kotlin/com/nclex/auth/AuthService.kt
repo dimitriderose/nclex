@@ -12,6 +12,7 @@ import com.nclex.repository.RefreshTokenRepository
 import com.nclex.repository.UserRepository
 import com.nclex.repository.UserStatsRepository
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -46,12 +47,13 @@ class AuthService(
             throw ConflictException(EMAIL_TAKEN_MESSAGE)
         }
 
-        val user = userRepository.save(
-            User(
-                email = normalizedEmail,
-                passwordHash = encodePassword(password)
-            )
-        )
+        val newUser = User(email = normalizedEmail, passwordHash = encodePassword(password))
+        val user = try {
+            userRepository.saveAndFlush(newUser)
+        } catch (e: DataIntegrityViolationException) {
+            // Another registration took the address first. Thrown on, so the transaction rolls back.
+            throw ConflictException(EMAIL_TAKEN_MESSAGE, e)
+        }
 
         // Initialize user stats
         userStatsRepository.save(UserStats(userId = user.id))

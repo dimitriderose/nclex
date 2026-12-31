@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
@@ -62,4 +63,24 @@ interface AuditLogRepository : JpaRepository<AuditLog, UUID> {
     @Modifying
     @Query("DELETE FROM AuditLog a WHERE a.userId = :userId")
     fun deleteByUserId(userId: UUID)
+
+    /**
+     * For an account about to be deleted: what it did to others loses its address, and keeps a mark,
+     * because actor_id is cleared with the account and the row would then look like the student's own.
+     */
+    @Modifying
+    @Query(
+        """
+        UPDATE audit_log
+        SET ip_address = NULL, metadata = metadata || jsonb_build_object('byAdministrator', true)
+        WHERE actor_id = :actorId AND user_id IS DISTINCT FROM :actorId
+        """,
+        nativeQuery = true
+    )
+    fun anonymiseActor(actorId: UUID)
+
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM AuditLog a WHERE a.createdAt < :cutoff")
+    fun deleteCreatedBefore(cutoff: Instant): Int
 }

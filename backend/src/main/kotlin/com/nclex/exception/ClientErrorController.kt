@@ -28,7 +28,8 @@ class ClientErrorController(private val auditLogger: AuditLogger) {
             metadata = mapOf(
                 "errorMessage" to report.message,
                 "componentStack" to (report.componentStack ?: ""),
-                "url" to report.url,
+                // An emailed link's token sits in the query or fragment.
+                "url" to report.url.substringBefore('#').substringBefore('?'),
                 "userAgent" to (request.getHeader("User-Agent") ?: "unknown")
             )
         )

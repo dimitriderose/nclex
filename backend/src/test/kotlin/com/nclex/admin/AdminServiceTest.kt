@@ -386,10 +386,14 @@ class AdminServiceTest {
             every { userRepository.existsById(userId) } returns true
             every { userStatsRepository.deleteByUserId(userId) } just Runs
             every { flaggedQuestionRepository.deleteByUserId(userId) } just Runs
+            every { auditLogRepository.deleteByUserId(userId) } just Runs
+            every { auditLogRepository.anonymiseActor(userId) } just Runs
             every { userRepository.deleteById(userId) } just Runs
 
             service.hardDeleteUser(userId)
 
+            verify { auditLogRepository.deleteByUserId(userId) }
+            verify { auditLogRepository.anonymiseActor(userId) }
             verify { userStatsRepository.deleteByUserId(userId) }
             verify { flaggedQuestionRepository.deleteByUserId(userId) }
             verify { userRepository.deleteById(userId) }

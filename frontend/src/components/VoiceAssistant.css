@@ -106,6 +106,12 @@
   color: #475569;
 }
 
+.voice-privacy {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
 .voice-start {
   display: flex;
   flex-direction: column;
