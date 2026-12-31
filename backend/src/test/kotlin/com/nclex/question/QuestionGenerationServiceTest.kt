@@ -1237,12 +1237,12 @@ class QuestionGenerationServiceTest {
             cacheHolds("liraglutide", "metformin", "furosemide")
             counted("liraglutide" to 1)
 
-            val question = generate(subtopic = "Oral Antidiabetics")
+            val question = generate(subtopic = "Non-Insulin Diabetes Drugs")
 
             assertThat(question.drug).isEqualTo("metformin")
             assertThat(storedKeys()).containsExactly("fda_labels:metformin")
             assertThat(system())
-                .contains("10. The question MUST test \"Oral Antidiabetics\"")
+                .contains("10. The question MUST test \"Non-Insulin Diabetes Drugs\"")
                 .contains("11. The question MUST test metformin")
         }
 
@@ -1286,7 +1286,7 @@ class QuestionGenerationServiceTest {
             cacheHolds("metformin", "liraglutide", "warfarin")
 
             // Only the prompt matters here: the canned reply has no calculation.
-            runCatching { generate(subtopic = "Oral Antidiabetics", type = "dosage") }
+            runCatching { generate(subtopic = "Non-Insulin Diabetes Drugs", type = "dosage") }
 
             assertThat(storedKeys()).containsExactlyInAnyOrder("fda_labels:metformin", "fda_labels:liraglutide")
             assertThat(system()).doesNotContain("it is the drug the client takes")

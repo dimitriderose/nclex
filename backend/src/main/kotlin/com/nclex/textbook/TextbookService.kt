@@ -117,6 +117,11 @@ private val RENAMED_SECTIONS = mapOf(
     )
 )
 
+// Words to look for in a section, by subtopicKey, where a sub-topic's own name would find the wrong part:
+// "Non-Insulin Diabetes Drugs" found the parts on insulin. They are for a drug that the section doesn't
+// name, such as semaglutide; one that it names is looked for by its name alone.
+private val BOOK_WORDS = mapOf("non insulin diabetes drugs" to "GLP-1 receptor agonists, SGLT-2 inhibitors")
+
 // A heading word counts for this much more than a word of the student's question.
 private const val SUBTOPIC_BOOST = 2.5
 private const val MIN_SCENARIO_CHARS = 500
@@ -223,10 +228,12 @@ class TextbookService {
         limit: Int = 3,
         maxChars: Int = 1500
     ): List<TextbookPassage> {
-        val query = query(text, subtopic)
+        val bookWords = subtopic?.let { BOOK_WORDS[subtopicKey(it)] }
+        val query = if (bookWords == null) query(text, subtopic) else query(text, null)
         return find(text, topic, subtopic, limit).map {
             val section = sections[it]
-            TextbookPassage(section.chapter, passage(section, query, maxChars, varied = text.isBlank()))
+            val wanted = if (bookWords == null || namesAny(section, query)) query else query(bookWords, null)
+            TextbookPassage(section.chapter, passage(section, wanted, maxChars, varied = text.isBlank()))
         }
     }
 
@@ -305,6 +312,11 @@ class TextbookService {
             val repeats = 1 + ln(count.toDouble())
             QueryTerm(term, if (term in inSubtopic) SUBTOPIC_BOOST * repeats else repeats, count)
         }
+    }
+
+    private fun namesAny(section: Section, query: List<QueryTerm>): Boolean {
+        val terms = termsOf(section.text).toSet()
+        return query.any { it.term in terms }
     }
 
     private fun passage(section: Section, query: List<QueryTerm>, maxChars: Int, varied: Boolean): String {

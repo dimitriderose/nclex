@@ -43,7 +43,7 @@
       "HIV Antiretrovirals (Mechanism Focus)": ["pharmacology 3.14"],
       "Tuberculosis": ["pharmacology 3.19"],
       "Insulin": ["pharmacology 9.4", "healthalterations 7.5"],
-      "Oral Antidiabetics": ["pharmacology 9.4", "healthalterations 7.5"],
+      "Non-Insulin Diabetes Drugs": ["pharmacology 9.4", "healthalterations 7.5"],
       "Thyroid": ["pharmacology 9.5", "healthalterations 7.6"],
       "Corticosteroids": ["pharmacology 9.3"],
       "Antiemetics": ["pharmacology 7.5"],

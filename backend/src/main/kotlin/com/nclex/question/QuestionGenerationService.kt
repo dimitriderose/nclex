@@ -433,9 +433,7 @@ class QuestionGenerationService(
         val drugRuleNumber = if (subtopic != null) 11 else 10
         val drugRule = if (drug != null) {
             "$drugRuleNumber. The question MUST test $drug: it is the drug the client takes or is prescribed, " +
-                "and what the correct answer turns on. Other drugs may appear only as background or wrong options. " +
-                // "Oral Antidiabetics" also holds injected drugs.
-                "Give it by its real route, even where the sub-topic's name suggests another."
+                "and what the correct answer turns on. Other drugs may appear only as background or wrong options."
         } else {
             ""
         }
