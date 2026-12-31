@@ -1,4 +1,4 @@
-# NCLEX Trainer v5: Product Requirements Document
+# NCLEX Trainer: Product Requirements Document
 
 **Version:** 4.0
 **Date:** December 2026
@@ -8,7 +8,7 @@
 
 ## About this document
 
-This says what NCLEX Trainer should do, for whom and why. How it works is in the [Technical Design Document](NCLEX_Trainer_v5_TDD.md) (TDD).
+This says what NCLEX Trainer should do, for whom and why. How it works is in the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD).
 
 Versions 1.0 to 3.7 (March 2026) were written before the app was built. Some requirements were later changed on purpose and some were never built, so that text has been replaced. It is still in git history:
 
@@ -64,7 +64,7 @@ There is no goal for predicting a pass. See [section 7](#7-decisions-that-change
 | **Self-directed learner** | Honest counts, reasons for right and wrong answers, control over what to practice |
 | **Administrator** (whoever runs a copy) | Student accounts, reported questions, source content, cost |
 
-The invented people behind these, such as Destiny and Prof. Linda, are in [Personas](NCLEX_Trainer_v5_Personas.md).
+The invented people behind these, such as Destiny and Prof. Linda, are in [Personas](NCLEX_Trainer_Personas.md).
 
 ---
 
@@ -306,7 +306,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 ---
 
-## 6. Out of scope for v5
+## 6. Out of scope
 
 - NCLEX-PN
 - Signing in with Google or GitHub
@@ -329,7 +329,7 @@ These replaced a March 2026 requirement. All were made in December 2026.
 | Voice waits 3 seconds, then listens | Listens for 15 seconds, beeps, then 15 more | Three seconds is too short to think |
 | Voice speaks with the browser's voice | A free natural voice on the app's own server | Browser voices sound robotic, and the app is open source |
 | 100 saved questions, including case study questions | 85 questions, plus the built-in cases | Built-in cases need no AI and can all be saved |
-| Bow-tie and trend items left for v6 | Included | |
+| Bow-tie and trend items left for a later version | Included | |
 | Three-part first-device setup with a textbook download | No setup | The server finds the textbook passage |
 | Six-point grading in review | Three grades after a right answer, none after a miss | Simpler, and a miss needs no opinion |
 | One long menu | Five places | Easier to find things, above all on a phone |

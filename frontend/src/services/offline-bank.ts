@@ -21,7 +21,7 @@ const RETRY_WAIT_MS = 60 * 60 * 1000;
 const MAX_REFUSALS = 2;
 // Banks before version 2 held multiple choice only.
 const BANK_VERSION = 2;
-// Signed-off PRD policy (docs/NCLEX_Trainer_v5_PRD.md:953) is a 24-hour regeneration window —
+// Signed-off policy (March 2026 PRD) is a 24-hour regeneration window —
 // was previously mismatched at 7 days, leaving the bank stale far longer than playtesters agreed to.
 const BANK_MAX_AGE_DAYS = 1;
 
