@@ -88,7 +88,7 @@ class AdminAccountIntegrationTest {
 
     private fun register(): Person {
         val email = "${UUID.randomUUID()}@example.com"
-        val reply = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123"))
+        val reply = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
         assertThat(reply.status).isEqualTo(200)
         val id = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID::class.java, email)!!
         return Person(id, email, reply.cookies)

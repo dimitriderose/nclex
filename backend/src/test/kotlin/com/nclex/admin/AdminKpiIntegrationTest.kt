@@ -73,7 +73,7 @@ class AdminKpiIntegrationTest {
     fun setUp() {
         wipe()
         val login = mapOf("email" to "boss@example.com", "password" to "password123")
-        assertThat(send(HttpMethod.POST, "/api/auth/register", null, login).status).isEqualTo(200)
+        assertThat(send(HttpMethod.POST, "/api/auth/register", null, login + ("ageConfirmed" to true)).status).isEqualTo(200)
         jdbc.update("UPDATE users SET role = 'ADMIN', created_at = ?", ago(100))
         admin = jdbc.queryForObject("SELECT id FROM users", UUID::class.java)!!
         cookies = send(HttpMethod.POST, "/api/auth/login", null, login).cookies

@@ -90,7 +90,7 @@ class PrivacyIntegrationTest {
 
     private fun register(): Person {
         val email = "${UUID.randomUUID()}@example.com"
-        val response = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123"))
+        val response = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
         assertThat(response.status).isEqualTo(200)
         val id = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID::class.java, email)!!
         return Person(id, email, response.cookies)
@@ -115,6 +115,38 @@ class PrivacyIntegrationTest {
 
     private fun count(sql: String, vararg args: Any): Int =
         jdbc.queryForObject("SELECT COUNT(*) FROM $sql", Int::class.java, *args)!!
+
+    // ── Age confirmation ─────────────────────────────────────────────
+
+    @Test
+    fun `an account is refused without the age confirmation, and nothing is stored`() {
+        val email = "${UUID.randomUUID()}@example.com"
+        val missing = mapOf("email" to email, "password" to "password123")
+        val rows = count("audit_log")
+
+        for (body in listOf(missing, missing + ("ageConfirmed" to false), missing + ("ageConfirmed" to null))) {
+            val response = call(HttpMethod.POST, "/api/auth/register", null, body)
+
+            assertThat(response.status).isEqualTo(400)
+            assertThat(json.readTree(response.contentAsString)["message"].asText())
+                .isEqualTo("Confirm that you are 18 or older to create an account. If you don't see a box for this, refresh the page.")
+            assertThat(response.cookies).isEmpty()
+        }
+
+        assertThat(count("users WHERE email = ?", email)).isZero()
+        assertThat(count("audit_log")).isEqualTo(rows)
+    }
+
+    @Test
+    fun `an account is made with the age confirmation, which is not recorded`() {
+        val student = register()
+
+        assertThat(count("users WHERE id = ?", student.id)).isEqualTo(1)
+        val metadata = jdbc.queryForList(
+            "SELECT metadata::text FROM audit_log WHERE user_id = ?", String::class.java, student.id
+        )
+        assertThat(metadata).allSatisfy { assertThat(it.orEmpty()).doesNotContain("age") }
+    }
 
     // ── Audit log ────────────────────────────────────────────────────
 
@@ -217,7 +249,7 @@ class PrivacyIntegrationTest {
                     it.executeUpdate()
                 }
                 val response = executor.submit<MockHttpServletResponse> {
-                    call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123"))
+                    call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
                 }
                 val deadline = System.currentTimeMillis() + 10_000
                 while (count("pg_stat_activity WHERE wait_event_type = 'Lock'") == 0) {

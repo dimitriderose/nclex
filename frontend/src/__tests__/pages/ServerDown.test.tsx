@@ -63,6 +63,7 @@ function submit(button = 'Sign in') {
   fireEvent.click(screen.getByRole('button', { name: button }))
 }
 
+const tickAge = () => fireEvent.click(screen.getByLabelText("I'm 18 or older"))
 const passkeyButton = () => screen.getByRole('button', { name: 'Sign in with a passkey' })
 const inApp = () => screen.findByText('TodayPage')
 const alert = () => screen.findByRole('alert')
@@ -88,6 +89,7 @@ describe('signing in while the server is down', () => {
     await openApp()
     fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
     serverDown(badGateway)
+    tickAge()
     submit('Create account')
 
     expect(await alert()).toHaveTextContent(DOWN)
@@ -101,6 +103,7 @@ describe('signing in while the server is down', () => {
     await openApp()
     fireEvent.click(screen.getByRole('button', { name: 'Create an account' }))
     server.use(http.get('/api/auth/me', badGateway))
+    tickAge()
     submit('Create account')
 
     expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent(/^Your account was created/)

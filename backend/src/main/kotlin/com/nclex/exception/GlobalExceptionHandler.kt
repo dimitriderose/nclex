@@ -1,5 +1,6 @@
 package com.nclex.exception
 
+import com.nclex.auth.AGE_REQUIRED
 import com.nclex.audit.AuditLogger
 import com.nclex.auth.VIEW_AS_ADMIN_ATTRIBUTE
 import com.nclex.config.resolveClientIp
@@ -77,7 +78,10 @@ class GlobalExceptionHandler(
     fun handleValidation(ex: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> {
         val requestId = MDC.get("requestId") ?: UUID.randomUUID().toString()
         val message = ex.bindingResult.fieldErrors
-            .joinToString("; ") { "${it.field}: ${it.defaultMessage}" }
+            // The age refusal is shown to the student as it is.
+            .joinToString("; ") {
+                if (it.defaultMessage == AGE_REQUIRED) AGE_REQUIRED else "${it.field}: ${it.defaultMessage}"
+            }
         return ResponseEntity.badRequest().body(
             ErrorResponse(
                 error = "ValidationException",

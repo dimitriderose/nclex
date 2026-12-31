@@ -49,6 +49,26 @@
   gap: 14px;
 }
 
+.auth-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.auth-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: #1d4ed8;
+}
+
+.auth-card .acct-help a {
+  color: #1d4ed8;
+}
+
 .auth-text {
   text-align: center;
   color: #475569;

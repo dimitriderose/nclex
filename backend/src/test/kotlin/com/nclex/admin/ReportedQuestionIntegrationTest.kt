@@ -101,7 +101,7 @@ class ReportedQuestionIntegrationTest {
 
     private fun register(): Pair<String, Array<Cookie>> {
         val email = "${UUID.randomUUID()}@example.com"
-        val reply = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123"))
+        val reply = call(HttpMethod.POST, "/api/auth/register", null, mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
         assertThat(reply.status).isEqualTo(200)
         return email to reply.cookies
     }

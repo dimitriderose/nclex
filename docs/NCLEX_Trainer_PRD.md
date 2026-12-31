@@ -124,6 +124,8 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 **Status: Built. New email addresses are not verified.**
 
 - Sign up with email and password. Passkeys are optional and are added afterwards.
+- The app is for people aged 18 and over. Sign-up has a box, "I'm 18 or older", that starts unticked, and no account is made without it. The answer is not stored.
+- Below the box, sign-up links to the privacy policy, which opens in a new tab. It is there to read, not something to agree to.
 - The sign-in screen is always the same: email and password, then "Sign in with a passkey". Where the browser can, the email box also suggests the passkey.
 - After a password sign-in, the app offers a passkey if the device can hold one.
 - A passkey can be saved on this device, in a password manager, or on a phone or tablet by QR code. If a password manager's extension is cancelled or fails, the device's own prompt follows.
@@ -288,6 +290,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 - Name, email, password, passkeys, exam date, daily study time and default question type.
 - Changing an email or password needs the current password and signs out other devices.
+- The Account card links to the privacy policy.
 
 #### 5.13.3 Progress
 
@@ -299,13 +302,14 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 #### 5.13.4 Deleting an account
 
-**Status: Built, except the privacy policy.**
+**Status: Built.**
 
 - The student confirms, is signed out, and has 30 days to change their mind, by the emailed link or by signing in with their email and password.
 - After 30 days all personal data is deleted, including audit log entries. Question reports are kept without the student's name. An admin's permanent deletion does the same at once.
 - Until then, "Download my data" in Settings gives the student a file of everything held about them, without secrets such as the password or passkey keys.
 - Audit log entries are deleted after 90 days.
-- A privacy policy must be written, and linked from sign-up and Settings, before a public launch.
+- The privacy policy is a page in the app at `/privacy`, open with or without an account, and linked from sign-up and Settings. It covers only the copy of the app that Dimitri DeRose runs.
+- A change to what the app stores, logs or sends to other companies must update the policy page, and its "Last updated" date, in the same change.
 
 ---
 
@@ -349,7 +353,7 @@ These replaced a March 2026 requirement. All were made in December 2026.
 - Reading a new textbook section offline
 - "Ask Voice about this" in the reader, and outside websites in the reader
 - Email address verification
-- Privacy policy and terms of service
+- Terms of service
 - Emails reminding the administrator to update textbooks. Old audit log entries are deleted after 90 days, not archived
 
 **Match with the test plan**
@@ -381,8 +385,8 @@ One name still differs: the app says "Safety and Infection Control", the plan's 
 
 The app is ready to open to students at large when:
 
-- [ ] A privacy policy exists and is linked from sign-up and Settings
-- [ ] Email is set up, so that password resets and deletion notices arrive
+- [x] A privacy policy exists and is linked from sign-up and Settings
+- [ ] Email is set up, so that password resets and deletion notices arrive, and the privacy policy names the email provider
 - [ ] The public address is final, because passkeys are tied to it
 - [ ] An admin has refreshed the source content once and opened a library book
 - [ ] Voice, passkeys and offline mode have been tried on a real iPhone, Android phone and laptop

@@ -342,7 +342,7 @@ class ErrorHandlerIntegrationTest {
         val res = mockMvc.perform(
             MockMvcRequestBuilders.post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"existing@test.com","password":"ValidPass1!"}"""))
+                .content("""{"email":"existing@test.com","password":"ValidPass1!","ageConfirmed":true}"""))
             .andExpect(MockMvcResultMatchers.status().isConflict)
             .andReturn()
         val body = objectMapper.readValue(res.response.contentAsString, ErrorResponse::class.java)

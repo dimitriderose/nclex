@@ -77,13 +77,13 @@ class ContentCacheIntegrationTest {
 
     private fun signIn(admin: Boolean = false): Array<Cookie> {
         val email = "${UUID.randomUUID()}@example.com"
-        fun post(url: String) = mvc.post(url) {
+        fun post(url: String, extra: Map<String, Any> = emptyMap()) = mvc.post(url) {
             header("X-Real-IP", "10.1.0.${++clients}")
             contentType = MediaType.APPLICATION_JSON
-            content = json.writeValueAsString(mapOf("email" to email, "password" to "password123"))
+            content = json.writeValueAsString(mapOf("email" to email, "password" to "password123") + extra)
         }.andExpect { status { isOk() } }.andReturn().response.cookies
 
-        val cookies = post("/api/auth/register")
+        val cookies = post("/api/auth/register", mapOf("ageConfirmed" to true))
         if (!admin) return cookies
         jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", email)
         return post("/api/auth/login")

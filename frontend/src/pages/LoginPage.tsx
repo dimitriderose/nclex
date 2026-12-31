@@ -15,6 +15,7 @@ const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign
 const PASSKEY_FAILED = 'Could not sign in with that passkey.'
 const REGISTERED_ONLY = 'Your account was created, but the server stopped answering. Please wait a moment, then sign in.'
 const PASSKEY_UNUSED = 'No passkey was used. Try again, or sign in with your password.'
+const AGE_REQUIRED = 'Confirm that you are 18 or older to create an account.'
 
 export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   /** With `offerPassword`, a passkey is offered next. */
@@ -28,6 +29,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isRegister, setIsRegister] = useState(false)
+  const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [passkeyBusy, setPasskeyBusy] = useState(false)
@@ -65,6 +67,12 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     onAttempt?.()
   }
 
+  const switchMode = (register: boolean) => {
+    setIsRegister(register)
+    setAgeConfirmed(false)
+    setError((current) => (current === AGE_REQUIRED ? '' : current))
+  }
+
   const signIn = async () => {
     autofill.stop()
     setPasswordBusy(true)
@@ -80,7 +88,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
       const me = await api.getMe().catch((err) => {
         if (!isRegister || !hasNoAnswer(err)) throw err
         // Registering again would be refused.
-        setIsRegister(false)
+        switchMode(false)
         throw new Error(REGISTERED_ONLY)
       })
       if (me.authenticated) {
@@ -146,6 +154,10 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     clearMessages()
+    if (isRegister && !ageConfirmed) {
+      setError(AGE_REQUIRED)
+      return
+    }
     try {
       await signIn()
     } catch (err: unknown) {
@@ -211,6 +223,31 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
           />
         </label>
         {isRegister && <p id="password-rule" className="acct-help">At least 8 characters</p>}
+        {isRegister && (
+          <div>
+            {/* Not `required`: the browser's own message would not say what is wanted. */}
+            <label className="auth-check">
+              <input
+                type="checkbox"
+                aria-required="true"
+                checked={ageConfirmed}
+                onChange={(e) => {
+                  setAgeConfirmed(e.target.checked)
+                  setError((current) => (current === AGE_REQUIRED ? '' : current))
+                }}
+              />
+              I'm 18 or older
+            </label>
+            {/* A new tab, so that what has been typed here is kept. */}
+            <p className="acct-help">
+              Our{' '}
+              <a href="/privacy" target="_blank" rel="noopener">
+                privacy policy<span className="sr-only"> (opens in a new tab)</span>
+              </a>{' '}
+              explains what we collect and why.
+            </p>
+          </div>
+        )}
         <button type="submit" className="acct-btn" disabled={passkeyBusy || passwordBusy || cancelling}>
           {isRegister ? 'Create account' : 'Sign in'}
         </button>
@@ -229,7 +266,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
       )}
       <p className="auth-switch">
         {isRegister ? 'Already have an account?' : 'New here?'}
-        <button type="button" className="acct-link" onClick={() => { setIsRegister(!isRegister); setPasskeyUnused(false); clearPendingDeletion() }}>
+        <button type="button" className="acct-link" onClick={() => { switchMode(!isRegister); setPasskeyUnused(false); clearPendingDeletion() }}>
           {isRegister ? 'Sign in' : 'Create an account'}
         </button>
       </p>

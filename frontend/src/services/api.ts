@@ -135,7 +135,8 @@ export const api = {
   async register(email: string, password: string): Promise<AuthResponse> {
     const res = await authedFetchOnce('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      // The form sends nothing until the box is ticked.
+      body: JSON.stringify({ email, password, ageConfirmed: true }),
     })
     return res.json()
   },

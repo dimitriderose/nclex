@@ -39,7 +39,7 @@ Add these environment variables in the Railway dashboard:
 | `SMTP_USER` / `SMTP_PASSWORD` | your SMTP login | |
 | `ADMIN_EMAIL` | (optional) | Alerted if an account deletion fails |
 
-**Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent.
+**Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent. Before turning email on, add the provider to "Who receives it" in the privacy policy (`frontend/src/pages/PrivacyPage.tsx`), because it receives students' email addresses.
 
 **Passkeys:** they are tied to `APP_BASE_URL`, so it must be exactly the address students see in their browser (scheme, host and port), or adding and using passkeys fails. Changing the domain stops all existing passkeys from working; students then sign in with email and password and add new ones. Browsers only offer passkeys over HTTPS, except on `localhost`.
 
