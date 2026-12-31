@@ -105,7 +105,7 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | Variable | Required | What it does |
 |---|---|---|
 | `CLAUDE_API_KEY` | Yes | Writes questions and cases, and answers in Voice |
-| `JWT_SECRET` | Yes | Signs logins. Make one with `openssl rand -base64 48` |
+| `JWT_SECRET` | Yes | Signs logins. The app does not start without your own value. Make one with `openssl rand -base64 48` |
 | `POSTGRES_PASSWORD` | Yes | Database password |
 | `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys and emailed links depend on it |
 | `RESEND_API_KEY`, or `SMTP_HOST` and the other `SMTP_` settings | No | Sends password reset and account deletion emails |

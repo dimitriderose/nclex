@@ -1,5 +1,7 @@
 # Added to src/main/resources/application.yml for tests, so that none of them calls a real content source.
 nclex:
+  jwt:
+    secret: test-only-jwt-secret-never-use-it-anywhere-else
   cache:
     refresh-cron: "-"
     fda-base-url: http://127.0.0.1:1

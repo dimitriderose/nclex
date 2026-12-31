@@ -34,6 +34,7 @@ import {
   setLogoutPending,
   watchForLoginChange,
 } from './session'
+import { hasNoAnswer, SERVER_UNREACHABLE } from './unreachable'
 
 const BASE_URL = '/api'
 // The server's code for a passkey it no longer has.
@@ -43,6 +44,8 @@ export class ApiError extends Error {
   requestId?: string
   // The server's exception class name.
   code?: string
+  // The message is the server's own, not a stand-in for a reply that had none.
+  fromServer?: boolean
 
   constructor(message: string, status: number, requestId?: string, code?: string) {
     super(message)
@@ -96,8 +99,11 @@ async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?
   }
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ message: 'Request failed' }))
-    throw new ApiError(body.message || 'Request failed', response.status, body.requestId, body.error)
+    const body = await response.json().catch(() => ({}))
+    const error = new ApiError(body.message || 'Request failed', response.status, body.requestId, body.error)
+    // 'offline' is what the service worker and session.ts answer with in the server's place.
+    error.fromServer = !!body.message && body.error !== 'offline'
+    throw error
   }
 
   return response
@@ -107,6 +113,16 @@ async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?
 // was lost, a retry would report a failure for something that succeeded.
 function authedFetchOnce(path: string, options: RequestInit): Promise<Response> {
   return authedFetch(path, options, 1)
+}
+
+// For passkey sign-in, where a lost connection must be told apart from the browser's own errors.
+async function passkeyFetch(path: string, options: RequestInit) {
+  try {
+    return await (await authedFetchOnce(path, options)).json()
+  } catch (err) {
+    if (!hasNoAnswer(err)) throw err
+    throw new ApiError(SERVER_UNREACHABLE, (err as ApiError).status ?? 0)
+  }
 }
 
 // The server needs the student's zone to know which day "today" is.
@@ -224,16 +240,14 @@ export const api = {
 
   // Passkeys. None of these is retried: a ceremony can only be answered once.
   async passkeyLoginOptions(): Promise<PasskeyCeremony<PasskeyRequestOptions>> {
-    const res = await authedFetchOnce('/auth/passkey/options', { method: 'POST' })
-    return res.json()
+    return passkeyFetch('/auth/passkey/options', { method: 'POST' })
   },
 
   async passkeyLogin(ceremonyId: string, credential: PasskeyCredentialJson): Promise<AuthResponse> {
-    const res = await authedFetchOnce('/auth/passkey/login', {
+    return passkeyFetch('/auth/passkey/login', {
       method: 'POST',
       body: JSON.stringify({ ceremonyId, credential }),
     })
-    return res.json()
   },
 
   async listPasskeys(): Promise<Passkey[]> {

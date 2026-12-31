@@ -1,6 +1,6 @@
 # NCLEX Trainer v5: Technical Design Document
 
-**Version:** 5.2
+**Version:** 5.3
 **Date:** December 2026
 **Status:** Describes the app as built, checked against `main` at commit 1536db7 (pull request 87)
 
@@ -171,7 +171,7 @@ The app tries to download this file in the background after first login, checks 
 
 ### 4.2 Bundled study modules
 
-Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug suffixes, labs, formulas, strategies, delegation, communication, diagnostics, health equity, development, infection control, herbals, IV fluids and vaccines. The Study Guides pages read them directly. `scripts/parse_drug_list.py` generates the drug module from `NCLEX_Drug_List_Prof_Linda.md`.
+Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug suffixes, labs, formulas, strategies, delegation, communication, diagnostics, health equity, development, infection control, herbals, IV fluids and vaccines. The Study Guides pages read them directly. `scripts/parse_drug_list.py` generates the drug module from `NCLEX_Drug_List.md`.
 
 ### 4.3 Government sources
 
@@ -534,10 +534,12 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 
 - Passwords are 8 to 72 characters, hashed with BCrypt (strength 12).
 - The access token is a 15-minute JWT in the `nclex_token` cookie. The refresh token lasts 7 days in the `nclex_refresh` cookie, limited to `/api/auth`, and is replaced on each use. The replaced token still works for 60 seconds, so two tabs can renew at once. Both cookies are HttpOnly, Secure and SameSite=Strict, which is why CSRF tokens are not used.
+- `JWT_SECRET` signs the tokens. The backend does not start if it is missing, shorter than 32 bytes or an example value from this repository (`JwtSecret.kt`).
 - Every request checks the token's version against `users.token_version`. Changing a password, email or role, or closing an account, raises the version and ends other sessions.
 - While `users.must_change_password` is set, the API answers 403 `PasswordChangeRequired` to everything except signing in and out and changing the password.
 - Viewing as a student uses a separate 15-minute token in the `X-View-As` header, beside the admin's own cookie. It allows GET requests only, and none under `/api/admin`, `/api/auth` or `/api/account`.
-- Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries.
+- Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries. If the login is over, the student goes to the sign-in page with a note.
+- If the server can't be reached, signing in says so and the student can try again (`unreachable.ts`). A student already signed in on that browser keeps studying offline.
 - A reset link works once, for one hour, and also deletes the account's passkeys. New email addresses are not verified.
 
 #### 12.4.1 Passkeys
@@ -689,3 +691,4 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | 5.0 | December 2026 | Rewritten to describe the app as built |
 | 5.1 | December 2026 | Brought up to pull request 87: how a question is made, speech, admin view and CI corrected |
 | 5.2 | December 2026 | Topic weights set to the 2026 test plan's targets |
+| 5.3 | December 2026 | No start without a `JWT_SECRET`, and a sign-in message for an unreachable server |

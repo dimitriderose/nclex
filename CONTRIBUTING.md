@@ -35,7 +35,7 @@ cd nclex
 
 # Start the dev environment
 cp .env.example .env
-# Add your CLAUDE_API_KEY to .env
+# In .env, add your CLAUDE_API_KEY and set JWT_SECRET to the output of: openssl rand -base64 48
 docker compose up --build
 ```
 

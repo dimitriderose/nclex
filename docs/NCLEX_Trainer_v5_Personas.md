@@ -3,7 +3,7 @@
 **Author:** Product Manager  
 **Version:** 1.0  
 **Date:** March 2026  
-**Purpose:** Defines the expanded user personas for the open source release of NCLEX Trainer v5. Extends the original three playtester personas (Destiny, Prof. Linda, Marcus) to cover the full spectrum of users who will engage with this project once open sourced.
+**Purpose:** Defines the expanded user personas for the open source release of NCLEX Trainer v5. Extends the original three playtester personas (Destiny, Prof. Linda, Marcus) to cover the full spectrum of users who will engage with this project once open sourced. **All of them are invented. None is a real person, and none has reviewed or endorsed this project.**
 
 ---
 
@@ -209,7 +209,7 @@ Software engineer working in NHS digital health. Not a nurse but has a sister wh
 **What he contributes:**  
 - UK nursing board fork (NMC exam adaptation)
 - LiteLLM + Ollama Docker Compose configuration
-- PR documenting how to swap `NCLEX_Drug_List_Prof_Linda.md` for BNF drug data
+- PR documenting how to swap `NCLEX_Drug_List.md` for BNF drug data
 - Issue reports on the `bundled-content.json` schema where it has NCLEX-specific hardcoding
 
 **Quote:** *"The architecture is clean. I just need to swap three files and the LLM config and this works for the UK boards."*
@@ -269,7 +269,7 @@ BSN student in their second year. Has never contributed to an open source projec
 **Technical comfort:** Very low on code. Can follow step-by-step instructions. Can edit a markdown file if someone explains how.
 
 **What this project needs for them:**  
-- A `CONTRIBUTING.md` with a "Non-developer contributions" section covering: how to edit `NCLEX_Drug_List_Prof_Linda.md`, how to submit a question report through the app, how to open a GitHub issue for a clinical inaccuracy
+- A `CONTRIBUTING.md` with a "Non-developer contributions" section covering: how to edit `NCLEX_Drug_List.md`, how to submit a question report through the app, how to open a GitHub issue for a clinical inaccuracy
 - A `good first issue` label on GitHub for markdown-only changes
 - A Discord or discussion forum where they can ask questions without needing to know Git
 
