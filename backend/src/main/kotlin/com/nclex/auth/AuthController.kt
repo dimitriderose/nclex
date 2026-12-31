@@ -15,6 +15,7 @@ import com.nclex.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
@@ -25,8 +26,14 @@ data class RegisterRequest(
     @field:Email(message = "Invalid email format")
     val email: String,
     @field:Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
-    val password: String
+    val password: String,
+    // Only checked, never stored.
+    @field:AssertTrue(message = AGE_REQUIRED)
+    val ageConfirmed: Boolean = false
 )
+
+// The refresh is for a sign-up page opened before the box existed.
+const val AGE_REQUIRED = "Confirm that you are 18 or older to create an account. If you don't see a box for this, refresh the page."
 
 data class LoginRequest(
     @field:Email(message = "Invalid email format")

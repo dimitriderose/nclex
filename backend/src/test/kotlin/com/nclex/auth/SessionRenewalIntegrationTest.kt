@@ -91,7 +91,7 @@ class SessionRenewalIntegrationTest {
 
     private fun register(): Session {
         val email = "${UUID.randomUUID()}@example.com"
-        val response = post("/api/auth/register", mapOf("email" to email, "password" to "password123"))
+        val response = post("/api/auth/register", mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
             .andExpect { status { isOk() } }.andReturn().response
         return Session(email, response.getCookie("nclex_token")!!, response.getCookie("nclex_refresh")!!)
     }
@@ -336,7 +336,9 @@ class SessionRenewalIntegrationTest {
         // Only the replaced session ends.
         rotate(other.refresh)
 
-        val newAccount = mapOf("email" to "${UUID.randomUUID()}@example.com", "password" to "password123")
+        val newAccount = mapOf(
+            "email" to "${UUID.randomUUID()}@example.com", "password" to "password123", "ageConfirmed" to true
+        )
         post("/api/auth/register", newAccount, other.refresh).andExpect { status { isOk() } }
         refused(other.refresh)
     }

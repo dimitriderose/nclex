@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
 import { formatDay } from '../services/dates'
@@ -71,6 +72,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
               <EmailRow rows={rows} email={email} onChanged={(next) => onUserChanged({ email: next })} />
               <PasswordRow rows={rows} email={email} />
               <DownloadDataRow />
+              <PrivacyRow />
             </div>
           </section>
         </div>
@@ -97,6 +99,20 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
           onDeleted={onAccountDeleted}
         />
       )}
+    </div>
+  )
+}
+
+function PrivacyRow() {
+  return (
+    <div className="set-item">
+      <div className="set-row">
+        <div className="set-value">
+          <span>Privacy</span>
+          <strong>What we collect and why</strong>
+        </div>
+        <Link className="acct-link" to="/privacy" state={{ from: 'settings' }}>Privacy policy</Link>
+      </div>
     </div>
   )
 }

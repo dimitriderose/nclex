@@ -16,6 +16,16 @@ describe('api service', () => {
       const result = await api.register('test@example.com', 'password123')
       expect(result).toEqual({ message: 'Registration successful', email: 'test@example.com' })
     })
+
+    it('says that the student is 18 or older', async () => {
+      let sent: unknown
+      server.use(http.post('/api/auth/register', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ message: 'ok' })
+      }))
+      await api.register('test@example.com', 'password123')
+      expect(sent).toEqual({ email: 'test@example.com', password: 'password123', ageConfirmed: true })
+    })
   })
 
   describe('login', () => {

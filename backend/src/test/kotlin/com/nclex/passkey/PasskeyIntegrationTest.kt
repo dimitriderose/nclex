@@ -86,7 +86,7 @@ class PasskeyIntegrationTest {
 
     private fun register(): Student {
         val email = "${UUID.randomUUID()}@example.com"
-        val result = call(HttpMethod.POST, "/api/auth/register", mapOf("email" to email, "password" to PASSWORD)).ok()
+        val result = call(HttpMethod.POST, "/api/auth/register", mapOf("email" to email, "password" to PASSWORD, "ageConfirmed" to true)).ok()
         return Student(email, result.andReturn().response.cookies)
     }
 

@@ -120,7 +120,7 @@ class AccountIntegrationTest {
 
     private fun register(): Pair<String, Array<Cookie>> {
         val email = "${UUID.randomUUID()}@example.com"
-        val result = post("/api/auth/register", mapOf("email" to email, "password" to "password123"))
+        val result = post("/api/auth/register", mapOf("email" to email, "password" to "password123", "ageConfirmed" to true))
             .andExpect { status { isOk() } }.andReturn()
         return email to result.response.cookies
     }

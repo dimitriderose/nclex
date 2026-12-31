@@ -98,7 +98,7 @@ class ClaudeCallAuditTest {
         val email = "${UUID.randomUUID()}@example.com"
         val cookies = mvc.post("/api/auth/register") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"email": "$email", "password": "password123"}"""
+            content = """{"email": "$email", "password": "password123", "ageConfirmed": true}"""
         }.andReturn().response.cookies
         val userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID::class.java, email)
         val before = calls().size

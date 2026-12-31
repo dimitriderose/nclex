@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { api } from './services/api'
 import { contentSetup } from './services/content-setup'
@@ -52,6 +52,7 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { CancelDeletionPage } from './pages/CancelDeletionPage'
 import { AccountDeletedPage } from './pages/AccountDeletedPage'
+import { PrivacyPage } from './pages/PrivacyPage'
 
 // How long startup waits for the server before opening with the saved login.
 const STARTUP_WAIT_MS = 5_000
@@ -73,6 +74,7 @@ function App() {
   const [sessionEnded, setSessionEnded] = useState(false)
   // Started with no saved login to fall back on, and no server.
   const [serverDown, setServerDown] = useState(false)
+  const onPrivacyPage = useMatch('/privacy') !== null
 
   // Opened with the saved login, which the server has yet to confirm.
   const [unconfirmed, setUnconfirmed] = useState(false)
@@ -283,6 +285,15 @@ function App() {
     clearPlannedProgress()
     clearSavedLogin()
     changeUser(null)
+  }
+
+  // Ahead of the gates below: it needs neither the server nor a login.
+  if (onPrivacyPage) {
+    return (
+      <ErrorBoundary>
+        <div className="app"><PrivacyPage /></div>
+      </ErrorBoundary>
+    )
   }
 
   if (loading) {

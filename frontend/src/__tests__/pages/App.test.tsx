@@ -150,6 +150,7 @@ describe('App', () => {
 
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@test.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.click(screen.getByLabelText("I'm 18 or older"))
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }))
 
     await waitFor(() => {

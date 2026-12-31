@@ -131,10 +131,13 @@ Section 6 has the rules and limits.
 | `/exam` | Exam simulation, results and past exams |
 | `/library` | Textbook library and reader |
 | `/guides`, `/guides/:guideId` | Study guides |
-| `/settings` | Profile, password, passkeys, study preferences, account deletion |
+| `/settings` | Profile, password, passkeys, study preferences, data download, account deletion, link to the privacy policy |
 | `/admin` | Admin dashboard (admins only) |
 | `/admin/view/:userId` | The app as one student sees it, read-only (admins only) |
 | `/login`, `/forgot-password`, `/reset-password`, `/cancel-deletion` | Signed-out pages |
+| `/privacy` | Privacy policy. Open signed in or out, with a temporary password and without the server: `App` renders it ahead of its loading and login checks |
+
+The policy's text is in `PrivacyPage.tsx`. A change to what the app stores, logs or sends to other companies must update that page, and its "Last updated" date, in the same change.
 
 ## 3. Data kept in the browser
 
@@ -633,6 +636,8 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
 | `/api/admin` | Users, viewing as a student, audit log, reports, content cache, library use, KPIs |
+
+**Age confirmation.** `POST /api/auth/register` needs `ageConfirmed: true`. Without it the answer is 400, "Confirm that you are 18 or older to create an account. If you don't see a box for this, refresh the page.", and no account is made. Nothing about it is stored or logged.
 
 **Data download.** "Download my data" in Settings calls `GET /api/account/export`, which returns `nclex-trainer-data.json` (`Cache-Control: no-store`): account and settings, stats and readiness scores, question attempts, exams, case study results, flags and flashcards, reading positions, bookmarks and highlights that are not deleted, question reports, passkeys (name and dates) and activity log entries with IP addresses. `DataExport` names every field, so a new column is not sent until someone adds it. It never holds the password hash, tokens, passkey credential ids, keys or sign counts, or an administrator's identity or review notes. An administrator's actions on the account are listed without their IP address or details. It works only for the signed-in student, not while viewing as one, and each download is audited as `AUTH_DATA_EXPORTED`.
 

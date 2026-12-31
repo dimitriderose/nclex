@@ -64,7 +64,7 @@ class AuthControllerTest {
             every { jwtUtil.addRefreshCookie(httpResponse, "refresh-123") } just Runs
 
             val result = controller.register(
-                RegisterRequest("test@test.com", "password123"),
+                RegisterRequest("test@test.com", "password123", ageConfirmed = true),
                 httpRequest, httpResponse
             )
 
@@ -83,7 +83,7 @@ class AuthControllerTest {
 
             assertThatThrownBy {
                 controller.register(
-                    RegisterRequest("test@test.com", "password123"),
+                    RegisterRequest("test@test.com", "password123", ageConfirmed = true),
                     httpRequest, httpResponse
                 )
             }.isInstanceOf(RateLimitException::class.java)
@@ -175,7 +175,7 @@ class AuthControllerTest {
         fun `register ends it once the new session exists`() {
             every { authService.register("test@test.com", "password123") } returns user
 
-            controller.register(RegisterRequest("test@test.com", "password123"), httpRequest, httpResponse)
+            controller.register(RegisterRequest("test@test.com", "password123", ageConfirmed = true), httpRequest, httpResponse)
 
             verifyOrder {
                 authService.createRefreshToken(user)
