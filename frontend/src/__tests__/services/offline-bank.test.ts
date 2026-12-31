@@ -122,7 +122,7 @@ describe('offline-bank', () => {
       expect(meta.count).toBe(2)
       expect(meta.topics).toContain('pharmacology')
       expect(meta.topics).toContain('fundamentals')
-      expect(meta.version).toBe(2)
+      expect(meta.version).toBe(3)
       expect(meta.generatedAt).toBeTruthy()
     })
 
@@ -168,7 +168,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 30,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -179,7 +179,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 42,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -190,7 +190,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 43,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -202,7 +202,7 @@ describe('offline-bank', () => {
         generatedAt: oldDate,
         count: 100,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -214,7 +214,7 @@ describe('offline-bank', () => {
         generatedAt: recentDate,
         count: 100,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -226,7 +226,7 @@ describe('offline-bank', () => {
         generatedAt: justOverDate,
         count: 100,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -238,7 +238,7 @@ describe('offline-bank', () => {
         generatedAt: justUnderDate,
         count: 100,
         topics: ['pharm'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -249,7 +249,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 100,
         topics: ['pharm'],
-        version: 1,
+        version: 2,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(true)
@@ -260,7 +260,7 @@ describe('offline-bank', () => {
         generatedAt: new Date().toISOString(),
         count: 100,
         topics: ['pharm', 'fundamentals'],
-        version: 2,
+        version: 3,
       }
       localStorage.setItem('nclex:offline_bank_meta', JSON.stringify(meta))
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
@@ -450,7 +450,7 @@ describe('offline-bank', () => {
       expect(requests()[11].topics).toEqual(['Pharmacological Therapies'])
       expect(result).toHaveLength(BANK_SIZE)
       expect(offlineBank.getBank()).toEqual(result)
-      expect(offlineBank.getMeta()).toMatchObject({ count: BANK_SIZE, version: 2 })
+      expect(offlineBank.getMeta()).toMatchObject({ count: BANK_SIZE, version: 3 })
       expect(offlineBank.shouldRegenerateBank()).toBe(false)
     })
 

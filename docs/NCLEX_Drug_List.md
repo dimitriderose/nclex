@@ -386,7 +386,7 @@
 | aspart | Rapid-acting; similar to lispro |
 | degludec | Ultra-long-acting; flexible dosing time |
 
-### Oral Antidiabetics
+### Non-Insulin Diabetes Drugs
 | Drug | Key NCLEX Focus |
 |---|---|
 | metformin | Hold before contrast dye if eGFR is 30-60, for liver disease, alcoholism or heart failure, or for intra-arterial contrast; contraindicated if eGFR is below 30; lactic acidosis risk; B12 deficiency |

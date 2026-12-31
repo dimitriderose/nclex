@@ -40,7 +40,7 @@
   "HIV Antiretrovirals (Mechanism Focus)": ["tenofovir", "efavirenz", "ritonavir"],
   "Tuberculosis": ["isoniazid", "rifampin", "pyrazinamide", "ethambutol"],
   "Insulin": ["insulin", "glargine", "detemir", "lispro", "aspart", "degludec"],
-  "Oral Antidiabetics": ["metformin", "glipizide", "glimepiride", "sitagliptin", "empagliflozin", "canagliflozin", "liraglutide", "semaglutide", "tirzepatide"],
+  "Non-Insulin Diabetes Drugs": ["metformin", "glipizide", "glimepiride", "sitagliptin", "empagliflozin", "canagliflozin", "liraglutide", "semaglutide", "tirzepatide"],
   "Thyroid": ["levothyroxine", "methimazole", "propylthiouracil", "potassium iodide"],
   "Corticosteroids": ["prednisone", "dexamethasone", "hydrocortisone", "fludrocortisone"],
   "Antiemetics": ["ondansetron", "promethazine", "metoclopramide", "prochlorperazine", "scopolamine", "dronabinol"],
