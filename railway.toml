@@ -1,4 +1,4 @@
-# Railway deployment configuration for NCLEX Trainer v5
+# Railway deployment configuration for NCLEX Trainer
 #
 # This project uses two services:
 # 1. Backend (Spring Boot) - built from backend/Dockerfile

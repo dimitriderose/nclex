@@ -1,6 +1,6 @@
 # Content Licensing
 
-NCLEX Trainer v5 uses educational content from several open sources. This document describes the licensing for that content.
+NCLEX Trainer uses educational content from several open sources. This document describes the licensing for that content.
 
 ## Educational Content (CC-BY 4.0)
 

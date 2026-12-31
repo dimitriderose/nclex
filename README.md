@@ -7,6 +7,8 @@
 
 A free, open source study app for the NCLEX-RN nursing exam. Claude writes the practice questions from nursing textbooks and FDA drug labels, and the app plans what to study next.
 
+This is version 5 (v5), the fifth version of the trainer and the first built as its own website.
+
 ![Three phone screens: a practice question, a missed question with the right answer marked, and a textbook search that corrects a typo](docs/images/phone.png)
 
 > [!IMPORTANT]
@@ -126,7 +128,7 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 
 The browser talks only to nginx, which serves the app and passes API calls to the backend. The backend holds the Claude key and gives Claude passages from the textbooks, FDA labels, RxNorm and MedlinePlus to write from. Before a practice question is used, Claude solves it without seeing the marked answer, and the question is dropped if the two disagree.
 
-The [Technical Design Document](docs/NCLEX_Trainer_v5_TDD.md) has the architecture diagram and the details.
+The [Technical Design Document](docs/NCLEX_Trainer_TDD.md) has the architecture diagram and the details.
 
 ```
 nclex/
@@ -162,10 +164,10 @@ Run each from the top folder. The backend and frontend must keep at least 90% te
 
 | Document | What it covers |
 |---|---|
-| [Product requirements](docs/NCLEX_Trainer_v5_PRD.md) | What the app should do, what is built and what isn't |
-| [Technical design and architecture](docs/NCLEX_Trainer_v5_TDD.md) | How the app works |
+| [Product requirements](docs/NCLEX_Trainer_PRD.md) | What the app should do, what is built and what isn't |
+| [Technical design and architecture](docs/NCLEX_Trainer_TDD.md) | How the app works |
 | [Deployment](DEPLOY.md) | Running it for other people |
-| [Personas](docs/NCLEX_Trainer_v5_Personas.md) | Who it is for |
+| [Personas](docs/NCLEX_Trainer_Personas.md) | Who it is for |
 
 The test, error handling and logging strategies in [`docs/`](docs/) are plans from before the app was built, and only partly describe it.
 

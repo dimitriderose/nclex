@@ -1,14 +1,14 @@
-# NCLEX Trainer v5 — Error Handling Strategy
+# NCLEX Trainer — Error Handling Strategy
 **Author:** SA (Ravi S.)  
 **Version:** 1.1  
 **Date:** March 2026  
-**Related:** NCLEX_Trainer_v5_TDD.md §12, §13.1
+**Related:** NCLEX_Trainer_TDD.md §12, §13.1
 
 ---
 
 ## 1. Overview
 
-This document defines the error handling specification for NCLEX Trainer v5. It covers the backend error hierarchy, HTTP response contract, frontend error boundaries, user-facing messages, retry logic, and offline error handling.
+This document defines the error handling specification for NCLEX Trainer. It covers the backend error hierarchy, HTTP response contract, frontend error boundaries, user-facing messages, retry logic, and offline error handling.
 
 **Design principles:**
 1. **Never expose internals** — stack traces, SQL errors, and internal class names never reach the client
@@ -484,7 +484,7 @@ When the app is offline, the error handling strategy shifts from "retry immediat
 
 ## 9. Error Monitoring — Admin Dashboard Surface
 
-Errors are surfaced in the Admin Dashboard via the Audit Log tab. No dedicated error dashboard is needed in v5 — the audit log viewer with event type filtering covers operational needs.
+Errors are surfaced in the Admin Dashboard via the Audit Log tab. No dedicated error dashboard is needed — the audit log viewer with event type filtering covers operational needs.
 
 **Key filters for error monitoring:**
 ```
