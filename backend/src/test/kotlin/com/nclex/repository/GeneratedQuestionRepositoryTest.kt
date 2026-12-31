@@ -186,6 +186,39 @@ class GeneratedQuestionRepositoryTest {
         assertThat(result).extracting<UUID> { it.id }.containsExactly(hard.id)
     }
 
+    // ── countByDrug ──────────────────────────────────────────────────
+
+    @Test
+    fun `countByDrug counts checked and unchecked rows of the asked drugs`() {
+        fun row(drug: String?, check: String = "passed", pulledAt: Instant? = null) {
+            val saved = question(answerCheck = check)
+            entityManager.entityManager.merge(saved.copy(drug = drug, pulledAt = pulledAt))
+        }
+        row("metformin")
+        row("metformin", check = "unchecked")
+        row("metformin", check = "failed")
+        row("metformin", pulledAt = Instant.now())
+        row("sitagliptin")
+        row("warfarin")
+        row(null)
+        entityManager.entityManager.flush()
+
+        val counts = generatedQuestionRepository.countByDrug(listOf("metformin", "sitagliptin", "liraglutide"))
+
+        assertThat(counts.associate { it.drug to it.total }).isEqualTo(mapOf("metformin" to 2L, "sitagliptin" to 1L))
+    }
+
+    @Test
+    fun `insertIfAbsent saves the drug`() {
+        val id = UUID.randomUUID()
+
+        generatedQuestionRepository.insertIfAbsent(
+            id, "Pharmacology", "mc", "medium", null, "Stem", "[]", "{}", "Why", null, "drug-$id", null, "metformin"
+        )
+
+        assertThat(generatedQuestionRepository.findById(id).get().drug).isEqualTo("metformin")
+    }
+
     // ── insertIfAbsent ───────────────────────────────────────────────
 
     @Test

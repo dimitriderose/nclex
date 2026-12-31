@@ -7,6 +7,10 @@ import com.nclex.exception.RateLimitException
 import com.nclex.model.AuditLog
 import com.nclex.model.ContentCache
 import com.nclex.repository.ContentCacheRepository
+import com.nclex.repository.DrugCount
+import com.nclex.repository.GeneratedQuestionRepository
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.nclex.textbook.TextbookService
 import com.nclex.textbook.sharedTextbooks
 import io.mockk.*
 import org.assertj.core.api.Assertions.assertThat
@@ -42,6 +46,11 @@ class QuestionGenerationServiceTest {
     private val rateLimitService: RateLimitService = mockk()
     private val auditLogger: AuditLogger = mockk()
 
+    private val generatedQuestionRepository: GeneratedQuestionRepository = mockk {
+        every { countByDrug(any()) } returns emptyList()
+    }
+    private val drugRotation = DrugRotation(generatedQuestionRepository)
+
     private lateinit var service: QuestionGenerationService
 
     @BeforeEach
@@ -54,6 +63,7 @@ class QuestionGenerationServiceTest {
             auditLogger = auditLogger,
             answerChecker = AnswerChecker(),
             textbookService = sharedTextbooks,
+            drugRotation = drugRotation,
             apiKey = "test-key",
             apiUrl = "https://api.test.com",
             model = "test-model"
@@ -519,6 +529,7 @@ class QuestionGenerationServiceTest {
                 auditLogger = auditLogger,
                 answerChecker = AnswerChecker(),
                 textbookService = sharedTextbooks,
+                drugRotation = drugRotation,
                 apiKey = "",
                 apiUrl = "https://api.test.com",
                 model = "test-model"
@@ -550,7 +561,7 @@ class QuestionGenerationServiceTest {
         }
 
         private fun generate() = QuestionGenerationService(
-            webClientBuilder, contentCacheRepository, allowance, auditLogger, AnswerChecker(), sharedTextbooks,
+            webClientBuilder, contentCacheRepository, allowance, auditLogger, AnswerChecker(), sharedTextbooks, drugRotation,
             "test-key", "https://api.test.com", "test-model"
         ).generateQuestion("topic", "mc", "medium", null, null, "user1")
 
@@ -923,7 +934,7 @@ class QuestionGenerationServiceTest {
             every {
                 persistence.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } answers { firstArg() }
-            val bank = QuestionBankService(repository, service, persistence, mockk())
+            val bank = QuestionBankService(repository, service, persistence, mockk(), drugRotation)
 
             val result = bank.getQuestions("topic", "mc", "hard", java.util.UUID.randomUUID(), 1)
 
@@ -1151,6 +1162,191 @@ class QuestionGenerationServiceTest {
         }
     }
 
+    // ── Drug choice ─────────────────────────────────────────────────
+
+    @Nested
+    inner class DrugChoice {
+
+        private val reply = """{"stem":"Q","rationale":"R",
+            "options":[{"id":"A","text":"A","isCorrect":true},{"id":"B","text":"B","isCorrect":false}]}"""
+        private val pharmacology = "Pharmacological Therapies"
+
+        @BeforeEach
+        fun allow() {
+            every { rateLimitService.tryConsumeClaude(any()) } returns true
+            every { contentCacheRepository.searchByKeyOrSource(any(), any()) } returns emptyList()
+            cacheHolds()
+            mockClaude(reply)
+        }
+
+        private fun cacheHolds(vararg drugs: String, others: List<String> = emptyList()) {
+            val keys = drugs.map { "fda_labels:$it" } + others
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } answers {
+                firstArg<List<String>>().filter { it in keys }
+            }
+            every { contentCacheRepository.findByContentKeyIn(any()) } answers {
+                firstArg<List<String>>().map {
+                    ContentCache(
+                        contentKey = it, source = it.substringBefore(':'), data = mapOf("text" to "about $it"),
+                        expiresAt = Instant.now().plusSeconds(60)
+                    )
+                }
+            }
+        }
+
+        private fun counted(vararg counts: Pair<String, Long>) {
+            every { generatedQuestionRepository.countByDrug(any()) } returns counts.map { (name, count) ->
+                object : DrugCount {
+                    override val drug = name
+                    override val total = count
+                }
+            }
+        }
+
+        private fun generate(topic: String = pharmacology, subtopic: String? = null, type: String = "mc") =
+            service.generateQuestion(topic, type, "medium", null, null, "user1", subtopic = subtopic)
+
+        private fun generationBody() = sentBodies.toList().single { kind(it) == "generation" }
+
+        private fun system() = generationBody()["system"] as String
+
+        private fun userPrompt() =
+            ((generationBody()["messages"] as List<*>).single() as Map<*, *>)["content"] as String
+
+        private fun storedKeys() =
+            Regex("""about (\w+:[^}]+)}""").findAll(userPrompt()).map { it.groupValues[1] }.toList()
+
+        @Test
+        fun `the drug with the fewest questions is the only one in the prompt`() {
+            cacheHolds("canagliflozin", "metformin", "sitagliptin")
+            counted("canagliflozin" to 8, "sitagliptin" to 1)
+
+            val question = generate()
+
+            assertThat(question.drug).isEqualTo("metformin")
+            assertThat(storedKeys()).containsExactly("fda_labels:metformin")
+            assertThat(system())
+                .contains("10. The question MUST test metformin: it is the drug the client takes")
+                .contains("the drug tested is fixed by rule 10")
+                .doesNotContain("rotate among")
+            assertThat(userPrompt()).contains("[Source: OpenRN Nursing Pharmacology 3e, 9.4 ")
+        }
+
+        @Test
+        fun `a drug class picks one of its own drugs, alongside the sub-topic rule`() {
+            cacheHolds("liraglutide", "metformin", "furosemide")
+            counted("liraglutide" to 1)
+
+            val question = generate(subtopic = "Oral Antidiabetics")
+
+            assertThat(question.drug).isEqualTo("metformin")
+            assertThat(storedKeys()).containsExactly("fda_labels:metformin")
+            assertThat(system())
+                .contains("10. The question MUST test \"Oral Antidiabetics\"")
+                .contains("11. The question MUST test metformin")
+        }
+
+        @Test
+        fun `a class named like a condition leaves the health page out`() {
+            cacheHolds("ivabradine", others = listOf("medlineplus:Heart Failure"))
+
+            generate(subtopic = "Heart Failure")
+
+            assertThat(storedKeys()).containsExactly("fda_labels:ivabradine")
+        }
+
+        @Test
+        fun `a sub-topic that names a drug picks it`() {
+            cacheHolds("metformin", "warfarin")
+
+            generate(subtopic = "Warfarin therapy")
+
+            assertThat(system()).contains("MUST test warfarin")
+            assertThat(storedKeys()).containsExactly("fda_labels:warfarin")
+        }
+
+        @Test
+        fun `a drug the books say nothing about gets its class passages`() {
+            val textbooks: TextbookService = spyk(sharedTextbooks)
+            every {
+                textbooks.findPassages(text = "metformin", topic = any(), subtopic = any(), limit = any())
+            } returns emptyList()
+            cacheHolds("metformin")
+
+            QuestionGenerationService(
+                webClientBuilder, contentCacheRepository, rateLimitService, auditLogger, AnswerChecker(),
+                textbooks, drugRotation, "test-key", "https://api.test.com", "test-model"
+            ).generateQuestion(pharmacology, "mc", "medium", null, null, "user1")
+
+            assertThat(userPrompt()).contains("[Source: OpenRN ")
+        }
+
+        @Test
+        fun `a dosage question on a class leaves the choice among its drugs to Claude`() {
+            cacheHolds("metformin", "liraglutide", "warfarin")
+
+            // Only the prompt matters here: the canned reply has no calculation.
+            runCatching { generate(subtopic = "Oral Antidiabetics", type = "dosage") }
+
+            assertThat(storedKeys()).containsExactlyInAnyOrder("fda_labels:metformin", "fda_labels:liraglutide")
+            assertThat(system()).doesNotContain("it is the drug the client takes")
+        }
+
+        @Test
+        fun `a pick is taken back when Claude did no work`() {
+            cacheHolds("metformin", "warfarin")
+            every { rateLimitService.refundClaude(any()) } just Runs
+            every { webClientBuilder.build() } throws ClaudeUnavailableException("down")
+            repeat(5) { runCatching { generate(subtopic = "Warfarin therapy") } }
+
+            counted("metformin" to 1)
+            assertThat(drugRotation.pick(listOf("warfarin", "metformin"))).isEqualTo("warfarin")
+        }
+
+        @Test
+        fun `category-wide dosage and other categories are left to Claude`() {
+            cacheHolds("metformin", "warfarin")
+
+            for ((topic, type) in listOf(pharmacology to "dosage", "Safety and Infection Control" to "pharmacology")) {
+                sentBodies.clear()
+                runCatching { generate(topic, type = type) }
+
+                assertThat(storedKeys()).containsExactlyInAnyOrder("fda_labels:metformin", "fda_labels:warfarin")
+                assertThat(system()).doesNotContain("MUST test").contains("rotate among")
+            }
+            verify(exactly = 0) { generatedQuestionRepository.countByDrug(any()) }
+        }
+
+        @Test
+        fun `with no stored drug text the old fallback applies`() {
+            cacheHolds(others = listOf("medlineplus:Heart Failure"))
+
+            val question = generate(subtopic = "Heart Failure")
+
+            assertThat(question.drug).isNull()
+            assertThat(storedKeys()).containsExactly("medlineplus:Heart Failure")
+            assertThat(system()).doesNotContain("it is the drug the client takes")
+        }
+
+        @Test
+        fun `a failing content cache picks no drug`() {
+            every { contentCacheRepository.findUnexpiredKeys(any(), any()) } throws RuntimeException("DB error")
+
+            assertThat(generate().drug).isNull()
+        }
+
+        @Test
+        fun `the drug is not part of the JSON a client receives`() {
+            cacheHolds("metformin")
+
+            val question = generate()
+            val json = jacksonObjectMapper().writeValueAsString(question)
+
+            assertThat(question.drug).isEqualTo("metformin")
+            assertThat(jacksonObjectMapper().readTree(json).has("drug")).isFalse()
+        }
+    }
+
     @Nested
     inner class TextbookContent {
 
@@ -1229,7 +1425,7 @@ class QuestionGenerationServiceTest {
             val prompt = prompt("Pharmacological Therapies")
 
             assertThat(prompt).contains("stored text")
-            assertThat(sources(prompt)).containsExactly("pharmacology 9.4")
+            assertThat(sources(prompt)).containsExactly("pharmacology 9.4", "healthalterations 7.5")
         }
 
         @Test

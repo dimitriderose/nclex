@@ -52,7 +52,8 @@ class QuestionBankService(
     private val generatedQuestionRepository: GeneratedQuestionRepository,
     private val questionGenerationService: QuestionGenerationService,
     private val persistence: QuestionBankPersistence,
-    private val questionAttemptRepository: QuestionAttemptRepository
+    private val questionAttemptRepository: QuestionAttemptRepository,
+    private val drugRotation: DrugRotation
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val mapper = ObjectMapper()
@@ -376,10 +377,12 @@ class QuestionBankService(
             rationale = response.rationale,
             source = response.source.take(MAX_SOURCE_LENGTH),
             contentHash = contentHash,
-            subtopic = response.subtopic
+            subtopic = response.subtopic,
+            drug = response.drug
         )
 
         if (persistedId != null) {
+            response.drug?.let(drugRotation::release)
             return if (persistedId.toString() == response.id) response else response.copy(id = persistedId.toString())
         }
 
@@ -550,7 +553,8 @@ class QuestionBankPersistence(
         rationale: String,
         source: String?,
         contentHash: String,
-        subtopic: String?
+        subtopic: String?,
+        drug: String? = null
     ): UUID? = generatedQuestionRepository.insertIfAbsent(
         id = id,
         topic = topic,
@@ -563,7 +567,8 @@ class QuestionBankPersistence(
         rationale = rationale,
         source = source,
         contentHash = contentHash,
-        subtopic = subtopic
+        subtopic = subtopic,
+        drug = drug
     )
 
     /**

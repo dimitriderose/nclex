@@ -20,6 +20,10 @@ data class GeneratedQuestion(
     @Column
     val subtopic: String? = null,
 
+    /** The drug a pharmacology question was written about, if one was chosen for it. */
+    @Column
+    val drug: String? = null,
+
     @Column(name = "question_type", nullable = false)
     val questionType: String,
 

@@ -185,7 +185,7 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 
 - The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content tab.
 - `ContentCatalogue` lists the subjects. Keys are `source:subject`, for example `fda_labels:warfarin`.
-- Up to three random subjects that fit the category go into each question prompt. Voice uses the subjects named in what the student asked.
+- Up to three random subjects that fit the category go into a question prompt. A pharmacology question usually gets one drug instead (section 6.2). Voice uses the subjects named in what the student asked.
 - Students can only read this content through the API. Nothing they send is written to it, because the text reaches prompts for the shared question bank.
 
 ### 4.4 Textbook sections
@@ -230,6 +230,7 @@ The server accepts only sub-topic names it already knows, because the name goes 
 ### 6.2 Making one question
 
 1. **Write.** Claude gets the topic, type, difficulty and source text, and returns JSON. The source text is up to three stored government texts (section 4.3) and up to two textbook passages (section 4.4) on the same subjects. A `sata` question also gets a practice scenario from the book, and a `dosage` question a worked calculation method.
+   For a pharmacology question the server chooses the drug, and only that drug's stored text goes in. It takes the drug with the fewest saved questions, random among ties (`DrugRotation`). Picks whose question was rejected also count until the server restarts. This applies with or without a sub-topic, but not to `dosage`, where Claude chooses a drug that suits a calculation. Only drugs with stored text can be chosen. The saved question records its drug.
 2. **Check the structure.** For example, one right answer for `mc`.
 3. **Check the content**, with two calls in parallel: one confirms the clinical judgment step, and one (`AnswerChecker`) solves the question without being shown the marked answer.
 4. **Save** it if the solved answer agrees with the marked one. Otherwise it is recorded as `QUESTION_REJECTED` and one replacement is tried.
@@ -504,7 +505,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `question_attempts` | Each answer to a bank question, in practice or an exam |
 | `ngn_results` | Each answered case study question |
 | `readiness_snapshots` | One readiness score a day for active students |
-| `generated_questions` | The shared question bank, with answer check and pulled state |
+| `generated_questions` | The shared question bank, with answer check and pulled state, and the drug a pharmacology question was written about |
 | `exam_sessions` | Exams in progress and finished |
 | `flagged_questions` | Missed and flagged questions, flashcards, and their schedules |
 | `question_reports` | Student reports. The student is cleared if the account is deleted |

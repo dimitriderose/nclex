@@ -29,6 +29,8 @@ class QuestionBankServiceTest {
 
     private val questionAttemptRepository: QuestionAttemptRepository = mockk()
 
+    private val drugRotation: DrugRotation = mockk(relaxUnitFun = true)
+
     private lateinit var service: QuestionBankService
 
     private val userId: UUID = UUID.randomUUID()
@@ -39,7 +41,8 @@ class QuestionBankServiceTest {
             generatedQuestionRepository = generatedQuestionRepository,
             questionGenerationService = questionGenerationService,
             persistence = persistence,
-            questionAttemptRepository = questionAttemptRepository
+            questionAttemptRepository = questionAttemptRepository,
+            drugRotation = drugRotation
         )
         every { generatedQuestionRepository.findSubtopics(any(), any()) } returns emptyList()
         every { questionAttemptRepository.findByUserIdAndQuestionId(any(), any()) } returns emptyList()
@@ -1228,6 +1231,47 @@ class QuestionBankServiceTest {
             service.getQuestions("Pharmacology", "mc", "medium", userId, 1)
 
             assertThat(deadlines.single()).isBetween(before.plusSeconds(110), Instant.now().plusSeconds(110))
+        }
+    }
+
+    // ── Drug rotation ───────────────────────────────────────────────
+
+    @Nested
+    inner class SavedDrug {
+
+        @BeforeEach
+        fun generatesMetformin() {
+            stubNoBankRows()
+            every {
+                questionGenerationService.generateQuestion(any(), any(), any(), any(), any(), any(), any())
+            } returns generatedResponse().copy(drug = "metformin")
+        }
+
+        private fun stubInsert(id: UUID?) = every {
+            persistence.insertIfAbsent(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), "metformin"
+            )
+        } returns id
+
+        @Test
+        fun `a new row is saved with its drug, which the rotation is told of`() {
+            stubInsert(UUID.randomUUID())
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1)).hasSize(1)
+
+            verify(exactly = 1) { drugRotation.release("metformin") }
+        }
+
+        @Test
+        fun `a question already in the bank adds nothing to its drug`() {
+            val existing = bankRow().copy(answerCheck = GeneratedQuestion.ANSWER_CHECK_PASSED)
+            stubInsert(null)
+            every { generatedQuestionRepository.findByContentHash(any()) } returns existing
+
+            assertThat(service.getQuestions("Pharmacology", "mc", "medium", userId, 1).single().id)
+                .isEqualTo(existing.id.toString())
+
+            verify(exactly = 0) { drugRotation.release(any()) }
         }
     }
 }
