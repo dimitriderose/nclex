@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new feature or improvement
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Anyone can read what you post. Leave out your email address, passwords and any information about real patients.
+
+        For a security problem, do not post it here. [Report it privately](https://github.com/dimitriderose/nclex/security/advisories/new) instead.
+  - type: textarea
+    id: request
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve, or how would it help you?
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?

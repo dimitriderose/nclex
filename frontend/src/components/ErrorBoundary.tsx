@@ -1,4 +1,5 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react'
+import { REPORT_PROBLEM_URL } from '../services/feedback-links'
 
 interface Props {
   children: ReactNode
@@ -60,6 +61,13 @@ export class ErrorBoundary extends Component<Props, State> {
           >
             Retry
           </button>
+          <p style={{ color: '#666', margin: '1rem 0' }}>
+            Still happening?{' '}
+            <a href={REPORT_PROBLEM_URL} target="_blank" rel="noopener noreferrer">
+              Report it on GitHub (opens in a new tab)
+            </a>
+            . Posts there are public, so leave out personal details.
+          </p>
         </div>
       )
     }

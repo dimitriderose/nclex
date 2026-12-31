@@ -108,6 +108,19 @@ describe('ErrorBoundary', () => {
     await new Promise((r) => setTimeout(r, 10))
   })
 
+  it('links to the GitHub problem form, and says posts are public', () => {
+    render(
+      <ErrorBoundary>
+        <ThrowingChild shouldThrow={true} />
+      </ErrorBoundary>
+    )
+    const link = screen.getByRole('link', { name: 'Report it on GitHub (opens in a new tab)' })
+    expect(link).toHaveAttribute('href', 'https://github.com/dimitriderose/nclex/issues/new?template=bug_report.yml')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText(/Posts there are public/)).toBeInTheDocument()
+  })
+
   it('shows descriptive message text', () => {
     render(
       <ErrorBoundary>

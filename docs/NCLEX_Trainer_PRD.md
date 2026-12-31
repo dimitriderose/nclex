@@ -291,6 +291,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 - Name, email, password, passkeys, exam date, daily study time and default question type.
 - Changing an email or password needs the current password and signs out other devices.
 - The Account card links to the privacy policy.
+- Help and feedback links open GitHub issue forms to report a problem or suggest a feature. Posts there are public, and the error screen links to the problem form too.
 
 #### 5.13.3 Progress
 

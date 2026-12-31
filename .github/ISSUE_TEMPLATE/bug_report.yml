@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report something that is not working in NCLEX Trainer
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Anyone can read what you post. Leave out your email address, passwords and any information about real patients.
+
+        For a security problem, do not post it here. [Report it privately](https://github.com/dimitriderose/nclex/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do before it happened?
+  - type: input
+    id: where
+    attributes:
+      label: Where in the app?
+      placeholder: For example, Practice, Exam or Settings
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: For example, iPhone with Safari, or Windows laptop with Chrome
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshot or anything else
+      description: Screenshots can show your name or email. Check them before you add them.

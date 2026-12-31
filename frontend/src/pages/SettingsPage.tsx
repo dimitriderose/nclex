@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
 import { formatDay } from '../services/dates'
+import { REPORT_PROBLEM_URL, SUGGEST_FEATURE_URL } from '../services/feedback-links'
 import { isPasskeySupported } from '../services/passkeys'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { DownloadDataRow } from '../components/DownloadDataRow'
@@ -75,6 +76,28 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
               <PrivacyRow />
             </div>
           </section>
+
+          <section aria-labelledby="settings-help">
+            <h3 id="settings-help">Help and feedback</h3>
+            <div className="set-card">
+              <FeedbackRow
+                label="Something not working?"
+                value="Tell us what went wrong"
+                href={REPORT_PROBLEM_URL}
+                link="Report a problem"
+              />
+              <FeedbackRow
+                label="Have an idea?"
+                value="Tell us what would help you study"
+                href={SUGGEST_FEATURE_URL}
+                link="Suggest a feature"
+              />
+              <p className="set-note">
+                Both open GitHub, where you need a free account. What you post is public, so leave out personal
+                details. If a question looks wrong, use Report on the question instead.
+              </p>
+            </div>
+          </section>
         </div>
 
         <div className="set-column">
@@ -112,6 +135,23 @@ function PrivacyRow() {
           <strong>What we collect and why</strong>
         </div>
         <Link className="acct-link" to="/privacy" state={{ from: 'settings' }}>Privacy policy</Link>
+      </div>
+    </div>
+  )
+}
+
+function FeedbackRow({ label, value, href, link }: { label: string; value: string; href: string; link: string }) {
+  return (
+    <div className="set-item">
+      <div className="set-row">
+        <div className="set-value">
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+        <a className="acct-link" href={href} target="_blank" rel="noopener noreferrer">
+          {link}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
       </div>
     </div>
   )

@@ -562,6 +562,26 @@ describe('SettingsPage passkeys', () => {
   })
 })
 
+describe('help and feedback', () => {
+  it('links to the GitHub issue forms in a new tab, and says posts are public', async () => {
+    mockGetPlan.mockResolvedValue(plan)
+    renderSettings()
+    await studyLoaded()
+    const section = screen.getByRole('region', { name: 'Help and feedback' })
+    const forms = [
+      ['Report a problem (opens in a new tab)', 'bug_report.yml'],
+      ['Suggest a feature (opens in a new tab)', 'feature_request.yml'],
+    ]
+    for (const [name, template] of forms) {
+      const link = within(section).getByRole('link', { name })
+      expect(link).toHaveAttribute('href', `https://github.com/dimitriderose/nclex/issues/new?template=${template}`)
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    expect(section).toHaveTextContent('What you post is public, so leave out personal details.')
+  })
+})
+
 describe('downloading your data', () => {
   const fetchMock = vi.fn()
   let saved: { download: string; href: string }[]
