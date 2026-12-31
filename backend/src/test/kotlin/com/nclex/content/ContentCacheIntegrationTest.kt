@@ -190,8 +190,16 @@ class ContentCacheIntegrationTest {
         return body["messages"][0]["content"].asText()
     }
 
-    private fun citedKeys(prompt: String) =
-        Regex("""\[Source: \w+/([^\]]+)]""").findAll(prompt).map { it.groupValues[1] }.toList()
+    /** The stored entries in the prompt, by content key. Textbook passages are left out. */
+    private fun citedKeys(prompt: String): List<String> {
+        val sources = mapOf("FDA label" to "fda_labels", "MedlinePlus" to "medlineplus", "RxNorm" to "rxnorm")
+        return Regex("""\[Source: (?!OpenRN )([^\]]+)]""").findAll(prompt)
+            .map { match ->
+                val (name, subject) = match.groupValues[1].split(": ", limit = 2)
+                "${sources.getValue(name)}:$subject"
+            }
+            .toList()
+    }
 
     @Test
     fun `every category name practice and the exam use reaches what the refresh stored`() {

@@ -289,6 +289,25 @@ class TextbookServiceTest {
     }
 
     @Test
+    fun `each non-insulin diabetes drug gets the part of the section on it or on its kind`() {
+        val kinds = SubtopicCatalogue.catalogueDrugsIn("Non-Insulin Diabetes Drugs").associateWith { it } +
+            mapOf(
+                "semaglutide" to "GLP-1 receptor agonists", "tirzepatide" to "GLP-1 receptor agonists",
+                "empagliflozin" to "SGLT-2"
+            )
+        assertThat(kinds).hasSize(9)
+
+        for ((drug, expected) in kinds) {
+            val passage = service.findPassages(
+                text = drug, topic = SubtopicCatalogue.PHARMACOLOGY, subtopic = "Non-Insulin Diabetes Drugs", limit = 1
+            ).single()
+
+            assertThat(passage.chapter.title).isEqualTo("9.4 Antidiabetics")
+            assertThat(passage.text).describedAs(drug).containsIgnoringCase(expected)
+        }
+    }
+
+    @Test
     fun `a drug's class is the one that lists it most fully`() {
         assertThat(SubtopicCatalogue.classOf("insulin glargine")).isEqualTo("Insulin")
         assertThat(SubtopicCatalogue.classOf("diphenoxylate-atropine")).isEqualTo("GI Tract")

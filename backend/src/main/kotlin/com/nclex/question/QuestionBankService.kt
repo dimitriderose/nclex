@@ -152,7 +152,7 @@ class QuestionBankService(
      * names found here, since what it writes goes into a bank that all students share.
      */
     fun knownSubtopic(topic: String, name: String): String {
-        val key = subtopicKey(name)
+        val key = subtopicKey(SubtopicCatalogue.currentName(name))
         val known = SubtopicCatalogue.namesFor(topic).asSequence() +
             generatedQuestionRepository.findSubtopics(topicNames(topic), Pageable.unpaged()).asSequence()
         return known.firstOrNull { key.isNotEmpty() && subtopicKey(it) == key }
@@ -334,6 +334,7 @@ class QuestionBankService(
             ?.replace(Regex("\\s+"), " ")
             ?.trim()
             ?.take(MAX_SUBTOPIC_LENGTH)
+            ?.let(SubtopicCatalogue::currentName)
             ?.takeUnless { name ->
                 name.isEmpty() || name == "null" || topicNames(response.topic).any { it.equals(name, ignoreCase = true) }
             }

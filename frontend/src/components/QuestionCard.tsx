@@ -189,8 +189,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   }
 
   const ncjmmLabel = NCJMM_STEPS.find((s) => s.key === question.ncjmmStep)?.label || question.ncjmmStep;
-  const source = question.source
-    && `Source: ${question.source}${question.sourceKey !== question.topic ? ` (${question.sourceKey})` : ''}`;
+  const source = question.source && `Source: ${question.source}`;
   const addFlashcard = (
     <AddFlashcardButton
       topic={question.topic}

@@ -184,7 +184,7 @@ Fourteen TypeScript modules ship with the frontend: drugs (304 entries), drug su
 | `medlineplus` | `wsearch.nlm.nih.gov` | 50 health topics | 30 days |
 
 - The job runs nightly at 02:30 and refetches anything within 7 days of expiring. An admin can start it from the Content tab.
-- `ContentCatalogue` lists the subjects. Keys are `source:subject`, for example `fda_labels:warfarin`.
+- `ContentCatalogue` lists the subjects. Keys are `source:subject`, for example `fda_labels:warfarin`. Prompts and Voice name an entry readably, such as "FDA label: warfarin", and a key that Claude still copies into a question's source line is rewritten that way (`ContentCatalogue.tidySource`).
 - Up to three random subjects that fit the category go into a question prompt. A pharmacology question usually gets one drug instead (section 6.2). Voice uses the subjects named in what the student asked.
 - Students can only read this content through the API. Nothing they send is written to it, because the text reaches prompts for the shared question bank.
 
@@ -241,7 +241,7 @@ So one new question normally takes three Claude calls. The check covers the answ
 
 ### 6.3 Question shape
 
-`id`, `type`, `stem`, `options[{id, text, isCorrect}]`, `rationale`, `ncjmmStep`, `ncjmmValidated`, `topic`, `subtopic`, `difficulty`, `source`, `sourceKey`, `partialCredit`, `calculation{formula, correctAnswer, unit, tolerance}`, `createdAt`.
+`id`, `type`, `stem`, `options[{id, text, isCorrect}]`, `rationale`, `ncjmmStep`, `ncjmmValidated`, `topic`, `subtopic`, `difficulty`, `source`, `sourceKey`, `partialCredit`, `calculation{formula, correctAnswer, unit, tolerance}`, `createdAt`. `sourceKey` is always the topic and is not shown.
 
 ### 6.4 On the practice screen
 

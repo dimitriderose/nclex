@@ -66,4 +66,38 @@ class ContentCatalogueTest {
         assertThat(ContentCatalogue.keys("digoxin")).containsExactly("fda_labels:digoxin", "rxnorm:digoxin")
         assertThat(ContentCatalogue.keys("Falls")).containsExactly("medlineplus:Falls")
     }
+
+    @Test
+    fun `a source line shows readable names for stored keys`() {
+        val tidied = mapOf(
+            "fda_labels/fda_labels:canagliflozin" to "FDA label: canagliflozin",
+            "[Source: fda_labels/fda_labels:warfarin]" to "FDA label: warfarin",
+            "FDA_Labels:  metformin" to "FDA label: metformin",
+            "medlineplus/medlineplus:Falls" to "MedlinePlus: Falls",
+            "medlineplus:Heart Failure" to "MedlinePlus: Heart Failure",
+            "rxnorm/RXNORM:warfarin" to "RxNorm: warfarin",
+            "[source: rxnorm:heparin]; [Source: medlineplus:Falls]" to "RxNorm: heparin; MedlinePlus: Falls",
+            "fda_labels:metformin, rxnorm:sitagliptin" to "FDA label: metformin, RxNorm: sitagliptin",
+            " fda_labels (warfarin) " to "FDA label (warfarin)",
+            "[Source: OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides]" to
+                "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides",
+            "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides" to
+                "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides",
+            "FDA label: warfarin; MedlinePlus: Falls; RxNorm: heparin" to
+                "FDA label: warfarin; MedlinePlus: Falls; RxNorm: heparin",
+            "[Source: OpenRN Nursing Skills 2e, 1.1 A][Source: rxnorm:digoxin] [Source: medlineplus:Falls]" to
+                "OpenRN Nursing Skills 2e, 1.1 A; RxNorm: digoxin; MedlinePlus: Falls"
+        )
+
+        for ((line, expected) in tidied) {
+            assertThat(ContentCatalogue.tidySource(line)).describedAs(line).isEqualTo(expected)
+            assertThat(ContentCatalogue.tidySource(expected)).describedAs(expected).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `a stored entry is labelled by its source and subject`() {
+        assertThat(ContentCatalogue.SOURCES.map { ContentCatalogue.label(it, "$it:x") })
+            .containsExactly("FDA label: x", "MedlinePlus: x", "RxNorm: x")
+    }
 }

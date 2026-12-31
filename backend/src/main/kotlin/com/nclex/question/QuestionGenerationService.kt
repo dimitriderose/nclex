@@ -384,7 +384,8 @@ class QuestionGenerationService(
                 subject to rows.joinToString("\n", transform = ::excerpt)
             }
 
-    private fun excerpt(entry: ContentCache) = "[Source: ${entry.source}/${entry.contentKey}] ${entry.data}"
+    private fun excerpt(entry: ContentCache) =
+        "[Source: ${ContentCatalogue.label(entry.source, entry.contentKey)}] ${entry.data}"
 
     // --- Variety tuning for the persistent shared bank (Context Engineer) ---------------------
     //
@@ -433,9 +434,7 @@ class QuestionGenerationService(
         val drugRuleNumber = if (subtopic != null) 11 else 10
         val drugRule = if (drug != null) {
             "$drugRuleNumber. The question MUST test $drug: it is the drug the client takes or is prescribed, " +
-                "and what the correct answer turns on. Other drugs may appear only as background or wrong options. " +
-                // "Oral Antidiabetics" also holds injected drugs.
-                "Give it by its real route, even where the sub-topic's name suggests another."
+                "and what the correct answer turns on. Other drugs may appear only as background or wrong options."
         } else {
             ""
         }
@@ -459,8 +458,9 @@ class QuestionGenerationService(
                - dosage: Dosage calculation with formula, numeric answer, and unit
                - pharmacology: Drug-focused with mechanism, side effects, nursing considerations
             5. Include a detailed rationale explaining why each option is correct/incorrect
-            6. source must name the source you used, in under 255 characters. For a textbook, copy the name
-               in its [Source: ...] label exactly, in the form "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides".
+            6. source must name the source you used, in under 255 characters. Copy the name in its
+               [Source: ...] label exactly, such as "OpenRN Nursing Pharmacology 3e, 6.7 Cardiac Glycosides" or
+               "FDA label: warfarin". Join several with "; ".
                Never name a textbook section that is not in the source content.
                Never present andexanet alfa (Andexxa) as an available treatment: it is no longer sold in the US.
             7. Assign one NCJMM step: recognize_cues, analyze_cues, prioritize_hypotheses, generate_solutions, take_action, evaluate_outcomes
@@ -494,7 +494,6 @@ class QuestionGenerationService(
               "ncjmmStep": "step_name",
               "subtopic": "drug class or condition",
               "source": "source description",
-              "sourceKey": "content_key",
               "calculation": {"formula": "...", "correctAnswer": 0, "unit": "...", "tolerance": 0} // only for dosage type
             }
         """.trimIndent()
@@ -614,8 +613,8 @@ class QuestionGenerationService(
                 topic = topic,
                 subtopic = tree["subtopic"]?.asText(),
                 difficulty = difficulty,
-                source = tree["source"]?.asText() ?: "Generated",
-                sourceKey = tree["sourceKey"]?.asText() ?: topic,
+                source = tree["source"]?.asText()?.let(ContentCatalogue::tidySource) ?: "Generated",
+                sourceKey = topic,
                 partialCredit = if (questionType == "sata") true else null,
                 calculation = calculation,
                 createdAt = Instant.now().toString()
