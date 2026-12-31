@@ -37,7 +37,7 @@ import kotlin.random.Random
  * Mirrors the NCLEX-RN algorithm:
  * - 85 to 150 questions
  * - Difficulty adjusts based on performance
- * - Pass/fail decision based on 95% confidence interval
+ * - Ends once the 95% confidence interval is clear of the pass line. No pass prediction is made.
  * - 5-hour time limit
  * - Weighted question selection from weak topics
  */
@@ -195,9 +195,8 @@ class ExamSimulationService(
         session.updatedAt = Instant.now()
 
         // Check CAT termination rules
-        val catDecision = evaluateCATRules(session)
-        if (catDecision != null) {
-            return finishExam(userId, sessionId, ExamStatus.COMPLETED, catDecision)
+        if (shouldEndExam(session)) {
+            return finishExam(userId, sessionId, ExamStatus.COMPLETED)
         }
 
         examSessionRepository.save(session)
@@ -242,12 +241,7 @@ class ExamSimulationService(
 
     /** Ends the exam. One that has already ended is returned unchanged. */
     @Transactional
-    fun finishExam(
-        userId: UUID,
-        sessionId: UUID,
-        status: ExamStatus,
-        catDecision: Boolean? = null
-    ): Map<String, Any?> {
+    fun finishExam(userId: UUID, sessionId: UUID, status: ExamStatus): Map<String, Any?> {
         val session = lockSessionForUser(userId, sessionId)
         if (session.status != ExamStatus.IN_PROGRESS) return buildExamResults(session)
 
@@ -264,13 +258,6 @@ class ExamSimulationService(
         }
         session.updatedAt = Instant.now()
 
-        // Too few answers to predict from.
-        // The prediction and confidence are saved and audited, but not sent to students.
-        val enoughAnswers = session.totalQuestions >= MIN_QUESTIONS
-        val passPrediction = if (enoughAnswers) catDecision ?: calculatePassPrediction(session) else null
-        session.passPrediction = passPrediction
-        session.confidenceLevel = if (enoughAnswers) calculateConfidence(session) else null
-
         examSessionRepository.save(session)
         readinessUpdater.recordExam(userId)
 
@@ -284,7 +271,6 @@ class ExamSimulationService(
                 put("status", status.name)
                 put("totalQuestions", session.totalQuestions)
                 put("correctCount", session.correctCount)
-                passPrediction?.let { put("passPrediction", it) }
                 put("elapsedSeconds", session.elapsedSeconds)
             }
         )
@@ -471,30 +457,27 @@ class ExamSimulationService(
     // ── CAT Algorithm ────────────────────────────────────────────
 
     /**
-     * Evaluate CAT termination rules. An exam of a chosen length ends at that length and no sooner.
-     * An adaptive one:
-     * 1. Maximum questions reached (150) → decide on the final ability estimate
-     * 2. Confidence interval rule: if 95% CI is entirely above or below pass line
-     * 3. Minimum questions (85) must be reached before confidence rule applies
+     * The CAT termination rules. An exam of a chosen length ends at that length and no sooner.
+     * An adaptive one ends:
+     * 1. at the maximum number of questions (150)
+     * 2. once the 95% CI of the ability estimate is entirely above or below the pass line
+     * 3. but rule 2 only applies from the minimum number of questions (85)
      */
-    private fun evaluateCATRules(session: ExamSession): Boolean? {
+    private fun shouldEndExam(session: ExamSession): Boolean {
         val totalAnswered = session.totalQuestions
 
-        session.questionCount?.let {
-            return if (totalAnswered >= it) calculatePassPrediction(session) else null
-        }
+        session.questionCount?.let { return totalAnswered >= it }
 
         // Rule 1: Max questions reached
         if (totalAnswered >= MAX_QUESTIONS) {
-            val result = calculatePassPrediction(session)
-            logger.debug("CAT: max questions reached ({}), pass={}", totalAnswered, result)
-            return result
+            logger.debug("CAT: max questions reached ({})", totalAnswered)
+            return true
         }
 
         // Rule 2: Minimum not yet reached
         if (totalAnswered < MIN_QUESTIONS) {
             logger.debug("CAT: below minimum ({}/{}), continuing", totalAnswered, MIN_QUESTIONS)
-            return null // continue
+            return false
         }
 
         // Rule 3: Confidence interval check
@@ -507,19 +490,9 @@ class ExamSimulationService(
             totalAnswered, String.format("%.3f", abilityEstimate), String.format("%.3f", standardError),
             String.format("%.3f", lowerBound), String.format("%.3f", upperBound), PASSING_STANDARD)
 
-        // If entire CI is above passing standard → pass
-        if (lowerBound > PASSING_STANDARD) {
-            logger.debug("CAT: lower bound {} > passing standard {}, PASS", String.format("%.3f", lowerBound), PASSING_STANDARD)
-            return true
-        }
-        // If entire CI is below passing standard → fail
-        if (upperBound < PASSING_STANDARD) {
-            logger.debug("CAT: upper bound {} < passing standard {}, FAIL", String.format("%.3f", upperBound), PASSING_STANDARD)
-            return false
-        }
-
-        logger.debug("CAT: CI straddles passing standard, continuing")
-        return null // continue testing
+        val clearOfPassLine = lowerBound > PASSING_STANDARD || upperBound < PASSING_STANDARD
+        logger.debug("CAT: CI {} the passing standard", if (clearOfPassLine) "is clear of" else "straddles")
+        return clearOfPassLine
     }
 
     /** Kept off 0 and 1, where the logit is infinite; one half before any answer. */
@@ -541,27 +514,6 @@ class ExamSimulationService(
         val n = max(1, session.totalQuestions)
         val p = proportionCorrect(session)
         return 1.0 / Math.sqrt(n * p * (1 - p))
-    }
-
-    private fun calculatePassPrediction(session: ExamSession): Boolean {
-        return estimateAbility(session) >= PASSING_STANDARD
-    }
-
-    private fun calculateConfidence(session: ExamSession): Double {
-        val ability = estimateAbility(session)
-        val se = calculateStandardError(session)
-        // Distance from pass line in SE units
-        val zScore = Math.abs(ability - PASSING_STANDARD) / se
-        // Approximate confidence from z-score
-        return min(0.99, 0.5 + 0.5 * erf(zScore / Math.sqrt(2.0)))
-    }
-
-    // Approximation of the error function
-    private fun erf(x: Double): Double {
-        val t = 1.0 / (1.0 + 0.3275911 * Math.abs(x))
-        val poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
-        val result = 1.0 - poly * Math.exp(-x * x)
-        return if (x >= 0) result else -result
     }
 
     // ── Topic Selection (weighted by weakness) ───────────────────

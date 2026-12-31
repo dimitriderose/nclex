@@ -317,7 +317,7 @@ While a question from Practice is open the filters are hidden, behind "‹ Quest
 
 | Tab | What it does |
 |---|---|
-| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete, delete passkeys |
+| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete (which removes their audit rows too), delete passkeys |
 | Reports | A card per question report, showing the question with its marked answer. Filter, mark as read or dismiss; pull, correct or restore bank questions; pull or restore built-in cases |
 | Audit log | Filter events by type, student and date, and export CSV |
 | Content | See what is stored and refresh it; how much students use each library book |
@@ -325,11 +325,11 @@ While a question from Practice is open the filters are hidden, behind "‹ Quest
 
 A report cannot be marked fixed while the question it names is still being served. Deactivating sets only `deletion_requested_at`: the person cannot sign in, and the account is not deleted. Admins cannot change their own role. Every change of role or access, deleting passkeys, pulling a question and dismissing a report asks first.
 
-**Viewing as a student** shows the student's real Practice, Study Plan and Progress pages inside the Admin page. It is read-only, ends after 15 minutes, and works three times a day per admin and student. The student is not told, but the audit log records it. Those pages must load their data through `apiFetch`, and the GET endpoints behind them must not write.
+**Viewing as a student** shows the student's real Practice, Study Plan and Progress pages inside the Admin page. It is read-only, ends after 15 minutes, and works three times a day per admin and student. The student is not told at the time, but the audit log records it, and their data download (section 12.9) lists it as an administrator's action, without saying who. Those pages must load their data through `apiFetch`, and the GET endpoints behind them must not write.
 
 **A temporary password** is shown to the admin once. It signs the student out everywhere, and they must choose their own password before they can use the app. Passkeys keep working.
 
-**KPI definitions.** Retention is the share of new accounts active again on a later day within a week. Case completion covers the built-in cases only. The cost is an estimate from recorded tokens (section 12.3), not a bill. Which books a student has downloaded is unknown, because downloads are stored only in their browser.
+**KPI definitions.** Retention is the share of new accounts active again on a later day within a week. It counts accounts registered between 7 days ago and the audit log's retention period (90 days), because an older account's first week has been deleted. Case completion covers the built-in cases only. The cost is an estimate from recorded tokens (section 12.3), not a bill. Which books a student has downloaded is unknown, because downloads are stored only in their browser.
 
 The first admin is made with SQL (see the [README](../README.md#make-yourself-an-admin)).
 
@@ -373,7 +373,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - After 85 questions an adaptive exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions. An exam of a set length runs to that length. Either ends when time runs out.
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
-- Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. The pass prediction is stored and audited but never sent to the student.
+- Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. No pass prediction is shown, stored or logged; the confidence interval only decides when an adaptive exam ends.
 - Missed questions go into the Review Queue. Voice is off during an exam.
 
 ### 9.8 Offline mode
@@ -472,7 +472,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
-- The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend.
+- The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend. A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
 
 ## 12. Backend
 
@@ -506,15 +506,15 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `ngn_results` | Each answered case study question |
 | `readiness_snapshots` | One readiness score a day for active students |
 | `generated_questions` | The shared question bank, with answer check and pulled state, and the drug a pharmacology question was written about |
-| `exam_sessions` | Exams in progress and finished |
+| `exam_sessions` | Exams in progress and finished. No pass prediction |
 | `flagged_questions` | Missed and flagged questions, flashcards, and their schedules |
 | `question_reports` | Student reports. The student is cleared if the account is deleted |
 | `pulled_case_studies`, `withdrawn_rationales` | Content an admin has taken out |
 | `content_cache` | Government source text |
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
-| `audit_log` | Business events (section 12.8) |
+| `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V30. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V35. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -569,6 +569,7 @@ Bucket4j, in memory.
 | Passkey sign-in | 5 per 15 minutes per address (60 for starting one, which opening the sign-in page does) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
+| Data download | 5 per hour per student |
 | Natural speech | 900 sentences per hour per student, apart from the Claude limit. A 20-question hands-free session is about 150 |
 | Viewing as a student | 3 per UTC day per admin and student (counted in the audit log) |
 
@@ -588,9 +589,9 @@ Daily at 04:00 (`READINESS_SNAPSHOT_CRON`), for students active in the last 24 h
 
 A student's request signs them out and schedules deletion 30 days later. They can cancel with the emailed link or with their email and password. `AccountDeletionJob` runs daily at 03:00 (`ACCOUNT_DELETION_CRON`) and deletes each due account in its own transaction, including its audit rows. Reports are kept without the student's name. If a deletion fails, `ADMIN_EMAIL` is told.
 
-#### 12.6.4 Audit log archive
+#### 12.6.4 Audit log expiry
 
-Not built. Audit rows are kept until the account is deleted.
+`AuditLogExpiryJob` runs daily at 03:30 (`AUDIT_LOG_CRON`) and deletes audit rows older than 90 days (`AUDIT_LOG_RETENTION_DAYS`; the backend does not start with less than 30). Nothing is archived. When it deletes something it logs `AUDIT_LOG_EXPIRED` with the count. Rows of a deleted account go sooner, with the account.
 
 #### 12.6.5 Bank answer check
 
@@ -606,6 +607,8 @@ nginx sends the Content-Security-Policy, HSTS, X-Frame-Options, X-Content-Type-O
 
 `AuditLogger` writes business events to `audit_log` and to the application log. A failed audit write never fails the request. Outside the `dev` profile, logs are JSON with the request id and user id.
 
+Signing up and signing in are recorded against the user id, not the email address. Rows can hold an IP address, so they are kept 90 days (section 12.6.4). Permanent deletion of an account, by the student's request (section 12.6.3) or by an admin, deletes its rows; an admin's deletion then records `ADMIN_HARD_DELETE`. What a deleted account did to others (an admin's actions) stays, without its IP address and marked `byAdministrator`.
+
 ### 12.9 API
 
 Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deletion`, `/api/health` and `/api/errors/**`. `/api/admin/**` needs the ADMIN role.
@@ -613,7 +616,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | Path | Purpose |
 |---|---|
 | `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me` |
-| `/api/account` | Password, email, profile, question mode, passkeys, deletion |
+| `/api/account` | Password, email, profile, question mode, passkeys, deletion, data download (`/export`) |
 | `/api/questions` | Generate one or a batch, list sub-topics, record an attempt |
 | `/api/ngn` | Generate a case, fetch the built-in cases, list templates and types, save results |
 | `/api/exam` | Start, answer, finish, current, one exam, history |
@@ -630,6 +633,8 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
 | `/api/admin` | Users, viewing as a student, audit log, reports, content cache, library use, KPIs |
+
+**Data download.** "Download my data" in Settings calls `GET /api/account/export`, which returns `nclex-trainer-data.json` (`Cache-Control: no-store`): account and settings, stats and readiness scores, question attempts, exams, case study results, flags and flashcards, reading positions, bookmarks and highlights that are not deleted, question reports, passkeys (name and dates) and activity log entries with IP addresses. `DataExport` names every field, so a new column is not sent until someone adds it. It never holds the password hash, tokens, passkey credential ids, keys or sign counts, or an administrator's identity or review notes. An administrator's actions on the account are listed without their IP address or details. It works only for the signed-in student, not while viewing as one, and each download is audited as `AUTH_DATA_EXPORTED`.
 
 ### 12.10 Deployment and settings
 
@@ -680,7 +685,7 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |
 | Reader opening beside a question, and showing outside websites | Textbook sections open beside a question. Outside websites are not shown |
 | Admin viewing any screen as a student | Practice, Study Plan and Progress only |
-| Audit log archive and textbook reminder emails | Not built |
+| Audit log archive and textbook reminder emails | Audit rows are deleted after 90 days, not archived. No reminder emails |
 | Unscored pilot questions, case studies and break reminders in exams | Not built |
 | Readiness score and bands shown to students | Plain counts and topics to work on |
 

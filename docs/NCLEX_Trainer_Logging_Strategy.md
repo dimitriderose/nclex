@@ -12,7 +12,7 @@ This document defines the structured logging specification for NCLEX Trainer. It
 
 **Two logging systems work in parallel:**
 - **Application logs** — Logback/SLF4J structured JSON written to stdout, drained by Railway to persistent storage. Machine-readable, searchable, retained 30 days on Railway.
-- **Audit log table** — PostgreSQL `audit_log` table (§12.2) — business events only, queryable by Admin Dashboard, retained 90 days then archived by §12.6.4 job.
+- **Audit log table** — PostgreSQL `audit_log` table (§12.2) — business events only, queryable by Admin Dashboard, deleted after 90 days by the §12.6.4 job.
 
 These are complementary, not redundant. Application logs capture everything including stack traces and system events. The audit log captures only events that admin users need to query — auth, Claude calls, admin actions, rate limit hits.
 
@@ -74,15 +74,14 @@ All logs are emitted as structured JSON to stdout. Railway captures stdout and m
   "logger": "com.nclex.auth.AuthController",
   "message": "User registered",
   "requestId": "req-a1b2c3",
-  "userId": null,
+  "userId": "7f9c2a4e-1b3d-4c5e-8f6a-0d1e2f3a4b5c",
   "event": "AUTH_REGISTER",
-  "email_prefix": "des***",
   "ip": "203.0.113.42"
 }
 ```
 
 **PII rules in logs:**
-- Email: log only first 3 chars + `***` (e.g. `des***`) — never full email
+- Email: never logged, in full or in part; the user id says who
 - Password: never logged under any circumstances
 - JWT: never logged
 - User ID (UUID): safe to log in full
@@ -145,14 +144,15 @@ override fun doFilterInternal(request: HttpServletRequest, ...) {
 
 | Event | Level | Logged to | Fields |
 |---|---|---|---|
-| `AUTH_REGISTER` | INFO | App log + audit_log | email_prefix, ip |
-| `AUTH_LOGIN` | INFO | App log + audit_log | email_prefix, ip, success |
-| `AUTH_LOGIN_FAILED` | WARN | App log + audit_log | email_prefix, ip, reason |
+| `AUTH_REGISTER` | INFO | App log + audit_log | userId, ip |
+| `AUTH_LOGIN` | INFO | App log + audit_log | userId, ip |
+| `AUTH_LOGIN_FAILED` | WARN | App log + audit_log | ip, reason |
 | `AUTH_LOGOUT` | INFO | App log + audit_log | userId |
 | `AUTH_PASSWORD_RESET` | INFO | App log + audit_log | userId, actorId (admin) |
 | `AUTH_DELETION_REQUESTED` | INFO | App log + audit_log | userId |
 | `AUTH_DELETION_CANCELLED` | INFO | App log + audit_log | userId |
 | `AUTH_ACCOUNT_DELETED` | INFO | App log + audit_log | userId (anonymized post-deletion) |
+| `AUTH_DATA_EXPORTED` | INFO | App log + audit_log | userId, ip |
 
 ### 5.2 Rate Limit Events
 
@@ -199,7 +199,7 @@ override fun doFilterInternal(request: HttpServletRequest, ...) {
 | `DELETION_JOB_START` | INFO | App log | dueCount |
 | `DELETION_JOB_SUCCESS` | INFO | App log + audit_log | deletedCount, failedCount |
 | `DELETION_JOB_FAILED` | ERROR | App log | failedUserIds, emailAlertSent |
-| `AUDIT_ARCHIVED` | INFO | App log | deletedCount, cutoffDate |
+| `AUDIT_LOG_EXPIRED` | INFO | App log + audit_log | deletedCount, retentionDays (only when rows were deleted) |
 
 ### 5.6 Content & Security Events
 
@@ -225,11 +225,10 @@ class AuditLogger(
     private val log: Logger = LoggerFactory.getLogger(AuditLogger::class.java)
 ) {
 
-    fun logAuth(event: String, userId: UUID?, email: String, ip: String, success: Boolean) {
-        val emailPrefix = email.take(3) + "***"
-        log.info("event={} email_prefix={} ip={} success={}", event, emailPrefix, ip, success)
+    fun logAuth(event: String, userId: UUID?, ip: String, success: Boolean) {
+        log.info("event={} userId={} ip={} success={}", event, userId, ip, success)
         persist(eventType = "AUTH_$event", userId = userId,
-            metadata = mapOf("email_prefix" to emailPrefix, "ip" to ip, "success" to success))
+            metadata = mapOf("ip" to ip, "success" to success))
     }
 
     fun logClaudeCall(userId: UUID, context: String?, durationMs: Long) {
@@ -356,7 +355,8 @@ The Admin Dashboard renders `event_type` values as human-readable labels:
 | `ADMIN_CACHE_REFRESH` | Admin refreshed content cache |
 | `CACHE_REFRESH_SUCCESS` | Content cache refreshed (scheduled) |
 | `DELETION_JOB_SUCCESS` | Account deletion job completed |
-| `AUDIT_ARCHIVED` | Old audit logs archived |
+| `AUTH_DATA_EXPORTED` | Data downloaded |
+| `AUDIT_LOG_EXPIRED` | Old log entries deleted |
 
 ### 7.2 CSV Export
 
@@ -412,11 +412,10 @@ LOG_DRAIN_URL=https://in.logtail.com/  # or your preferred provider
 | Storage | Retention | Notes |
 |---|---|---|
 | Railway stdout logs | 30 days (Hobby tier) | Extend via log drain for production |
-| `audit_log` PostgreSQL table | 90 days | Archived by §12.6.4 monthly job |
-| Archived audit logs | Not retained | Deleted at 90 days per GDPR |
+| `audit_log` PostgreSQL table | 90 days | Deleted by the daily §12.6.4 job; nothing is archived |
 | Error emails (admin alerts) | Admin's email inbox | No programmatic retention |
 
-**GDPR note:** Audit log rows are deleted at 90 days (§12.6.4 job). Application logs contain only `email_prefix` (not full email) — this satisfies GDPR minimisation. Full email is never written to any log.
+**GDPR note:** Audit log rows are deleted at 90 days (§12.6.4 job). The app writes no email address, in full or in part, to its log lines or audit metadata.
 
 ---
 
@@ -428,7 +427,7 @@ These items must **never** appear in any log line, `audit_log` metadata, or Rail
 |---|---|
 | Passwords or bcrypt hashes | Credential exposure |
 | Full JWT tokens | Session hijacking |
-| Full email addresses (log `email_prefix` only — first 20 chars + `***`) | GDPR / PII minimisation |
+| Email addresses, in full or in part | GDPR / PII minimisation |
 | Full IP addresses in JSONB metadata (truncate to 45 chars for IPv6 max) | GDPR |
 | Claude prompt/response content | Patient safety data + PII |
 | SQL query parameters (`org.hibernate.type=OFF`) | Sensitive data in WHERE clauses |

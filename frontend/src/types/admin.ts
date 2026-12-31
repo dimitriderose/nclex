@@ -140,7 +140,7 @@ export interface KpiDto {
   activeUsersThisWeek?: number
   activeUsersThisMonth?: number
   signupsThisMonth?: number
-  retention?: { cohort: number; returned: number }
+  retention?: { cohort: number; returned: number; withinDays?: number }
   streaks?: { none: number; days1to3: number; days4to7: number; over7: number }
   totalQuestionsAnswered?: number
   questionTypes?: { type: string; count: number }[]

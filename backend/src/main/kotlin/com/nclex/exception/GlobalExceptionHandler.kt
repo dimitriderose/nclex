@@ -4,8 +4,10 @@ import com.nclex.audit.AuditLogger
 import com.nclex.auth.VIEW_AS_ADMIN_ATTRIBUTE
 import com.nclex.config.resolveClientIp
 import jakarta.servlet.http.HttpServletRequest
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -101,11 +103,25 @@ class GlobalExceptionHandler(
     @ExceptionHandler(Exception::class)
     fun handleGeneral(ex: Exception): ResponseEntity<ErrorResponse> {
         val requestId = MDC.get("requestId") ?: UUID.randomUUID().toString()
-        logger.error("[{}] Unhandled exception", requestId, ex)
-
         val stackTraceHash = ex.stackTrace.firstOrNull()?.let {
             "${it.className}:${it.methodName}:${it.lineNumber}".hashCode().toString(16)
         } ?: "unknown"
+        val errorType = ex::class.simpleName ?: "Unknown"
+
+        // A broken constraint's text can quote what is stored, so neither it nor the trace is kept.
+        val causes = generateSequence<Throwable>(ex) { it.cause }.take(20).toList()
+        val constraint = causes.filterIsInstance<ConstraintViolationException>().firstOrNull()?.constraintName
+        val quotesData = causes.any { it is DataIntegrityViolationException || it is ConstraintViolationException }
+        val detail = if (quotesData) {
+            logger.error(
+                "[{}] Unhandled {} (stackTraceHash {}, constraint {})",
+                requestId, errorType, stackTraceHash, constraint ?: "unknown"
+            )
+            constraint?.let { mapOf("constraint" to it) } ?: emptyMap()
+        } else {
+            logger.error("[{}] Unhandled exception", requestId, ex)
+            mapOf("message" to (ex.message ?: "No message"))
+        }
 
         auditLogger.log(
             eventType = "ERROR",
@@ -113,14 +129,13 @@ class GlobalExceptionHandler(
             actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
             ipAddress = resolveClientIp(request),
             metadata = mapOf(
-                "errorType" to (ex::class.simpleName ?: "Unknown"),
-                "message" to (ex.message ?: "No message"),
+                "errorType" to errorType,
                 "requestPath" to request.requestURI,
                 "requestMethod" to request.method,
                 "httpStatus" to 500,
                 "requestId" to requestId,
                 "stackTraceHash" to stackTraceHash
-            )
+            ) + detail
         )
 
         return ResponseEntity.internalServerError().body(

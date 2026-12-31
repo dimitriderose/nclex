@@ -30,7 +30,8 @@ class FlashcardGenerator(
         } catch (e: ValidationException) {
             throw e
         } catch (e: Exception) {
-            logger.warn("Flashcard generation failed", e)
+            // The class only: a parse error quotes the reply.
+            logger.warn("Flashcard generation failed: {}", e.javaClass.simpleName)
             throw ExternalServiceException("Could not make a flashcard. Please try again.", e)
         }
 

@@ -35,6 +35,12 @@ const STOPPED_REPLY = "I've stopped listening. Tap to talk when you're ready.";
 const VOICE_SAMPLE = "Hi, this is how I'll sound.";
 const UNSAID_NOTICE = "Voice can't speak right now. The text is on screen.";
 const UNSUPPORTED = "This browser has no Web Speech API support, so Voice can't listen. Type your question instead.";
+const privacyNote = (
+  <p className="voice-privacy">
+    Your browser may send your voice to its maker to turn it into text. Your words and a summary of your progress go
+    to Claude, an AI made by Anthropic.
+  </p>
+);
 const STARTERS = [
   'What am I weak on?',
   'What should I study today?',
@@ -680,12 +686,16 @@ export function VoiceAssistant({
           </p>
         )}
         {messages.length === 0 && (inPractice ? (
-          <p className="voice-intro">
-            {isSupported ? 'Tap to talk, or type a question about this one.' : 'Tap Read question to hear it, or type a question.'}
-          </p>
+          <>
+            <p className="voice-intro">
+              {isSupported ? 'Tap to talk, or type a question about this one.' : 'Tap Read question to hear it, or type a question.'}
+            </p>
+            {privacyNote}
+          </>
         ) : (
           <div className="voice-start">
             <p className="voice-intro">Ask about any NCLEX topic, or start with one of these.</p>
+            {privacyNote}
             <div className="voice-starters">
               {STARTERS.map((starter) => (
                 <button key={starter} type="button" onClick={() => void handleSend(starter)}>

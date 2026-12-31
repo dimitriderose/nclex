@@ -53,7 +53,7 @@ class AuthServiceTest {
         val password = "validPass123"
 
         every { userRepository.existsByEmail("test@example.com") } returns false
-        every { userRepository.save(any()) } answers { firstArg<User>().copy() }
+        every { userRepository.saveAndFlush(any()) } answers { firstArg<User>().copy() }
         every { userStatsRepository.save(any()) } answers { firstArg<UserStats>().copy() }
 
         val user = authService.register(email, password)
@@ -62,7 +62,7 @@ class AuthServiceTest {
         assertThat(user.passwordHash).isNotEqualTo(password)
         assertThat(passwordEncoder.matches(password, user.passwordHash)).isTrue()
 
-        verify(exactly = 1) { userRepository.save(any()) }
+        verify(exactly = 1) { userRepository.saveAndFlush(any()) }
         verify(exactly = 1) { userStatsRepository.save(match { it.userId == user.id }) }
     }
 
@@ -72,7 +72,7 @@ class AuthServiceTest {
         val password = "validPass123"
 
         every { userRepository.existsByEmail("user@example.com") } returns false
-        every { userRepository.save(any()) } answers { firstArg() }
+        every { userRepository.saveAndFlush(any()) } answers { firstArg() }
         every { userStatsRepository.save(any()) } answers { firstArg() }
 
         val user = authService.register(email, password)
@@ -100,7 +100,7 @@ class AuthServiceTest {
     fun `register - password exactly 8 chars succeeds`() {
         val password = "12345678"
         every { userRepository.existsByEmail(any()) } returns false
-        every { userRepository.save(any()) } answers { firstArg() }
+        every { userRepository.saveAndFlush(any()) } answers { firstArg() }
         every { userStatsRepository.save(any()) } answers { firstArg() }
 
         val user = authService.register("test@test.com", password)
@@ -111,7 +111,7 @@ class AuthServiceTest {
     fun `register - password exactly 72 chars succeeds`() {
         val password = "a".repeat(72)
         every { userRepository.existsByEmail(any()) } returns false
-        every { userRepository.save(any()) } answers { firstArg() }
+        every { userRepository.saveAndFlush(any()) } answers { firstArg() }
         every { userStatsRepository.save(any()) } answers { firstArg() }
 
         val user = authService.register("test@test.com", password)

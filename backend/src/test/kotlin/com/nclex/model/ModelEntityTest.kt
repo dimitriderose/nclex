@@ -188,8 +188,6 @@ class ModelEntityTest {
             assertThat(session.topicBreakdown).isEmpty()
             assertThat(session.timeLimitMinutes).isEqualTo(300)
             assertThat(session.elapsedSeconds).isEqualTo(0L)
-            assertThat(session.passPrediction).isNull()
-            assertThat(session.confidenceLevel).isNull()
             assertThat(session.completedAt).isNull()
         }
 
@@ -203,13 +201,10 @@ class ModelEntityTest {
             session.questionHistory = listOf(mapOf("q" to "1"))
             session.topicBreakdown = mapOf("topic" to mapOf("correct" to 5))
             session.elapsedSeconds = 3600
-            session.passPrediction = true
-            session.confidenceLevel = 0.95
             session.completedAt = Instant.now()
             session.updatedAt = Instant.now()
 
             assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
-            assertThat(session.passPrediction).isTrue()
         }
     }
 

@@ -43,12 +43,6 @@ data class ExamSession(
     @Column(name = "elapsed_seconds", nullable = false)
     var elapsedSeconds: Long = 0,
 
-    @Column(name = "pass_prediction")
-    var passPrediction: Boolean? = null,
-
-    @Column(name = "confidence_level")
-    var confidenceLevel: Double? = null,
-
     /** The length the student chose. Null for an adaptive exam. */
     @Column(name = "question_count")
     val questionCount: Int? = null,

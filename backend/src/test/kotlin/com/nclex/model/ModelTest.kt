@@ -408,8 +408,6 @@ class ModelTest {
             assertThat(es.topicBreakdown).isEmpty()
             assertThat(es.timeLimitMinutes).isEqualTo(300)
             assertThat(es.elapsedSeconds).isEqualTo(0)
-            assertThat(es.passPrediction).isNull()
-            assertThat(es.confidenceLevel).isNull()
             assertThat(es.completedAt).isNull()
         }
 
@@ -430,13 +428,10 @@ class ModelTest {
             es.questionHistory = listOf(mapOf("q" to 1))
             es.topicBreakdown = mapOf("Pharm" to mapOf("correct" to 5))
             es.elapsedSeconds = 3600
-            es.passPrediction = true
-            es.confidenceLevel = 0.95
             es.completedAt = Instant.now()
             es.updatedAt = Instant.now()
 
             assertThat(es.status).isEqualTo(ExamStatus.COMPLETED)
-            assertThat(es.passPrediction).isTrue()
         }
     }
 

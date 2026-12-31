@@ -184,7 +184,7 @@ class AdminKpiIntegrationTest {
 
         val figures = kpis.figures()
 
-        assertThat(figures.retention).isEqualTo(RetentionDto(0, 0))
+        assertThat(figures.retention).isEqualTo(RetentionDto(0, 0, 90))
         assertThat(figures.streaks).isEqualTo(StreaksDto(0, 0, 0, 0))
         assertThat(figures.totalQuestionsAnswered).isZero()
         assertThat(figures.questionTypes).isEmpty()
@@ -232,7 +232,8 @@ class AdminKpiIntegrationTest {
         assertThat(body["signupsThisMonth"].asInt()).isEqualTo(3)
         assertThat(body["activeUsersThisWeek"].asInt()).isEqualTo(2)
         assertThat(body["activeUsersThisMonth"].asInt()).isEqualTo(3)
-        assertThat(body["retention"].toString()).isEqualTo("""{"cohort":4,"returned":2}""")
+        // The admin, registered 100 days ago, is older than the audit log's retention.
+        assertThat(body["retention"].toString()).isEqualTo("""{"cohort":3,"returned":2,"withinDays":90}""")
         assertThat(body["streaks"].toString()).isEqualTo("""{"none":2,"days1to3":1,"days4to7":1,"over7":1}""")
         assertThat(body["totalQuestionsAnswered"].asInt()).isEqualTo(24)
         assertThat(body["questionTypes"].map { it["type"].asText() to it["count"].asInt() })
@@ -243,6 +244,22 @@ class AdminKpiIntegrationTest {
         assertThat(body["stepReportRates"].associate { it["step"].asText() to it["answers"].asInt() })
             .containsEntry("analyze_cues", 12).containsEntry("recognize_cues", 2)
             .containsEntry("evaluate_outcomes", 1).containsEntry("take_action", 0)
+    }
+
+    @Test
+    fun `retention counts only accounts whose first week the audit log still holds`() {
+        wipe()
+        // Came back on day 2; for the older two, that row would be gone or going.
+        fun returned(createdDaysAgo: Long) {
+            val id = user("$createdDaysAgo@example.com", createdDaysAgo)
+            audit("USER_LOGIN", id, at = ago(createdDaysAgo - 2))
+        }
+        returned(89)
+        returned(91)
+        // Older than the retention with its rows expired: it must not count as not returned.
+        user("expired@example.com", 200)
+
+        assertThat(kpis.figures().retention).isEqualTo(RetentionDto(1, 1, 90))
     }
 
     @Test

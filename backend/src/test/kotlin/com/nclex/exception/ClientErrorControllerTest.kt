@@ -95,6 +95,19 @@ class ClientErrorControllerTest {
                 )
             }
         }
+
+        @Test
+        fun `the page address is stored without its query and fragment`() {
+            every { httpRequest.getAttribute("userId") } returns null
+            every { httpRequest.getHeader("User-Agent") } returns null
+            every { httpRequest.remoteAddr } returns "10.0.0.1"
+            val urls = listOf("https://a.example/reset#token=s", "https://a.example/cancel?token=s")
+            urls.forEach { controller.reportClientError(ClientErrorReport(message = "Error", url = it), httpRequest) }
+
+            for (stored in listOf("https://a.example/reset", "https://a.example/cancel")) {
+                verify { auditLogger.log(eventType = "CLIENT_ERROR", userId = null, ipAddress = any(), metadata = match { it["url"] == stored }) }
+            }
+        }
     }
 
     // ── DTOs ───────────────────────────────────────────────────────

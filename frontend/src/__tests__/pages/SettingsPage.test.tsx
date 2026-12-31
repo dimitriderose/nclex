@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { AuthUser, StudyPlan } from '../../types'
@@ -559,5 +559,78 @@ describe('SettingsPage passkeys', () => {
     renderSettings()
     await studyLoaded()
     expect(screen.queryByRole('heading', { name: 'Passkeys' })).not.toBeInTheDocument()
+  })
+})
+
+describe('downloading your data', () => {
+  const fetchMock = vi.fn()
+  let saved: { download: string; href: string }[]
+
+  beforeEach(() => {
+    mockGetPlan.mockResolvedValue(plan)
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    saved = []
+    URL.createObjectURL = vi.fn(() => 'blob:data')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ download: this.download, href: this.href })
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const button = () => screen.getByRole('button', { name: /Download my data|Preparing/ })
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+  it('sits in the Account section, above account deletion', async () => {
+    renderSettings()
+    await studyLoaded()
+    const account = screen.getByRole('region', { name: 'Account' })
+    expect(account).toContainElement(button())
+    const remove = screen.getByRole('button', { name: 'Delete my account' })
+    expect(button().compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('saves the file, and is busy until it has it', async () => {
+    let answer!: (response: Response) => void
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve }))
+    renderSettings()
+    await studyLoaded()
+
+    fireEvent.click(button())
+    expect(button()).toBeDisabled()
+    expect(button()).toHaveTextContent('Preparing...')
+
+    await act(async () => answer(json(200, { account: {} })))
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/account/export', { credentials: 'include' })
+    expect(saved).toEqual([{ download: 'nclex-trainer-data.json', href: 'blob:data' }])
+    expect(button()).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['offline', () => Promise.resolve(json(503, { error: 'offline', message: 'You are offline' })), 'You are offline'],
+    ['refused', () => Promise.resolve(json(429, { message: 'Please try again later.' })), 'Please try again later.'],
+    ['without a connection', () => Promise.reject(new TypeError('Failed to fetch')),
+      'Could not download your data. Please try again.'],
+    ['behind a Wi-Fi sign-in page', () => Promise.resolve(new Response('<html></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    })), 'Could not download your data. Please try again.'],
+  ])('says why when %s, and saves nothing', async (_, respond, message) => {
+    fetchMock.mockImplementation(respond)
+    renderSettings()
+    await studyLoaded()
+
+    await act(async () => { fireEvent.click(button()) })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(saved).toEqual([])
+    expect(button()).toBeEnabled()
   })
 })

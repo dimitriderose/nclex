@@ -9,6 +9,7 @@ import com.nclex.stats.ReadinessScoreService
 import com.nclex.studyplan.DrugClassMatcher
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
@@ -18,7 +19,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
-data class RetentionDto(val cohort: Long, val returned: Long)
+/** [withinDays] is how far back the cohort goes: the audit log holds nothing older. */
+data class RetentionDto(val cohort: Long, val returned: Long, val withinDays: Long)
 data class StreaksDto(val none: Long, val days1to3: Long, val days4to7: Long, val over7: Long)
 data class TypeCountDto(val type: String, val count: Long)
 data class BandCountDto(val band: String, val count: Long)
@@ -89,7 +91,8 @@ class KpiService(
     private val jdbc: JdbcTemplate,
     private val drugClassMatcher: DrugClassMatcher,
     private val caseStudyService: NGNCaseStudyService,
-    environment: Environment
+    environment: Environment,
+    @Value("\${nclex.audit-log.retention-days:90}") private val auditRetentionDays: Long
 ) {
     private val mapper = ObjectMapper()
     private val prices: Map<String, ClaudePrice> = Binder.get(environment)
@@ -106,7 +109,7 @@ class KpiService(
             activeUsersThisWeek = count("SELECT COUNT(*) FROM user_stats WHERE last_active_at > ?", week.sql()),
             activeUsersThisMonth = count("SELECT COUNT(*) FROM user_stats WHERE last_active_at > ?", month.sql()),
             signupsThisMonth = count("SELECT COUNT(*) FROM users WHERE created_at > ?", month.sql()),
-            retention = retention(week),
+            retention = retention(now),
             streaks = streaks(now),
             totalQuestionsAnswered = count(
                 "SELECT (SELECT COUNT(*) FROM question_attempts) + (SELECT COUNT(*) FROM ngn_results)"
@@ -175,8 +178,11 @@ class KpiService(
     private fun nameCounts(sql: String, vararg args: Any): List<Pair<String, Long>> =
         jdbc.query(sql, { rs, _ -> rs.getString(1) to rs.getLong(2) }, *args)
 
-    /** Of the accounts at least 7 days old, those that did something on a later day within their first 7. */
-    private fun retention(weekAgo: Instant): RetentionDto = jdbc.queryForObject(
+    /**
+     * Of the accounts at least 7 days old, those that did something on a later day within their first 7.
+     * An account older than the audit log's retention is left out, as its first week is no longer all there.
+     */
+    private fun retention(now: Instant): RetentionDto = jdbc.queryForObject(
         """
         SELECT COUNT(*) AS cohort,
                COUNT(*) FILTER (WHERE EXISTS (
@@ -186,10 +192,10 @@ class KpiService(
                      AND a.created_at <= u.created_at + INTERVAL '7 days'
                )) AS returned
         FROM users u
-        WHERE u.created_at <= ?
+        WHERE u.created_at <= ? AND u.created_at >= ?
         """.trimIndent(),
-        { rs, _ -> RetentionDto(rs.getLong("cohort"), rs.getLong("returned")) },
-        weekAgo.sql()
+        { rs, _ -> RetentionDto(rs.getLong("cohort"), rs.getLong("returned"), auditRetentionDays) },
+        now.minus(7, ChronoUnit.DAYS).sql(), now.minus(auditRetentionDays, ChronoUnit.DAYS).sql()
     )!!
 
     private fun streaks(now: Instant): StreaksDto {

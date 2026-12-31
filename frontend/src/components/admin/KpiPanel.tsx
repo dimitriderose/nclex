@@ -177,7 +177,10 @@ function Students({ kpis }: { kpis: KpiDto }) {
         !!retention && {
           label: 'Came Back Within a Week',
           value: share(retention.returned, retention.cohort),
-          note: 'Of students who registered 7 or more days ago',
+          // An older server sends no limit.
+          note: retention.withinDays
+            ? `Of students who registered 7 to ${retention.withinDays} days ago`
+            : 'Of students who registered 7 or more days ago',
         },
         { label: 'Avg Readiness', value: kpis.avgReadinessScore > 0 ? kpis.avgReadinessScore.toFixed(1) : 'Not yet' },
       ]} />

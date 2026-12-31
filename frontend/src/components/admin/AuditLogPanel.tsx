@@ -16,6 +16,7 @@ const EVENTS: [string, string][] = [
   ['AUTH_PASSKEY_REMOVED', 'Passkey Removed'],
   ['AUTH_DELETION_REQUESTED', 'Deletion Requested'],
   ['AUTH_DELETION_CANCELLED', 'Deletion Cancelled'],
+  ['AUTH_DATA_EXPORTED', 'Data Downloaded'],
   ['QUESTION_GENERATED', 'Question Generated'],
   ['QUESTION_REJECTED', 'Question Rejected'],
   ['NGN_CASE_GENERATED', 'Case Study Generated'],
@@ -60,6 +61,7 @@ const EVENTS: [string, string][] = [
   ['NOT_FOUND_ERROR', 'Not Found Error'],
   ['CONFLICT_ERROR', 'Conflict Error'],
   ['GONE_ERROR', 'Gone Error'],
+  ['AUDIT_LOG_EXPIRED', 'Old Log Entries Deleted'],
 ]
 
 const NO_FILTERS = { eventType: '', email: '', from: '', to: '' }

@@ -4,6 +4,7 @@ import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-
 import { formatDay } from '../services/dates'
 import { isPasskeySupported } from '../services/passkeys'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
+import { DownloadDataRow } from '../components/DownloadDataRow'
 import { PasskeySettings } from '../components/PasskeySettings'
 import {
   FormActions,
@@ -69,6 +70,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
               />
               <EmailRow rows={rows} email={email} onChanged={(next) => onUserChanged({ email: next })} />
               <PasswordRow rows={rows} email={email} />
+              <DownloadDataRow />
             </div>
           </section>
         </div>

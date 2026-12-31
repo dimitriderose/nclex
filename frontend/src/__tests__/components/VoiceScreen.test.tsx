@@ -313,6 +313,20 @@ describe('Voice settings', () => {
   })
 })
 
+const PRIVACY =
+  'Your browser may send your voice to its maker to turn it into text. ' +
+  'Your words and a summary of your progress go to Claude, an AI made by Anthropic.'
+
+describe('the privacy note', () => {
+  it.each([['in the question panel', true], ['on the full screen', false]])(
+    'is shown %s before a conversation starts',
+    (_, inPractice) => {
+      render(<MemoryRouter><VoiceAssistant isQuestionActive={inPractice} question={inPractice ? question : undefined} /></MemoryRouter>)
+      expect(screen.getByText(PRIVACY)).toHaveClass('voice-privacy')
+    },
+  )
+})
+
 describe('the Voice panel', () => {
   it('closes from inside, giving the focus to the Voice button', async () => {
     render(<Practice />)

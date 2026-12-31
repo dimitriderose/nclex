@@ -87,7 +87,7 @@ class AuthController(
         val user = authService.register(request.email, request.password)
         startSession(user, httpRequest, response)
 
-        auditLogger.log("USER_REGISTERED", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
+        auditLogger.log("USER_REGISTERED", user.id, ipAddress = clientIp)
 
         return ResponseEntity.ok(AuthResponse("Registration successful", user.email))
     }
@@ -106,7 +106,7 @@ class AuthController(
         val user = authService.login(request.email, request.password)
         startSession(user, httpRequest, response)
 
-        auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("email" to user.email), ipAddress = clientIp)
+        auditLogger.log("USER_LOGIN", user.id, ipAddress = clientIp)
 
         return ResponseEntity.ok(AuthResponse("Login successful", user.email))
     }

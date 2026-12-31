@@ -191,6 +191,8 @@ class AnnotationsController(
                 "delete" -> {
                     val existing = existingMap[item.clientId]
                     if (existing != null) {
+                        // The row stays so other devices learn of the deletion; what was written goes.
+                        existing.label = null
                         existing.deletedAt = now
                         existing.updatedAt = now
                         bookmarkRepository.save(existing)
@@ -309,6 +311,9 @@ class AnnotationsController(
                 "delete" -> {
                     val existing = existingMap[item.clientId]
                     if (existing != null) {
+                        // As for bookmarks. A later upsert sends the text and note again.
+                        existing.text = ""
+                        existing.note = null
                         existing.deletedAt = now
                         existing.updatedAt = now
                         highlightRepository.save(existing)

@@ -884,8 +884,6 @@ class ExamSimulationServiceTest {
             currentDifficulty = 0.5,
             startedAt = Instant.now().minusSeconds(3600),
             completedAt = Instant.now(),
-            passPrediction = true,
-            confidenceLevel = 0.9,
             questionHistory = history
         )
 
@@ -1055,8 +1053,6 @@ class ExamSimulationServiceTest {
             currentDifficulty = 0.5,
             startedAt = Instant.now().minusSeconds(3600),
             completedAt = Instant.now(),
-            passPrediction = true,
-            confidenceLevel = 0.9,
             questionHistory = history
         )
 
@@ -1294,13 +1290,12 @@ class ExamSimulationServiceTest {
 
             // With 96%+ correct at 100 questions, lower CI bound should be > 0 -> pass
             // The exam should finish
-            if (result["examContinues"] == false) {
-                assertThat(session.passPrediction).isEqualTo(true)
-            }
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
 
         @Test
-        fun `CI below passing standard at 100 questions with low accuracy returns fail`() {
+        fun `CI below passing standard at 100 questions with low accuracy ends the exam`() {
             val history = (1..99).map { i ->
                 mapOf<String, Any>(
                     "questionId" to "q$i",
@@ -1326,9 +1321,8 @@ class ExamSimulationServiceTest {
             val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             // With ~5% correct at 100 questions, upper CI bound should be < 0 -> fail
-            if (result["examContinues"] == false) {
-                assertThat(session.passPrediction).isEqualTo(false)
-            }
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
 
         /** An exam with [answered] answers, [correct] of them right. */
@@ -1362,41 +1356,25 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `52 right of 85 stops with a pass`() {
+        fun `52 right of 85 stops`() {
             val (session, result) = answer85th(correct = 52, right = true)
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            assertThat(session.passPrediction).isTrue()
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
 
         @Test
-        fun `33 right of 85 stops with a fail`() {
+        fun `33 right of 85 stops`() {
             val (session, result) = answer85th(correct = 33, right = false)
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            assertThat(session.passPrediction).isFalse()
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
 
         @Test
-        fun `ending by hand with 48 right of 85 predicts a pass with moderate confidence`() {
-            val session = examWith(answered = 85, correct = 48)
-
-            service.finishExam(userId, session.id)
-
-            assertThat(session.passPrediction).isTrue()
-            assertThat(session.confidenceLevel!!).isCloseTo(0.88, within(0.01))
-        }
-
-        @Test
-        fun `all right or all wrong gives a finite, capped confidence`() {
-            for ((correct, passes) in listOf(85 to true, 0 to false)) {
-                val session = examWith(answered = 85, correct = correct)
-
-                service.finishExam(userId, session.id)
-
-                assertThat(session.passPrediction).isEqualTo(passes)
-                assertThat(session.confidenceLevel).isEqualTo(0.99)
-            }
+        fun `all right or all wrong of 85 stops, although the logit of 0 or 1 is infinite`() {
+            assertThat(answer85th(correct = 85, right = true).second["examContinues"]).isEqualTo(false)
+            assertThat(answer85th(correct = 0, right = false).second["examContinues"]).isEqualTo(false)
         }
     }
 
@@ -1408,7 +1386,7 @@ class ExamSimulationServiceTest {
     inner class FinishExam {
 
         @Test
-        fun `finishExam marks the session completed and populates prediction fields`() {
+        fun `finishExam marks the session completed`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
@@ -1424,44 +1402,8 @@ class ExamSimulationServiceTest {
 
             assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
             assertThat(session.completedAt).isNotNull()
-            assertThat(session.passPrediction).isNotNull()
-            assertThat(session.confidenceLevel).isNotNull()
             assertThat(result["examContinues"]).isEqualTo(false)
             verify { readinessUpdater.recordExam(userId) }
-        }
-
-        @Test
-        fun `finishExam with catDecision uses it for passPrediction`() {
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 90,
-                correctCount = 50,
-                startedAt = Instant.now().minusSeconds(3600)
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            service.finishExam(userId, session.id, ExamStatus.COMPLETED, catDecision = true)
-
-            assertThat(session.passPrediction).isTrue()
-        }
-
-        @Test
-        fun `finishExam with catDecision false`() {
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 150,
-                correctCount = 60,
-                startedAt = Instant.now().minusSeconds(3600)
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            service.finishExam(userId, session.id, ExamStatus.COMPLETED, catDecision = false)
-
-            assertThat(session.passPrediction).isFalse()
         }
 
         @Test
@@ -1486,7 +1428,7 @@ class ExamSimulationServiceTest {
                         it["sessionId"] == session.id.toString() &&
                         it.containsKey("totalQuestions") &&
                         it.containsKey("correctCount") &&
-                        it.containsKey("passPrediction")
+                        !it.containsKey("passPrediction")
                     }
                 )
             }
@@ -1557,9 +1499,7 @@ class ExamSimulationServiceTest {
                 correctCount = 50,
                 currentDifficulty = 0.6,
                 startedAt = Instant.now().minusSeconds(3600),
-                completedAt = Instant.now(),
-                passPrediction = true,
-                confidenceLevel = 0.85
+                completedAt = Instant.now()
             )
             every { examSessionRepository.findById(session.id) } returns Optional.of(session)
 
@@ -1607,8 +1547,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
                 correctCount = 50,
-                passPrediction = true,
-                confidenceLevel = 0.92,
                 completedAt = Instant.now(),
                 elapsedSeconds = 3600
             )
@@ -1617,8 +1555,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.TIMED_OUT,
                 totalQuestions = 60,
                 correctCount = 30,
-                passPrediction = false,
-                confidenceLevel = 0.7,
                 completedAt = Instant.now(),
                 elapsedSeconds = 18000
             )
@@ -1642,8 +1578,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.ABANDONED,
                 totalQuestions = 10,
                 correctCount = 5,
-                passPrediction = null,
-                confidenceLevel = null,
                 completedAt = null,
                 elapsedSeconds = 600
             )
@@ -1772,7 +1706,7 @@ class ExamSimulationServiceTest {
     inner class EstimateAbility {
 
         @Test
-        fun `an exam ended with no answers has no prediction`() {
+        fun `an exam can be ended with no answers`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
@@ -1781,19 +1715,19 @@ class ExamSimulationServiceTest {
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
-            service.finishExam(userId, session.id)
+            val results = service.finishExam(userId, session.id)
 
-            assertThat(session.passPrediction).isNull()
-            assertThat(session.confidenceLevel).isNull()
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
+            assertNoVerdict(results)
         }
     }
 
     // ================================================================
-    // when there is a prediction, and what it is
+    // when an adaptive exam ends
     // ================================================================
 
     @Nested
-    inner class Prediction {
+    inner class Ending {
 
         private fun open(answered: Int, correct: Int, startedAt: Instant = Instant.now()): ExamSession {
             val session = ExamSession(
@@ -1809,13 +1743,11 @@ class ExamSimulationServiceTest {
             return session
         }
 
-        private fun ended(answered: Int, stored: Boolean? = true) = ExamSession(
+        private fun ended(answered: Int) = ExamSession(
             userId = userId,
             status = ExamStatus.COMPLETED,
             totalQuestions = answered,
-            correctCount = answered,
-            passPrediction = stored,
-            confidenceLevel = 0.99
+            correctCount = answered
         )
 
         @Test
@@ -1825,14 +1757,12 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `below the minimum, a finish or a time-out predicts nothing`() {
+        fun `a finish or a time-out gives no verdict and audits none`() {
             for (startedAt in listOf(Instant.now(), Instant.now().minusSeconds(6 * 3600))) {
                 val session = open(84, 84, startedAt)
 
                 val results = service.finishExam(userId, session.id)
 
-                assertThat(session.passPrediction).isNull()
-                assertThat(session.confidenceLevel).isNull()
                 assertNoVerdict(results)
             }
             verify(exactly = 2) {
@@ -1841,20 +1771,7 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `from the minimum, an ability at the standard passes`() {
-            for ((correct, passes) in listOf(43 to true, 42 to false)) {
-                for (startedAt in listOf(Instant.now(), Instant.now().minusSeconds(6 * 3600))) {
-                    val session = open(86, correct, startedAt)
-
-                    service.finishExam(userId, session.id)
-
-                    assertThat(session.passPrediction).isEqualTo(passes)
-                }
-            }
-        }
-
-        @Test
-        fun `the maximum is decided on ability, not on the current difficulty`() {
+        fun `the exam ends at the maximum however close to the pass line`() {
             // 75 of 150 is exactly at the standard.
             val session = open(149, 74)
             session.questionHistory = List(149) { mapOf("questionId" to UUID.randomUUID().toString()) }
@@ -1862,13 +1779,12 @@ class ExamSimulationServiceTest {
             val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("a"), 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            assertThat(session.currentDifficulty).isLessThan(0.5)
-            assertThat(session.passPrediction).isTrue()
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
 
         @Test
-        fun `a stored prediction is never sent`() {
-            val sessions = listOf(ended(1), ended(85), ended(150, stored = false))
+        fun `no response for an ended exam carries a verdict`() {
+            val sessions = listOf(ended(1), ended(85), ended(150))
             every { examSessionRepository.findByUserIdOrderByCreatedAtDesc(userId) } returns sessions
             sessions.forEach { every { examSessionRepository.findById(it.id) } returns Optional.of(it) }
             sessions.forEach { every { examSessionRepository.findByIdForUpdate(it.id) } returns it }
@@ -1889,7 +1805,7 @@ class ExamSimulationServiceTest {
     inner class CATRulesMaxQuestionsFail {
 
         @Test
-        fun `pass prediction returns fail when ability is below the passing threshold at the maximum question count`() {
+        fun `the exam ends at the maximum question count with ability below the passing standard`() {
             val history = (1..149).map { i ->
                 mapOf<String, Any>(
                     "questionId" to "q$i",
@@ -1915,37 +1831,7 @@ class ExamSimulationServiceTest {
             val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("A"), 30))
 
             assertThat(result["examContinues"]).isEqualTo(false)
-            // At max questions with difficulty < 0.5, should fail
-            assertThat(session.passPrediction).isFalse()
-        }
-    }
-
-    // ================================================================
-    // erf with negative x
-    // ================================================================
-
-    @Nested
-    inner class ErfNegativeX {
-
-        @Test
-        fun `erf handles negative x via confidence calculation`() {
-            // Create a session with very low accuracy (ability < 0)
-            // This produces a negative ability estimate, resulting in negative x in erf
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 90,
-                correctCount = 5, // very low accuracy -> negative ability
-                startedAt = Instant.now().minusSeconds(3600)
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            val result = service.finishExam(userId, session.id)
-
-            // The confidence calculation uses erf which should handle negative ability correctly
-            assertThat(session.confidenceLevel).isNotNull
-            assertThat(session.confidenceLevel!!).isBetween(0.0, 1.0)
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
     }
 
@@ -2069,14 +1955,14 @@ class ExamSimulationServiceTest {
     }
 
     // ================================================================
-    // buildExamResults - null passPrediction and confidenceLevel
+    // buildExamResults - short and completed exams
     // ================================================================
 
     @Nested
     inner class BuildExamResultsNullFields {
 
         @Test
-        fun `finishing sets no prediction on a short exam`() {
+        fun `finishing a short exam gives no verdict`() {
             val session = ExamSession(
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
@@ -2084,8 +1970,6 @@ class ExamSimulationServiceTest {
                 correctCount = 5,
                 startedAt = Instant.now().minusSeconds(600),
                 completedAt = null,
-                passPrediction = null,
-                confidenceLevel = null,
                 questionHistory = emptyList()
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -2093,8 +1977,6 @@ class ExamSimulationServiceTest {
 
             val result = service.finishExam(userId, session.id)
 
-            assertThat(session.passPrediction).isNull()
-            assertThat(session.confidenceLevel).isNull()
             assertNoVerdict(result)
         }
 
@@ -2105,8 +1987,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
                 correctCount = 50,
-                passPrediction = true,
-                confidenceLevel = 0.85,
                 completedAt = Instant.now(),
                 elapsedSeconds = 3600
             )
@@ -2200,8 +2080,6 @@ class ExamSimulationServiceTest {
                 totalQuestions = 80,
                 correctCount = 60,
                 startedAt = Instant.now().minusSeconds(3600),
-                passPrediction = true,
-                confidenceLevel = 0.92,
                 completedAt = Instant.now(),
                 questionHistory = listOf(
                     mapOf<String, Any>(
@@ -2240,9 +2118,7 @@ class ExamSimulationServiceTest {
                 correctCount = 1,
                 startedAt = Instant.now().minusSeconds(3600),
                 questionHistory = historyWithMissingKeys,
-                completedAt = null,
-                passPrediction = null,
-                confidenceLevel = null
+                completedAt = null
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
@@ -2445,7 +2321,7 @@ class ExamSimulationServiceTest {
     inner class CATRulesFailViaCI {
 
         @Test
-        fun `pass prediction fails when the confidence-interval upper bound is below the passing standard`() {
+        fun `the exam ends when the confidence-interval upper bound is below the passing standard`() {
             // With very low accuracy (e.g., 2/100 correct), the ability estimate is very negative
             // and the upper bound of the CI should be below 0 (PASSING_STANDARD)
             val history = (1..99).map { i ->
@@ -2474,41 +2350,8 @@ class ExamSimulationServiceTest {
 
             // With 2% correct at 100 questions, upper CI bound should be well below 0
             // This covers the `if (upperBound < PASSING_STANDARD) return false` branch
-            if (result["examContinues"] == false) {
-                assertThat(session.passPrediction).isEqualTo(false)
-            }
-        }
-    }
-
-    // ================================================================
-    // erf - already covered by ErfNegativeX but add explicit edge case
-    // ================================================================
-
-    @Nested
-    inner class ErfEdgeCases {
-
-        @Test
-        fun `confidence level with very negative ability exercises erf negative path`() {
-            // correctCount = 1, totalQuestions = 100 -> p ~ 0.01 -> ability very negative
-            // ability - PASSING_STANDARD < 0 -> zScore uses Math.abs so it's positive
-            // But the erf function inside calculateConfidence receives positive z/sqrt(2)
-            // To hit the negative branch of erf, we need the raw ability to be negative
-            // and that is handled internally. Let's just verify very low accuracy works.
-            val session = ExamSession(
-                userId = userId,
-                status = ExamStatus.IN_PROGRESS,
-                totalQuestions = 100,
-                correctCount = 1, // extremely low -> negative ability
-                startedAt = Instant.now().minusSeconds(3600)
-            )
-            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-            every { examSessionRepository.save(any()) } answers { firstArg() }
-
-            val result = service.finishExam(userId, session.id)
-
-            assertThat(session.confidenceLevel).isNotNull
-            assertThat(session.confidenceLevel!!).isBetween(0.0, 1.0)
-            assertThat(session.passPrediction).isFalse()
+            assertThat(result["examContinues"]).isEqualTo(false)
+            assertThat(session.status).isEqualTo(ExamStatus.COMPLETED)
         }
     }
 
@@ -2527,8 +2370,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
                 correctCount = 50,
-                passPrediction = true,
-                confidenceLevel = 0.9,
                 completedAt = completedTime,
                 elapsedSeconds = 3600
             )
@@ -2547,8 +2388,6 @@ class ExamSimulationServiceTest {
                 status = ExamStatus.ABANDONED,
                 totalQuestions = 10,
                 correctCount = 5,
-                passPrediction = null,
-                confidenceLevel = null,
                 completedAt = null,
                 elapsedSeconds = 300
             )
@@ -2809,7 +2648,6 @@ class ExamSimulationServiceTest {
             assertThat(answered.status).isEqualTo(ExamStatus.TIMED_OUT)
             assertThat(answered.elapsedSeconds).isEqualTo(limit)
             assertThat(answered.completedAt).isEqualTo(answered.startedAt.plusSeconds(limit))
-            assertThat(answered.passPrediction).isNull()
             assertThat(unanswered.status).isEqualTo(ExamStatus.ABANDONED)
             assertThat(live.status).isEqualTo(ExamStatus.ABANDONED)
             verify(exactly = 1) { readinessUpdater.recordExam(userId) }
@@ -3033,7 +2871,7 @@ class ExamSimulationServiceTest {
         }
 
         @Test
-        fun `the exam ends at exactly the chosen count, with a prediction kept from the student`() {
+        fun `the exam ends at exactly the chosen count, with no verdict for the student`() {
             for (count in listOf(85, 120, 150)) {
                 // Too close to the pass line for an adaptive exam to stop.
                 val before = examWith(answered = count - 2, correct = count / 2, questionCount = count)
@@ -3044,7 +2882,6 @@ class ExamSimulationServiceTest {
 
                 assertThat(result["examContinues"]).isEqualTo(false)
                 assertThat(last.status).isEqualTo(ExamStatus.COMPLETED)
-                assertThat(last.passPrediction).isNotNull()
                 assertNoVerdict(result)
             }
         }

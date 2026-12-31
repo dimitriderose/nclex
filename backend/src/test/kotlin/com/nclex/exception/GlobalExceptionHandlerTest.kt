@@ -1,5 +1,8 @@
 package com.nclex.exception
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.nclex.audit.AuditLogger
 import com.nclex.model.AuditLog
 import io.mockk.*
@@ -7,15 +10,19 @@ import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import jakarta.servlet.http.HttpServletRequest
 import org.assertj.core.api.Assertions.assertThat
+import org.hibernate.exception.ConstraintViolationException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.validation.BindingResult
 import org.springframework.validation.FieldError
 import org.springframework.web.bind.MethodArgumentNotValidException
+import java.sql.SQLException
 import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
@@ -383,5 +390,37 @@ class GlobalExceptionHandlerTest {
 
         assertThat(response.statusCode.value()).isEqualTo(403)
         assertThat(response.body!!.error).isEqualTo("AccountDeactivatedException")
+    }
+
+    @Test
+    fun `handleGeneral - a broken constraint's text is kept out of the audit log and the server log`() {
+        val sql = SQLException("Key (email)=(someone@example.com) already exists.")
+        val ex = RuntimeException(
+            "wrapped someone@example.com",
+            DataIntegrityViolationException(sql.message!!, ConstraintViolationException("duplicate key", sql, "users_email_key"))
+        )
+        val logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java) as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            handler.handleGeneral(ex)
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        val event = appender.list.single()
+        assertThat(event.formattedMessage).contains("RuntimeException", "users_email_key").doesNotContain("@")
+        assertThat(event.throwableProxy).isNull()
+        verify {
+            auditLogger.log(
+                eventType = "ERROR",
+                userId = null,
+                ipAddress = "127.0.0.1",
+                metadata = match {
+                    it["constraint"] == "users_email_key" && it.containsKey("stackTraceHash") &&
+                        !it.values.joinToString().contains("@")
+                }
+            )
+        }
     }
 }

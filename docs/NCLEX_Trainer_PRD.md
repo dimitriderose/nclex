@@ -257,11 +257,11 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 - Search by email, and filter by role, readiness and date created.
 - Edit email and exam date, change role, see stats and passkeys, delete passkeys, set a temporary password, deactivate, reactivate and permanently delete.
-- View the app as a student: read-only, 15 minutes, up to three times a day for each student. The student is not told.
+- View the app as a student: read-only, 15 minutes, up to three times a day for each student. The student is not told at the time, but their data download lists it.
 
 #### 5.12.2 Usage and cost
 
-- Active students, sign-ups, retention, streaks, answers by type, weak topics, readiness bands, case completion, reported drugs, rate limit hits, Claude calls and estimated cost. The cost is an estimate, not a bill.
+- Active students, sign-ups, retention (of accounts registered in the last 90 days), streaks, answers by type, weak topics, readiness bands, case completion, reported drugs, rate limit hits, Claude calls and estimated cost. The cost is an estimate, not a bill.
 
 #### 5.12.3 Reported questions
 
@@ -270,6 +270,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 #### 5.12.4 Audit log
 
 - Search by event, student and date. Export to CSV.
+- Entries are kept for 90 days.
 
 #### 5.12.5 Content
 
@@ -301,7 +302,9 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 **Status: Built, except the privacy policy.**
 
 - The student confirms, is signed out, and has 30 days to change their mind, by the emailed link or by signing in with their email and password.
-- After 30 days all personal data is deleted, including audit log entries. Question reports are kept without the student's name.
+- After 30 days all personal data is deleted, including audit log entries. Question reports are kept without the student's name. An admin's permanent deletion does the same at once.
+- Until then, "Download my data" in Settings gives the student a file of everything held about them, without secrets such as the password or passkey keys.
+- Audit log entries are deleted after 90 days.
 - A privacy policy must be written, and linked from sign-up and Settings, before a public launch.
 
 ---
@@ -347,7 +350,7 @@ These replaced a March 2026 requirement. All were made in December 2026.
 - "Ask Voice about this" in the reader, and outside websites in the reader
 - Email address verification
 - Privacy policy and terms of service
-- Emails reminding the administrator to update textbooks, and archiving of old audit log entries
+- Emails reminding the administrator to update textbooks. Old audit log entries are deleted after 90 days, not archived
 
 **Match with the test plan**
 

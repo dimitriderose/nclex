@@ -26,7 +26,7 @@ const OLD_KPIS = {
 const KPIS = {
   ...OLD_KPIS,
   activeUsersThisWeek: 10, activeUsersThisMonth: 20, signupsThisMonth: 9,
-  retention: { cohort: 12, returned: 4 },
+  retention: { cohort: 12, returned: 4, withinDays: 90 },
   streaks: { none: 30, days1to3: 6, days4to7: 3, over7: 1 },
   totalQuestionsAnswered: 4321,
   questionTypes: [{ type: 'mc', count: 30 }, { type: 'ngn', count: 10 }, { type: 'odd_one', count: 0 }],
@@ -202,6 +202,7 @@ describe('KPIs tab', () => {
       expect(screen.getByRole('region', { name })).toBeInTheDocument()
     }
     expect(tile('Came Back Within a Week')).toHaveTextContent('4 of 12 (33%)')
+    expect(tile('Came Back Within a Week')).toHaveTextContent('Of students who registered 7 to 90 days ago')
     expect(tile('Built-in Case Studies Finished')).toHaveTextContent('6 of 8 (75%)')
     expect(tile('Weakest Judgment Step')).toHaveTextContent('6 of 15 (40%) right')
     expect(tile('Estimated Cost Today')).toHaveTextContent('$0.0040')

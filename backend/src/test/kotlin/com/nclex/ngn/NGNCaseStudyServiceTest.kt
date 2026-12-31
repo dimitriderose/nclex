@@ -723,9 +723,16 @@ class NGNCaseStudyServiceTest {
             every { webClientBuilder.build() } throws RuntimeException("API down")
 
             val validUUID = java.util.UUID.randomUUID().toString()
-            val result = service.generateCaseStudy("heart failure", listOf("bow_tie"), "medium", validUUID)
+            val result = service.generateCaseStudy("HEART Failure", listOf("bow_tie"), "medium", validUUID)
 
             assertThat(result.source).isEqualTo("OpenStax Template")
+            // The built-in case's category, not what the student typed.
+            verify {
+                auditLogger.log(
+                    eq("NGN_CASE_GENERATED"), any(), any(), any(),
+                    eq(mapOf("category" to result.category!!, "source" to "template"))
+                )
+            }
         }
     }
 
