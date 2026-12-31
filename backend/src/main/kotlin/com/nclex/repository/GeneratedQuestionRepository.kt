@@ -12,6 +12,11 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
+interface DrugCount {
+    val drug: String
+    val total: Long
+}
+
 interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
 
     fun findByContentHash(contentHash: String): GeneratedQuestion?
@@ -98,12 +103,12 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
             INSERT INTO generated_questions
                 (id, topic, subtopic, question_type, difficulty, ncjmm_step, stem, options, correct_answer,
                  rationale, source, content_hash, usage_count, created_at, last_used_at,
-                 answer_check, answer_checked_at)
+                 answer_check, answer_checked_at, drug)
             VALUES
                 (:id, :topic, :subtopic, :questionType, :difficulty, :ncjmmStep, :stem,
                  CAST(:options AS jsonb), CAST(:correctAnswer AS jsonb),
                  :rationale, :source, :contentHash, 0, NOW(), NULL,
-                 'passed', NOW())
+                 'passed', NOW(), :drug)
             ON CONFLICT (content_hash) DO NOTHING
             RETURNING id
         """,
@@ -121,8 +126,19 @@ interface GeneratedQuestionRepository : JpaRepository<GeneratedQuestion, UUID> {
         @Param("rationale") rationale: String,
         @Param("source") source: String?,
         @Param("contentHash") contentHash: String,
-        @Param("subtopic") subtopic: String?
+        @Param("subtopic") subtopic: String?,
+        @Param("drug") drug: String? = null
     ): UUID?
+
+    /** How many usable or still unchecked questions each of [drugs] has. A drug with none is left out. */
+    @Query(
+        """
+        SELECT q.drug AS drug, COUNT(q) AS total FROM GeneratedQuestion q
+        WHERE q.drug IN :drugs AND q.answerCheck <> 'failed' AND q.pulledAt IS NULL
+        GROUP BY q.drug
+        """
+    )
+    fun countByDrug(drugs: Collection<String>): List<DrugCount>
 
     /** Sub-topic names already used under any of a category's names, most common first. */
     @Query(

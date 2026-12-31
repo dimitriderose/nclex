@@ -204,7 +204,8 @@ class ContentCacheIntegrationTest {
 
             if (topics == null) {
                 assertThat(cited).describedAs(category).isSubsetOf(drugKeys)
-                assertThat(cited.map { it.substringAfter(':') }.distinct()).describedAs(category).hasSize(3)
+                // One drug is chosen for the question.
+                assertThat(cited.map { it.substringAfter(':') }.distinct()).describedAs(category).hasSize(1)
             } else {
                 assertThat(cited).describedAs(category).hasSize(3).isSubsetOf(topics.map { "medlineplus:$it" })
             }

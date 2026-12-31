@@ -1,5 +1,6 @@
 package com.nclex.question
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.nclex.config.extractUserId
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.NotFoundException
@@ -310,7 +311,10 @@ data class GeneratedQuestionResponse(
     val sourceKey: String,
     val partialCredit: Boolean?,
     val calculation: CalculationDTO?,
-    val createdAt: String
+    val createdAt: String,
+    /** The drug chosen for this question, kept for the bank and never sent to the client. */
+    @get:JsonIgnore
+    val drug: String? = null
 )
 
 data class QuestionOptionDTO(

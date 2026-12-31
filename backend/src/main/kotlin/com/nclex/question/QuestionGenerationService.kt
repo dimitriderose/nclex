@@ -46,6 +46,7 @@ class QuestionGenerationService(
     private val auditLogger: AuditLogger,
     private val answerChecker: AnswerChecker,
     private val textbookService: TextbookService,
+    private val drugRotation: DrugRotation,
     @Value("\${nclex.claude.api-key:}") private val apiKey: String,
     @Value("\${nclex.claude.api-url:https://api.anthropic.com/v1/messages}") private val apiUrl: String,
     @Value("\${nclex.claude.models.questions}") private val model: String
@@ -102,10 +103,11 @@ class QuestionGenerationService(
         }
 
         // Gather content context from ContentDB and the textbooks
-        val contentContext = gatherContentContext(topic, questionType, context, subtopic)
+        val drug = pickDrug(topic, questionType, subtopic)
+        val contentContext = gatherContentContext(topic, questionType, context, subtopic, drug)
 
         // Build the generation prompt
-        val systemPrompt = buildGenerationSystemPrompt(questionType, difficulty, ncjmmStep, subtopic)
+        val systemPrompt = buildGenerationSystemPrompt(questionType, difficulty, ncjmmStep, subtopic, drug)
         val userPrompt = buildGenerationUserPrompt(topic, contentContext, questionType, difficulty, subtopic)
 
         // Step 1: Generate question with NCJMM tag
@@ -114,9 +116,10 @@ class QuestionGenerationService(
         } catch (e: ClaudeUnavailableException) {
             // Claude did nothing, so it doesn't count against the student's allowance.
             rateLimitService.refundClaude(userId)
+            drug?.let(drugRotation::release)
             throw e
         }
-        val question = parseQuestionResponse(rawResponse, topic, questionType, difficulty)
+        val question = parseQuestionResponse(rawResponse, topic, questionType, difficulty).copy(drug = drug)
 
         answerChecker.structuralProblem(question)?.let { reject(question, it, userId) }
 
@@ -239,22 +242,50 @@ class QuestionGenerationService(
         }
     }
 
+    /**
+     * The one drug a pharmacology question is to test, or null to leave the choice to Claude. Only a drug
+     * with stored text can be picked. A dosage question needs a drug that suits a calculation, and a drug
+     * question in another category one that suits the category, so Claude chooses those.
+     */
+    private fun pickDrug(topic: String, questionType: String, subtopic: String?): String? {
+        if (practiceTopicName(topic) != SubtopicCatalogue.PHARMACOLOGY) return null
+        val candidates = when {
+            questionType == "dosage" -> emptyList()
+            subtopic != null -> SubtopicCatalogue.catalogueDrugsIn(subtopic)
+                .ifEmpty { ContentCatalogue.subjectsNamedIn(subtopic, ContentCatalogue.DRUGS) }
+            else -> ContentCatalogue.DRUGS
+        }
+        if (candidates.isEmpty()) return null
+        return try {
+            val stored = contentCacheRepository
+                .findUnexpiredKeys(candidates.flatMap(ContentCatalogue::keys), Instant.now())
+                .toSet()
+            drugRotation.pick(candidates.filter { drug -> ContentCatalogue.keys(drug).any(stored::contains) })
+        } catch (e: Exception) {
+            logger.debug("Content cache search failed: ${e.message}")
+            null
+        }
+    }
+
     private fun gatherContentContext(
         topic: String,
         questionType: String,
         extraContext: Map<String, Any>?,
-        subtopic: String?
+        subtopic: String?,
+        drug: String?
     ): String {
         val parts = mutableListOf<String>()
 
         // A Client Needs category names no stored page, so it is grounded in subjects picked from the
         // catalogue. Any other topic is searched for by text. Both pick at random, so that repeated
         // calls for one topic are not all fed the same excerpts and drift toward the same scenario.
+        // A picked [drug] replaces all of that with its own text.
         val subjects = ContentCatalogue.subjectsFor(topic, questionType)
         // The subjects whose stored text was used, for the textbooks to be searched for the same ones.
         var usedSubjects = emptyList<String>()
         try {
             when {
+                drug != null -> parts.addAll(catalogueContent(listOf(drug)).map { it.second })
                 subtopic != null -> parts.addAll(subtopicContent(topic, subtopic))
                 subjects != null -> {
                     val content = catalogueContent(subjects)
@@ -268,7 +299,7 @@ class QuestionGenerationService(
         }
 
         val isCategory = subjects != null
-        parts.addAll(textbookContent(topic, questionType, subtopic, isCategory, usedSubjects))
+        parts.addAll(textbookContent(topic, questionType, subtopic, drug, isCategory, usedSubjects))
 
         // Add any extra context provided
         extraContext?.let { ctx ->
@@ -295,10 +326,14 @@ class QuestionGenerationService(
         topic: String,
         questionType: String,
         subtopic: String?,
+        drug: String?,
         isCategory: Boolean,
         usedSubjects: List<String>
     ): List<String> {
         val passages = when {
+            drug != null -> subjectPassages(topic, drug, MAX_TEXTBOOK_PASSAGES).ifEmpty {
+                (subtopic ?: SubtopicCatalogue.classOf(drug))?.let { textbookPassages(topic, it) }.orEmpty()
+            }
             subtopic != null -> textbookPassages(topic, subtopic)
             !isCategory -> textbookService.findPassages(text = topic, limit = MAX_TEXTBOOK_PASSAGES)
             // Nothing stored: a random sub-topic, so that the question is still grounded and still varies.
@@ -322,13 +357,13 @@ class QuestionGenerationService(
     }
 
     /** One on a catalogue subject, looked up by its place in the books' map rather than by its bare name. */
-    private fun subjectPassages(topic: String, subject: String) =
+    private fun subjectPassages(topic: String, subject: String, limit: Int = 1) =
         if (subject in ContentCatalogue.DRUGS) {
             textbookService.findPassages(
-                text = subject, topic = SubtopicCatalogue.PHARMACOLOGY, subtopic = SubtopicCatalogue.classOf(subject), limit = 1
+                text = subject, topic = SubtopicCatalogue.PHARMACOLOGY, subtopic = SubtopicCatalogue.classOf(subject), limit = limit
             )
         } else {
-            textbookService.findPassages(topic = topic, subtopic = subject, limit = 1)
+            textbookService.findPassages(topic = topic, subtopic = subject, limit = limit)
         }
 
     private fun textbookPassages(topic: String, subtopic: String) =
@@ -382,7 +417,8 @@ class QuestionGenerationService(
         questionType: String,
         difficulty: String,
         ncjmmStep: String?,
-        subtopic: String?
+        subtopic: String?,
+        drug: String?
     ): String {
         val stepInstruction = if (ncjmmStep != null) {
             "The question MUST target the '$ncjmmStep' NCJMM cognitive step."
@@ -393,6 +429,21 @@ class QuestionGenerationService(
             """10. The question MUST test "$subtopic", and subtopic MUST be exactly "$subtopic"."""
         } else {
             ""
+        }
+        val drugRuleNumber = if (subtopic != null) 11 else 10
+        val drugRule = if (drug != null) {
+            "$drugRuleNumber. The question MUST test $drug: it is the drug the client takes or is prescribed, " +
+                "and what the correct answer turns on. Other drugs may appear only as background or wrong options. " +
+                // "Oral Antidiabetics" also holds injected drugs.
+                "Give it by its real route, even where the sub-topic's name suggests another."
+        } else {
+            ""
+        }
+        val drugVariety = if (drug != null) {
+            "Background and wrong-option drugs where relevant (the drug tested is fixed by rule $drugRuleNumber)"
+        } else {
+            "Drug names/classes where relevant (rotate among clinically appropriate options " +
+                "rather than always citing the textbook-canonical example)"
         }
 
         return """
@@ -423,8 +474,7 @@ class QuestionGenerationService(
                  - Comorbidities and relevant history (don't always reach for the same pairing)
                  - Concrete lab values, vital signs, or assessment findings (vary the numbers within
                    clinically realistic ranges rather than reusing stock figures)
-                 - Drug names/classes where relevant (rotate among clinically appropriate options
-                   rather than always citing the textbook-canonical example)
+                 - $drugVariety
                  - Narrative framing (triage handoff, change-of-shift report, post-op check-in,
                    medication pass, family interaction, telehealth call, etc.)
                Variety is secondary to accuracy and NCJMM targeting: never sacrifice clinical
@@ -434,6 +484,7 @@ class QuestionGenerationService(
                additional context lists existingSubtopics and one of them fits, copy its name exactly;
                otherwise use a new name. The list is for naming only, not for choosing what to ask.
             $subtopicRule
+            $drugRule
 
             Respond in JSON format:
             {
