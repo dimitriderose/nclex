@@ -210,7 +210,7 @@ class StudyPlanGeneratorTest {
         val areas = plan.items.associate { item -> item.topic to item.focusAreas.map { it.name } }
         assertThat(areas[pharmacology]).containsExactly("Beta-Blockers", "Insulin")
         assertThat(areas["Management of Care"]).containsExactly("Delegation")
-        assertThat(areas["Safety and Infection Control"]).isEmpty()
+        assertThat(areas["Physiological Adaptation"]).isEmpty()
     }
 
     @Test

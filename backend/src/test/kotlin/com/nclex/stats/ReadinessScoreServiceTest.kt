@@ -115,6 +115,23 @@ class ReadinessScoreServiceTest {
         }
     }
 
+    // ── NCLEX_WEIGHTS ───────────────────────────────────────────────
+
+    @Test
+    fun `weights are the 2026 test plan targets and sum to 1`() {
+        assertThat(ReadinessScoreService.NCLEX_WEIGHTS.toList()).containsExactly(
+            "Management of Care" to 0.18,
+            "Safety and Infection Control" to 0.13,
+            "Health Promotion and Maintenance" to 0.09,
+            "Psychosocial Integrity" to 0.09,
+            "Basic Care and Comfort" to 0.09,
+            "Pharmacological and Parenteral Therapies" to 0.16,
+            "Reduction of Risk Potential" to 0.12,
+            "Physiological Adaptation" to 0.14
+        )
+        assertThat(ReadinessScoreService.NCLEX_WEIGHTS.values.sum()).isCloseTo(1.0, Offset.offset(1e-9))
+    }
+
     // ── calculateTopicAccuracy ──────────────────────────────────────
 
     @Nested

@@ -131,7 +131,7 @@ class ReadinessScoreTest {
     @Test fun `returns score at exactly 50 questions across 3 topics`()
     
     // Score computation
-    @Test fun `score reflects topic weight — Management of Care weighted 17pct`()
+    @Test fun `score reflects topic weight — Management of Care weighted 18pct`()
     @Test fun `score reflects NCJMM modifier — Prioritize Hypotheses weighted 1_5x`()
     @Test fun `recency weighting gives last 100 questions higher weight`()
     @Test fun `score is 0-100 bounded — never returns negative or over 100`()
