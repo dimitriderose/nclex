@@ -175,7 +175,30 @@
 }
 
 .voice-panel .voice-bar {
+  flex-shrink: 0;
   padding: 0 12px 4px;
+}
+
+/* On a short screen the wave, the spacing and the height of the box give way to the list. */
+@media (max-height: 700px) {
+  .voice-panel .voice-wave {
+    height: 20px;
+    margin-bottom: 0;
+    zoom: 0.6;
+  }
+
+  .voice-panel .voice-state {
+    margin: 2px 0 4px;
+  }
+
+  .voice-assistant.voice-panel .voice-box textarea {
+    max-height: 60px;
+  }
+
+  .voice-panel .voice-box {
+    gap: 4px 9px;
+    padding: 6px 8px;
+  }
 }
 
 @media (min-width: 900px) {

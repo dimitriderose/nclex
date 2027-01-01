@@ -343,15 +343,21 @@
   cursor: pointer;
 }
 
-/* A sheet over the lower part, under the textbook's. */
+/* A sheet over the lower part, under the textbook's. The list in it scrolls; the bar stays put. */
+:root {
+  /* Taller than 55% on a short phone, which would not fit the bar otherwise. */
+  --voice-sheet: 55vh;
+  --voice-sheet: max(55dvh, min(23rem, 100dvh - var(--tabbar-height, 0px) - 3rem));
+}
+
 .voice-panel {
   position: fixed;
   left: 0;
   right: 0;
   bottom: var(--tabbar-height, 0px);
   z-index: 80;
-  max-height: 55vh;
-  max-height: 55dvh;
+  max-height: var(--voice-sheet);
+  /* Only where even the header and bar do not fit, such as a phone on its side. */
   overflow-y: auto;
   border-top: 1px solid #cbd5e1;
   border-radius: 20px 20px 0 0;
@@ -360,6 +366,7 @@
 }
 
 .voice-panel .voice-header {
+  flex-shrink: 0;
   position: relative;
   gap: 6px;
   /* Room for the close button, which stays in the corner when the rest wraps. */
@@ -381,10 +388,10 @@
 }
 
 .voice-panel .voice-messages {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   gap: 12px;
   height: auto;
-  min-height: 64px;
+  min-height: 44px;
 }
 
 .voice-panel .voice-intro {
@@ -393,12 +400,39 @@
 
 /* So that the whole question can be scrolled above the sheet. */
 body:has(.question-voice:not(.off) .voice-panel) {
-  padding-bottom: 55vh;
-  padding-bottom: 55dvh;
+  padding-bottom: var(--voice-sheet);
 }
 
 body:has(.question-voice:not(.off) .voice-panel) .practice-next.answered {
   position: static;
+}
+
+/* So that Hands-free, Settings and the X fit on one line on the narrowest phones. */
+@media (max-width: 360px) {
+  .voice-panel .voice-header {
+    gap: 4px;
+    padding-left: 10px;
+    padding-right: 56px;
+  }
+
+  .voice-panel .voice-pill {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .voice-panel .voice-close {
+    right: 6px;
+  }
+
+  /* The gear alone; the button is still named "Voice settings". */
+  .voice-panel .voice-settings-text {
+    display: none;
+  }
+
+  .voice-panel .voice-header [aria-haspopup] {
+    min-width: 44px;
+  }
 }
 
 /* Wide screens: beside the question instead. */

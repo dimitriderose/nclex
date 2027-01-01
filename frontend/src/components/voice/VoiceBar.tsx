@@ -47,6 +47,8 @@ export function VoiceBar(props: Props) {
     if (!box) return
     box.style.height = ''
     if (box.scrollHeight > box.clientHeight) box.style.height = `${box.scrollHeight + 2}px`
+    // Where the box is short, the words just heard are the ones to see.
+    if (document.activeElement !== box) box.scrollTop = box.scrollHeight
   }, [text])
 
   return (
