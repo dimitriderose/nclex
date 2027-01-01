@@ -504,24 +504,24 @@ export const api = {
   },
 
   // Annotations - Bookmarks
-  async syncBookmarks(items: BookmarkSyncItem[], signal?: AbortSignal): Promise<{ bookmarks: BookmarkDTO[]; serverTime: string }> {
+  async syncBookmarks(items: BookmarkSyncItem[], signal?: AbortSignal, maxAttempts?: number): Promise<{ bookmarks: BookmarkDTO[]; serverTime: string }> {
     const res = await authedFetch('/annotations/bookmarks/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }),
       signal,
-    })
+    }, maxAttempts)
     return res.json()
   },
 
   // Annotations - Highlights
-  async syncHighlights(items: HighlightSyncItem[], signal?: AbortSignal): Promise<{ highlights: HighlightDTO[]; serverTime: string }> {
+  async syncHighlights(items: HighlightSyncItem[], signal?: AbortSignal, maxAttempts?: number): Promise<{ highlights: HighlightDTO[]; serverTime: string }> {
     const res = await authedFetch('/annotations/highlights/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }),
       signal,
-    })
+    }, maxAttempts)
     return res.json()
   },
 
