@@ -75,6 +75,7 @@ vi.mock('../../services/offline-bank', () => ({
 }))
 vi.mock('../../services/sync-queue', () => ({
   syncQueue: { enqueue: vi.fn(), remove: vi.fn(), getQueue: () => [], settled: async () => {} },
+  onSyncItemDone: () => () => {},
 }))
 vi.mock('../../services/api', () => ({
   api: {
@@ -1217,7 +1218,7 @@ describe('PracticePage focused practice', () => {
 
     expect(offline).toHaveBeenLastCalledWith(
       'Pharmacological Therapies', [], { subtopic: 'Insulin', ncjmmStep: 'take_action', questionType: 'mc' })
-    expect(screen.getByText(/choose all sub-topics or all steps/)).toBeInTheDocument()
+    expect(screen.getByText(/Choose all sub-topics or all steps/)).toBeInTheDocument()
   })
 })
 

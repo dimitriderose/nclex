@@ -498,9 +498,33 @@ describe('QuestionVoice', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('still asks about an option tapped while no answer came, and "yes" submits it', async () => {
+    let fail: () => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }))
+    await handsFree()
+    await sayAndWait('hint one')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Digoxin/ }))
+    spoken = []
+    await act(async () => { fail() })
+    const failure = "I can't reach the server right now. I can still read this question aloud."
+    const heardBack = said().replace(/\s+/g, ' ').trim()
+    expect(heardBack.startsWith(failure)).toBe(true)
+    expect(heardBack).toMatch(/Digoxin.*Submit\?$/)
+    const opened = mics.length
+    await finishSpeaking()
+    await tick(60_000)
+    expect(mics).toHaveLength(opened)
+    click('Tap to talk')
+    await heard('yes')
+    expect(results).toHaveLength(1)
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/voice/ask')).toHaveLength(1)
+  })
+
   it('sends Claude only its own turns as history', async () => {
     await handsFree()
-    const history = () => JSON.parse(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].body).conversationHistory
+    // Not simply the last call: the connection check asks about the server too.
+    const asks = () => fetchMock.mock.calls.filter(([url]) => url === '/api/voice/ask')
+    const history = () => JSON.parse(asks()[asks().length - 1][1].body).conversationHistory
     await heard('b')
     await heard('hint one')
     expect(history()).toEqual([])
@@ -508,8 +532,11 @@ describe('QuestionVoice', () => {
     await heard('hint two')
     fetchMock.mockImplementationOnce(() => reply({}, 500))
     await heard('hint three')
+    // No answer closed the mic, as it does after the next one too.
+    click('Tap to talk')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Trouble', error: true }))
     await heard('hint four')
+    click('Tap to talk')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Withheld', withheld: true }))
     await heard('hint five')
     await heard('hint six')
@@ -678,7 +705,7 @@ describe('QuestionVoice', () => {
     click('Voice')
     await send('a hint')
     expect(panel().getByText(
-      'Voice needs an internet connection to answer questions. I can still read the question aloud.'
+      "You're offline, so I can't answer that. I can still read this question aloud."
     )).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
 
@@ -693,7 +720,7 @@ describe('QuestionVoice', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     render(<VoiceAssistant />)
     await send('what is digoxin')
-    expect(screen.getByText('Voice needs an internet connection to answer questions.')).toBeInTheDocument()
+    expect(screen.getByText("You're offline, so I can't answer that.")).toBeInTheDocument()
     online.mockRestore()
   })
 

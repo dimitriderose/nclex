@@ -163,7 +163,7 @@ describe('ReportQuestion', () => {
     choose('Wrong rationale')
     fireEvent.click(submitButton())
 
-    expect(await screen.findByRole('status')).toHaveTextContent(QUEUED)
+    expect(await screen.findByRole('status')).toHaveTextContent("Can't reach the server. Your report is saved and will be sent when it's back.")
     expect(syncQueue.getQueueLength()).toBe(1)
   })
 

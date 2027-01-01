@@ -1,10 +1,13 @@
 import { apiFetch } from './session'
+import { gatewayMessage } from './unreachable'
 
 const BASE_URL = '/api'
 
 /** A request the server refused. The status tells a conflict (409) from other failures. */
 export class ExamApiError extends Error {
   readonly status: number
+  /** Whether the message is the server's own: see hasNoAnswer. */
+  fromServer?: boolean
 
   constructor(message: string, status: number) {
     super(message)
@@ -23,8 +26,14 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
   })
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ message: 'Request failed' }))
-    throw new ExamApiError(body.message || 'Request failed', response.status)
+    const body = await response.json().catch(() => null)
+    const error = new ExamApiError(
+      body?.message || (!body && gatewayMessage(response.status)) || 'Request failed',
+      response.status
+    )
+    // 'offline' is what the service worker and session.ts answer with in the server's place.
+    error.fromServer = !!body?.message && body.error !== 'offline'
+    throw error
   }
 
   return response

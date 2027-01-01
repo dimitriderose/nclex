@@ -278,3 +278,14 @@
     flex: 1;
   }
 }
+
+.set-away {
+  margin: 0 0 16px;
+  color: #475569;
+}
+
+/* Gray, not a fainter blue or red, so that it reads as unavailable. */
+.settings .acct-link:disabled {
+  color: #94a3b8;
+  opacity: 1;
+}

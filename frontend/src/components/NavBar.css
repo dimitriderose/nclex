@@ -96,7 +96,8 @@
   margin-left: auto;
 }
 
-.offline-pill {
+.offline-pill,
+.saved-pill {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -108,6 +109,18 @@
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.saved-pill {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* In an exam or case a wide screen has the words alone. */
+@media (min-width: 900px) {
+  .offline-pill.held svg {
+    display: none;
+  }
 }
 
 .nav-leave {
@@ -309,5 +322,30 @@
     margin: 0;
     padding: 0;
     border: none;
+  }
+
+  /* The name makes way for the sign. The logo stays. */
+  .main-nav:has(.offline-pill, .saved-pill) .nav-name {
+    display: none;
+  }
+
+  .main-nav:has(.offline-pill, .saved-pill) .nav-brand {
+    margin-right: 0;
+  }
+
+  /* In an exam or case, the icon alone. The words are still read out. */
+  .offline-pill.held,
+  .saved-pill.held {
+    justify-content: center;
+    width: 34px;
+    padding: 0;
+  }
+
+  .held .pill-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

@@ -1,6 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { OfflineBanner, SyncStatusIndicator } from '../../components/OfflineBanner'
+import { noteNoAnswer } from '../../services/connection'
+import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
+import type { SyncQueueItem } from '../../types/content'
 
 // Mock the useOnlineStatus hook
 const mockTriggerSync = vi.fn().mockResolvedValue(undefined)
@@ -21,78 +25,85 @@ vi.mock('../../hooks/useOnlineStatus', () => ({
 // Mock CSS import
 vi.mock('../../components/OfflineBanner.css', () => ({}))
 
+const browser = (online: boolean) => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const add = (type: SyncQueueItem['type'], payload: Record<string, unknown> = {}) => syncQueue.enqueue(type, payload)
+const answerOne = (at: string) => {
+  add('attempt_record', { attemptedAt: at })
+  add('history_append', { timestamp: at })
+}
+
 describe('OfflineBanner', () => {
   beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    setStudyDataUser('u1')
     mockHookReturn.isOnline = true
-    mockHookReturn.queueLength = 0
-    mockHookReturn.lastSyncAt = null
     mockTriggerSync.mockClear()
   })
+  afterEach(() => {
+    vi.useRealTimers()
+    setStudyDataUser(null)
+  })
 
-  it('returns null when online with no pending items', () => {
+  it('tries to send what has been left over, and only then says so', async () => {
     const { container } = render(<OfflineBanner />)
+    answerOne('2027-01-01T10:00:00Z')
+    await wait(5_000)
+    expect(mockTriggerSync).not.toHaveBeenCalled()
     expect(container.firstChild).toBeNull()
-  })
 
-  // The bar's "Offline" pill says it, and Today counts what is saved.
-  it.each([0, 3])('shows nothing while offline, with %i waiting to be sent', (queued) => {
-    mockHookReturn.isOnline = false
-    mockHookReturn.queueLength = queued
-    const { container } = render(<OfflineBanner />)
-    expect(container.firstChild).toBeNull()
-  })
-
-  it('shows pending sync items when online with queue', () => {
-    mockHookReturn.queueLength = 3
-    render(<OfflineBanner />)
-    expect(screen.getByText(/3 pending sync items/i)).toBeInTheDocument()
-  })
-
-  it('shows singular "item" for queueLength of 1', () => {
-    mockHookReturn.queueLength = 1
-    render(<OfflineBanner />)
-    expect(screen.getByText(/1 pending sync item$/)).toBeInTheDocument()
-  })
-
-  it('shows Sync Now button when online with pending items', () => {
-    mockHookReturn.queueLength = 2
-    render(<OfflineBanner />)
-    const btn = screen.getByRole('button', { name: /sync now/i })
-    expect(btn).toBeInTheDocument()
-  })
-
-  it('calls triggerSync when Sync Now button is clicked', () => {
-    mockHookReturn.queueLength = 2
-    render(<OfflineBanner />)
-    fireEvent.click(screen.getByRole('button', { name: /sync now/i }))
+    await wait(5_000)
     expect(mockTriggerSync).toHaveBeenCalledOnce()
+    expect(screen.getByText("1 answer hasn't been sent yet.")).toBeInTheDocument()
   })
 
-  it('shows last sync time when available', () => {
-    mockHookReturn.queueLength = 1
-    mockHookReturn.lastSyncAt = '2026-01-15T10:30:00Z'
+  it.each([
+    [['case_result'] as const, "2 answers haven't been sent yet."],
+    [['question_flag'] as const, "2 changes haven't been sent yet."],
+    [['report_create'] as const, "2 changes haven't been sent yet."],
+  ])('counts an answer once, beside %s', async (others, words) => {
     render(<OfflineBanner />)
-    expect(screen.getByText(/last synced/i)).toBeInTheDocument()
+    answerOne('2027-01-01T10:00:00Z')
+    others.forEach((type) => add(type))
+    await wait(10_000)
+
+    expect(screen.getByText(words)).toBeInTheDocument()
   })
 
-  it('does not show last sync time when null', () => {
-    mockHookReturn.queueLength = 1
+  it('stays hidden when the attempt sends them', async () => {
+    mockTriggerSync.mockImplementationOnce(async () => syncQueue.saveQueue([]))
+    const { container } = render(<OfflineBanner />)
+    add('case_result')
+    await wait(10_000)
+
+    expect(mockTriggerSync).toHaveBeenCalledOnce()
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('tries by itself at most once a minute, and on Send now', async () => {
     render(<OfflineBanner />)
-    expect(screen.queryByText(/last synced/i)).not.toBeInTheDocument()
+    add('case_result')
+    await wait(10_000)
+    await wait(55_000)
+    expect(mockTriggerSync).toHaveBeenCalledTimes(1)
+    await wait(5_000)
+    expect(mockTriggerSync).toHaveBeenCalledTimes(2)
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send now' })) })
+    expect(mockTriggerSync).toHaveBeenCalledTimes(3)
   })
 
-  it('renders its icon as a hidden emoji', () => {
-    mockHookReturn.queueLength = 1
-    const { container } = render(<OfflineBanner />)
-    const el = container.querySelector('.banner-icon')
-    expect(el?.textContent).toBe('\uD83D\uDD04')
-    expect(el).toHaveAttribute('aria-hidden', 'true')
-  })
+  it('is hidden while disconnected, and does not try', async () => {
+    const { container, rerender } = render(<OfflineBanner />)
+    add('case_result')
+    await wait(10_000)
+    mockHookReturn.isOnline = false
+    rerender(<OfflineBanner />)
+    await wait(120_000)
 
-  it('applies syncing CSS class when online with pending items', () => {
-    mockHookReturn.queueLength = 1
-    const { container } = render(<OfflineBanner />)
-    expect(container.querySelector('.syncing')).toBeInTheDocument()
+    expect(container.firstChild).toBeNull()
+    expect(mockTriggerSync).toHaveBeenCalledOnce()
   })
 })
 
@@ -101,6 +112,9 @@ describe('SyncStatusIndicator', () => {
     mockHookReturn.isOnline = true
     mockHookReturn.queueLength = 0
   })
+  // Not restoreAllMocks, which would also empty mockTriggerSync.
+  let spy: ReturnType<typeof browser> | undefined
+  afterEach(() => spy?.mockRestore())
 
   it('shows nothing while online', () => {
     mockHookReturn.queueLength = 5
@@ -109,21 +123,88 @@ describe('SyncStatusIndicator', () => {
   })
 
   it('shows the amber Offline sign, and drops it once back online', () => {
-    mockHookReturn.isOnline = false
+    spy = browser(false)
     const { container, rerender } = render(<SyncStatusIndicator />)
     expect(screen.getByRole('status')).toHaveTextContent('Offline')
     expect(container.querySelector('.offline-pill svg')).toBeInTheDocument()
 
-    mockHookReturn.isOnline = true
+    spy.mockReturnValue(true)
     rerender(<SyncStatusIndicator />)
     expect(screen.queryByText('Offline')).not.toBeInTheDocument()
   })
 
-  it('can leave the icon out, where the bar is tight', () => {
-    mockHookReturn.isOnline = false
-    const { container } = render(<SyncStatusIndicator icon={false} />)
-    expect(screen.getByText('Offline')).toBeInTheDocument()
-    expect(container.querySelector('svg')).not.toBeInTheDocument()
+  it("says Can't connect while the server is down", async () => {
+    vi.useFakeTimers()
+    const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<SyncStatusIndicator />)
+    await act(async () => {
+      noteNoAnswer()
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent("Can't connect")
+
+    fetched.mockResolvedValue(new Response(JSON.stringify({ status: 'UP' })))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    fetched.mockRestore()
+    vi.useRealTimers()
+  })
+
+  describe('on return', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      localStorage.clear()
+      setStudyDataUser('u1')
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ status: 'UP' })))
+    })
+    afterEach(() => {
+      vi.mocked(globalThis.fetch).mockRestore()
+      vi.useRealTimers()
+      setStudyDataUser(null)
+    })
+
+    const comeBack = () => act(async () => { window.dispatchEvent(new Event('online')) })
+    const flushes = (failed: number, sends = true) =>
+      vi.spyOn(syncQueue, 'flush').mockImplementation(async () => {
+        if (sends) syncQueue.saveQueue([])
+        return { success: sends ? 1 : 0, failed }
+      })
+
+    it('says Answers saved for about 4 s once what waited has gone', async () => {
+      const flush = flushes(0)
+      render(<SyncStatusIndicator />)
+      add('case_result')
+      await comeBack()
+      expect(screen.getByRole('status')).toHaveTextContent('Answers saved')
+
+      await act(() => vi.advanceTimersByTimeAsync(3_999))
+      expect(screen.getByText('Answers saved')).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      flush.mockRestore()
+    })
+
+    it.each([
+      ['something failed', true, 1, true],
+      ['something is left', true, 0, false],
+      ['nothing was waiting', false, 0, true],
+    ])('says nothing when %s', async (_name, waiting, failed, sends) => {
+      const flush = flushes(failed, sends)
+      render(<SyncStatusIndicator />)
+      if (waiting) add('case_result')
+      await comeBack()
+
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      flush.mockRestore()
+    })
+  })
+
+  // The styles leave a phone with the icon alone, and a wide screen with the words alone.
+  it('marks the sign in an exam or case, keeping the icon and the words', () => {
+    spy = browser(false)
+    const { container } = render(<SyncStatusIndicator held />)
+    expect(screen.getByText('Offline')).toHaveClass('pill-words')
+    expect(container.querySelector('.offline-pill.held svg')).toBeInTheDocument()
   })
 
   it.each([

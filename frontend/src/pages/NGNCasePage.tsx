@@ -4,6 +4,8 @@ import { NGNCaseStudyComponent } from '../components/NGNCaseStudy'
 import { PlaceHeader } from '../components/PlaceHeader'
 import type { CaseQuestionResult } from '../components/NGNCaseStudy'
 import type { NGNCaseStudy } from '../types/content'
+import { useConnection } from '../hooks/useConnection'
+import { onReconnect } from '../services/connection'
 import { apiFetch } from '../services/session'
 import { api } from '../services/api'
 import { syncQueue } from '../services/sync-queue'
@@ -13,12 +15,15 @@ import { NGN_TOPIC_GROUPS, NGN_TOPICS } from '../services/ngn-topics'
 
 const GENERIC_ERROR = 'Could not generate case study. Please try again.'
 // The statuses whose message is written for the student.
-const EXPLAINED_STATUSES = [400, 429, 502]
+const EXPLAINED_STATUSES = [400, 429]
+const CANT_WRITE = "New case studies can't be written right now."
 
 export function NGNCasePage() {
   const [caseStudy, setCaseStudy] = useState<NGNCaseStudy | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // The server answered that the case couldn't be written: only the AI is out.
+  const [cantWrite, setCantWrite] = useState(false)
   const [selectedTopic, setSelectedTopic] = useState(NGN_TOPICS[0])
   const [ownTopic, setOwnTopic] = useState('')
   const typedRef = useRef(false)
@@ -27,7 +32,9 @@ export function NGNCasePage() {
   const returningRef = useRef(false)
   // The ready row to focus on the way back, if any.
   const nextIdRef = useRef<string>()
-  const [online, setOnline] = useState(navigator.onLine)
+  const connection = useConnection()
+  // With the server down the page stays as it is: only a failed start says so.
+  const online = connection !== 'offline'
   // The last start couldn't reach the server. It is said until something else is started.
   const [unreachable, setUnreachable] = useState(false)
   // The built-in cases: the saved copy until a fresh list arrives. Null when there is neither.
@@ -58,21 +65,13 @@ export function NGNCasePage() {
   }, [readSaved])
 
   useEffect(() => {
-    if (online) loadReady()
-  }, [online, loadReady])
+    if (navigator.onLine) loadReady()
+    return onReconnect(() => { loadReady() })
+  }, [loadReady])
 
   useEffect(() => {
-    const update = () => {
-      setOnline(navigator.onLine)
-      if (!navigator.onLine) readSaved()
-    }
-    window.addEventListener('online', update)
-    window.addEventListener('offline', update)
-    return () => {
-      window.removeEventListener('online', update)
-      window.removeEventListener('offline', update)
-    }
-  }, [readSaved])
+    if (!online) readSaved()
+  }, [online, readSaved])
 
   // The list and picker are only on the page once the finished case is gone.
   useEffect(() => {
@@ -107,6 +106,7 @@ export function NGNCasePage() {
     builtInRef.current = true
     setLoading(false)
     setError('')
+    setCantWrite(false)
     setUnreachable(false)
     setCaseStudy(ready)
     window.scrollTo(0, 0)
@@ -117,6 +117,7 @@ export function NGNCasePage() {
     const dropped = () => startRef.current !== start
     setLoading(true)
     setError('')
+    setCantWrite(false)
     setUnreachable(false)
 
     try {
@@ -127,12 +128,13 @@ export function NGNCasePage() {
         body: JSON.stringify({ topic }),
       })
       if (!res.ok) {
-        // The answer of the service worker, and of apiFetch, when the server is out of reach.
-        const offline = res.status === 503 && (await res.json().catch(() => null))?.error === 'offline'
-        const body = EXPLAINED_STATUSES.includes(res.status) ? await res.json().catch(() => null) : null
+        const body = await res.json?.().catch(() => null)
         if (dropped()) return
-        if (offline) setUnreachable(true)
-        else setError(body?.message || GENERIC_ERROR)
+        // 'offline' is the answer of the service worker, and of apiFetch, when the server is out of
+        // reach. A gateway's page has nothing to read.
+        if (body?.error === 'offline' || ([502, 503, 504].includes(res.status) && !body)) setUnreachable(true)
+        else if (res.status === 502 && body.message) setCantWrite(true)
+        else setError((EXPLAINED_STATUSES.includes(res.status) && body?.message) || GENERIC_ERROR)
         return
       }
       const data = await res.json()
@@ -289,6 +291,12 @@ export function NGNCasePage() {
             </div>
           )}
           {error && <div className="practice-error" role="alert">{error}</div>}
+          {cantWrite && (
+            <div className="practice-error" role="alert">
+              {CANT_WRITE}
+              {!!readyCases?.length && ' The ones listed here still work.'}
+            </div>
+          )}
         </div>
       )}
 

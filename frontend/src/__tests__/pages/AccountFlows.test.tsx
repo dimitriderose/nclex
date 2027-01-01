@@ -131,18 +131,22 @@ describe('account flows', () => {
     const report = { questionTopic: 'Cardio', questionData: {}, reportReason: 'Wrong rationale' }
     // Left by the version before keys named a student.
     localStorage.setItem('nclex:sync_queue', JSON.stringify([
-      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '', retries: 0 },
-      { id: 'q2', type: 'report_create', payload: report, createdAt: '', retries: 0 },
+      { id: 'q1', type: 'history_append', payload: { topic: 'a' }, createdAt: '2026-01-01T00:00:00Z', retries: 0 },
+      { id: 'q2', type: 'report_create', payload: report, createdAt: '2026-01-01T00:00:00Z', retries: 0 },
     ]))
     mockApi.getMe.mockResolvedValue(me)
     mockApi.login.mockResolvedValue({ message: 'ok' })
     mockApi.appendHistory.mockRejectedValue(new TypeError('offline'))
     mockApi.submitReport.mockRejectedValue(new TypeError('offline'))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     renderApp('/')
 
     // Sent at once for the student who is still signed in, which fails for now.
     await waitFor(() => expect(mockApi.submitReport).toHaveBeenCalled())
-    expect(await screen.findByText(/2 pending sync items/)).toBeInTheDocument()
+    // The bar's own attempt, which leaves them behind too.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(await screen.findByText("2 changes haven't been sent yet.")).toBeInTheDocument()
+    vi.useRealTimers()
 
     mockApi.appendHistory.mockReset().mockResolvedValue({})
     mockApi.submitReport.mockReset().mockResolvedValue({})
@@ -152,7 +156,7 @@ describe('account flows', () => {
     await logIn()
     await screen.findByRole('button', { name: 'Account: other@test.com' })
 
-    expect(screen.queryByText(/pending/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/been sent yet/)).not.toBeInTheDocument()
     expect(mockApi.appendHistory).not.toHaveBeenCalled()
     expect(mockApi.submitReport).not.toHaveBeenCalled()
     expect(syncQueue.getQueue('1')).toHaveLength(2)

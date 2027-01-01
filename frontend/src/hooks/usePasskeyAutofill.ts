@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/api'
+import { onReconnect } from '../services/connection'
 import { answerWithin, finishPasskeySignIn, getCredential, isPasskeySupported } from '../services/passkeys'
 
 // Ahead of the server's thirty minutes, so the challenge on offer is still good.
@@ -32,6 +33,7 @@ function offerPasskeys(onPicked: (signIn: () => Promise<void>) => void): () => v
   let request: AbortController | undefined
   let startedAt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
+  let unwatch: (() => void) | undefined
 
   const abort = () => {
     clearTimeout(timer)
@@ -41,7 +43,7 @@ function offerPasskeys(onPicked: (signIn: () => Promise<void>) => void): () => v
     disposed = true
     abort()
     document.removeEventListener('visibilitychange', restartIfStale)
-    window.removeEventListener('online', restartIfStale)
+    unwatch?.()
   }
 
   const start = async () => {
@@ -73,7 +75,7 @@ function offerPasskeys(onPicked: (signIn: () => Promise<void>) => void): () => v
   isAutofillAvailable().then((available) => {
     if (!available || disposed) return
     document.addEventListener('visibilitychange', restartIfStale)
-    window.addEventListener('online', restartIfStale)
+    unwatch = onReconnect(restartIfStale)
     start()
   })
   return dispose

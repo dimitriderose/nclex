@@ -63,8 +63,11 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request).catch(() => {
+        const message = navigator.onLine
+          ? "Can't reach the server right now. Please wait a moment and try again."
+          : "You're offline.";
         return new Response(
-          JSON.stringify({ error: 'offline', message: 'You are offline' }),
+          JSON.stringify({ error: 'offline', message }),
           {
             status: 503,
             headers: { 'Content-Type': 'application/json' },

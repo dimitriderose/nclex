@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { useTodaySummary } from '../../hooks/useTodaySummary'
+import { noteNoAnswer, onReconnect } from '../../services/connection'
 import { patchReviewCopy } from '../../services/review-store'
 import { startViewing, stopViewing } from '../../services/session'
 import { syncQueue } from '../../services/sync-queue'
@@ -162,5 +163,38 @@ describe('useTodaySummary', () => {
 
     expect(screen.getByText('0 of 30 questions today, 13 days left')).toBeInTheDocument()
     expect(screen.getByText('1 due for review')).toBeInTheDocument()
+  })
+})
+
+describe('useTodaySummary when the server comes back', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockGetPlan.mockReset().mockResolvedValue(plan())
+    mockGetFlags.mockReset().mockResolvedValue([])
+    localStorage.clear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('loads again by itself, after the send has started', async () => {
+    const order: string[] = []
+    mockGetPlan.mockImplementation(async () => { order.push('load'); return plan() })
+    const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<Summary />)
+    const unwatch = onReconnect(() => order.push('send'), { sends: true })
+    await act(async () => {
+      noteNoAnswer()
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    order.length = 0
+
+    fetched.mockResolvedValue(new Response(JSON.stringify({ status: 'UP' })))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+
+    expect(order).toEqual(['send', 'load'])
+    unwatch()
   })
 })

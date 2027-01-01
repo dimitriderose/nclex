@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useConnection } from '../hooks/useConnection'
+import { useProblem } from '../hooks/useProblem'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
 import { formatDay } from '../services/dates'
@@ -41,6 +44,7 @@ interface Props {
 export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
   const { email } = user
   const rows = useSettingsRows()
+  const connection = useConnection()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
   const closeDialog = useCallback(() => setConfirmingDelete(false), [])
@@ -48,6 +52,13 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
   return (
     <div className="settings">
       <h2>Settings</h2>
+      {rows.away && (
+        <p className="set-away" role="status">
+          {connection === 'offline'
+            ? "You're offline. You can make changes when you reconnect."
+            : "Can't reach the server. You can make changes when it's back."}
+        </p>
+      )}
 
       <div className="set-columns">
         <div className="set-column">
@@ -108,7 +119,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
             type="button"
             className="acct-link set-delete"
             ref={deleteButtonRef}
-            disabled={rows.busy}
+            disabled={rows.busy || rows.away}
             onClick={() => setConfirmingDelete(true)}
           >
             Delete my account
@@ -165,15 +176,23 @@ function FeedbackRow({ label, value, href, link }: { label: string; value: strin
 // Exam date and daily time are one saved record, so each row sends the other one as it is.
 function StudyRows({ rows }: { rows: SettingsRows }) {
   const [plan, setPlan] = useState<StudyPlan | null>(null)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError, lost] = useProblem()
 
-  useEffect(() => {
-    api.getStudyPlan()
-      .then(setPlan)
-      .catch((err) => setLoadError(errorMessage(err, 'Could not load your study preferences.')))
-  }, [])
+  const load = useCallback(() => {
+    api.getStudyPlan().then(
+      (loaded) => {
+        setPlan(loaded)
+        setLoadError('')
+      },
+      (err) => setLoadError(errorMessage(err, 'Could not load your study preferences.'), err),
+    )
+  }, [setLoadError])
+  useEffect(load, [load])
+  useReloadOnReconnect(lost && !plan, load)
 
   if (loadError) return <p className="set-note acct-error" role="alert">{loadError}</p>
+  // The line at the top says why there is nothing to show.
+  if (lost && rows.away) return null
   if (!plan) return <p className="set-note">Loading your study preferences...</p>
 
   const examDate = plan.examDate ?? ''
@@ -282,7 +301,7 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
   // What was picked here, shown over `mode` until that changes.
   const [picked, setPicked] = useState<QuestionMode | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
-  const [error, setError] = useState('')
+  const [error, setError] = useProblem()
   const changeButton = useRef<HTMLButtonElement>(null)
   useReturnFocus(rows, 'type', changeButton)
   // The latest pick, and whether a save is running: it sends that pick when its request ends.
@@ -324,7 +343,7 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
         if (latest.current === sending) {
           setPicked(null)
           setStatus('idle')
-          setError(errorMessage(err, 'Could not save your question mode.'))
+          setError(errorMessage(err, 'Could not save your question mode.'), err)
           break
         }
       }
@@ -350,6 +369,7 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
                 type="radio"
                 name="question-type"
                 value={m.value}
+                disabled={rows.away}
                 checked={current === m.value}
                 onChange={() => handleChange(m.value)}
                 autoFocus={current === m.value}
@@ -377,7 +397,7 @@ function QuestionTypeRow({ rows, mode, onSaved }: {
           className="acct-link"
           ref={changeButton}
           aria-label="Change question type"
-          disabled={rows.busy}
+          disabled={rows.busy || rows.away}
           onClick={() => {
             if (status === 'saved') setStatus('idle')
             setError('')

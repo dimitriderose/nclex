@@ -10,11 +10,15 @@ export function trackAnswerSave(save: Promise<void>): Promise<void> {
   return tracked
 }
 
-/** Resolves once the answers being saved have arrived, or after a short wait. Never rejects. */
-export async function answersSaved(): Promise<void> {
-  if (saving.size === 0) return
+/** Resolves once `work` has finished, or after a short wait. Never rejects. */
+export async function waitBriefly(work: Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, MAX_WAIT_MS) })
-  await Promise.race([Promise.allSettled([...saving]), timeout])
+  await Promise.race([work.catch(() => {}), timeout])
   clearTimeout(timer)
+}
+
+/** Resolves once the answers being saved have arrived, or after a short wait. Never rejects. */
+export async function answersSaved(): Promise<void> {
+  if (saving.size > 0) await waitBriefly(Promise.allSettled([...saving]))
 }

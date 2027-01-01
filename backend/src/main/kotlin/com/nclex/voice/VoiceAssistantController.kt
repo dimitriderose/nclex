@@ -233,7 +233,7 @@ class VoiceAssistantController(
         } catch (e: Exception) {
             logger.error("Voice assistant error: ${e.message}")
             ResponseEntity.ok(VoiceResponse(
-                answer = "I'm having trouble processing that right now. Could you try rephrasing?",
+                answer = "I can't answer right now. The AI service isn't responding.",
                 source = null,
                 withheld = false,
                 error = true

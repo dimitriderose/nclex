@@ -201,6 +201,28 @@
   line-height: 1.55;
 }
 
+/* What to do when no answer came. */
+.voice-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.voice-next .voice-pill {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 24px;
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.voice-next .voice-pill.primary {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+}
+
 .msg-source {
   font-size: 13px;
   color: #475569;

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../services/api';
+import { connectionLoss } from '../services/connection';
 import { syncQueue } from '../services/sync-queue';
 import { getStudyDataUser } from '../services/user-study-data';
 import { REPORT_REASONS } from '../services/report-reasons';
@@ -7,6 +8,7 @@ import './ReportQuestion.css';
 
 const SENT = 'Thanks. Your report was sent for review.';
 const QUEUED = "You're offline. Your report is saved and will be sent when you're back online.";
+const QUEUED_SERVER_DOWN = "Can't reach the server. Your report is saved and will be sent when it's back.";
 
 interface ReportQuestionProps {
   topic: string;
@@ -67,14 +69,13 @@ export function ReportQuestion({ topic, questionData, short }: ReportQuestionPro
           setConfirmation(SENT);
           return;
         } catch (err) {
-          // A failed fetch is a TypeError, or a 503 when the service worker answers for it.
-          const unreachable = err instanceof TypeError || (err as { status?: number }).status === 503;
-          if (navigator.onLine && !unreachable) throw err;
+          // The server's own refusal is shown. No answer from it, and the report waits.
+          if (navigator.onLine && !connectionLoss(err)) throw err;
         }
       }
       syncQueue.enqueue('report_create', report, student);
       dialogRef.current?.close();
-      setConfirmation(QUEUED);
+      setConfirmation(navigator.onLine ? QUEUED_SERVER_DOWN : QUEUED);
     } catch (err) {
       // Server messages are readable; other errors' messages are not.
       const detail = err instanceof Error && err.name === 'ApiError' ? ` ${err.message}` : '';

@@ -404,7 +404,14 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 
 #### 9.8.2 Connectivity
 
-The app relies on the browser's `online` and `offline` events. It does not poll the server.
+`services/connection.ts` holds one of three states: online, offline (no internet) or server-down (the server isn't answering).
+
+- The browser's `offline` and `online` events decide offline. An `online` event counts as online at once, and the server is then checked quietly.
+- A request with no answer (a network error, the service worker's stand-in, a 502 or 504) starts a check of `GET /api/health`. A second failed check about 2 seconds later means server-down.
+- While down, it checks again after 5, 10, 20 and 40 seconds, then every 60, only while the page is visible, and at once when it becomes visible or a request succeeds. Nothing is polled while online.
+- On the return to online, what is waiting is sent first, then screens that couldn't load do so again. An exam sends a pressed Next or End Exam once more if the student is still where they were.
+
+The top bar shows "Offline" or "Can't connect", and "Answers saved" for a moment after waiting answers have gone. Screens that need the server say once why they can't be used; Settings turns off the controls that need it.
 
 #### 9.8.3 Offline bank
 
@@ -436,7 +443,7 @@ Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags
 
 #### 9.8.6 Service worker
 
-`sw.js` goes to the network first and falls back to its cached copy of the app. It leaves the books uncached because of their size, and answers `/api/` with a 503 when offline.
+`sw.js` goes to the network first and falls back to its cached copy of the app. It leaves the books uncached because of their size, and answers `/api/` with a 503 when a request can't get through, saying "You're offline." or that the server can't be reached.
 
 ## 10. Voice assistant
 

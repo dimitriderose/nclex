@@ -71,11 +71,11 @@ A refusal, an empty reply or one cut off by the token limit counts as a failure 
 
 | Feature | When Claude fails |
 |---|---|
-| **Practice question** | A rejected question is replaced once. The server returns what it has, from the bank too. If it has nothing, the browser uses a question saved on the device. Only then does the student see an error |
+| **Practice question** | A rejected question is replaced once. The server returns what it has, from the bank too. If it has nothing, the browser uses a question saved on the device. Only then does the student see that new questions can't be written, with buttons for saved questions and Review |
 | **Answer check** | It is tried once more. If it still can't be done, the new question is dropped, not saved. Older questions that were never checked wait for `BankAnswerCheckJob` |
-| **Case study** | A built-in case on the same topic is given. If there is none, the error names the topics that are ready. A refused topic gets a 400 instead |
+| **Case study** | A built-in case on the same topic is given. If there is none, the page says new case studies can't be written and that the listed ones still work. A refused topic gets a 400 instead |
 | **Case study safety review** | The case is shown with a warning |
-| **Voice** | A 200 with a spoken apology and `error: true`, so the conversation carries on |
+| **Voice** | A 200 with "I can't answer right now. The AI service isn't responding." and `error: true` |
 | **Exam question** | The exam stays open, says that the answers so far are saved, and offers to try again |
 | **Flashcard** | "Couldn't make the flashcard. Please try again.", or the server's own message |
 
@@ -117,6 +117,7 @@ One `ErrorBoundary` wraps the whole app. It shows "Something went wrong", a **Re
 What works offline is in TDD section 9.8. These are the rules for errors:
 
 - The service worker answers API requests with a 503, so screens treat them like a server that can't be reached.
+- `connectionLoss` (`services/connection.ts`) tells a failure for want of a connection from one the server explained. Only the first gets the "You're offline." or "Can't reach the server." wording, and is tried again by itself on reconnecting (TDD section 9.8.2). Other failures keep their own messages.
 - If the server can't be reached at start, a student who signed in within 7 days keeps going with what is saved. Otherwise the sign-in page says "Can't reach the server right now. Please wait a moment and try again."
 - A Wi-Fi sign-in page that answers in the server's place counts as no connection.
 - A logout that can't be sent is remembered and sent later, so nobody stays signed in on a shared computer.

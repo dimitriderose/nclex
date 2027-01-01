@@ -32,9 +32,11 @@ vi.mock('../../services/api', () => ({
 // Writing a new case, and the list of built-in ones, which is empty unless a test says so.
 const mockFetch = vi.fn()
 const mockBuiltIn = vi.fn()
-vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-  url === '/api/ngn/built-in' ? mockBuiltIn(url, init) : mockFetch(url, init)
-)
+vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+  // The check of the server that a failed request starts.
+  if (url === '/api/health') return Promise.resolve(new Response('{"status":"UP"}'))
+  return url === '/api/ngn/built-in' ? mockBuiltIn(url, init) : mockFetch(url, init)
+})
 
 const listOf = (cases: unknown) => () => Promise.resolve(new Response(JSON.stringify(cases)))
 
@@ -189,13 +191,23 @@ describe('NGNCasePage', () => {
       expect(screen.getByText('CaseStudy: My Case')).toBeInTheDocument()
     })
 
-    it.each([400, 429, 502])('shows the server message for a %i and keeps the text', async (status) => {
+    it.each([400, 429])('shows the server message for a %i and keeps the text', async (status) => {
       mockFetch.mockResolvedValue({ ok: false, status, json: () => Promise.resolve({ message: 'Try another.' }) })
       render(<NGNCasePage />, { wrapper: MemoryRouter })
       type('Cooking')
       fireEvent.click(startMine())
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Try another.')
+      expect(input()).toHaveValue('Cooking')
+    })
+
+    it('says new cases cannot be written when the AI is down, and keeps the text', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 502, json: () => Promise.resolve({ error: 'ExternalServiceException', message: 'No case study.' }) })
+      render(<NGNCasePage />, { wrapper: MemoryRouter })
+      type('Cooking')
+      fireEvent.click(startMine())
+
+      expect((await screen.findByRole('alert')).textContent).toBe("New case studies can't be written right now.")
       expect(input()).toHaveValue('Cooking')
     })
 

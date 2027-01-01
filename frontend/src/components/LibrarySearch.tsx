@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { api } from '../services/api'
+import { connectionLoss } from '../services/connection'
 import { chapterUrl, type TextbookSearch } from '../services/textbook'
 import { StudyIcon } from './StudyIcons'
 import './LibrarySearch.css'
@@ -12,10 +14,11 @@ const MAX_CHARS = 100
 // The most the server returns.
 const MAX_RESULTS = 20
 const OFFLINE = 'Search needs a connection.'
+const SERVER_DOWN = "Can't reach the server. Search will work when it's back."
 
 type Answer =
   | ({ query: string } & TextbookSearch)
-  | { query: string; error: string }
+  | { query: string; error: string; lost: boolean }
 
 // Split on words as the server does, so that "beta-1" stays one.
 const WORDS = /((?:alpha|beta)-\d+|[\p{L}\p{N}]+)/iu
@@ -88,9 +91,10 @@ export function LibrarySearch({ children }: { children?: ReactNode }) {
       (found) => {
         if (wanted) setAnswer({ query, ...found })
       },
-      () => {
-        const error = navigator.onLine ? "The search didn't work." : OFFLINE
-        if (wanted) setAnswer({ query, error })
+      (err) => {
+        const loss = navigator.onLine ? connectionLoss(err) : 'offline'
+        const error = loss === 'offline' ? OFFLINE : loss ? SERVER_DOWN : "The search didn't work."
+        if (wanted) setAnswer({ query, error, lost: !!loss })
       },
     )
     return () => {
@@ -115,6 +119,7 @@ export function LibrarySearch({ children }: { children?: ReactNode }) {
   }
 
   const current = searching && answer?.query === query ? answer : null
+  useReloadOnReconnect(current && 'error' in current && current.lost, retry)
   // The last results stay up while the next ones are on the way.
   const shown = searching && answer && 'results' in answer && !(current && 'error' in current) ? answer : null
   let status: ReactNode = ''
@@ -150,7 +155,7 @@ export function LibrarySearch({ children }: { children?: ReactNode }) {
       {current && 'error' in current && (
         <div className="library-search-error">
           <span className="library-search-icon">
-            <StudyIcon name={current.error === OFFLINE ? 'offline' : 'search'} size={32} />
+            <StudyIcon name={current.lost ? 'offline' : 'search'} size={32} />
           </span>
           <p role="alert">{current.error}</p>
           <button type="button" onClick={retry}>Retry</button>

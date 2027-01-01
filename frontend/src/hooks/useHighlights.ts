@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { annotationSync } from '../services/annotation-sync'
+import { onReconnect } from '../services/connection'
 import { getStudyDataUser, studyKey } from '../services/user-study-data'
 import { readerLog } from '../reader/readerLogger'
 import type { HighlightDTO } from '../types'
@@ -309,7 +310,7 @@ export function useHighlights(contentKey: string) {
     }
   }, [contentKey])
 
-  // Listen for online event to trigger sync
+  // Sync again when the connection returns
   useEffect(() => {
     const handleOnline = () => {
       const student = getStudyDataUser()
@@ -325,8 +326,7 @@ export function useHighlights(contentKey: string) {
       }).catch(err => readerLog.warn('highlights.sync_failed', { error: String(err) }))
     }
 
-    window.addEventListener('online', handleOnline)
-    return () => window.removeEventListener('online', handleOnline)
+    return onReconnect(handleOnline, { sends: true })
   }, [contentKey])
 
   const addHighlight = useCallback(

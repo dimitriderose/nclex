@@ -92,3 +92,23 @@
     justify-self: end;
   }
 }
+
+.practice-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.practice-error-actions button {
+  margin-top: 0;
+}
+
+.practice-error-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #b91c1c;
+  font-weight: 600;
+}

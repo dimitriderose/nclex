@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useConnection } from '../hooks/useConnection'
+import { useProblem } from '../hooks/useProblem'
 import { logger } from '../services/logger'
 import { apiFetch } from '../services/session'
 
@@ -7,7 +9,8 @@ const FILE_NAME = 'nclex-trainer-data.json'
 
 export function DownloadDataRow() {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useProblem()
+  const away = useConnection() !== 'online'
 
   const download = async () => {
     setBusy(true)
@@ -18,7 +21,8 @@ export function DownloadDataRow() {
       if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) {
         // Offline, the service worker answers with a message of its own.
         const body = await response.json().catch(() => null)
-        setError(body?.message || FAILED)
+        const fromServer = !!body?.message && body.error !== 'offline'
+        setError(body?.message || FAILED, { name: 'HttpError', status: response.status, fromServer })
         return
       }
       const url = URL.createObjectURL(await response.blob())
@@ -29,7 +33,7 @@ export function DownloadDataRow() {
       URL.revokeObjectURL(url)
     } catch (err) {
       logger.warn('Failed to download account data', { error: String(err) })
-      setError(FAILED)
+      setError(FAILED, err)
     } finally {
       setBusy(false)
     }
@@ -42,7 +46,7 @@ export function DownloadDataRow() {
           <span>Your data</span>
           <strong>A copy of your account and study data</strong>
         </div>
-        <button type="button" className="acct-link" disabled={busy} onClick={download}>
+        <button type="button" className="acct-link" disabled={busy || away} onClick={download}>
           {busy ? 'Preparing...' : 'Download my data'}
         </button>
       </div>

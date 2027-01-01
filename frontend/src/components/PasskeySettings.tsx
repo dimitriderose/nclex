@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogKeys } from '../hooks/useDialogKeys'
+import { useConnection } from '../hooks/useConnection'
+import { useProblem } from '../hooks/useProblem'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
 import {
@@ -32,17 +35,23 @@ const formatDate = (value: string) =>
 
 export function PasskeySettings({ email, rows }: { email: string; rows: SettingsRows }) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError, lost] = useProblem()
   // With the button that asked, to give focus back to. Safari does not focus a clicked button.
   const [deleting, setDeleting] = useState<{ passkey: Passkey; opener: HTMLElement } | null>(null)
   const closeDialog = useCallback(() => setDeleting(null), [])
   const supported = isPasskeySupported()
 
-  useEffect(() => {
-    api.listPasskeys()
-      .then(setPasskeys)
-      .catch((err) => setLoadError(errorMessage(err, 'Could not load your passkeys.')))
-  }, [])
+  const load = useCallback(() => {
+    api.listPasskeys().then(
+      (loaded) => {
+        setPasskeys(loaded)
+        setLoadError('')
+      },
+      (err) => setLoadError(errorMessage(err, 'Could not load your passkeys.'), err),
+    )
+  }, [setLoadError])
+  useEffect(load, [load])
+  useReloadOnReconnect(lost && !passkeys, load)
 
   // A browser without passkeys can still delete one, such as a lost device's.
   if (!supported && !passkeys?.length) return null
@@ -53,7 +62,7 @@ export function PasskeySettings({ email, rows }: { email: string; rows: Settings
       <p className="acct-help set-intro">{PASSKEY_INTRO}</p>
       <div className="set-card">
         {loadError && <p className="set-note acct-error" role="alert">{loadError}</p>}
-        {!passkeys && !loadError && <p className="set-note">Loading your passkeys...</p>}
+        {!passkeys && !loadError && !(lost && rows.away) && <p className="set-note">Loading your passkeys...</p>}
         {passkeys?.length === 0 && <p className="set-note">You have no passkeys yet.</p>}
         {passkeys && passkeys.length > 0 && (
           <ul className="passkey-list">
@@ -124,7 +133,7 @@ function PasskeyRow({ rows, passkey, onRenamed, onDelete }: {
         className="acct-link"
         ref={renameButton}
         aria-label={`Rename ${passkey.label}`}
-        disabled={rows.busy}
+        disabled={rows.busy || rows.away}
         onClick={() => rows.show(id)}
       >
         Rename
@@ -133,7 +142,7 @@ function PasskeyRow({ rows, passkey, onRenamed, onDelete }: {
         type="button"
         className="acct-link"
         aria-label={`Delete ${passkey.label}`}
-        disabled={rows.busy}
+        disabled={rows.busy || rows.away}
         onClick={(e) => onDelete(e.currentTarget)}
       >
         Delete
@@ -211,7 +220,7 @@ function CreatePasskeyRow({ email, rows, passkeys, onCreated }: {
         type="button"
         className="acct-link set-add"
         ref={button}
-        disabled={rows.busy}
+        disabled={rows.busy || rows.away}
         onClick={() => {
           setSaved('')
           rows.show('createPasskey')
@@ -318,7 +327,8 @@ function DeletePasskeyDialog({ passkey, opener, onClose, onDeleted }: {
   onDeleted: () => void
 }) {
   const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useProblem()
+  const away = useConnection() !== 'online'
   const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
 
@@ -339,7 +349,7 @@ function DeletePasskeyDialog({ passkey, opener, onClose, onDeleted }: {
       if (passkey.credentialId) forgetPasskeyOnDevice(passkey.credentialId)
       onDeleted()
     } catch (err) {
-      setError(errorMessage(err, 'Could not delete the passkey.'))
+      setError(errorMessage(err, 'Could not delete the passkey.'), err)
       setDeleting(false)
     }
   }
@@ -365,7 +375,7 @@ function DeletePasskeyDialog({ passkey, opener, onClose, onDeleted }: {
           <button type="button" className="acct-btn" onClick={onClose} disabled={deleting} ref={cancelRef}>
             Cancel
           </button>
-          <button type="button" className="acct-btn danger" onClick={handleDelete} disabled={deleting}>
+          <button type="button" className="acct-btn danger" onClick={handleDelete} disabled={deleting || away}>
             {deleting ? 'Deleting...' : 'Delete passkey'}
           </button>
         </div>

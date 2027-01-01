@@ -1,5 +1,6 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useConnection } from '../hooks/useConnection'
 import { useNoticeWait } from '../hooks/useNoticeWait'
 import { useOfflineSaved } from '../hooks/useOfflineSaved'
 import { useTodaySummary } from '../hooks/useTodaySummary'
@@ -85,26 +86,21 @@ export function TodayPage({ greetingName }: { greetingName: string }) {
   )
 }
 
-function watchConnection(onChange: () => void) {
-  window.addEventListener('online', onChange)
-  window.addEventListener('offline', onChange)
-  return () => {
-    window.removeEventListener('online', onChange)
-    window.removeEventListener('offline', onChange)
-  }
-}
-
 const count = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : '')
 
 /** "Can I study on the bus?" */
 function OfflineLine() {
-  const online = useSyncExternalStore(watchConnection, () => navigator.onLine)
+  const connection = useConnection()
   const { saving, questions, cases } = useOfflineSaved()
   const saved = [count(questions, 'question', 'questions'), count(cases, 'case study', 'case studies')].filter(Boolean)
 
   let text: string
-  if (!online) {
+  if (connection === 'offline') {
     text = saved.length ? `You can practice ${saved.join(' and ')} offline.` : 'Nothing saved. Connect to the internet to practice.'
+  } else if (connection === 'server-down') {
+    text = saved.length
+      ? `Can't reach the server. You can still practice ${saved.join(' and ')}.`
+      : "Can't reach the server, and nothing is saved on this device yet."
   } else if (!saved.length) {
     text = 'Nothing saved for offline yet.'
   } else {

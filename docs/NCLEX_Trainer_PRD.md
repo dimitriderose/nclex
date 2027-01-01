@@ -254,7 +254,9 @@ This is required for any release. A wrong question can teach unsafe care.
 - The app saves questions by itself. The student doesn't have to prepare. The first ones are saved soon after the app opens.
 - Saved questions lean toward the student's three weakest topics.
 - Answers, grades, flags and reports are sent in order on reconnecting, to the right account, and are not counted twice.
-- The app says when it is offline. Today says how many questions and case studies are saved.
+- The app says when it is offline, and when the server can't be reached ("Can't connect"). Today says how many questions and case studies are saved.
+- Screens that couldn't load do so by themselves when the connection is back. Nothing is called saved until the server has it.
+- When only the AI is down, the app says that new questions or cases can't be written, and points to what still works.
 
 ### 5.12 Admin
 
