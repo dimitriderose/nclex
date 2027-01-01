@@ -52,6 +52,16 @@ describe('books.sha256', () => {
     expect(keys.filter((key) => replaced.includes(key))).toEqual([])
   })
 
+  it('has a size for every book, which is the EPUB\'s own', () => {
+    for (const { epubFile, epubBytes } of OPENRN_BOOKS) {
+      expect(epubBytes).toBeGreaterThan(1_000_000)
+      // Without LFS pulled the file is a pointer, which states the size
+      const file = new URL(`epubs/${epubFile}`, booksDir)
+      const { size } = fs.statSync(file)
+      expect(epubBytes).toBe(size > 1024 ? size : Number(/size (\d+)/.exec(fs.readFileSync(file, 'utf8'))![1]))
+    }
+  })
+
   it.each(inRepo)('has the checksum of %s', (path) => {
     expect(manifest.get(path)).toMatch(/^[0-9a-f]{64}$/)
     // With LFS pulled the file is the book itself, too large to hash here

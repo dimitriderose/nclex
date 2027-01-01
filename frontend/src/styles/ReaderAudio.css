@@ -154,3 +154,27 @@
     font-size: 0.75rem;
   }
 }
+
+@media (max-width: 640px) {
+  .nclex-reader .audio-bar {
+    height: 56px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .nclex-reader .audio-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .nclex-reader .audio-speed-btn {
+    width: auto;
+    min-width: 44px;
+  }
+
+  .nclex-reader .audio-divider,
+  .nclex-reader .audio-voice-select {
+    display: none;
+  }
+}

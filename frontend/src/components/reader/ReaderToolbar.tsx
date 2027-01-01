@@ -1,6 +1,8 @@
 import type { useReaderPreferences, ReaderTheme } from '../../hooks/useReaderPreferences'
+import { PhoneToolbar } from './PhoneToolbar'
+import { usePhone } from './usePhone'
 
-interface ReaderToolbarProps {
+export interface ReaderToolbarProps {
   prefs: ReturnType<typeof useReaderPreferences>
   onClose: () => void
   readingTimeText?: string
@@ -34,7 +36,11 @@ const MARGIN_LABELS: Record<string, string> = {
   wide: 'Wide',
 }
 
-export function ReaderToolbar({
+export function ReaderToolbar(props: ReaderToolbarProps) {
+  return usePhone() ? <PhoneToolbar {...props} /> : <WideToolbar {...props} />
+}
+
+function WideToolbar({
   prefs,
   onClose,
   readingTimeText,

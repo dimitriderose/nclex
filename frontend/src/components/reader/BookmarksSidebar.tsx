@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { useSidebarFocus } from './useSidebarFocus'
 import type { Bookmark } from '../../hooks/useBookmarks'
 
 interface BookmarksSidebarProps {
@@ -33,8 +34,10 @@ export function BookmarksSidebar({
     )
   }, [sorted, search])
 
+  const ref = useSidebarFocus(isOpen, onClose)
+
   return (
-    <div className={`bookmarks-sidebar${isOpen ? ' open' : ''}`}>
+    <div ref={ref} className={`bookmarks-sidebar${isOpen ? ' open' : ''}`}>
       <div className="sidebar-header">
         <h3>Bookmarks ({bookmarks.length})</h3>
         <button className="sidebar-close-btn" onClick={onClose} aria-label="Close bookmarks">

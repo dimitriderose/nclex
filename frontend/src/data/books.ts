@@ -19,8 +19,13 @@ export interface BookInfo {
   /** What the reader saves a student's place, bookmarks and highlights under. Page numbers, so one per edition. */
   contentKey: string
   epubFile: string
+  /** The EPUB's size, shown before and while it downloads. */
+  epubBytes: number
   pdfFile: string
 }
+
+/** In units of 1,000,000 bytes, so the list and the download agree. */
+export const megabytes = (bytes: number) => Math.round(bytes / 1_000_000)
 
 export const OPENRN_BOOKS: BookInfo[] = [
   {
@@ -29,6 +34,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY_NC_SA,
     contentKey: 'openrn:pharmacology-3e',
     epubFile: 'Nursing-Pharmacology-Third-Edition-1797958727.epub',
+    epubBytes: 122_071_847,
     pdfFile: 'Nursing-Pharmacology-Third-Edition-1797958705.pdf',
   },
   {
@@ -37,6 +43,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:fundamentals',
     epubFile: 'Nursing-Fundamentals-2e-1771870888.epub',
+    epubBytes: 36_153_829,
     pdfFile: 'Nursing-Fundamentals-2e-1771870838.pdf',
   },
   {
@@ -45,6 +52,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:skills',
     epubFile: 'Nursing-Skills-2e-1720739235.epub',
+    epubBytes: 129_672_498,
     pdfFile: 'Nursing-Skills-2e-1720739301.pdf',
   },
   {
@@ -53,6 +61,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:mentalhealth',
     epubFile: 'Nursing-Mental-Health-and-Community-Concepts-2e-1773254138.epub',
+    epubBytes: 32_549_454,
     pdfFile: 'Nursing-Mental-Health-and-Community-Concepts-2e-1773254105.pdf',
   },
   {
@@ -61,6 +70,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:management',
     epubFile: 'Nursing-Management-and-Professional-Concepts-2e-1771870794.epub',
+    epubBytes: 10_268_720,
     pdfFile: 'Nursing-Management-and-Professional-Concepts-2e-1771870775.pdf',
   },
   {
@@ -69,6 +79,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY_NC_SA,
     contentKey: 'openrn:advancedskills-2e',
     epubFile: 'Nursing-Advanced-Skills-Second-Edition-1797959960.epub',
+    epubBytes: 36_208_409,
     pdfFile: 'Nursing-Advanced-Skills-Second-Edition-1797959941.pdf',
   },
   {
@@ -77,6 +88,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:healthalterations',
     epubFile: 'Health-Alterations-1781195315.epub',
+    epubBytes: 47_681_207,
     pdfFile: 'Health-Alterations-1781195254.pdf',
   },
   {
@@ -85,6 +97,7 @@ export const OPENRN_BOOKS: BookInfo[] = [
     licence: CC_BY,
     contentKey: 'openrn:healthpromotion',
     epubFile: 'Nursing-Health-Promotion-1781194547.epub',
+    epubBytes: 60_422_053,
     pdfFile: 'Nursing-Health-Promotion-1781194476.pdf',
   },
 ]

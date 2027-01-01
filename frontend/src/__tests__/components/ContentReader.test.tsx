@@ -58,7 +58,7 @@ describe('ContentReader', () => {
     // Mock fetch to return an ArrayBuffer
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
   })
@@ -77,7 +77,7 @@ describe('ContentReader', () => {
 
   it('shows loading state initially', () => {
     render(<ContentReader {...defaultProps} />)
-    expect(screen.getByText(/Loading/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Downloading Test Book' })).toBeInTheDocument()
   })
 
   it('renders the reader container', () => {
@@ -116,11 +116,11 @@ describe('ContentReader', () => {
     } as Response)
     render(<ContentReader {...defaultProps} />)
     await waitFor(() => {
-      expect(screen.getByText(/Failed to fetch/)).toBeInTheDocument()
+      expect(screen.getByText("This book couldn't be loaded.")).toBeInTheDocument()
     })
   })
 
-  it('shows Retry button on error', async () => {
+  it('shows a Try again button on error', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
       status: 500,
@@ -128,7 +128,7 @@ describe('ContentReader', () => {
     } as Response)
     render(<ContentReader {...defaultProps} />)
     await waitFor(() => {
-      expect(screen.getByText('Retry')).toBeInTheDocument()
+      expect(screen.getByText('Try again')).toBeInTheDocument()
     })
   })
 
@@ -253,17 +253,17 @@ describe('ContentReader', () => {
     } as Response)
     render(<ContentReader {...defaultProps} />)
     await waitFor(() => {
-      expect(screen.getByText('Retry')).toBeInTheDocument()
+      expect(screen.getByText('Try again')).toBeInTheDocument()
     })
 
     // Now make fetch succeed on retry
     fetchMock.mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
 
-    fireEvent.click(screen.getByText('Retry'))
+    fireEvent.click(screen.getByText('Try again'))
     await waitFor(() => {
       expect(screen.getByText('Hello World')).toBeInTheDocument()
     })
@@ -364,5 +364,33 @@ describe('ContentReader opened at a section', () => {
     await open('gone.xhtml')
 
     expect(api.getReadingPosition).toHaveBeenCalledWith('k')
+  })
+})
+
+describe('ContentReader while the book loads', () => {
+  beforeEach(() => {
+    vi.mocked(api.getReadingPosition).mockReset().mockResolvedValue(null)
+    vi.mocked(annotationSync.fullSync).mockResolvedValue({ bookmarks: [], highlights: [] })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('returns to the list on Cancel, with the size from the book list', async () => {
+    const onClose = vi.fn()
+    let signal: AbortSignal | undefined
+    const body = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array(8)) })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+      signal = init!.signal!
+      return { ok: true, headers: new Headers(), body } as Response
+    })
+    const { unmount } = render(
+      <ContentReader epubUrl="/books/epubs/Nursing-Skills-2e-1720739235.epub" bookTitle="Nursing Skills 2e"
+        contentKey="openrn:skills" onClose={onClose} />,
+    )
+
+    expect(await screen.findByText('0 of 130 MB')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    unmount()
+    expect(signal!.aborted).toBe(true)
   })
 })
