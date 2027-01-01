@@ -1,514 +1,155 @@
-# NCLEX Trainer — Error Handling Strategy
-**Author:** SA (Ravi S.)  
-**Version:** 1.1  
-**Date:** March 2026  
-**Related:** NCLEX_Trainer_TDD.md §12, §13.1
+# NCLEX Trainer: Error Handling Strategy
 
----
+**Version:** 2.0
+**Date:** January 2027
+**Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
 
-## 1. Overview
+This says how errors are answered, shown to students, retried and recorded. It expands on section 12.7 of the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD). Version 1.1 (March 2026) was a plan written before the app was built. It is still in git history:
 
-This document defines the error handling specification for NCLEX Trainer. It covers the backend error hierarchy, HTTP response contract, frontend error boundaries, user-facing messages, retry logic, and offline error handling.
-
-**Design principles:**
-1. **Never expose internals** — stack traces, SQL errors, and internal class names never reach the client
-2. **Fail gracefully** — a failed question generation falls back; a failed stat sync queues for retry; a failed voice call shows a clear message
-3. **Log everything, show nothing** — full error detail goes to logs; users see plain English
-4. **Errors must not lose data** — stat updates, flags, and sync queue operations are retried; never silently dropped
-
----
-
-## 2. Backend Error Hierarchy
-
-```kotlin
-// Base sealed hierarchy — all application exceptions extend this
-sealed class NclexException(message: String, val httpStatus: Int) : RuntimeException(message)
-
-// 400 — client sent bad data
-class ValidationException(message: String) : NclexException(message, 400)
-class BadRequestException(message: String) : NclexException(message, 400)
-
-// 401 — not authenticated
-class UnauthorizedException(message: String = "Authentication required")
-    : NclexException(message, 401)
-
-// 403 — authenticated but not permitted
-class ForbiddenException(message: String = "Access denied")
-    : NclexException(message, 403)
-
-// 404 — resource not found
-class NotFoundException(message: String) : NclexException(message, 404)
-
-// 409 — conflict (e.g. duplicate registration, wrong state)
-class ConflictException(message: String) : NclexException(message, 409)
-
-// 410 — gone (e.g. deletion grace period expired)
-class GoneException(message: String) : NclexException(message, 410)
-
-// 429 — rate limited (Bucket4j throws this; we map to standard response)
-class RateLimitException(val retryAfterSeconds: Long) : NclexException("Rate limit exceeded", 429)
-
-// 503 — external dependency unavailable (FDA API, Claude API)
-class ExternalServiceException(val service: String, cause: Throwable)
-    : NclexException("External service unavailable: $service", 503)
+```bash
+git show e36cc43:docs/NCLEX_Trainer_Error_Handling_Strategy.md
 ```
 
 ---
 
-## 3. Global Exception Handler
+## 1. Principles
 
-A single `@RestControllerAdvice` maps all exceptions to a consistent JSON response shape. No controller should have try/catch blocks for NclexExceptions — all fall through to this handler.
+1. **Keep details inside.** Stack traces, SQL errors and stored values never reach the browser. Stored values stay out of the logs too.
+2. **Fall back before failing.** A saved question, a built-in case or the device's own voice is better than an error.
+3. **Don't lose a student's work.** Answers, grades, flags and reports that can't be sent wait on the device.
+4. **Say what to do next**, in plain words.
 
-```kotlin
-@RestControllerAdvice
-class GlobalExceptionHandler(private val log: Logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)) {
+## 2. What the server answers
 
-    data class ErrorResponse(
-        val error: String,
-        val message: String,
-        val requestId: String? = MDC.get("requestId")
-    )
+Errors are JSON in one shape:
 
-    @ExceptionHandler(NclexException::class)
-    fun handleNclex(ex: NclexException, request: HttpServletRequest): ResponseEntity<ErrorResponse> {
-        // WARN for 4xx (client errors), ERROR for 5xx (server errors)
-        if (ex.httpStatus >= 500) {
-            log.error("event=SERVER_ERROR status={} path={} error={}", ex.httpStatus,
-                request.requestURI, ex.message, ex)
-        } else {
-            log.warn("event=CLIENT_ERROR status={} path={} error={}", ex.httpStatus,
-                request.requestURI, ex.message)
-        }
-
-        return ResponseEntity.status(ex.httpStatus).body(
-            ErrorResponse(
-                error = ex::class.simpleName ?: "Error",
-                message = sanitizeMessage(ex.message ?: "An error occurred")
-            )
-        )
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException::class)
-    fun handleValidation(ex: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> {
-        // Bean Validation failures — collect field errors into readable message
-        val fieldErrors = ex.bindingResult.fieldErrors
-            .joinToString("; ") { "${it.field}: ${it.defaultMessage}" }
-        log.warn("event=VALIDATION_FAILED errors={}", fieldErrors)
-        return ResponseEntity.badRequest().body(
-            ErrorResponse(error = "ValidationException", message = fieldErrors)
-        )
-    }
-
-    @ExceptionHandler(RateLimitException::class)
-    fun handleRateLimit(ex: RateLimitException): ResponseEntity<ErrorResponse> {
-        return ResponseEntity.status(429)
-            .header("Retry-After", ex.retryAfterSeconds.toString())
-            .header("X-RateLimit-Remaining", "0")
-            .body(ErrorResponse(error = "RateLimitException",
-                                message = "Too many requests. Please wait ${ex.retryAfterSeconds}s."))
-    }
-
-    // EH-1: PostgreSQL constraint violations expose table/column names in their message.
-    // Catch before the generic handler — return safe generic message.
-    // e.g. "duplicate key value violates unique constraint \"users_email_key\""
-    //       → never reaches client; logged internally with full detail.
-    @ExceptionHandler(DataIntegrityViolationException::class)
-    fun handleDbIntegrity(ex: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {
-        log.warn("event=DB_INTEGRITY_VIOLATION error={}", ex.message)
-        return ResponseEntity.status(409).body(
-            ErrorResponse(error = "ConflictException",
-                          message = "This operation could not be completed. Please try again.")
-        )
-    }
-
-    @ExceptionHandler(Exception::class)
-    fun handleUnexpected(ex: Exception, request: HttpServletRequest): ResponseEntity<ErrorResponse> {
-        log.error("event=UNEXPECTED_ERROR path={}", request.requestURI, ex)
-        return ResponseEntity.internalServerError().body(
-            ErrorResponse(error = "InternalServerError",
-                          message = "Something went wrong. Please try again.")
-        )
-    }
-
-    // Strip any internal class names, SQL fragments, or stack info that might
-    // have leaked into exception messages before sending to client
-    // EH-4: Three sanitization rules:
-    // 1. Strip Java package names (leaks class hierarchy to client)
-    // 2. Strip PostgreSQL 'at line N' fragments (leaks schema info)
-    // 3. Hard-cap at 500 chars (prevents enormous nested exception chains reaching client)
-    // Note: DataIntegrityViolationException is caught above — sanitizeMessage
-    //       never sees raw PostgreSQL constraint violation text.
-    private fun sanitizeMessage(msg: String): String =
-        msg.replace(Regex("(?:org\\.|com\\.|net\\.|io\\.)[a-zA-Z.]+"), "[internal]")
-           .replace(Regex("at line \\d+"), "")
-           .take(500)  // hard cap — never send enormous messages to client
-}
-```
-
-**Standard error response shape (all errors):**
 ```json
 {
   "error": "ValidationException",
-  "message": "topicScores: size must be between 0 and 50",
-  "requestId": "req-a1b2c3"
-}
-```
-The `requestId` lets the admin correlate a client-reported error to a specific log line in Railway.
-
----
-
-## 4. External Service Error Handling
-
-### 4.1 Claude API Errors
-
-```kotlin
-// ClaudeProxyController — handles Anthropic API failures
-suspend fun proxy(request: ClaudeRequest, userId: UUID): ResponseEntity<String> {
-    return try {
-        val response = webClient.post()
-            .uri("https://api.anthropic.com/v1/messages")
-            // ...
-            .retrieve()
-            .onStatus(HttpStatusCode::is4xxClientError) { clientResponse ->
-                clientResponse.bodyToMono(String::class.java).map { body ->
-                    throw ValidationException("Claude API rejected request: ${body.take(200)}")
-                }
-            }
-            .onStatus(HttpStatusCode::is5xxServerError) { _ ->
-                throw ExternalServiceException("Claude API",
-                    RuntimeException("Anthropic returned 5xx"))
-            }
-            .bodyToMono(String::class.java)
-            .timeout(Duration.ofSeconds(30))
-            .awaitSingle()
-        ResponseEntity.ok(response)
-
-    } catch (ex: TimeoutException) {
-        log.warn("event=CLAUDE_TIMEOUT userId={} context={}", userId, request.context)
-        throw ExternalServiceException("Claude API", ex)  // → 503
-
-    } catch (ex: ExternalServiceException) {
-        throw ex  // re-throw — caught by GlobalExceptionHandler → 503
-
-    } catch (ex: Exception) {
-        log.error("event=CLAUDE_UNEXPECTED_ERROR userId={}", userId, ex)
-        throw ExternalServiceException("Claude API", ex)
-    }
+  "message": "Password must be between 8 and 72 characters",
+  "requestId": "5b0c6f0e-6c0f-4b6e-9a55-0d3c1f1f7a51"
 }
 ```
 
-**Frontend handling of Claude 503:**
-```javascript
-// question generator — graceful fallback
-async function generateQuestion(mode, topic) {
-    try {
-        const res = await authedFetch('/api/claude', {
-            method: 'POST',
-            body: JSON.stringify({ messages: [...], context: 'question_gen' })
-        });
-        if (res.status === 503) {
-            // EH-5: calls getNextOfflineBankQuestion(mode, topic) from TDD §9.8.4
-        //        — serves from pre-generated 100-question bank, never a hardcoded stub.
-        return FALLBACK_OFFLINE_QUESTION(mode, topic);  // → getNextOfflineBankQuestion()
-        }
-        if (res.status === 429) {
-            showRateLimitBanner(await res.json());
-            return null;
-        }
-        return await res.json();
-    } catch (networkError) {
-        // Network failure — same fallback as 503
-        return FALLBACK_OFFLINE_QUESTION(mode, topic);
-    }
-}
-```
+`requestId` is also in the `X-Request-ID` response header and on every log line of the request. Two answers have no such body: a 503 from `/api/voice/speak`, when the natural voice is off or not answering, and a 503 from `/api/health`.
 
-### 4.2 openFDA / MedlinePlus / RxNorm Errors (Content Cache Indexer)
+### 2.1 Exceptions
 
-The content cache is indexed at deploy time by the developer. These errors affect the developer's indexing script, not the running application. The `ContentCacheRefreshService` (batch job) handles them:
+Code throws a subclass of `NclexException` (`exception/NclexException.kt`), and `GlobalExceptionHandler` turns it into the answer. The class is sealed, so the compiler asks for an audit event for each new subclass. Its message is shown to students, so write it for them.
 
-```kotlin
-// Per-entry runCatching in refresh job — one failed drug never blocks others
-results["openFDA"]?.forEach { entry ->
-    runCatching {
-        val data = openFdaClient.fetchLabel(drugName)
-        contentCacheRepository.save(entry.copy(data = data, indexedAt = Instant.now()))
-        refreshed++
-    }.onFailure { e ->
-        log.warn("event=CACHE_REFRESH_FAILED key={} error={}", entry.contentKey, e.message)
-        failed++
-        // Entry stays in DB with old data — served until next successful refresh
-    }
-}
-```
+| Exception | Status | Audit event |
+|---|---|---|
+| `ValidationException` | 400 | `VALIDATION_ERROR` |
+| `UnauthorizedException`, `UnknownPasskeyException` | 401 | `AUTH_FAILURE` |
+| `ForbiddenException`, `AccountPendingDeletionException`, `AccountDeactivatedException` | 403 | `AUTH_FAILURE` |
+| `NotFoundException` | 404 | `NOT_FOUND_ERROR` |
+| `ConflictException` | 409 | `CONFLICT_ERROR` |
+| `GoneException` | 410 | `GONE_ERROR` |
+| `RateLimitException` | 429 | `RATE_LIMIT_HIT` |
+| `ExternalServiceException` and its subclasses | 502 | `EXTERNAL_SERVICE_ERROR` |
 
-**Student-facing:** If a `content:fda:{drug}` key returns a stale or missing entry, the voice assistant falls back to the curated NCLEX summary in localStorage. Students never see a raw error.
+### 2.2 Everything else
 
----
+| Cause | Answer | Recorded |
+|---|---|---|
+| A field fails its validation | 400, naming each field and its problem | No |
+| The request can't be read, or an id or date in it is malformed | 400, "Invalid request" | No |
+| No valid login | 401, from `SecurityConfig` | No |
+| A temporary password must be changed first | 403, `PasswordChangeRequired` | No |
+| A view of a student has ended, or tried to change something | 403, `ViewAsExpired` or `ViewAsReadOnly` | No |
+| Anything unexpected | 500, "An unexpected error occurred" | `ERROR`, with a hash of where it happened |
 
-## 5. Frontend Error Boundaries
+A broken database constraint can quote what is stored, such as an email address. For those, only the exception's type, the constraint's name and the hash are logged, without the message or the stack trace. The database driver is also told not to put stored values in its errors (`logServerErrorDetail: false`).
 
-### 5.1 React Error Boundary Placement
+Rate limit answers have no `Retry-After` header. The limits are in TDD section 12.5.
 
-```javascript
-// App.tsx — error boundary hierarchy
-// Three boundaries: app-level (catch-all), route-level (per page), component-level (questions)
+## 3. Services the app depends on
 
-<AppErrorBoundary>           {/* Catches catastrophic failures — shows full-page error */}
-  <Router>
-    <Route path="/" element={
-      <RouteErrorBoundary>  {/* Catches page-level failures — shows in-page error */}
-        <HomeScreen />
-      </RouteErrorBoundary>
-    } />
-    <Route path="/progress" element={
-      <RouteErrorBoundary>
-        <ProgressDashboard />
-      </RouteErrorBoundary>
-    } />
-    <Route path="/settings" element={
-      <RouteErrorBoundary>
-        <SettingsScreen />
-      </RouteErrorBoundary>
-    } />
-  </Router>
-</AppErrorBoundary>
-```
+### 3.1 Claude
 
-```javascript
-class AppErrorBoundary extends React.Component {
-    state = { hasError: false, errorId: null };
+A refusal, an empty reply or one cut off by the token limit counts as a failure (`claude/ClaudeMessages.kt`).
 
-    static getDerivedStateFromError() {
-        return { hasError: true, errorId: `err-${Date.now()}` };
-    }
-
-    componentDidCatch(error, info) {
-        // Log to application — includes component stack
-        console.error('[AppError]', error, info.componentStack);
-        // In production: send to Railway via structured log endpoint
-    }
-
-    render() {
-        if (this.state.hasError) return (
-            <FullPageError
-                message="Something went wrong. Please reload the app."
-                errorId={this.state.errorId}  // shown to user for support reference
-            />
-        );
-        return this.props.children;
-    }
-}
-
-class RouteErrorBoundary extends React.Component {
-    state = { hasError: false };
-    static getDerivedStateFromError() { return { hasError: true }; }
-
-    render() {
-        if (this.state.hasError) return (
-            <InlineError
-                message="This page couldn't load. Try refreshing."
-                onRetry={() => this.setState({ hasError: false })}
-            />
-        );
-        return this.props.children;
-    }
-}
-```
-
-### 5.2 Question Generator Error States
-
-Questions are the core of the app. Every generation failure must show something useful, never a blank screen.
-
-```javascript
-const QUESTION_ERROR_STATES = {
-    // Claude API unavailable
-    SERVICE_UNAVAILABLE: {
-        message: "Can't generate new questions right now.",
-        action: "Use offline bank",
-        actionFn: () => serveOfflineBankQuestion(),
-    },
-    // Rate limited
-    RATE_LIMITED: {
-        message: "You've answered a lot today! Take a break and come back.",
-        showRetryAfter: true,
-    },
-    // ContentDB miss — question needs FDA data not in cache
-    CONTENT_UNAVAILABLE: {
-        message: "Couldn't load content for this topic.",
-        action: "Try a different topic",
-        actionFn: () => switchToRandomTopic(),
-    },
-    // EH-2: NGN safety review failed twice (two consecutive SAFETY_REVIEW_REQUIRED).
-    // Fallback chain (TDD §7.1): 1) OpenStax template 2) setMode(mc) 3) offline bank.
-    // Result must NEVER be null — never show a blank question card.
-    NGN_GENERATION_FAILED: {
-        message: "Couldn't generate a case study right now.",
-        action: "Try standard question mode",
-        actionFn: () => setMode('mc'),
-    },
-    // Network offline
-    OFFLINE: {
-        message: "You're offline.",
-        action: "Study offline",
-        actionFn: () => enterOfflineMode(),
-    },
-};
-```
-
-### 5.3 Stat Sync Error Handling
-
-Stats are the most important data to preserve. Sync failures queue for retry — never silently lost.
-
-```javascript
-async function saveStats(stats) {
-    try {
-        const res = await authedFetch('/api/stats', {
-            method: 'PUT',
-            body: JSON.stringify(stats)
-        });
-        if (res.ok) {
-            clearSyncError();
-            return true;
-        }
-        if (res.status === 400) {
-            // Validation error — log and discard (malformed stats won't save on retry)
-            console.error('[Stats] Validation error — discarding update:', await res.json());
-            return false;
-        }
-        // 5xx or network error — queue for retry
-        throw new Error(`Stats save failed: ${res.status}`);
-    } catch (e) {
-        // Queue operation for retry on reconnect
-        queueOperation({ type: 'stats', data: stats, timestamp: Date.now() });
-        showSyncWarning("Progress saved locally. Will sync when back online.");
-        return false;
-    }
-}
-```
-
----
-
-## 6. User-Facing Error Messages
-
-All user-facing error messages follow these rules:
-- Plain English, no technical terms
-- Tell the user what happened and what they can do
-- Never say "error", "exception", or "failed" — say "couldn't" or "something went wrong"
-- Include a recovery action when possible
-
-| Scenario | Message shown to user |
+| Feature | When Claude fails |
 |---|---|
-| Login wrong password | "Incorrect email or password." |
-| Registration duplicate email | "Registration unsuccessful. Please try again." (intentionally vague — no enumeration) |
-| Rate limited on login | "Too many sign-in attempts. Please wait 15 minutes." |
-| Session expired (401) | "Your session expired. Please sign in again." |
-| Claude API down | "Can't generate new questions right now. Studying from your offline bank." |
-| Stats failed to save | "Progress saved on this device. Will sync when back online." |
-| Content load failed | "Couldn't load this topic's content. Try a different topic." |
-| Account deletion past deadline | "This account has already been permanently deleted." |
-| Passkey registration failed | "Couldn't create a passkey. Please try again or use your password." |
-| Admin: hard delete confirmation | "This action is permanent and cannot be undone. Type the user's email to confirm." |
-| General unexpected error | "Something went wrong. Please reload the app. (Ref: {errorId})" |
+| **Practice question** | A rejected question is replaced once. The server returns what it has, from the bank too. If it has nothing, the browser uses a question saved on the device. Only then does the student see an error |
+| **Answer check** | It is tried once more. If it still can't be done, the new question is dropped, not saved. Older questions that were never checked wait for `BankAnswerCheckJob` |
+| **Case study** | A built-in case on the same topic is given. If there is none, the error names the topics that are ready. A refused topic gets a 400 instead |
+| **Case study safety review** | The case is shown with a warning |
+| **Voice** | A 200 with a spoken apology and `error: true`, so the conversation carries on |
+| **Exam question** | The exam stays open, says that the answers so far are saved, and offers to try again |
+| **Flashcard** | "Couldn't make the flashcard. Please try again.", or the server's own message |
 
----
+A call for a question may take up to 90 seconds, and never longer than what is left of the request's 110 seconds. A flashcard may take 45. Each call costs money, so the server repeats none but the answer check. The browser does repeat a flashcard request that got a 5xx (section 4.2).
 
-## 7. Retry Logic
+### 3.2 Government sources
 
-### 7.1 Backend — External API Retries
+`ContentSourceClient` waits up to 30 seconds and tries three times, with growing pauses. A 404 is not retried. One failed subject never stops the others: its old text stays until it expires, and the failure is listed in `CACHE_REFRESH_COMPLETE`. Students never wait for these services. A question with no stored text is written from textbook passages alone.
 
-```kotlin
-// Exponential backoff for FDA/MedlinePlus/RxNorm in content cache indexer
-// Used by ContentCacheRefreshService and developer indexing script
-suspend fun <T> withRetry(
-    maxAttempts: Int = 3,
-    initialDelayMs: Long = 200,
-    block: suspend () -> T
-): T {
-    repeat(maxAttempts - 1) { attempt ->
-        try {
-            return block()
-        } catch (e: Exception) {
-            val delayMs = initialDelayMs * (2.0.pow(attempt)).toLong()
-            log.warn("event=RETRY_ATTEMPT attempt={} delayMs={} error={}", attempt + 1, delayMs, e.message)
-            delay(delayMs)
-        }
-    }
-    return block()  // final attempt — let exception propagate
-}
-```
+### 3.3 Natural voice, email and database
 
-### 7.2 Frontend — Sync Queue Retry
-
-```javascript
-// Retry on reconnect — exponential backoff with jitter
-const RETRY_BASE_MS = 1000;
-const RETRY_MAX_MS = 30000;
-
-async function retryWithBackoff(fn, maxAttempts = 5) {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        try {
-            return await fn();
-        } catch (e) {
-            if (attempt === maxAttempts - 1) throw e;
-            const delay = Math.min(
-                RETRY_BASE_MS * Math.pow(2, attempt) + Math.random() * 500,
-                RETRY_MAX_MS
-            );
-            await new Promise(resolve => setTimeout(resolve, delay));
-        }
-    }
-}
-```
-
----
-
-## 8. Offline Error Handling
-
-When the app is offline, the error handling strategy shifts from "retry immediately" to "queue and defer."
-
-| Operation | Offline behavior |
+| Service | When it fails |
 |---|---|
-| Stat sync | Queued to `sync:pending`, flushed on reconnect |
-| Question generation | Served from offline bank (100 questions) |
-| Voice assistant | Shows "Voice assistant requires internet connection." |
-| Content reader (downloaded books) | Works fully offline from IndexedDB |
-| Content reader (FDA labels) | Shows "This drug's full label requires internet." Falls back to localStorage NCLEX summary |
-| Flag/report question | Queued to `sync:pending` |
-| Login | Not possible offline — shows "Sign in requires internet." |
-| Passkey login (new device, no session) | Not possible offline. Shows: "Passkey login requires internet. Please connect to sign in." |
-| Passkey login (existing session cookie on device) | Works offline — valid session loaded normally, no re-authentication required |
-| Passkey-only user on new device, offline | Completely blocked. Shows: "Sign in requires internet. Passkey authentication is not available offline." Accepted limitation per PRD §5.6 — user cannot remove last auth method without password. |
+| Speech | The device's own voice says the rest. If there is none, the text stays on screen with a note |
+| Email | Logged as an error without the address. The request still succeeds. With no provider set up, a warning is logged instead |
+| Database | `/api/health` answers 503. Requests get a 500 |
 
----
+### 3.4 Background jobs
 
-## 9. Error Monitoring — Admin Dashboard Surface
+Each account, question, subject or student is handled on its own, so one failure doesn't stop the rest. A failed account deletion is recorded as `DELETION_JOB_FAILED`, emailed to `ADMIN_EMAIL` if that is set, and tried again the next day.
 
-Errors are surfaced in the Admin Dashboard via the Audit Log tab. No dedicated error dashboard is needed — the audit log viewer with event type filtering covers operational needs.
+## 4. What the browser does
 
-**Key filters for error monitoring:**
-```
-event_type = 'CLAUDE_CALL_FAILED'     → AI service failures
-event_type = 'CACHE_REFRESH_FAILED'  → Content update failures
-event_type = 'DELETION_JOB_FAILED'   → GDPR risk
-event_type = 'RATE_LIMIT'            → Possible abuse
-level = 'ERROR' (Railway logs)       → All server errors (via Railway dashboard)
-```
+### 4.1 Crashes
 
-**Error volume KPI** (Admin Dashboard KPI tab):
-```sql
--- 5xx error rate today
-SELECT COUNT(*) as error_count
-FROM audit_log
-WHERE event_type IN ('CLAUDE_CALL_FAILED', 'CACHE_REFRESH_FAILED', 'DELETION_JOB_FAILED')
-AND created_at >= NOW()::date;
-```
+One `ErrorBoundary` wraps the whole app. It shows "Something went wrong", a **Retry** button and a link to report the problem on GitHub, with a reminder that posts there are public. It sends the error, the component stack and the page address to `POST /api/errors/report`, which records `CLIENT_ERROR`. The server removes the address's query and fragment first, because an emailed link keeps its token there. `logger.error` reports to the same place.
 
----
+### 4.2 Retries
 
-## 10. Version History
+| Request | Retried? |
+|---|---|
+| Most calls through `api.ts` | Up to three tries on a network error or a 5xx, waiting 1 then 2 seconds. Never after the login has changed |
+| Signing in, registering and others that must not run twice | Once only |
+| Questions | Once only. The screen falls back to saved questions |
+| Anything answered 401 | The login is renewed and the request repeated once. If the login is over, the student goes to the sign-in page with a note |
+
+### 4.3 No connection
+
+What works offline is in TDD section 9.8. These are the rules for errors:
+
+- The service worker answers API requests with a 503, so screens treat them like a server that can't be reached.
+- If the server can't be reached at start, a student who signed in within 7 days keeps going with what is saved. Otherwise the sign-in page says "Can't reach the server right now. Please wait a moment and try again."
+- A Wi-Fi sign-in page that answers in the server's place counts as no connection.
+- A logout that can't be sent is remembered and sent later, so nobody stays signed in on a shared computer.
+
+### 4.4 The sync queue
+
+Before sending, the app checks that the same student is signed in. Items are then sent in order.
+
+| Answer | What happens to the item |
+|---|---|
+| Accepted | Removed |
+| No connection, a timeout, 401, 403 or 503 | Kept, and not counted |
+| 404 for a review grade or a removal; 400 or 404 for an answer | Removed, as the server doesn't have what it is about |
+| Any other error | Counted. Removed after the third |
+
+So a fault that gives a 500 on three syncs in a row does lose the item. An answer carries the time it was given, so sending it twice stores it once.
+
+## 5. Writing messages
+
+- Say what happened and what the student can do. Use "couldn't" rather than "error" or "exception".
+- Don't show a status code or a class name.
+- Sign-in says "Invalid email or password" whichever was wrong. Asking for a password reset gives the same answer whether or not the account exists. Registering does say when an email is taken.
+- Show an error beside what caused it, with `role="alert"` so that screen readers say it.
+
+## 6. Watching for errors
+
+- **Admin > KPIs** counts today's server errors, browser errors, refused sign-ins and requests, failures of outside services and rate limit hits.
+- **Admin > Audit log** can be filtered by `ERROR`, `CLIENT_ERROR`, `EXTERNAL_SERVICE_ERROR`, `RATE_LIMIT_HIT` or `DELETION_JOB_FAILED`. Each server error there has the request id, which leads to its log lines.
+- Nothing sends an alert, except the email about a failed account deletion.
+
+## 7. Version history
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.1 | March 2026 | QA review: DataIntegrityViolationException handler (EH-1), NGN fallback chain (EH-2), passkey offline scenarios expanded (EH-3), sanitizeMessage comment (EH-4), FALLBACK_OFFLINE_QUESTION reference (EH-5). |
-| 1.0 | March 2026 | Initial error handling strategy: sealed exception hierarchy, GlobalExceptionHandler, Claude/FDA/RxNorm failure handling, React error boundaries, question generator error states, stat sync retry, user-facing message table, offline error handling, retry logic with exponential backoff + jitter. |
+| 1.0 and 1.1 | March 2026 | The plan written before the app was built. See git history |
+| 2.0 | January 2027 | Rewritten to describe the app as built |

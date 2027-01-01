@@ -1,8 +1,8 @@
 # NCLEX Trainer: Product Requirements Document
 
-**Version:** 4.0
-**Date:** December 2026
-**Status:** Matches the app on `main` at commit 1536db7 (pull request 87)
+**Version:** 4.1
+**Date:** January 2027
+**Status:** Matches the app on `main` at commit e36cc43 (pull request 101)
 
 ---
 
@@ -98,6 +98,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 **Status: Built.**
 
 - The [drug list](NCLEX_Drug_List.md) sets which drugs are in scope. The drug guide has 304 entries, with separate guides for herbals, IV fluids and vaccines.
+- Pharmacology questions are spread evenly over the drugs: each new one is about the drug with the fewest saved questions. Dosage calculations are not, because not every drug suits one.
 - **No nurse has reviewed the list.**
 
 ### 5.4 Next Generation NCLEX (NGN) case studies
@@ -232,7 +233,7 @@ This is required for any release. A wrong question can teach unsafe care.
 **Status: Built.**
 
 - `docker compose up --build` runs everything locally. [DEPLOY.md](../DEPLOY.md) covers Railway.
-- Only a Claude API key is required. Email and the natural voice are optional.
+- A Claude API key, a secret for signing logins and a database password are required. The app does not start with the example secret. Email and the natural voice are optional.
 - The API key never reaches the browser.
 - Claude use is limited per student, so one person can't run up the cost.
 
@@ -343,6 +344,7 @@ These replaced a March 2026 requirement. All were made in December 2026.
 | Six-point grading in review | Three grades after a right answer, none after a miss | Simpler, and a miss needs no opinion |
 | One long menu | Five places | Easier to find things, above all on a phone |
 | Removing the last passkey is blocked | Any passkey can be deleted | Every account has a password |
+| Old audit log entries archived | Deleted after 90 days | Keeps less personal data |
 | Content reviewed by nursing faculty | Checked against published sources, and labeled as not nurse-reviewed | No nurse reviewer is available |
 
 ## 8. Not built, and not yet proven
@@ -400,3 +402,4 @@ The app is ready to open to students at large when:
 |---|---|---|
 | 1.0 to 3.7 | March 2026 | Requirements written before the app was built. See git history |
 | 4.0 | December 2026 | Rewritten to match the app as built, with a status for each feature and the decisions made since |
+| 4.1 | January 2027 | Checked against pull request 101: even drug coverage, required settings and audit log retention |
