@@ -160,6 +160,17 @@ describe('service worker', () => {
     expect(cache.put).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [true, "Can't reach the server right now. Please wait a moment and try again."],
+    [false, "You're offline."],
+  ])('words its stand-in by whether the device is online (%s)', async (online, message) => {
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    offline()
+
+    expect(await (await dispatch(request('/api/stats'))!).json()).toEqual({ error: 'offline', message })
+    spy.mockRestore()
+  })
+
   it('leaves book downloads to the browser, so they never fill Cache Storage', () => {
     expect(dispatch(request('/books/pdfs/pharmacology.pdf'))).toBeUndefined()
     expect(dispatch(request('/books/epubs/pharmacology.epub'))).toBeUndefined()

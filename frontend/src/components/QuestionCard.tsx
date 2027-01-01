@@ -60,7 +60,7 @@ export interface AnswerResult {
 interface Outcome {
   credit: number;
   gaveUp?: boolean;
-  note?: string;
+  missed: boolean;
 }
 
 export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, onSkip, voiceRef, quietFooter, footer }: QuestionCardProps) {
@@ -101,7 +101,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     setOutcome({
       credit: answer.credit,
       gaveUp: answer.gaveUp,
-      note: answer.correct ? undefined : missNote?.(question),
+      missed: !answer.correct,
     });
 
     onAnswer({
@@ -194,7 +194,8 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     outcome?.gaveUp
       ? 'You gave up on this one.'
       : tally && [selectAllCounts(tally), tally.wrong > 0 && 'Each wrong pick takes 1 point off.'].filter(Boolean).join(' '),
-    outcome?.note,
+    // Asked on each render, as the answer may still be on its way to the server.
+    outcome?.missed && missNote?.(question),
   ].filter(Boolean).join(' ');
 
   return (

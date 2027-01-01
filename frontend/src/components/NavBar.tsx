@@ -113,7 +113,7 @@ export function NavBar({ user, current, held, onAsk, onLogout }: NavBarProps) {
         </ul>
       )}
       <div className="nav-end">
-        <SyncStatusIndicator icon={!held} />
+        <SyncStatusIndicator held={!!held} />
         {held ? (
           <button type="button" className="nav-leave" onClick={() => onAsk('start')}>Leave</button>
         ) : (

@@ -1,6 +1,9 @@
 import { http, HttpResponse } from 'msw'
 
 export const handlers = [
+  // Asked when a request gets no answer
+  http.get('/api/health', () => HttpResponse.json({ status: 'UP' })),
+
   // Auth
   http.post('/api/auth/register', () => HttpResponse.json({ message: 'Registration successful', email: 'test@example.com' })),
   http.post('/api/auth/login', () => HttpResponse.json({ message: 'Login successful', email: 'test@example.com' })),

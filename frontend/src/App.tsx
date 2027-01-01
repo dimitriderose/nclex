@@ -22,6 +22,7 @@ import {
 import { clearSavedLogin, loadSavedLogin, saveLogin } from './services/saved-login'
 import { isSignedInAs, syncQueue } from './services/sync-queue'
 import { emailPrefix, initialPracticeType } from './services/form-helpers'
+import { onReconnect } from './services/connection'
 import { hasNoAnswer, isUnreachable } from './services/unreachable'
 import type { SetupProgress } from './services/content-setup'
 import type { AccountDeletion, AuthUser } from './types'
@@ -122,10 +123,7 @@ function App() {
     }
   }, [user, changeUser])
 
-  useEffect(() => {
-    window.addEventListener('online', resendPendingLogout)
-    return () => window.removeEventListener('online', resendPendingLogout)
-  }, [])
+  useEffect(() => onReconnect(resendPendingLogout, { sends: true }), [])
 
   // A change made in Settings. Ignored if that student has signed out meanwhile.
   const updateUser = useCallback((userId: string, changes: Partial<AuthUser>) => {
@@ -252,11 +250,11 @@ function App() {
       if (confirmed && !stopped) confirmLogin(confirmed)
     }
     const timer = setInterval(() => { if (navigator.onLine) recheck() }, RECHECK_MS)
-    window.addEventListener('online', recheck)
+    const unwatch = onReconnect(recheck)
     return () => {
       stopped = true
       clearInterval(timer)
-      window.removeEventListener('online', recheck)
+      unwatch()
     }
   }, [user, unconfirmed, confirmLogin])
 

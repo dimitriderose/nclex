@@ -34,7 +34,7 @@ import {
   setLogoutPending,
   watchForLoginChange,
 } from './session'
-import { hasNoAnswer, SERVER_UNREACHABLE } from './unreachable'
+import { gatewayMessage, hasNoAnswer, SERVER_UNREACHABLE } from './unreachable'
 
 const BASE_URL = '/api'
 // The server's code for a passkey it no longer has.
@@ -99,8 +99,8 @@ async function authedFetch(path: string, options: RequestInit = {}, maxAttempts?
   }
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    const error = new ApiError(body.message || 'Request failed', response.status, body.requestId, body.error)
+    const body = await response.json().catch(() => ({ message: undefined, fallback: gatewayMessage(response.status) }))
+    const error = new ApiError(body.message || body.fallback || 'Request failed', response.status, body.requestId, body.error)
     // 'offline' is what the service worker and session.ts answer with in the server's place.
     error.fromServer = !!body.message && body.error !== 'offline'
     throw error

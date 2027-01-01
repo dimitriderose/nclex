@@ -6,6 +6,7 @@
 import type { GeneratedQuestion, QuestionType, NCJMMStep } from '../types/content';
 import { ApiError } from './api';
 import { apiFetch } from './session';
+import { gatewayMessage } from './unreachable';
 import { selectAllTally } from './select-all';
 
 const BASE_URL = '/api';
@@ -17,8 +18,14 @@ async function authedFetch(path: string, options: RequestInit = {}): Promise<Res
     headers: { 'Content-Type': 'application/json', ...options.headers },
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new ApiError(body.message || `Request failed: ${response.status}`, response.status);
+    const body = await response.json().catch(() => null);
+    const error = new ApiError(
+      body ? body.message || `Request failed: ${response.status}` : gatewayMessage(response.status) ?? 'Request failed',
+      response.status
+    );
+    // 'offline' is what the service worker and session.ts answer with in the server's place.
+    error.fromServer = !!body?.message && body.error !== 'offline';
+    throw error;
   }
   return response;
 }

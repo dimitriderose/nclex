@@ -9,7 +9,8 @@ import './PracticePage.css'
 import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { addMissToReviewCopy, refreshReviewCopy } from '../services/review-store'
-import { syncQueue } from '../services/sync-queue'
+import { onSyncItemDone, syncQueue } from '../services/sync-queue'
+import { getConnection } from '../services/connection'
 import { trackAnswerSave } from '../services/answer-saves'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
@@ -58,10 +59,14 @@ interface Selection {
   ncjmmStep?: NCJMMStep
 }
 
-/** What the card says under a miss. Only questions from the bank go to Review. */
-function missNote({ id }: GeneratedQuestion) {
-  if (!UUID.test(id)) return undefined
-  return navigator.onLine ? 'Saved to Review.' : "It will be saved to Review when you're back online."
+/** Where the last miss has got to. 'lost': it will never be in Review. */
+type MissState = 'saving' | 'saved' | 'device' | 'lost'
+
+const MISS_NOTES: Record<MissState, string | undefined> = {
+  saving: 'Saving to Review...',
+  saved: 'Saved to Review.',
+  device: 'Saved on this device. It will go to Review when you reconnect.',
+  lost: undefined,
 }
 
 const keyOf = (s: Selection) => JSON.stringify([s.topic, s.questionType, s.subtopic, s.ncjmmStep])
@@ -138,6 +143,10 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   const [showing, setShowing] = useState(0)
   // The type asked for, when a saved question of another type is shown instead.
   const [missingType, setMissingType] = useState<string | null>(null)
+  const [missState, setMissState] = useState<MissState>('saving')
+  // The queued attempt of the miss on the card. A new object for each, so a late answer about
+  // an earlier one changes nothing.
+  const missRef = useRef<{ queued?: string }>({})
   const cardRef = useRef<QuestionCardHandle>(null)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
@@ -189,6 +198,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
     setQuestion(next)
     setResult(null)
+    missRef.current = {}
+    setMissState('saving')
     setMissingType(null)
     setShowing((n) => n + 1)
   }, [])
@@ -473,7 +484,16 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     const dequeue = () => {
       if (queued && !cleared()) syncQueue.remove(queued, student)
     }
+    const miss = { queued }
+    if (missed) {
+      missRef.current = miss
+      setMissState(getConnection() === 'online' ? 'saving' : 'device')
+    }
+    const tell = (state: MissState) => {
+      if (missRef.current === miss) setMissState((now) => (now === 'saved' ? now : state))
+    }
     const recorded = () => {
+      tell('saved')
       dequeue()
       // The server has added a missed question to Review.
       if (!attempt.correct) refreshReviewCopy()
@@ -481,6 +501,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt, attempt.credit).then(recorded, (e) => {
       // Refused for good, e.g. the question has no bank id. Otherwise it stays queued.
       const status = (e as { status?: number } | undefined)?.status
+      // With nothing queued, as when storage is full, it is not on this device either.
+      tell(status === 400 || status === 404 || !queued ? 'lost' : 'device')
       if (status === 400 || status === 404) {
         dequeue()
         // It will never be in Review, so the server's answer replaces the stand-in.
@@ -507,6 +529,18 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     // selection is rebuilt on every render; replenishIfLow only needs what queueKey covers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planned?.topic, progress, queueKey, replenishIfLow, question])
+
+  // A queued miss that a later sync sends, or gives up on, while its card is still open.
+  useEffect(
+    () =>
+      onSyncItemDone((id, sent) => {
+        if (id === missRef.current.queued) setMissState(sent ? 'saved' : 'lost')
+      }),
+    []
+  )
+
+  // Only questions from the bank go to Review.
+  const missNote = ({ id }: GeneratedQuestion) => (UUID.test(id) ? MISS_NOTES[missState] : undefined)
 
   // From the plan, the filters are folded away and the first question comes by itself.
   const [filtersOpen, setFiltersOpen] = useState(false)

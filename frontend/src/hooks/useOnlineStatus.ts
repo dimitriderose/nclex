@@ -4,6 +4,8 @@ import { offlineBank } from '../services/offline-bank';
 import { offlineCases } from '../services/offline-cases';
 import { refreshReviewCopy } from '../services/review-store';
 import { getStudyDataUser, onStudyDataUserChange } from '../services/user-study-data';
+import { onReconnect } from '../services/connection';
+import { useConnection } from './useConnection';
 import type { OfflineState } from '../types/content';
 
 // Lets the first screen load first.
@@ -13,7 +15,7 @@ export function useOnlineStatus(): OfflineState & {
   offlineCaseCount: number;
   triggerSync: () => Promise<void>;
 } {
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const isOnline = useConnection() === 'online';
   const [queueLength, setQueueLength] = useState(syncQueue.getQueueLength());
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [offlineBankSize, setOfflineBankSize] = useState(offlineBank.getBankSize());
@@ -41,23 +43,8 @@ export function useOnlineStatus(): OfflineState & {
     []
   );
 
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      // Auto-flush sync queue on reconnect
-      triggerSync();
-    };
-
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, [triggerSync]);
+  // Auto-flush sync queue on reconnect
+  useEffect(() => onReconnect(() => { triggerSync(); }, { sends: true }), [triggerSync]);
 
   // Offline-bank population trigger (Phase 3 / PRD §5.9): "session end" isn't a single
   // browser event, so we treat the tab going hidden (user switches away/minimizes — the
@@ -114,11 +101,11 @@ export function useOnlineStatus(): OfflineState & {
     };
 
     schedule();
-    window.addEventListener('online', schedule);
+    const unwatch = onReconnect(schedule);
     const unsubscribe = onStudyDataUserChange(schedule);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('online', schedule);
+      unwatch();
       unsubscribe();
     };
   }, []);

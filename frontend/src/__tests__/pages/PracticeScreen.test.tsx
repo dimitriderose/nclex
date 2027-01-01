@@ -7,6 +7,8 @@ import { api } from '../../services/api'
 import { questionService } from '../../services/question-service'
 import { offlineBank } from '../../services/offline-bank'
 import type { GeneratedQuestion } from '../../types/content'
+import { syncQueue } from '../../services/sync-queue'
+import { setStudyDataUser } from '../../services/user-study-data'
 
 vi.mock('../../services/question-service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/question-service')>()
@@ -24,6 +26,7 @@ vi.mock('../../services/api', () => ({
     appendHistory: vi.fn().mockResolvedValue(undefined),
     getStudyPlan: vi.fn(() => new Promise(() => {})),
     getFlags: vi.fn(() => new Promise(() => {})),
+    getMe: vi.fn(),
     getQuestionFlag: vi.fn().mockRejectedValue({ status: 404 }),
     findTextbookChapters: vi.fn().mockResolvedValue([]),
   },
@@ -94,18 +97,72 @@ describe('PracticePage screen', () => {
     expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument()
   })
 
-  it.each([
-    [true, BANK_ID, 'Saved to Review.'],
-    [false, BANK_ID, "It will be saved to Review when you're back online."],
-    [true, 'builtin-1', null],
-  ])('says where a miss goes (online %s, id %s)', async (online, id, note) => {
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  const ON_DEVICE = 'Saved on this device. It will go to Review when you reconnect.'
+  const unreachable = () => Promise.reject(new TypeError('Failed to fetch'))
+  const result = () => document.querySelector('.question-result')!.textContent
+  async function miss(id = BANK_ID) {
     vi.mocked(questionService.generate).mockResolvedValue(question(id))
     render(<PracticePage />, { wrapper: MemoryRouter })
     await press('New Question')
     await answer('Aspirin')
+  }
 
-    expect(document.querySelector('.question-result')!.textContent).toBe(`Not quite${note ?? ''}`)
+  it('says a miss is on its way until the server has it', async () => {
+    let arrive!: () => void
+    vi.mocked(questionService.recordAttempt).mockReturnValue(new Promise<void>((resolve) => { arrive = resolve }))
+    await miss()
+    expect(result()).toBe('Not quiteSaving to Review...')
+
+    await act(async () => arrive())
+    expect(result()).toBe('Not quiteSaved to Review.')
+  })
+
+  it.each([
+    ['online', true],
+    ['offline', false],
+  ])('says a miss that did not arrive is on this device (%s)', async (_name, online) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    vi.mocked(questionService.recordAttempt).mockImplementation(unreachable)
+    await miss()
+
+    expect(result()).toBe(`Not quite${ON_DEVICE}`)
+  })
+
+  it('says so from the start when offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    vi.mocked(questionService.recordAttempt).mockReturnValue(new Promise(() => {}))
+    await miss()
+
+    expect(result()).toBe(`Not quite${ON_DEVICE}`)
+  })
+
+  it.each([400, 404])('says nothing of Review for a miss refused with %i', async (status) => {
+    vi.mocked(questionService.recordAttempt).mockRejectedValue({ status })
+    await miss()
+
+    expect(result()).toBe('Not quite')
+  })
+
+  it('says nothing of Review for a question without a bank id', async () => {
+    await miss('builtin-1')
+    expect(result()).toBe('Not quite')
+  })
+
+  it.each([
+    ['sent', () => Promise.resolve(), 'Not quiteSaved to Review.'],
+    ['refused', () => Promise.reject({ status: 404 }), 'Not quite'],
+  ])('follows a queued miss that is later %s while its card is open', async (_name, later, shown) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setStudyDataUser('u1')
+    vi.mocked(api.getMe).mockResolvedValue({ authenticated: true, userId: 'u1' })
+    vi.mocked(questionService.recordAttempt).mockImplementationOnce(unreachable).mockImplementation(later)
+    await miss()
+    expect(result()).toBe(`Not quite${ON_DEVICE}`)
+
+    await act(async () => { await syncQueue.flush() })
+
+    expect(result()).toBe(shown)
+    setStudyDataUser(null)
   })
 
   it('asks for the first planned question by itself, once even in StrictMode', async () => {

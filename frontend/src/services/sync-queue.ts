@@ -67,6 +67,16 @@ export function onSyncQueueChange(listener: () => void): () => void {
   return () => { queueListeners.delete(listener); };
 }
 
+const doneListeners = new Set<(id: string, sent: boolean) => void>();
+
+/** Told when a flush is finished with an item: sent, or given up on. */
+export function onSyncItemDone(listener: (id: string, sent: boolean) => void): () => void {
+  doneListeners.add(listener);
+  return () => { doneListeners.delete(listener); };
+}
+
+const itemDone = (id: string, sent: boolean) => doneListeners.forEach((listener) => listener(id, sent));
+
 export const syncQueue = {
   getQueue(student = getStudyDataUser()): SyncQueueItem[] {
     try {
@@ -184,6 +194,7 @@ export const syncQueue = {
         await this.processItem(item, student);
         success++;
         done.add(item.id);
+        itemDone(item.id, true);
       } catch (e) {
         console.warn(`Sync failed for ${item.type}:`, e);
         const { status } = (e ?? {}) as { status?: number };
@@ -203,6 +214,7 @@ export const syncQueue = {
             retried.set(item.id, retries);
           } else {
             done.add(item.id);
+            itemDone(item.id, false);
           }
         }
         failed++;

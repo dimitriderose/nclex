@@ -48,6 +48,9 @@ describe('useOnlineStatus', () => {
     mockMaybeRegenerateBank.mockReset().mockResolvedValue(false)
     mockFillFromSaved.mockReset().mockResolvedValue(false)
 
+    // The check that follows a return finds the server there
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'UP' }))))
+
     // Default: online
     Object.defineProperty(navigator, 'onLine', {
       value: true,
@@ -59,6 +62,7 @@ describe('useOnlineStatus', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('returns true when navigator.onLine is true', () => {
@@ -76,6 +80,7 @@ describe('useOnlineStatus', () => {
     const { result } = renderHook(() => useOnlineStatus())
     expect(result.current.isOnline).toBe(true)
 
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
@@ -88,6 +93,7 @@ describe('useOnlineStatus', () => {
     const { result } = renderHook(() => useOnlineStatus())
     expect(result.current.isOnline).toBe(false)
 
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
@@ -171,19 +177,15 @@ describe('useOnlineStatus', () => {
     expect(result.current.lastSyncAt).toBeNull()
   })
 
-  it('cleans up event listeners on unmount', () => {
-    const addSpy = vi.spyOn(window, 'addEventListener')
-    const removeSpy = vi.spyOn(window, 'removeEventListener')
-
+  it('sends nothing on a return once unmounted', async () => {
     const { unmount } = renderHook(() => useOnlineStatus())
-
-    expect(addSpy).toHaveBeenCalledWith('online', expect.any(Function))
-    expect(addSpy).toHaveBeenCalledWith('offline', expect.any(Function))
-
     unmount()
 
-    expect(removeSpy).toHaveBeenCalledWith('online', expect.any(Function))
-    expect(removeSpy).toHaveBeenCalledWith('offline', expect.any(Function))
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+
+    expect(mockFlush).not.toHaveBeenCalled()
   })
 
   it('cleans up periodic interval on unmount', () => {

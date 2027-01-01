@@ -75,6 +75,7 @@ vi.mock('../../services/offline-bank', () => ({
 }))
 vi.mock('../../services/sync-queue', () => ({
   syncQueue: { enqueue: vi.fn(), remove: vi.fn(), getQueue: () => [], settled: async () => {} },
+  onSyncItemDone: () => () => {},
 }))
 vi.mock('../../services/api', () => ({
   api: {

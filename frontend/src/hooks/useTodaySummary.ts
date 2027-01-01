@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { answersSaved } from '../services/answer-saves'
 import { api } from '../services/api'
+import { onReconnect } from '../services/connection'
 import { logger } from '../services/logger'
 import { loadReviewFlags, onReviewCopyChange, savedReviewFlags } from '../services/review-store'
 import { isViewingStudent } from '../services/session'
@@ -28,16 +29,16 @@ export function useTodaySummary() {
   const [queued, setQueued] = useState(0)
   const [due, setDue] = useState(0)
   const [dueCards, setDueCards] = useState(0)
-  // Goes up when the student comes back to the page or online, which may be on another day.
+  // Goes up when the student comes back to the page or the connection does, which may be on another day.
   const [returns, setReturns] = useState(0)
 
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') setReturns((n) => n + 1) }
     document.addEventListener('visibilitychange', onReturn)
-    window.addEventListener('online', onReturn)
+    const unwatch = onReconnect(onReturn)
     return () => {
       document.removeEventListener('visibilitychange', onReturn)
-      window.removeEventListener('online', onReturn)
+      unwatch()
     }
   }, [])
 

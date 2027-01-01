@@ -3,6 +3,8 @@
  * 401 was not executed, so it is renewed and the request repeated.
  */
 
+import { noteAnswer, noteNoAnswer } from './connection'
+
 const CHANGES_SESSION = /^\/api\/(auth\/(login|passkey\/login|register|logout|reset-password)|account\/(password|email|delete))$/
 // A success here replaces whoever was signed in, which also settles an earlier logout.
 const SETS_LOGIN = /^\/api\/auth\/(login|passkey\/login|register|logout)$/
@@ -111,11 +113,27 @@ function sendChange(url: string, init?: RequestInit): Promise<Response> {
   })
 }
 
+/** Passes the answer on, telling the connection check whether the server was there. */
+async function observe(request: Promise<Response>): Promise<Response> {
+  let response: Response
+  try {
+    response = await request
+  } catch (err) {
+    if (err instanceof TypeError) noteNoAnswer()
+    throw err
+  }
+  const { status } = response
+  // A plain 503 is the server's own, as the speech service gives one. 'offline' is a stand-in.
+  if (status === 502 || status === 504 || (status === 503 && (await errorCode(response)) === 'offline')) noteNoAnswer()
+  else if (response.ok) noteAnswer()
+  return response
+}
+
 /** Sends a logout that has not reached the server. Never rejects: a failure keeps it pending. */
 export function resendPendingLogout(): Promise<void> {
   return inTurn(async () => {
     if (!isLogoutPending()) return
-    await sendChange('/api/auth/logout', { method: 'POST', credentials: 'include' })
+    await observe(sendChange('/api/auth/logout', { method: 'POST', credentials: 'include' }))
   }, () => {}).catch(() => {})
 }
 
@@ -155,9 +173,14 @@ async function checkSession(): Promise<Renewal> {
 
 /** Callers that arrive while a renewal is running share its result. */
 export function renewSession(): Promise<Renewal> {
-  renewing ??= inTurn<Renewal>(refresh, () => 'unreachable').finally(() => {
-    renewing = null
-  })
+  renewing ??= inTurn<Renewal>(refresh, () => 'unreachable')
+    .then((renewal) => {
+      if (renewal === 'unreachable') noteNoAnswer()
+      return renewal
+    })
+    .finally(() => {
+      renewing = null
+    })
   return renewing
 }
 
@@ -237,7 +260,7 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
 
 async function sendRequest(url: string, init?: RequestInit): Promise<Response> {
   const changesSession = CHANGES_SESSION.test(url)
-  const transmit = () => (changesSession ? sendChange(url, init) : fetch(url, init))
+  const transmit = () => observe(changesSession ? sendChange(url, init) : fetch(url, init))
   // Only the request itself takes a turn: holding it while renewing would deadlock.
   const send = (request: () => Promise<Response>) =>
     changesSession ? inTurn(request, () => unreachableResponse()) : request()
