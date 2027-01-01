@@ -85,6 +85,9 @@ export function ContentReader({
   const [openedAt, setOpenedAt] = useState<number | null | undefined>(initialChapter ? null : undefined)
   const jumpedRef = useRef(false)
 
+  // The book's first pagination has run, and the jump to initialChapter with it.
+  const [paginated, setPaginated] = useState(false)
+
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
 
@@ -92,6 +95,10 @@ export function ContentReader({
   const bookBytes = OPENRN_BOOKS.find((book) => epubUrl.endsWith(`/${book.epubFile}`))?.epubBytes
   const { html, loading, progress, error, failure, readingTime, handleRetry } =
     useEPUBLoader(epubUrl, contentKey, bookBytes)
+
+  const opened = !loading && !error
+  // Until then the book is laid out, to be measured, under the opening screen.
+  const ready = opened && paginated
 
   const prefs = useReaderPreferences()
   const audio = useAudioReader()
@@ -113,6 +120,7 @@ export function ContentReader({
     flipPrev,
     flipTo,
     totalPages,
+    enabled: ready,
   })
 
   // Hooks for highlights and bookmarks
@@ -130,6 +138,11 @@ export function ContentReader({
     isBookmarked,
     removeBookmark,
   } = useBookmarks(contentKey)
+
+  // Another book, or a retry, starts over.
+  useLayoutEffect(() => {
+    if (loading) setPaginated(false)
+  }, [loading])
 
   // --- Paginate after content is rendered ---
   useLayoutEffect(() => {
@@ -156,6 +169,7 @@ export function ContentReader({
         if (contentRef.current) {
           renderHighlights(contentRef.current)
         }
+        setPaginated(true)
       })
     }
   }, [html, loading, error, paginate, prefs.fontSize, prefs.lineHeight, prefs.margins, renderHighlights,
@@ -300,21 +314,25 @@ export function ContentReader({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {loading || error ? (
-        <BookStatus
-          title={bookTitle}
-          progress={progress}
-          failure={failure}
-          error={error}
-          onClose={onClose}
-          onCancel={() => {
-            readerLog.info('book.cancelled', { contentKey })
-            onClose()
-          }}
-          onRetry={handleRetry}
-        />
-      ) : (
-        <>
+      {!ready && (
+        <div className="book-cover">
+          <BookStatus
+            title={bookTitle}
+            progress={progress}
+            failure={failure}
+            error={error}
+            onClose={onClose}
+            onCancel={() => {
+              readerLog.info('book.cancelled', { contentKey })
+              onClose()
+            }}
+            onRetry={handleRetry}
+          />
+        </div>
+      )}
+      {opened && (
+        // Hidden, not removed: out of reach of focus and screen readers, but still laid out.
+        <div style={{ display: 'contents', visibility: ready ? undefined : 'hidden' }}>
         <ReaderToolbar
           prefs={prefs}
           onClose={onClose}
@@ -386,7 +404,7 @@ export function ContentReader({
             chapterInfo={chapterInfo}
           />
           <AudioBar audio={audio} contentRef={contentRef} />
-        </>
+        </div>
       )}
 
       <HighlightsSidebar

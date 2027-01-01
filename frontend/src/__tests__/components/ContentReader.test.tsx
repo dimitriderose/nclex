@@ -308,6 +308,20 @@ describe('ContentReader', () => {
     expect(api.getReadingPosition).toHaveBeenCalledWith('test-key')
   })
 
+  it('covers the reader again for another book, until it has paginated', async () => {
+    const opening = () => screen.queryByRole('heading', { name: 'Opening book…' })
+    const { rerender } = render(<ContentReader {...defaultProps} />)
+    await waitFor(() => expect(screen.getByText('Hello World')).toBeVisible())
+    expect(opening()).toBeNull()
+
+    rerender(<ContentReader {...defaultProps} epubUrl="/books/epubs/other.epub" />)
+    expect(screen.getByRole('heading', { name: 'Downloading Test Book' })).toBeInTheDocument()
+    await waitFor(() => expect(opening()).not.toBeNull())
+    expect(screen.getByText('Hello World')).not.toBeVisible()
+    await waitFor(() => expect(opening()).toBeNull())
+    expect(screen.getByText('Hello World')).toBeVisible()
+  })
+
   it('paginates only once the book\'s pictures have loaded, and releases them when off screen', async () => {
     // jsdom loads no pictures, and calls them all complete.
     const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
@@ -325,8 +339,30 @@ describe('ContentReader', () => {
     await frame()
     expect(paginated()).toBe(false)
 
+    // Still opening: the way back works, and nothing else can be reached or turned.
+    expect(screen.getByRole('heading', { name: 'Opening book…' })).toBeInTheDocument()
+    for (const name of ['Increase font size', 'Next page', /bookmark this page/i]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Textbooks' }))
+    expect(defaultProps.onClose).toHaveBeenCalledOnce()
+    vi.mocked(readerLog.info).mockClear()
+    const reader = container.querySelector('.nclex-reader')!
+    fireEvent.keyDown(document, { key: 'Home' })
+    fireEvent.touchStart(reader, { touches: [{ clientX: 300 }] })
+    fireEvent.touchEnd(reader, { changedTouches: [{ clientX: 0 }] })
+    const flipped = () => vi.mocked(readerLog.info).mock.calls.some(([event]) => event === 'flipbook.flip')
+    expect(flipped()).toBe(false)
+
     fireEvent.load(container.querySelector('img')!)
-    await waitFor(() => expect(paginated()).toBe(true))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Opening book…' })).toBeNull())
+    expect(paginated()).toBe(true)
+    fireEvent.keyDown(document, { key: 'Home' })
+    expect(flipped()).toBe(true)
+
+    // Paginating again keeps the book on screen.
+    fireEvent.click(screen.getByRole('button', { name: 'Increase font size' }))
+    expect(screen.queryByRole('heading', { name: 'Opening book…' })).toBeNull()
 
     unmount()
     expect(release).toHaveBeenCalledTimes(1)
