@@ -3,8 +3,8 @@
  *
  * Ported from reader-app/src/js/reader.js (lines 55-246).
  * Takes an ArrayBuffer (EPUB file), extracts chapters via JSZip,
- * converts embedded images to base64 data URIs, sanitizes the HTML
- * with DOMPurify, and returns { title, html }.
+ * gives each embedded image a blob: URL, sanitizes the HTML with DOMPurify,
+ * and returns { title, html, release }.
  */
 
 import JSZip from 'jszip'
@@ -18,6 +18,8 @@ import { readerLog } from './readerLogger'
 export interface ParsedEpub {
   title: string
   html: string
+  /** Revokes the book's image URLs. Call once the html is off screen. */
+  release: () => void
 }
 
 interface ManifestItem {
@@ -42,22 +44,6 @@ function resolveRelativePath(base: string, rel: string): string {
   return parts.join('/')
 }
 
-/**
- * Convert an ArrayBuffer to a base64 string.
- *
- * Uses a chunked approach to avoid call-stack overflow on large buffers
- * (the naive per-byte String.fromCharCode blows up around ~500 KB).
- */
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer)
-  const CHUNK = 0x8000 // 32 KB chunks
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-  }
-  return btoa(binary)
-}
-
 /** HTML-entity-encode a string for safe use in an HTML attribute. */
 function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -79,7 +65,7 @@ const IMAGE_MIME: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 /**
- * Allow <img> with data: URIs (needed for embedded images) while stripping
+ * Allow <img> with data: URIs (a book may carry its own) while stripping
  * scripts, iframes, event handlers, and javascript: URIs.
  */
 const PURIFY_CONFIG = {
@@ -89,6 +75,15 @@ const PURIFY_CONFIG = {
   ADD_ATTR: ['src', 'alt', 'class', 'href', 'id', 'data-epub-src'],
   ALLOWED_URI_REGEXP: /^(?:(?:https?|data|mailto):|[^:]*$)/i,
 }
+
+/** The blob: URLs made for the book being sanitized, the only ones let through. */
+let ownImageUrls: ReadonlySet<string> | null = null
+
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (node.tagName === 'IMG' && data.attrName === 'src' && ownImageUrls?.has(data.attrValue)) {
+    data.forceKeepAttr = true
+  }
+})
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   // Strip data: URIs from non-IMG tags (prevent data-URI abuse)
@@ -118,14 +113,40 @@ export function sanitizeBookHtml(html: string): string {
 
 /**
  * Parse an EPUB file from an ArrayBuffer and return sanitized HTML.
+ * The caller must release() the result. A parse that fails or is aborted
+ * releases its own URLs.
  *
  * @throws {Error} With descriptive messages for:
  *   - Corrupt / non-ZIP files
  *   - Adobe DRM-protected EPUBs
  *   - Missing container.xml or OPF
  *   - EPUBs with no extractable chapters
+ *   - An aborted signal (AbortError)
  */
-export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
+export async function parseEpub(arrayBuffer: ArrayBuffer, signal?: AbortSignal): Promise<ParsedEpub> {
+  // Zip path -> blob: URL, so an image used twice is read and held once.
+  const imageUrls = new Map<string, string>()
+  const release = () => {
+    imageUrls.forEach((url) => URL.revokeObjectURL(url))
+    imageUrls.clear()
+  }
+  try {
+    return { ...(await readBook(arrayBuffer, imageUrls, signal)), release }
+  } catch (err) {
+    release()
+    throw err
+  }
+}
+
+function checkAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+}
+
+async function readBook(
+  arrayBuffer: ArrayBuffer,
+  imageUrls: Map<string, string>,
+  signal?: AbortSignal,
+): Promise<{ title: string; html: string }> {
   const t0 = performance.now()
   readerLog.info('epub.parse.start', { bytes: arrayBuffer.byteLength })
 
@@ -213,6 +234,7 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
   const chapters: Array<{ href: string; html: string }> = []
 
   for (const idref of spine) {
+    checkAborted(signal)
     const item = manifest[idref]
     if (!item) continue
     const { mediaType } = item
@@ -227,7 +249,7 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
     const body = doc.querySelector('body')
     if (!body || !body.innerHTML.trim()) continue
 
-    // Convert images: replace relative src with base64 data URIs
+    // Convert images: replace relative src with blob: URLs
     const images = body.querySelectorAll('img')
     for (const img of images) {
       const src = img.getAttribute('src')
@@ -239,16 +261,22 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
       const imgPath = resolveRelativePath(chapterDir, src)
 
       try {
-        const imgFile = zip.file(imgPath)
-        if (!imgFile) {
-          readerLog.warn('epub.parse.image_missing', { imgPath, chapter: item.href })
-          continue
+        let url = imageUrls.get(imgPath)
+        if (!url) {
+          const imgFile = zip.file(imgPath)
+          if (!imgFile) {
+            readerLog.warn('epub.parse.image_missing', { imgPath, chapter: item.href })
+            continue
+          }
+          const imgData = await imgFile.async('uint8array')
+          const ext = src.split('.').pop()?.toLowerCase() ?? ''
+          const type = IMAGE_MIME[ext] ?? 'image/png'
+          url = URL.createObjectURL(new Blob([imgData], { type }))
+          imageUrls.set(imgPath, url)
         }
-        const imgData = await imgFile.async('uint8array')
-        const ext = src.split('.').pop()?.toLowerCase() ?? ''
-        const mime = IMAGE_MIME[ext] ?? 'image/png'
-        const b64 = arrayBufferToBase64(imgData.buffer.slice(imgData.byteOffset, imgData.byteOffset + imgData.byteLength))
-        img.setAttribute('src', `data:${mime};base64,${b64}`)
+        img.setAttribute('src', url)
+        // The reader waits for every image before paginating; a lazy one off screen never loads.
+        img.removeAttribute('loading')
       } catch (err) {
         // Skip individual image failures — don't crash the whole book
         readerLog.warn('epub.parse.image_failed', {
@@ -271,6 +299,7 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
   }
 
   // ---- Assemble and sanitize ----
+  checkAborted(signal)
   const rawHtml = chapters
     .map(
       (ch) =>
@@ -278,7 +307,13 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
     )
     .join('\n')
 
-  const sanitizedHtml = sanitizeBookHtml(rawHtml)
+  let sanitizedHtml: string
+  ownImageUrls = new Set(imageUrls.values())
+  try {
+    sanitizedHtml = sanitizeBookHtml(rawHtml)
+  } finally {
+    ownImageUrls = null
+  }
 
   if (sanitizedHtml.length !== rawHtml.length) {
     readerLog.warn('epub.parse.content_sanitized', { removedBytes: rawHtml.length - sanitizedHtml.length, title })
@@ -287,6 +322,7 @@ export async function parseEpub(arrayBuffer: ArrayBuffer): Promise<ParsedEpub> {
   readerLog.info('epub.parse.complete', {
     title,
     chapters: chapters.length,
+    images: imageUrls.size,
     rawLength: rawHtml.length,
     sanitizedLength: sanitizedHtml.length,
     durationMs: Math.round(performance.now() - t0),

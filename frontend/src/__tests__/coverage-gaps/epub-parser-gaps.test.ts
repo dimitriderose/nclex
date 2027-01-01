@@ -14,9 +14,12 @@ vi.mock('../../reader/readerLogger', () => ({
 describe('parseEpub — image handling and OPF edge cases', () => {
   beforeEach(() => {
     vi.resetModules()
+    // jsdom has neither.
+    URL.createObjectURL = vi.fn(() => 'blob:test/photo')
+    URL.revokeObjectURL = vi.fn()
   })
 
-  it('converts embedded images to base64 data URIs', async () => {
+  it('gives embedded images blob: URLs', async () => {
     const containerXml = `<?xml version="1.0"?>
       <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
         <rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles>
@@ -57,7 +60,7 @@ describe('parseEpub — image handling and OPF edge cases', () => {
     const { parseEpub: parse } = await import('../../reader/epubParser')
     const result = await parse(new ArrayBuffer(8))
     expect(result.html).toContain('Text')
-    // The image should have been processed (even if the path resolution differs)
+    expect(result.html).toContain('src="blob:test/photo"')
   })
 
   it('handles missing image files gracefully', async () => {

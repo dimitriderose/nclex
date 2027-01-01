@@ -37,6 +37,32 @@ interface ContentReaderProps {
   initialChapter?: string
 }
 
+/**
+ * Runs `run` on the next frame once the book's blob: images have loaded. Unlike data: ones they
+ * load after the markup is in, and until then have no size to paginate with. Returns the cancel.
+ */
+function whenImagesSized(root: HTMLElement | null, run: () => void): () => void {
+  let cancelled = false
+  let frameId = 0
+  const schedule = () => {
+    if (!cancelled) frameId = requestAnimationFrame(run)
+  }
+  const pending = Array.from(root?.querySelectorAll('img') ?? []).filter(
+    (img) => img.src.startsWith('blob:') && !img.complete,
+  )
+  if (pending.length === 0) schedule()
+  else {
+    Promise.all(pending.map((img) => new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true })
+      img.addEventListener('error', resolve, { once: true })
+    }))).then(schedule)
+  }
+  return () => {
+    cancelled = true
+    cancelAnimationFrame(frameId)
+  }
+}
+
 export function ContentReader({
   epubUrl,
   bookTitle,
@@ -108,7 +134,7 @@ export function ContentReader({
   // --- Paginate after content is rendered ---
   useLayoutEffect(() => {
     if (html && !loading && !error) {
-      const frameId = requestAnimationFrame(() => {
+      return whenImagesSized(contentRef.current, () => {
         paginate()
         if (initialChapter && !jumpedRef.current && contentRef.current) {
           jumpedRef.current = true
@@ -131,7 +157,6 @@ export function ContentReader({
           renderHighlights(contentRef.current)
         }
       })
-      return () => cancelAnimationFrame(frameId)
     }
   }, [html, loading, error, paginate, prefs.fontSize, prefs.lineHeight, prefs.margins, renderHighlights,
       initialChapter, contentKey, pageOf, flipTo])

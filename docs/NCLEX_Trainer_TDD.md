@@ -493,7 +493,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 500 MB.
 - The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
-- `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages. `useEPUBLoader` streams the file to report progress, stops when the student cancels, and tells an offline start, a dropped download and a bad file apart. Sizes are `epubBytes` in `books.ts`, in units of 1,000,000 bytes; a test compares them with the files.
+- `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages. Each picture gets a `blob:` URL, which keeps the HTML small. The sanitizer lets through only the `blob:` URLs made for that book, and only on `<img>`. `useEPUBLoader` revokes them when the book leaves the screen. `ContentReader` waits for the pictures to load before it paginates. `useEPUBLoader` streams the file to report progress, stops when the student cancels, and tells an offline start, a dropped download and a bad file apart. Sizes are `epubBytes` in `books.ts`, in units of 1,000,000 bytes; a test compares them with the files.
 - At 640px and narrower `PhoneToolbar` replaces the reader's bar, with the settings in a sheet and bookmarks and highlights in a menu.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend. Highlights and bookmarks wait in their own queues on the device until the server has them, however long it fails (Error Handling Strategy, section 4.4). A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
 
@@ -624,7 +624,7 @@ Every 60 seconds, up to 20 unchecked questions, at most five tries each (`ANSWER
 
 `NclexException` subclasses map to 400, 401, 403, 404, 409, 410, 429 and 502. Errors have the shape `{error, message, requestId}`, and the same id is in the `X-Request-ID` header and the logs. The [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) has the details, and what students see.
 
-nginx sends the Content-Security-Policy, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy headers.
+nginx sends the Content-Security-Policy (`blob:` is allowed for images only), HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy headers.
 
 ### 12.8 Audit logging
 

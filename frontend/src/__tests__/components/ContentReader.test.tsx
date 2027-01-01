@@ -9,7 +9,7 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 
 vi.mock('../../reader/epubParser', () => ({
-  parseEpub: vi.fn().mockResolvedValue({ title: 'Test Book', html: '<p>Hello World</p>' }),
+  parseEpub: vi.fn().mockResolvedValue({ title: 'Test Book', html: '<p>Hello World</p>', release: () => {} }),
 }))
 
 vi.mock('../../services/api', () => ({
@@ -36,6 +36,7 @@ vi.mock('../../styles/ReaderAudio.css', () => ({}))
 import { api } from '../../services/api'
 import { annotationSync } from '../../services/annotation-sync'
 import { parseEpub } from '../../reader/epubParser'
+import { readerLog } from '../../reader/readerLogger'
 
 describe('ContentReader', () => {
   const defaultProps = {
@@ -306,6 +307,32 @@ describe('ContentReader', () => {
     // Should have attempted to restore position
     expect(api.getReadingPosition).toHaveBeenCalledWith('test-key')
   })
+
+  it('paginates only once the book\'s pictures have loaded, and releases them when off screen', async () => {
+    // jsdom loads no pictures, and calls them all complete.
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
+    let onScreenAtRelease: Element | null | undefined
+    const release = vi.fn(() => { onScreenAtRelease = document.querySelector('img') })
+    vi.mocked(parseEpub).mockResolvedValueOnce({ title: 'Test Book', html: '<img src="blob:test/1">', release })
+    vi.mocked(readerLog.warn).mockClear()
+    // A zero-size viewport is all jsdom has, so pagination shows as this warning.
+    const paginated = () =>
+      vi.mocked(readerLog.warn).mock.calls.some(([event]) => event === 'flipbook.paginate_skipped')
+    const frame = () => act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) }))
+
+    const { container, unmount } = render(<ContentReader {...defaultProps} />)
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+    await frame()
+    expect(paginated()).toBe(false)
+
+    fireEvent.load(container.querySelector('img')!)
+    await waitFor(() => expect(paginated()).toBe(true))
+
+    unmount()
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(onScreenAtRelease).toBeNull()
+    complete.mockRestore()
+  })
 })
 
 describe('ContentReader opened at a section', () => {
@@ -316,7 +343,7 @@ describe('ContentReader opened at a section', () => {
   beforeEach(() => {
     localStorage.clear()
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
-    vi.mocked(parseEpub).mockResolvedValue({ title: 'Test Book', html: book })
+    vi.mocked(parseEpub).mockResolvedValue({ title: 'Test Book', html: book, release: vi.fn() })
     vi.mocked(api.getReadingPosition).mockReset().mockResolvedValue({ position: { page: 1 } } as never)
     vi.mocked(api.setReadingPosition).mockReset().mockResolvedValue(undefined as never)
     vi.mocked(annotationSync.fullSync).mockResolvedValue({ bookmarks: [], highlights: [] })

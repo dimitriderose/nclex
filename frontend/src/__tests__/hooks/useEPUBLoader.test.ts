@@ -8,6 +8,8 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 vi.mock('../../reader/epubParser', () => ({ parseEpub: vi.fn() }))
 
+const parsed = (html = '<p>Hi</p>') => ({ title: 'T', html, release: vi.fn() })
+
 /** A response whose body the test feeds piece by piece. */
 function streamed(headers: Record<string, string> = {}) {
   let controller!: ReadableStreamDefaultController<Uint8Array>
@@ -37,7 +39,7 @@ describe('useEPUBLoader', () => {
     vi.spyOn(globalThis, 'fetch')
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
-    vi.mocked(parseEpub).mockReset().mockResolvedValue({ title: 'T', html: '<p>Hi</p>' })
+    vi.mocked(parseEpub).mockReset().mockResolvedValue(parsed())
   })
 
   afterEach(() => vi.restoreAllMocks())
@@ -157,6 +159,64 @@ describe('useEPUBLoader', () => {
 
     expect(cancelled).toHaveBeenCalled()
     expect(parseEpub).not.toHaveBeenCalled()
+  })
+
+  describe('releasing the book', () => {
+    const answer = () => vi.mocked(fetch).mockImplementation(async () => new Response(new Uint8Array([1])))
+    // The html of the latest render: what is on screen by the time an effect cleans up.
+    let rendered = ''
+    const open = () => renderHook(({ url }) => {
+      const loader = useEPUBLoader(url, 'k')
+      rendered = loader.html
+      return loader
+    }, { initialProps: { url: '/a.epub' } })
+
+    it('releases it on leaving, and not before', async () => {
+      answer()
+      const book = parsed()
+      vi.mocked(parseEpub).mockResolvedValue(book)
+      const { result, unmount } = open()
+      await waitFor(() => expect(result.current.html).toBe('<p>Hi</p>'))
+      expect(book.release).not.toHaveBeenCalled()
+
+      unmount()
+      expect(book.release).toHaveBeenCalledTimes(1)
+    })
+
+    it('releases it once another book is asked for, with its html gone', async () => {
+      answer()
+      const first = parsed('<p>One</p>')
+      const second = parsed('<p>Two</p>')
+      vi.mocked(parseEpub).mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+      const { result, rerender, unmount } = open()
+      await waitFor(() => expect(result.current.html).toBe('<p>One</p>'))
+      let shownAtRelease: string | undefined
+      first.release.mockImplementation(() => { shownAtRelease = rendered })
+
+      rerender({ url: '/b.epub' })
+      await waitFor(() => expect(result.current.html).toBe('<p>Two</p>'))
+      expect(first.release).toHaveBeenCalledTimes(1)
+      expect(shownAtRelease).toBe('')
+      expect(second.release).not.toHaveBeenCalled()
+      unmount()
+      expect(second.release).toHaveBeenCalledTimes(1)
+    })
+
+    it('aborts the parse on leaving, and releases a book that arrives anyway', async () => {
+      answer()
+      let finish!: (book: ReturnType<typeof parsed>) => void
+      vi.mocked(parseEpub).mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+      const { unmount } = open()
+      await waitFor(() => expect(parseEpub).toHaveBeenCalled())
+      const signal = vi.mocked(parseEpub).mock.calls[0][1]!
+      expect(signal.aborted).toBe(false)
+
+      unmount()
+      expect(signal.aborted).toBe(true)
+      const book = parsed()
+      await act(async () => finish(book))
+      expect(book.release).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('where the body cannot be read in pieces', () => {

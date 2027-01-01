@@ -14,7 +14,7 @@ vi.mock('../../reader/readerLogger', () => ({
 }))
 
 vi.mock('../../reader/epubParser', () => ({
-  parseEpub: vi.fn().mockResolvedValue({ title: 'Test Book', html: '<p>Test content here</p>' }),
+  parseEpub: vi.fn().mockResolvedValue({ title: 'Test Book', html: '<p>Test content here</p>', release: () => {} }),
 }))
 
 vi.mock('../../services/api', () => ({
