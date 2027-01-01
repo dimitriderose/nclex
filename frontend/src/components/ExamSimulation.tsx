@@ -12,6 +12,10 @@ import type {
   QuestionReviewEntry,
 } from '../services/exam-api'
 import { DIFFICULTY_LABELS, NCJMM_STEPS } from '../types/content'
+import { formatScore } from '../services/format-score'
+import { selectAllCounts, selectAllTally, selectAllTitle } from '../services/select-all'
+import { AnswerMark, answerRowClass, type AnswerMarkKind } from './AnswerMark'
+import { ResultIcon, resultKind } from './ResultIcon'
 import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
@@ -41,7 +45,7 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 function scoreText(correct: number, answered: number): string {
-  return answered > 0 ? `${correct} of ${answered} right` : 'No questions answered'
+  return answered > 0 ? `${formatScore(correct)} of ${answered} right` : 'No questions answered'
 }
 
 function hasAnswer(question: ExamQuestion, answers: string[]): boolean {
@@ -774,7 +778,7 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
           <div className="exam-review-header">
             <h2>Review Answers</h2>
             <span className="review-summary-count">
-              {results.correctCount} / {results.totalQuestions} correct
+              {scoreText(results.correctCount, results.totalQuestions)}
             </span>
           </div>
 
@@ -865,8 +869,8 @@ function ScoreBreakdown({ title, rows }: { title: string; rows: { name: string; 
 }
 
 /**
- * One row in the post-exam "Review Answers" screen — ✓/✗ indicator, stem, the user's
- * selected answer vs. the correct answer, rationale (only surfaced for misses, per the
+ * One row in the post-exam "Review Answers" screen — result icon, stem, the options or the
+ * answers marked, rationale (only surfaced for misses, per the
  * plan spec), and topic, difficulty + NCJMM step badges. Entries from the bank-shortfall/placeholder
  * path (no joined question content) degrade gracefully: stem/options/rationale render as
  * empty/absent rather than throwing.
@@ -891,38 +895,89 @@ function QuestionReviewRow({ entry, index }: { entry: QuestionReviewEntry; index
   const explain = !withdrawn && (corrected || !entry.correct)
   // A dose within tolerance can be right and still differ from the correct one.
   const showCorrect = explain || (isDosage && !withdrawn)
+  const credit = entry.credit ?? (entry.correct ? 1 : 0)
+  const kind = resultKind(credit)
+  // A withdrawn question has no key to mark against, and a typed dose has no options.
+  const marked = !withdrawn && !isDosage && correctOptionIds.length > 0 && !!entry.options?.length
+  const selectAll = entry.type === 'SATA'
+  const tally = marked && selectAll ? selectAllTally(correctOptionIds, chosen) : null
+  // The mark kept from the day it was answered, which the key or the rule may have left behind.
+  const points = tally ? credit * tally.of : 0
+  const byTheRule = !!tally && Math.abs(points - tally.points) < 1e-6
+  const imperfect = !!tally && (tally.wrong > 0 || tally.missed > 0)
+  const markOf = (id: string): AnswerMarkKind | undefined => {
+    const right = correctOptionIds.includes(id)
+    if (chosen.includes(id)) return right ? 'picked' : 'wrong'
+    if (!right) return undefined
+    return selectAll && chosen.length > 0 ? 'missed' : 'right'
+  }
 
   return (
-    <div className={`review-answer-row ${entry.correct ? 'correct' : 'incorrect'}`}>
+    <div className={`review-answer-row ${kind === 'right' ? 'correct' : kind === 'wrong' ? 'incorrect' : 'partial'}`}>
       <div className="review-answer-row-header">
-        <span className={`review-indicator ${entry.correct ? 'correct' : 'incorrect'}`} aria-label={entry.correct ? 'Correct' : 'Incorrect'}>
-          {entry.correct ? '✓' : '✗'}
-        </span>
+        <ResultIcon kind={kind} label={kind === 'right' ? 'Correct' : kind === 'wrong' ? 'Incorrect' : 'Partly right'} />
         <span className="review-question-number">Question {index + 1}</span>
         {entry.topic && <span className="review-badge review-badge-topic">{entry.topic}</span>}
         {entry.difficulty && <span className="review-badge review-badge-difficulty">{DIFFICULTY_LABELS[entry.difficulty]}</span>}
         {entry.ncjmmStep && <span className="review-badge review-badge-ncjmm">{ncjmmLabel(entry.ncjmmStep)}</span>}
       </div>
 
+      {tally && (
+        <div className="review-result">
+          <p className={`review-result-title ${kind}`}>{selectAllTitle(points, tally.of)}</p>
+          {!corrected && byTheRule && imperfect && (
+            <>
+              <p>{selectAllCounts(tally)}</p>
+              <p className="review-sata-rule">+1 for each right pick, −1 for each wrong pick, never below 0.</p>
+            </>
+          )}
+          {!corrected && !byTheRule && (
+            <p className="review-sata-rule">Answered before part points: every right option, and no other, had to be picked.</p>
+          )}
+        </div>
+      )}
+
       {entry.stem && <p className="review-stem">{entry.stem}</p>}
       {withdrawn && <p>This question was withdrawn after a report. Ignore its marking.</p>}
       {corrected && <p>This question was corrected after you answered, so your mark may not match the answer below.</p>}
 
-      <div className="review-answer-comparison">
-        <div className="review-answer-line">
-          <span className="review-answer-label">Your answer:</span>
-          <AnswerLines lines={chosenLines} tone={entry.correct ? 'correct' : 'incorrect'} />
-        </div>
-        {showCorrect && (
+      {marked ? (
+        <ul className="review-options">
+          {/* A single answer shows only what was picked and what was right. */}
+          {(selectAll
+            ? entry.options
+            : entry.options.filter((o) => markOf(o.id)).sort((a, b) => Number(chosen.includes(b.id)) - Number(chosen.includes(a.id))))
+            .map((option) => {
+              const markKind = markOf(option.id)
+              return selectAll ? (
+                <li key={option.id} className={`${answerRowClass(markKind)} review-option`}>
+                  <span className="review-option-letter">{option.id}</span>
+                  <span className="review-option-text">{option.text}</span>
+                  {markKind && <AnswerMark kind={markKind} />}
+                </li>
+              ) : (
+                <li key={option.id} className={`${answerRowClass(markKind)} review-pick`}>
+                  {markKind && <AnswerMark kind={markKind} />}
+                  <span>{option.text}</span>
+                </li>
+              )
+            })}
+        </ul>
+      ) : (
+        <div className="review-answer-comparison">
           <div className="review-answer-line">
-            <span className="review-answer-label">Correct answer:</span>
-            <AnswerLines lines={correctLines} tone="correct" />
+            <span className="review-answer-label">Your answer:</span>
+            <AnswerLines lines={chosenLines} tone={entry.correct ? 'correct' : 'incorrect'} />
           </div>
-        )}
-        {entry.type === 'SATA' && !entry.correct && !withdrawn && (
-          <p className="review-sata-rule">Every correct option, and no other, had to be chosen.</p>
-        )}
-      </div>
+          {showCorrect && (
+            <div className="review-answer-line">
+              <span className="review-answer-label">Correct answer:</span>
+              <AnswerLines lines={correctLines} tone="correct" />
+            </div>
+          )}
+        </div>
+      )}
+      {marked && chosen.length === 0 && <p>You didn't pick an answer.</p>}
 
       {explain && entry.rationale && (
         <div className="review-rationale">

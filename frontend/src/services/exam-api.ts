@@ -84,6 +84,8 @@ export type StepBreakdown = Record<string, { correct: number; total: number }>
 export interface QuestionReviewEntry {
   questionId: string
   correct: boolean
+  /** From 0 to 1. Missing from an older server. */
+  credit?: number
   stem: string
   options: { id: string; text: string }[]
   type: 'MC' | 'SATA' | 'DOSAGE' | ''

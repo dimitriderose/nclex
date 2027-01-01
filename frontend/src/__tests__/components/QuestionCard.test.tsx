@@ -192,7 +192,7 @@ describe('QuestionCard', () => {
     const result = onAnswer.mock.calls[0][0]
     expect(result.questionId).toBe('q1')
     expect(result.correct).toBe(true)
-    expect(result.score).toBe(1)
+    expect(result.credit).toBe(1)
     expect(result.selectedIds).toEqual(['B'])
     expect(result.ncjmmStep).toBe('recognize_cues')
     expect(result.topic).toBe('Cardiovascular')
@@ -209,7 +209,7 @@ describe('QuestionCard', () => {
     expect(onAnswer).toHaveBeenCalledOnce()
     const result = onAnswer.mock.calls[0][0]
     expect(result.correct).toBe(false)
-    expect(result.score).toBe(0)
+    expect(result.credit).toBe(0)
   })
 
   it('shows rationale after submission', () => {
@@ -307,27 +307,14 @@ describe('QuestionCard', () => {
     expect(result.selectedIds).toEqual(['D'])
   })
 
-  it('marks SATA correct when score >= 0.8', () => {
-    vi.mocked(questionService.scoreSATA).mockReturnValue(0.8)
+  it('counts a SATA answer correct only at full marks', () => {
+    vi.mocked(questionService.scoreSATA).mockReturnValue(2 / 3)
     render(<QuestionCard question={makeSATAQuestion()} onAnswer={onAnswer} />)
-
     fireEvent.click(screen.getByText('Dry mucous membranes'))
-    fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
+    fireEvent.click(screen.getByText('Submit Answer'))
 
-    expect(onAnswer.mock.calls[0][0].correct).toBe(true)
+    expect(onAnswer.mock.calls[0][0]).toMatchObject({ correct: false, credit: 2 / 3 })
   })
-
-  it('marks SATA incorrect when score < 0.8', () => {
-    vi.mocked(questionService.scoreSATA).mockReturnValue(0.5)
-    render(<QuestionCard question={makeSATAQuestion()} onAnswer={onAnswer} />)
-
-    fireEvent.click(screen.getByText('Dry mucous membranes'))
-    fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
-
-    expect(onAnswer.mock.calls[0][0].correct).toBe(false)
-  })
-
-  // ── Dosage interaction ───────────────────────────────────────
 
   it('renders dosage input instead of options', () => {
     render(<QuestionCard question={makeDosageQuestion()} onAnswer={onAnswer} />)
@@ -383,7 +370,7 @@ describe('QuestionCard', () => {
     expect(onAnswer).toHaveBeenCalledOnce()
     const result = onAnswer.mock.calls[0][0]
     expect(result.correct).toBe(true)
-    expect(result.score).toBe(1)
+    expect(result.credit).toBe(1)
   })
 
   it('shows correct answer after dosage submission', () => {
@@ -405,7 +392,7 @@ describe('QuestionCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /submit answer/i }))
 
     expect(onAnswer.mock.calls[0][0].correct).toBe(false)
-    expect(onAnswer.mock.calls[0][0].score).toBe(0)
+    expect(onAnswer.mock.calls[0][0].credit).toBe(0)
   })
 
   // ── showRationale prop ───────────────────────────────────────
@@ -542,7 +529,7 @@ describe('QuestionCard result', () => {
     expect(result(container)).toHaveTextContent(/^Correct$/)
     expect(result(container)).toHaveAttribute('role', 'status')
     expect(option('60-100 bpm')).toHaveTextContent('You picked')
-    expect(option('40-60 bpm').querySelector('.option-mark')).toBeNull()
+    expect(option('40-60 bpm').querySelector('.answer-mark')).toBeNull()
     expect(missNote).not.toHaveBeenCalled()
   })
 
@@ -557,21 +544,34 @@ describe('QuestionCard result', () => {
     expect(result(container).textContent).toBe('Not quiteSaved to Review.')
     expect(option('40-60 bpm')).toHaveTextContent('Wrong pick')
     expect(option('60-100 bpm')).toHaveTextContent('Right answer')
-    expect(option('60-100 bpm')).toHaveClass('correct')
+    expect(option('60-100 bpm')).toHaveClass('missed')
   })
 
   it.each([
-    [['Dry mucous membranes', 'Hypertension'], 0.25, 'Not quite1 right, 1 wrong, 2 missed.'],
-    [['Dry mucous membranes', 'Decreased urine output'], 0.8, 'Partially correct2 right, 1 missed.'],
-    [['Hypertension'], 0, 'Not quite1 wrong, 3 missed.'],
-    [['Dry mucous membranes', 'Decreased urine output', 'Tachycardia'], 1, 'Correct'],
-  ])('counts a select-all pick of %o', (picks, score, text) => {
-    vi.mocked(questionService.scoreSATA).mockReturnValue(score)
+    [['Dry mucous membranes', 'Hypertension'], 0, 'wrong', 'Not quite, 0 of 3 points1 right, 1 wrong, 2 missed. Each wrong pick takes 1 point off.'],
+    [['Dry mucous membranes', 'Decreased urine output'], 2 / 3, 'partial', 'Partly right, 2 of 3 points2 right, 1 missed.'],
+    [['Dry mucous membranes', 'Decreased urine output', 'Hypertension'], 1 / 3, 'partial', 'Partly right, 1 of 3 points2 right, 1 wrong, 1 missed. Each wrong pick takes 1 point off.'],
+    [['Hypertension'], 0, 'wrong', 'Not quite, 0 of 3 points1 wrong, 3 missed. Each wrong pick takes 1 point off.'],
+    [['Dry mucous membranes', 'Decreased urine output', 'Tachycardia'], 1, 'right', 'Correct, 3 of 3 points'],
+  ])('counts a select-all pick of %o', (picks, credit, kind, text) => {
+    vi.mocked(questionService.scoreSATA).mockReturnValue(credit)
     const { container } = render(<QuestionCard question={makeSATAQuestion()} onAnswer={vi.fn()} />)
     picks.forEach((pick) => fireEvent.click(screen.getByText(pick)))
     submit()
 
     expect(result(container).textContent).toBe(text)
+    expect(result(container)).toHaveClass(kind)
+    expect(result(container).querySelector('.result-icon')).toHaveClass(kind)
+  })
+
+  it('says 1 point in the singular', () => {
+    const question = makeSATAQuestion()
+    const one = { ...question, options: question.options.map((o, i) => ({ ...o, isCorrect: i === 0 })) }
+    const { container } = render(<QuestionCard question={one} onAnswer={vi.fn()} />)
+    fireEvent.click(screen.getByText(one.options[0].text))
+    submit()
+
+    expect(result(container).textContent).toBe('Correct, 1 of 1 point')
   })
 
   it('tells a missed select-all option from a picked one', () => {
@@ -582,7 +582,7 @@ describe('QuestionCard result', () => {
 
     expect(option('Tachycardia')).toHaveTextContent('You missed')
     expect(option('Tachycardia')).toHaveClass('missed')
-    expect(option('Hypertension').querySelector('.option-mark')).toBeNull()
+    expect(option('Hypertension').querySelector('.answer-mark')).toBeNull()
   })
 
   it('says when the student gave up, marking nothing as picked', () => {
@@ -591,7 +591,7 @@ describe('QuestionCard result', () => {
     fireEvent.click(screen.getByText('Hypertension'))
     act(() => ref.current!.giveUp())
 
-    expect(result(container).textContent).toBe('Not quiteYou gave up on this one.')
+    expect(result(container).textContent).toBe('Not quite, 0 of 3 pointsYou gave up on this one.')
     expect(option('Tachycardia')).toHaveTextContent('Right answer')
     expect(screen.queryByText(/You picked|Wrong pick|You missed/)).not.toBeInTheDocument()
   })

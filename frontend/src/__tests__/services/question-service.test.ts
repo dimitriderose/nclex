@@ -182,40 +182,23 @@ describe('question-service', () => {
       { id: 'd', isCorrect: false },
     ]
 
-    it('scores all correct (selected correct + not selected incorrect)', () => {
-      // Selected a, b (both correct), not selected c, d (both incorrect)
-      const score = questionService.scoreSATA(['a', 'b'], options)
-      expect(score).toBe(1.0) // 4/4
+    it.each([
+      ['every right option', ['a', 'b'], 1],
+      ['one of two', ['a'], 0.5],
+      ['one right and one wrong', ['a', 'c'], 0],
+      ['only wrong ones, never below 0', ['c', 'd'], 0],
+      ['everything', ['a', 'b', 'c', 'd'], 0],
+      ['nothing', [], 0],
+      ['a repeated pick once', ['a', 'a'], 0.5],
+    ])('counts %s', (_, picks, credit) => {
+      expect(questionService.scoreSATA(picks, options)).toBe(credit)
     })
 
-    it('scores all wrong (selected incorrect + not selected correct)', () => {
-      // Selected c, d (both incorrect), not selected a, b (both correct)
-      const score = questionService.scoreSATA(['c', 'd'], options)
-      expect(score).toBe(0.0) // 0/4
-    })
-
-    it('scores partial credit', () => {
-      // Selected a (correct), not selected b (wrong - should be selected), c not selected (correct), d not selected (correct)
-      const score = questionService.scoreSATA(['a'], options)
-      expect(score).toBe(0.75) // 3/4: a correct, b missed, c correct non-select, d correct non-select
-    })
-
-    it('scores empty selection', () => {
-      // No selections: a not selected (wrong), b not selected (wrong), c not selected (correct), d not selected (correct)
-      const score = questionService.scoreSATA([], options)
-      expect(score).toBe(0.5) // 2/4
-    })
-
-    it('scores selecting everything', () => {
-      // All selected: a (correct), b (correct), c (wrong select), d (wrong select)
-      const score = questionService.scoreSATA(['a', 'b', 'c', 'd'], options)
-      expect(score).toBe(0.5) // 2/4
-    })
-
-    it('handles single-option set', () => {
-      const singleOption = [{ id: 'a', isCorrect: true }]
-      expect(questionService.scoreSATA(['a'], singleOption)).toBe(1.0)
-      expect(questionService.scoreSATA([], singleOption)).toBe(0.0)
+    it('handles one right answer, and none marked', () => {
+      const single = [{ id: 'a', isCorrect: true }, { id: 'b', isCorrect: false }]
+      expect(questionService.scoreSATA(['a'], single)).toBe(1)
+      expect(questionService.scoreSATA(['a', 'b'], single)).toBe(0)
+      expect(questionService.scoreSATA([], [{ id: 'a', isCorrect: false }])).toBe(0)
     })
   })
 

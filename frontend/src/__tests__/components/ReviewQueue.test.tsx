@@ -29,13 +29,13 @@ vi.mock('../../components/QuestionCard', () => ({
   QuestionCard: ({ question, onAnswer, allowFlag, footer }: { question: { stem: string }; onAnswer: (r: unknown) => void; allowFlag?: boolean; footer?: React.ReactNode }) => (
     <div data-testid="question-card" data-allow-flag={String(allowFlag)}>
       <p>{question.stem}</p>
-      <button onClick={() => onAnswer({ questionId: 'q1', correct: true, score: 1, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
+      <button onClick={() => onAnswer({ questionId: 'q1', correct: true, credit: 1, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
         Mock Answer
       </button>
-      <button onClick={() => onAnswer({ questionId: 'q1', correct: false, score: 0, selectedIds: ['B'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
+      <button onClick={() => onAnswer({ questionId: 'q1', correct: false, credit: 0, selectedIds: ['B'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
         Mock Wrong Answer
       </button>
-      <button onClick={() => onAnswer({ questionId: 'q1', correct: true, partial: true, score: 0.8, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
+      <button onClick={() => onAnswer({ questionId: 'q1', correct: false, credit: 0.5, selectedIds: ['A'], ncjmmStep: 'recognize_cues', topic: 'Test', timeTaken: 5 })}>
         Mock Partial Answer
       </button>
       {footer}

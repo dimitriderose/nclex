@@ -509,11 +509,10 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
           <QuestionCard
             question={currentItem.question}
             onAnswer={(result) => {
-              const right = result.correct && !result.partial;
-              setAnswer(right);
+              setAnswer(result.correct);
               setResult(result);
               // At once, so that leaving before Next doesn't lose the miss.
-              if (!right) save(NOT_KNOWN, false);
+              if (!result.correct) save(NOT_KNOWN, false);
             }}
             allowFlag={false}
             voiceRef={cardRef}

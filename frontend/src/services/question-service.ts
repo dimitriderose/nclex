@@ -6,6 +6,7 @@
 import type { GeneratedQuestion, QuestionType, NCJMMStep } from '../types/content';
 import { ApiError } from './api';
 import { apiFetch } from './session';
+import { selectAllTally } from './select-all';
 
 const BASE_URL = '/api';
 
@@ -94,28 +95,20 @@ export const questionService = {
    * ignored by the server. Questions served from the offline bank/fallback path may lack a
    * bank id the server recognizes, which it answers with 404 or 400.
    */
-  async recordAttempt(questionId: string, correct: boolean, attemptedAt: string): Promise<void> {
+  async recordAttempt(questionId: string, correct: boolean, attemptedAt: string, credit?: number): Promise<void> {
     const res = await authedFetch(`/questions/${questionId}/attempt`, {
       method: 'POST',
-      body: JSON.stringify({ correct, attemptedAt }),
+      // Missing on an answer queued before credit was sent: the server goes by `correct`.
+      body: JSON.stringify({ correct, attemptedAt, credit }),
     });
     // A Wi-Fi sign-in page answers 200 with HTML: reading it fails, so the answer is kept.
     await res.json();
   },
 
-  /**
-   * Score a SATA answer with partial credit
-   * Formula: (correct selections + correct non-selections) / total options
-   */
+  /** A select-all answer's credit, 0 to 1: see selectAllTally. */
   scoreSATA(selectedIds: string[], options: { id: string; isCorrect: boolean }[]): number {
-    let score = 0;
-    for (const opt of options) {
-      const isSelected = selectedIds.includes(opt.id);
-      if ((isSelected && opt.isCorrect) || (!isSelected && !opt.isCorrect)) {
-        score++;
-      }
-    }
-    return score / options.length;
+    const { points, of } = selectAllTally(options.filter((o) => o.isCorrect).map((o) => o.id), selectedIds);
+    return of ? points / of : 0;
   },
 
   /**

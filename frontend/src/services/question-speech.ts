@@ -1,6 +1,7 @@
 /** What Voice reads aloud about a question, and the commands it understands. */
 import type { AnswerResult } from '../components/QuestionCard'
 import type { GeneratedQuestion } from '../types/content'
+import { selectAllTally, selectAllTitle } from './select-all'
 
 export interface VoiceQuestion {
   topic: string
@@ -11,6 +12,8 @@ export interface VoiceQuestion {
   answered?: {
     studentAnswer: string
     correct: boolean
+    /** Sent for a partly right answer only. */
+    credit?: number
     correctAnswer: string
     rationale: string
     subtopic?: string
@@ -64,10 +67,8 @@ export function questionToSpeech(q: GeneratedQuestion): string {
 export function spokenVerdict(q: GeneratedQuestion, result: AnswerResult): string {
   if (result.gaveUp) return 'Counted as missed.'
   if (q.type !== 'sata') return result.correct ? 'Correct.' : 'Not quite.'
-  // Spoken verdicts are exact, unlike the card's 80% mark for select all.
-  const picked = optionsOf(q).filter((o) => result.selectedIds.includes(o.id))
-  if (optionsOf(q).every((o) => o.isCorrect === picked.includes(o))) return 'Correct.'
-  return picked.some((o) => o.isCorrect) ? 'Partially correct.' : 'Not quite.'
+  const { points, of } = selectAllTally(optionsOf(q).filter((o) => o.isCorrect).map((o) => o.id), result.selectedIds)
+  return `${selectAllTitle(points, of)}.`
 }
 
 export function resultToSpeech(q: GeneratedQuestion, result: AnswerResult): string {
@@ -97,6 +98,7 @@ export function toVoiceQuestion(q: GeneratedQuestion, result: AnswerResult | nul
     request.answered = {
       studentAnswer,
       correct: result.correct,
+      ...(!result.correct && result.credit > 0 && { credit: result.credit }),
       correctAnswer: correctAnswerText(q),
       rationale: q.rationale,
       // It can name the answer, so it goes only with the rest of this.

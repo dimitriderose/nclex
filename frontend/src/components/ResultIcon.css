@@ -1,0 +1,23 @@
+.result-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.result-icon.right {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.result-icon.partial {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.result-icon.wrong {
+  background: #fee2e2;
+  color: #991b1b;
+}

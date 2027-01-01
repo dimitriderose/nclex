@@ -1134,8 +1134,10 @@ describe('ExamSimulation', () => {
       await waitFor(() => {
         expect(screen.getByText('Review Answers')).toBeInTheDocument()
       })
-      expect(screen.getByText('1 / 2 correct')).toBeInTheDocument()
+      expect(screen.getByText('1 of 2 right')).toBeInTheDocument()
     })
+
+    const pickBoxes = () => [...document.querySelectorAll('.review-pick')].map((box) => box.textContent)
 
     it('renders one review row per question entry', async () => {
       await finishExamWithReview([correctEntry, incorrectEntry])
@@ -1160,11 +1162,9 @@ describe('ExamSimulation', () => {
       expect(screen.getByLabelText('Correct')).toBeInTheDocument()
       expect(screen.getByText('What is the action of metoprolol?')).toBeInTheDocument()
 
-      const yourAnswerLabel = screen.getByText('Your answer:')
-      const row = yourAnswerLabel.closest('.review-answer-row') as HTMLElement
-      expect(row.querySelector('.review-answer-value.correct')).toHaveTextContent('A. Beta blocker')
+      expect(pickBoxes()).toEqual(['You pickedBeta blocker'])
 
-      expect(screen.queryByText('Correct answer:')).not.toBeInTheDocument()
+      expect(screen.queryByText('Right answer')).not.toBeInTheDocument()
       expect(screen.queryByText(/Rationale:/)).not.toBeInTheDocument()
       expect(screen.queryByText(correctEntry.rationale)).not.toBeInTheDocument()
     })
@@ -1180,12 +1180,7 @@ describe('ExamSimulation', () => {
       expect(screen.getByLabelText('Incorrect')).toBeInTheDocument()
       expect(screen.getByText(incorrectEntry.stem)).toBeInTheDocument()
 
-      const yourAnswerLabel = screen.getByText('Your answer:')
-      const row = yourAnswerLabel.closest('.review-answer-row') as HTMLElement
-      expect(row.querySelector('.review-answer-value.incorrect')).toHaveTextContent('A. Call the physician')
-
-      expect(screen.getByText('Correct answer:')).toBeInTheDocument()
-      expect(row.querySelector('.review-answer-comparison .review-answer-value.correct')).toHaveTextContent('B. Assess the patient')
+      expect(pickBoxes()).toEqual(['Wrong pickCall the physician', 'Right answerAssess the patient'])
     })
 
     it('offers a flashcard under the rationale of a miss', async () => {
@@ -1332,7 +1327,7 @@ describe('ExamSimulation', () => {
       fireEvent.click(screen.getByRole('button', { name: /review answers/i }))
 
       expect(await screen.findByText(/corrected after you answered/)).toBeInTheDocument()
-      expect(screen.getByText('Correct answer:')).toBeInTheDocument()
+      expect(screen.getByText('Right answer')).toBeInTheDocument()
       expect(screen.getByText('Rationale:').parentElement).toHaveTextContent(incorrectEntry.rationale)
     })
 
@@ -1351,7 +1346,7 @@ describe('ExamSimulation', () => {
       })
       // The review screen's heading is gone (the results screen still has a "Review Answers" button)
       expect(screen.queryByRole('heading', { name: 'Review Answers' })).not.toBeInTheDocument()
-      expect(screen.queryByText(/correct$/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Question 1')).not.toBeInTheDocument()
     })
 
     it('returns to the start screen from the review screen', async () => {
@@ -2104,12 +2099,13 @@ describe('ExamSimulation', () => {
       ...base, type: 'DOSAGE', stem: 'How many mL?', options: [],
       selectedAnswers: ['5'], correctAnswer: { calculation },
     }
-    const RULE = 'Every correct option, and no other, had to be chosen.'
+    const RULE = '+1 for each right pick, −1 for each wrong pick, never below 0.'
+    const OLD_RULE = 'Answered before part points: every right option, and no other, had to be picked.'
 
-    async function review(entry: unknown) {
+    async function review(entry: unknown, correctCount = 0) {
       mockStartExam.mockResolvedValue(mockExamStart)
       mockFinishExam.mockResolvedValue({
-        status: 'COMPLETED', totalQuestions: 1, correctCount: 0, questionReview: [entry],
+        status: 'COMPLETED', totalQuestions: 1, correctCount, questionReview: [entry],
       })
       await renderChecked()
       await clickBegin()
@@ -2121,19 +2117,58 @@ describe('ExamSimulation', () => {
       [...document.querySelectorAll('.review-answer-value')].map((value) =>
         [...value.children].map((line) => line.textContent)
       )
+    const rows = () => [...document.querySelectorAll('.review-option')].map((row) => row.textContent)
+    const row = () => document.querySelector('.review-answer-row')!
 
-    it('lists every chosen and correct option of a missed SATA question, with the rule once', async () => {
-      await review(sata)
+    const four = {
+      ...sata,
+      options: [...sata.options, { id: 'D', text: 'Four' }],
+      correctAnswer: { correctOptionIds: ['A', 'B', 'C'] },
+    }
 
-      expect(answers()).toEqual([['A. One', 'Z'], ['A. One', 'C. Three']])
-      expect(screen.getAllByText(RULE)).toHaveLength(1)
+    it('shows a partly right answer with its points, marks and rule', async () => {
+      await review({ ...four, credit: 1 / 3, selectedAnswers: ['A', 'B', 'D'], rationale: 'Because.' }, 1 / 3)
+
+      expect(screen.getByText('Partly right, 1 of 3 points')).toBeInTheDocument()
+      expect(screen.getByText('2 right, 1 wrong, 1 missed.')).toBeInTheDocument()
+      expect(screen.getByText(RULE)).toBeInTheDocument()
+      expect(screen.getByLabelText('Partly right')).toBeInTheDocument()
+      expect(row()).toHaveClass('partial')
+      expect(rows()).toEqual(['AOneYou picked', 'BTwoYou picked', 'CThreeYou missed', 'DFourWrong pick'])
+      expect(screen.getByText('Rationale:')).toBeInTheDocument()
+      // One decimal at most.
+      expect(screen.getByText('0.3 of 1 right')).toBeInTheDocument()
     })
 
-    it('does not give the rule for a correct SATA question', async () => {
-      await review({ ...sata, correct: true, selectedAnswers: ['A', 'C'] })
+    it('gives a fully right one just its title', async () => {
+      await review({ ...sata, correct: true, credit: 1, selectedAnswers: ['A', 'C'] })
 
-      expect(answers()).toEqual([['A. One', 'C. Three']])
+      expect(screen.getByText('Correct, 2 of 2 points')).toBeInTheDocument()
+      expect(rows()).toEqual(['AOneYou picked', 'BTwo', 'CThreeYou picked'])
       expect(screen.queryByText(RULE)).not.toBeInTheDocument()
+      expect(row()).toHaveClass('correct')
+    })
+
+    it('keeps the mark an older answer had, and says why it differs', async () => {
+      await review({ ...sata, selectedAnswers: ['A'] })
+
+      expect(screen.getByText('Not quite, 0 of 2 points')).toBeInTheDocument()
+      expect(screen.getByText(OLD_RULE)).toBeInTheDocument()
+      expect(screen.queryByText(RULE)).not.toBeInTheDocument()
+    })
+
+    it('says no answer was picked', async () => {
+      await review({ ...sata, credit: 0, selectedAnswers: [] })
+
+      expect(screen.getByText("You didn't pick an answer.")).toBeInTheDocument()
+      expect(rows()).toEqual(['AOneRight answer', 'BTwo', 'CThreeRight answer'])
+    })
+
+    it('marks a withdrawn question against nothing', async () => {
+      await review({ ...sata, notice: 'WITHDRAWN', correctAnswer: {} })
+
+      expect(answers()).toEqual([['A. One', 'Z']])
+      expect(screen.queryByText(/ points?$/)).not.toBeInTheDocument()
     })
 
     it.each([[false, '5'], [true, '2.55']])('shows the typed and correct dose (correct: %s)', async (correct, typed) => {

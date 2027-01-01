@@ -451,7 +451,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       timestamp: new Date().toISOString(),
       ncjmmStep: result.ncjmmStep,
       questionType: result.questionType,
-      score: result.score,
+      credit: result.credit,
       timeTaken: result.timeTaken,
     }
 
@@ -460,7 +460,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
 
     // Records the attempt server-side (attempt history and auto-flagging of wrong answers).
     // Queued before sending, so that closing the tab does not lose it.
-    const attempt = { questionId: result.questionId, correct: result.correct, attemptedAt: historyEntry.timestamp }
+    const attempt = { questionId: result.questionId, correct: result.correct, credit: result.credit, attemptedAt: historyEntry.timestamp }
     // A miss carries its question, so that it counts in Review before the server has it.
     const missed = !result.correct && question && result.questionId ? { ...attempt, question } : null
     let queued: string | undefined
@@ -478,7 +478,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       // The server has added a missed question to Review.
       if (!attempt.correct) refreshReviewCopy()
     }
-    questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt).then(recorded, (e) => {
+    questionService.recordAttempt(attempt.questionId, attempt.correct, attempt.attemptedAt, attempt.credit).then(recorded, (e) => {
       // Refused for good, e.g. the question has no bank id. Otherwise it stays queued.
       const status = (e as { status?: number } | undefined)?.status
       if (status === 400 || status === 404) {

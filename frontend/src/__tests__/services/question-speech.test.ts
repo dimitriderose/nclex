@@ -37,7 +37,7 @@ const dosage: GeneratedQuestion = {
 }
 
 const result = (overrides: Partial<AnswerResult> = {}): AnswerResult => ({
-  questionId: 'q1', correct: false, score: 0, selectedIds: ['A'], ncjmmStep: 'take_action',
+  questionId: 'q1', correct: false, credit: 0, selectedIds: ['A'], ncjmmStep: 'take_action',
   topic: mc.topic, questionType: 'mc', timeTaken: 3, ...overrides,
 })
 
@@ -65,18 +65,23 @@ describe('questionToSpeech', () => {
 describe('resultToSpeech', () => {
   it('gives the verdict, the answer and the rationale', () => {
     expect(resultToSpeech(mc, result())).toBe('Not quite. The correct answer is B. Digoxin. The apical pulse is low.')
-    expect(resultToSpeech(mc, result({ correct: true, score: 1 }))).toMatch(/^Correct\. /)
+    expect(resultToSpeech(mc, result({ correct: true, credit: 1 }))).toMatch(/^Correct\. /)
   })
 
-  it('reports partial credit and several answers for select all', () => {
-    expect(resultToSpeech(sata, result({ score: 0.5 }))).toBe(
-      'Partially correct. The correct answers are A. Furosemide. C. Aspirin. The apical pulse is low.'
+  it('says the title of the card and several answers for select all', () => {
+    expect(resultToSpeech(sata, result({ credit: 0.5 }))).toBe(
+      'Partly right, 1 of 2 points. The correct answers are A. Furosemide. C. Aspirin. The apical pulse is low.'
     )
-    expect(resultToSpeech(sata, result({ selectedIds: ['B'], score: 0.25 }))).toMatch(/^Not quite\./)
-    expect(resultToSpeech(sata, result({ selectedIds: [], score: 0.5 }))).toMatch(/^Not quite\./)
-    expect(resultToSpeech(sata, result({ selectedIds: ['A', 'C'], correct: true, score: 1 }))).toMatch(/^Correct\./)
-    // Passing on the card (80%) is still not exact.
-    expect(resultToSpeech(sata, result({ selectedIds: ['A', 'B', 'C'], correct: true, score: 0.8 }))).toMatch(/^Partially correct\./)
+    expect(resultToSpeech(sata, result({ selectedIds: ['B'] }))).toMatch(/^Not quite, 0 of 2 points\./)
+    expect(resultToSpeech(sata, result({ selectedIds: [] }))).toMatch(/^Not quite, 0 of 2 points\./)
+    expect(resultToSpeech(sata, result({ selectedIds: ['A', 'C'], correct: true, credit: 1 }))).toMatch(/^Correct, 2 of 2 points\./)
+    expect(resultToSpeech(sata, result({ selectedIds: ['A', 'B', 'C'], credit: 0.5 }))).toMatch(/^Partly right, 1 of 2 points\./)
+  })
+
+  it('tells Voice the share of a partly right answer only', () => {
+    expect(toVoiceQuestion(sata, result({ credit: 0.5 })).answered?.credit).toBe(0.5)
+    expect(toVoiceQuestion(sata, result()).answered).not.toHaveProperty('credit')
+    expect(toVoiceQuestion(sata, result({ correct: true, credit: 1 })).answered).not.toHaveProperty('credit')
   })
 
   it('says a question given up on was counted as missed', () => {
