@@ -33,6 +33,10 @@ const LAST_SYNC_KEY = 'nclex:last_annotation_sync'
 
 const EPOCH = new Date(0).toISOString()
 
+// The server stamps a change when its transaction starts, so one committed just after a pull can
+// carry a time before that pull's serverTime.
+const PULL_OVERLAP_MS = 5 * 60_000
+
 // Covers a whole sync request: a login renewal (which may wait 30s for another tab, then
 // make two 15s requests) and the retries with their backoff.
 const SYNC_TIMEOUT_MS = 90_000
@@ -237,16 +241,12 @@ async function pushQueues(student: string): Promise<void> {
   }
 }
 
-/** clientIds of the student's queued changes of one kind. */
-function queuedIds(baseKey: string, student: string | null, action: SyncQueueEntry['action']): string[] {
-  const queue = readQueue(studyKey(baseKey, student))
-  return queue.filter((e) => e.action === action).map((e) => e.clientId)
+/** clientIds of the student's bookmarks and highlights with a change still to be sent. */
+function queuedClientIds(student: string | null): string[] {
+  return [BOOKMARK_QUEUE_KEY, HIGHLIGHT_QUEUE_KEY].flatMap((key) =>
+    readQueue(studyKey(key, student)).map((e) => e.clientId),
+  )
 }
-
-const queuedDeletes = (student: string | null) => [
-  ...queuedIds(BOOKMARK_QUEUE_KEY, student, 'delete'),
-  ...queuedIds(HIGHLIGHT_QUEUE_KEY, student, 'delete'),
-]
 
 // ──────────────────────────────────────────────
 // Public API
@@ -284,7 +284,8 @@ export const annotationSync = {
 
   /** clientIds of the student's bookmarks still waiting to be sent. */
   queuedBookmarkUpserts(student: string | null): Set<string> {
-    return new Set(queuedIds(BOOKMARK_QUEUE_KEY, student, 'upsert'))
+    const queue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
+    return new Set(queue.filter((e) => e.action === 'upsert').map((e) => e.clientId))
   },
 
   /**
@@ -355,21 +356,22 @@ export const annotationSync = {
       if (stale()) return null
       const book = contentKey ?? ''
       // A first pull also asks for changes: unlike the lists, they include deletions.
-      const since = readLastSyncs(student)[book] ?? EPOCH
+      const saved = Date.parse(readLastSyncs(student)[book] ?? '')
+      const since = Number.isNaN(saved) ? EPOCH : new Date(saved - PULL_OVERLAP_MS).toISOString()
       readerLog.info('sync.pull_start', { since, contentKey })
-      // Read on both sides of the request: another tab may send a delete while it is on its way.
-      const deletedBefore = queuedDeletes(student)
-      const result = await api.getAnnotationChanges(since)
+      // Read on both sides of the request: another tab may send a change while it is on its way.
+      const queuedBefore = queuedClientIds(student)
+      const result = await withTimeout(SYNC_TIMEOUT_MS, (signal) => api.getAnnotationChanges(since, signal))
       if (stale()) return null
       if (result.serverTime) {
         setLastSync(result.serverTime, student, book)
       }
       // The changes cover every book.
       const inBook = (item: { contentKey: string }) => !contentKey || item.contentKey === contentKey
-      // A live row whose delete has yet to be sent would bring the item back.
-      const deleted = new Set([...deletedBefore, ...queuedDeletes(student)])
+      // A live row is older than a change still to be sent, and would undo it here.
+      const queued = new Set([...queuedBefore, ...queuedClientIds(student)])
       const wanted = (item: { clientId: string; contentKey: string; deletedAt?: string | null }) =>
-        inBook(item) && (!!item.deletedAt || !deleted.has(item.clientId))
+        inBook(item) && (!!item.deletedAt || !queued.has(item.clientId))
       const bookmarks = result.bookmarks.filter(wanted)
       const highlights = result.highlights.filter(wanted)
       readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })

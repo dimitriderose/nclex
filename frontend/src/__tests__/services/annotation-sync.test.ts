@@ -146,7 +146,7 @@ describe('annotationSync', () => {
     it('calls getAnnotationChanges when lastSync exists', async () => {
       localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': '2025-01-01T00:00:00Z' }))
       await annotationSync.pullChanges()
-      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-01-01T00:00:00Z')
+      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2024-12-31T23:55:00.000Z', expect.any(AbortSignal))
     })
 
     it('asks for every change, deletions included, on first sync', async () => {
@@ -155,7 +155,7 @@ describe('annotationSync', () => {
 
       expect(await annotationSync.pullChanges('book1')).toEqual({ bookmarks: [deleted], highlights: [] })
 
-      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('1970-01-01T00:00:00.000Z')
+      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('1970-01-01T00:00:00.000Z', expect.any(AbortSignal))
       expect(localStorage.getItem('nclex:last_annotation_sync:user:u1')).toBe(
         JSON.stringify({ book1: '2025-02-01T00:00:00Z' }),
       )
@@ -259,7 +259,7 @@ describe('annotationSync', () => {
     it('pullChanges with lastSync uses delta endpoint', async () => {
       localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ 'book-key': '2025-03-01T00:00:00Z' }))
       await annotationSync.pullChanges('book-key')
-      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-03-01T00:00:00Z')
+      expect(mockGetAnnotationChanges).toHaveBeenCalledWith('2025-02-28T23:55:00.000Z', expect.any(AbortSignal))
     })
   })
 
@@ -292,9 +292,9 @@ describe('annotationSync', () => {
       await annotationSync.pullChanges('book1')
 
       expect(mockGetAnnotationChanges.mock.calls).toEqual([
-        ['1970-01-01T00:00:00.000Z'],
-        ['1970-01-01T00:00:00.000Z'],
-        ['2025-02-01T00:00:00Z'],
+        ['1970-01-01T00:00:00.000Z', expect.any(AbortSignal)],
+        ['1970-01-01T00:00:00.000Z', expect.any(AbortSignal)],
+        ['2025-01-31T23:55:00.000Z', expect.any(AbortSignal)],
       ])
     })
 
@@ -507,7 +507,54 @@ describe('annotationSync', () => {
     })
   })
 
-  describe('deletes that are still queued', () => {
+  describe('the pull', () => {
+    const saved = () => localStorage.getItem('nclex:last_annotation_sync:user:u1')
+
+    beforeEach(() => {
+      // Earlier tests leave their failures on the mocks.
+      mockGetAnnotationChanges.mockReset().mockResolvedValue({ bookmarks: [], highlights: [] })
+    })
+
+    it('gives up on a request that never settles, so a later sync asks again', async () => {
+      vi.useFakeTimers()
+      try {
+        const times = JSON.stringify({ stalled: '2025-01-01T00:00:00Z' })
+        localStorage.setItem('nclex:last_annotation_sync:user:u1', times)
+        mockGetAnnotationChanges.mockImplementationOnce(
+          (_since: string, signal?: AbortSignal) =>
+            new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason))),
+        )
+        let ended: unknown = 'running'
+        void annotationSync.fullSync('stalled').then((result) => { ended = result })
+
+        await vi.advanceTimersByTimeAsync(89_999)
+        expect(ended).toBe('running')
+        await vi.advanceTimersByTimeAsync(1)
+        expect(ended).toBeNull()
+        expect(saved()).toBe(times)
+
+        await annotationSync.fullSync('stalled')
+        expect(mockGetAnnotationChanges).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      ['5 minutes before the saved time', '2025-01-01T00:02:00.123456Z', '2024-12-31T23:57:00.123Z'],
+      ['for everything when the saved time cannot be read', 'garbled', '1970-01-01T00:00:00.000Z'],
+    ])('asks %s', async (_name, time, since) => {
+      localStorage.setItem('nclex:last_annotation_sync:user:u1', JSON.stringify({ '': time }))
+
+      await annotationSync.pullChanges()
+
+      expect(mockGetAnnotationChanges).toHaveBeenCalledWith(since, expect.any(AbortSignal))
+      // What is saved stays the server's time.
+      expect(saved()).toBe(JSON.stringify({ '': time }))
+    })
+  })
+
+  describe('changes that are still queued', () => {
     const row = (clientId: string, deletedAt: string | null = null) => ({ clientId, contentKey: 'book1', deletedAt })
     const changes = (...rows: ReturnType<typeof row>[]) => ({
       bookmarks: rows,
@@ -557,6 +604,22 @@ describe('annotationSync', () => {
       })
 
       expect(await ids()).toEqual([['kept'], ['kept']])
+    })
+
+    it('leaves out the older rows of queued edits until they are sent', async () => {
+      mockSyncBookmarks.mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+      mockSyncHighlights.mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+      annotationSync.enqueueBookmark('upsert', { clientId: 'gone', contentKey: 'book1', label: 'new' })
+      annotationSync.enqueueHighlight('upsert', { id: 'gone', contentKey: 'book1', note: 'new' })
+      await annotationSync.pushChanges()
+
+      expect(await ids()).toEqual([['kept'], ['kept']])
+
+      mockSyncBookmarks.mockResolvedValue({})
+      mockSyncHighlights.mockResolvedValue({})
+      await annotationSync.pushChanges()
+
+      expect(await ids()).toEqual([['gone', 'kept'], ['gone', 'kept']])
     })
 
     it('passes on a deletion the server knows of', async () => {

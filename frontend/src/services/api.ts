@@ -526,8 +526,8 @@ export const api = {
   },
 
   // Delta sync
-  async getAnnotationChanges(since: string): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[]; serverTime: string }> {
-    const res = await authedFetch(`/annotations/changes?since=${encodeURIComponent(since)}`)
+  async getAnnotationChanges(since: string, signal?: AbortSignal): Promise<{ bookmarks: BookmarkDTO[]; highlights: HighlightDTO[]; serverTime: string }> {
+    const res = await authedFetch(`/annotations/changes?since=${encodeURIComponent(since)}`, { signal })
     return res.json()
   },
 }
