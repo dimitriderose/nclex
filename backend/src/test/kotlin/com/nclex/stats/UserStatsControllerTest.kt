@@ -227,6 +227,51 @@ class UserStatsControllerTest {
             verify { auditLogger.log(eq("HISTORY_APPENDED"), eq(userId), any(), any(), any()) }
         }
 
+        private val sent = mapOf<String, Any>("timestamp" to "2026-12-27T10:00:00.000Z", "topic" to "Pharm")
+
+        @Test
+        fun `ignores an entry it already has`() {
+            mockAuth()
+            val stats = createStats()
+            // Only the timestamp and topic count: other values may come back from JSONB as another type.
+            stats.history = listOf(sent + ("score" to 1))
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
+
+            val result = controller.appendHistory(sent + ("score" to 1.0), httpRequest)
+
+            assertThat(result.statusCode.value()).isEqualTo(200)
+            assertThat(result.body).isSameAs(stats)
+            assertThat(stats.history).containsExactly(sent + ("score" to 1))
+            verify(exactly = 0) { userStatsRepository.save(any()) }
+            verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `appends another topic with the same timestamp`() {
+            mockAuth()
+            val stats = createStats()
+            stats.history = listOf(sent)
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
+            every { userStatsRepository.save(any()) } answers { firstArg() }
+
+            controller.appendHistory(sent + ("topic" to "Cardio"), httpRequest)
+
+            assertThat(stats.history).containsExactly(sent, sent + ("topic" to "Cardio"))
+        }
+
+        @Test
+        fun `appends an entry without a timestamp every time`() {
+            mockAuth()
+            val stats = createStats()
+            every { userStatsRepository.findByUserIdForUpdate(userId) } returns stats
+            every { userStatsRepository.save(any()) } answers { firstArg() }
+            val entry = mapOf<String, Any>("topic" to "Pharm")
+
+            repeat(2) { controller.appendHistory(entry, httpRequest) }
+
+            assertThat(stats.history.takeLast(2)).containsExactly(entry, entry)
+        }
+
         @Test
         fun `not found throws NotFoundException`() {
             mockAuth()
