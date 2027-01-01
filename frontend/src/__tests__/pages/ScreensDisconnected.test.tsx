@@ -9,7 +9,9 @@ import { StudyPlanPage } from '../../pages/StudyPlanPage'
 import { SettingsPage } from '../../pages/SettingsPage'
 import { TodayPage } from '../../pages/TodayPage'
 import { PracticePage } from '../../pages/PracticePage'
+import { ReportQuestion } from '../../components/ReportQuestion'
 import { offlineBank } from '../../services/offline-bank'
+import { syncQueue } from '../../services/sync-queue'
 import type { Connection } from '../../services/connection'
 import type { AuthUser } from '../../types'
 import type { GeneratedQuestion } from '../../types/content'
@@ -38,7 +40,7 @@ vi.mock('../../services/connection', () => {
 
 const api = vi.hoisted(() => ({
   getProgress: vi.fn(), getFlags: vi.fn(), getStudyPlan: vi.fn(), searchTextbooks: vi.fn(),
-  listPasskeys: vi.fn(), findTextbookChapters: vi.fn(), getQuestionFlag: vi.fn(),
+  listPasskeys: vi.fn(), submitReport: vi.fn(), appendHistory: vi.fn(), findTextbookChapters: vi.fn(), getQuestionFlag: vi.fn(),
 }))
 vi.mock('../../services/api', () => ({ api }))
 const examApi = vi.hoisted(() => ({
@@ -99,6 +101,24 @@ describe('a screen that could not load', () => {
     const calls = load.mock.calls.length
     await go('online')
     expect(load).toHaveBeenCalledTimes(calls + 1)
+  })
+})
+
+describe('answers still being sent', () => {
+  it.each([
+    ['Progress', <ProgressDashboard key="p" />, api.getProgress],
+    ['the study plan', <StudyPlanPage key="s" />, api.getStudyPlan],
+  ])('hold %s up for a few seconds at most', async (_name, ui, load) => {
+    vi.useFakeTimers()
+    const settled = vi.spyOn(syncQueue, 'settled').mockReturnValue(new Promise(() => {}))
+    load.mockReturnValue(new Promise(() => {}))
+    render(ui, { wrapper: MemoryRouter })
+    await act(() => vi.advanceTimersByTimeAsync(2_900))
+    expect(load).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    expect(load).toHaveBeenCalledTimes(1)
+    settled.mockRestore()
+    vi.useRealTimers()
   })
 })
 
@@ -215,6 +235,16 @@ describe('settings, disconnected', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
   })
 
+  it('keeps the warning that a change may have been made', async () => {
+    const unconfirmed = 'The server took too long to answer. Reload the page to check whether the change was made.'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'offline', message: unconfirmed }), { status: 503 })))
+    await show(<DownloadDataRow />)
+    await click('Download my data')
+    await go('server-down')
+    expect(screen.getByRole('alert').textContent).toBe(unconfirmed)
+    vi.unstubAllGlobals()
+  })
+
   it('drops a download failure for want of a connection once the sign says it', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(noAnswer()))
     await show(<DownloadDataRow />)
@@ -255,5 +285,48 @@ describe('new questions when only the AI is down', () => {
     await click('New Question')
     await click('Practice saved questions')
     expect(screen.getByText('A saved stem')).toBeInTheDocument()
+  })
+})
+
+describe('reporting a question', () => {
+  const report = async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    await show(<ReportQuestion topic="t" questionData={{ id: 'q' }} />)
+    fireEvent.click(screen.getByRole('button', { name: /Report question/ }))
+    fireEvent.click(screen.getAllByRole('radio')[0])
+    await click('Submit Report')
+  }
+
+  it.each([
+    ['nothing answers', new TypeError('Failed to fetch')],
+    ['a gateway answers', Object.assign(new TypeError('Bad gateway'), { status: 502 })],
+  ])('saves it and says the server cannot be reached when %s', async (_name, error) => {
+    api.submitReport.mockRejectedValue(error)
+    await report()
+    expect(screen.getByRole('status').textContent).toBe(
+      "Can't reach the server. Your report is saved and will be sent when it's back.",
+    )
+    expect(syncQueue.getQueue().map((item) => item.type)).toEqual(['report_create'])
+  })
+})
+
+describe('no saved question and no connection', () => {
+  it.each([
+    ['server-down', "Can't reach the server, and no saved question fits these choices. Try another topic."],
+    ['offline', "You're offline, and no saved question fits these choices. Try another topic."],
+  ] as const)('says so when %s', async (state, words) => {
+    questions.generate.mockRejectedValue(noAnswer())
+    fake.state = state
+    await show(<PracticePage />)
+    await click('New Question')
+    expect(text()).toContain(words)
+  })
+
+  it('keeps Try again for a plan question the AI could not write', async () => {
+    questions.generate.mockRejectedValue(Object.assign(new Error('no'), { status: 502, fromServer: true }))
+    await show(<PracticePage planned={{ topic: 'Pharmacological Therapies', count: 5 }} />)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to Review' })).toBeInTheDocument()
   })
 })

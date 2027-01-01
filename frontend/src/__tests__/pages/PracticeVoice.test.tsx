@@ -64,7 +64,7 @@ describe('PracticePage voice', () => {
       return instance
     }))
     const noOfflineQuestion = vi.spyOn(offlineBank, 'getRandomQuestion').mockReturnValue(null)
-    const failure = 'Could not generate a question. Check your connection or try a different topic.'
+    const failure = 'Could not generate a question. Try a different topic.'
     const said = () => spoken.map((u) => u.text).join(' ')
     const finishSpeaking = async () => {
       const last = spoken[spoken.length - 1]

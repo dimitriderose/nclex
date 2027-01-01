@@ -7,6 +7,10 @@ const CHECK_TIMEOUT_MS = 5_000
 const SECOND_CHECK_MS = 2_000
 // While down, less often the longer it lasts.
 const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000]
+// Longer than api.ts waits between its tries, so that the page has heard of the failure.
+const QUIET_MS = 3_000
+// A page that loads again and fails again is not told again at once.
+const NOTICE_GAP_MS = 30_000
 
 let serverDown = false
 let checking = false
@@ -14,6 +18,10 @@ let checking = false
 let generation = 0
 let retries = 0
 let timer: ReturnType<typeof setTimeout> | undefined
+// When a request last got no answer, until the listeners have heard that the server is there.
+let failedAt: number | undefined
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let noticedAt = -Infinity
 
 const changeListeners = new Set<() => void>()
 const senders = new Set<() => void>()
@@ -38,7 +46,7 @@ export function onConnectionChange(listener: () => void): () => void {
 }
 
 /**
- * Called once on each return to 'online'. Those that send what is waiting pass `sends`: they are
+ * Called once on each return to 'online', and after an outage too short to leave it. Those that send what is waiting pass `sends`: they are
  * called first, so that a page reloading can wait for the sync (syncQueue.settled).
  */
 export function onReconnect(listener: () => void, { sends = false } = {}): () => void {
@@ -73,6 +81,23 @@ function scheduleRetry(): void {
   }, RETRY_MS[Math.min(retries, RETRY_MS.length - 1)])
 }
 
+function forgetFailure(): void {
+  clearTimeout(noticeTimer)
+  failedAt = undefined
+}
+
+// The server is there after all, but what failed meanwhile has to be told to try again.
+function noticeWhenQuiet(): void {
+  if (failedAt === undefined) return
+  if (failedAt - noticedAt < NOTICE_GAP_MS) return forgetFailure()
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    failedAt = undefined
+    noticedAt = Date.now()
+    reconnected()
+  }, failedAt + QUIET_MS - Date.now())
+}
+
 async function check(): Promise<void> {
   if (checking || !navigator.onLine) return
   checking = true
@@ -87,7 +112,7 @@ async function check(): Promise<void> {
   if (started !== generation) return
   checking = false
   if (good) {
-    if (!serverDown) return
+    if (!serverDown) return noticeWhenQuiet()
     serverDown = false
     changed()
     reconnected()
@@ -95,6 +120,8 @@ async function check(): Promise<void> {
     scheduleRetry()
   } else {
     serverDown = true
+    // The return from this will be told.
+    forgetFailure()
     retries = 0
     changed()
     scheduleRetry()
@@ -103,7 +130,10 @@ async function check(): Promise<void> {
 
 /** A request got no answer from the server. */
 export function noteNoAnswer(): void {
-  if (!serverDown) check()
+  if (serverDown || !navigator.onLine) return
+  clearTimeout(noticeTimer)
+  failedAt = Date.now()
+  check()
 }
 
 /** A request was answered, so a server thought to be down may be back. */
@@ -122,6 +152,7 @@ function browserChanged(): void {
   checking = false
   serverDown = false
   clearTimeout(timer)
+  forgetFailure()
 }
 
 window.addEventListener('offline', () => {

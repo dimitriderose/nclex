@@ -420,11 +420,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       } else if ((e as ApiError).status === 502 && (e as ApiError).fromServer) {
         setError({ message: "New questions can't be written right now.", cantWrite: true })
       } else {
+        const loss = connectionLoss(e)
+        const away = loss === 'offline' ? "You're offline" : "Can't reach the server"
         setError({
-          lost: connectionLoss(e) !== null,
-          message: isNarrow(selection)
-            ? 'Could not find a question for this sub-topic or step. Check your connection, or choose all sub-topics or all steps.'
-            : 'Could not generate a question. Check your connection or try a different topic.',
+          lost: loss !== null,
+          message: loss
+            ? `${away}, and no saved question fits these choices. Try another topic.`
+            : isNarrow(selection)
+              ? 'Could not find a question for this sub-topic or step. Choose all sub-topics or all steps.'
+              : 'Could not generate a question. Try a different topic.',
         })
       }
     } finally {
@@ -731,6 +735,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
                 <button type="button" onClick={practiceSaved}>Practice saved questions</button>
               )}
               <Link to="/review">Go to Review</Link>
+              {planned && <button type="button" onClick={generateQuestion}>Try again</button>}
             </div>
           ) : (
             planned && <button type="button" onClick={generateQuestion}>Try again</button>

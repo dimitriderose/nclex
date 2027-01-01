@@ -113,8 +113,23 @@ function sendChange(url: string, init?: RequestInit): Promise<Response> {
   })
 }
 
+// The one endpoint whose own 503 is empty: there is no speech to send.
+const EMPTY_503_PATHS = /^\/api\/voice\/speak$/
+
+// Whether what came back is not from the server, which the caller may still want to read.
+async function isNoAnswer(url: string, response: Response): Promise<boolean> {
+  const { status, headers } = response
+  if (status === 502 || status === 504) return true
+  // A Wi-Fi sign-in page.
+  if (status === 200) return !!headers?.get('Content-Type')?.includes('text/html')
+  if (status !== 503) return false
+  const body = await errorBody(response)
+  // 'offline' is a stand-in. A 503 of the server's own has a message.
+  return body?.error === 'offline' || (!body?.message && !EMPTY_503_PATHS.test(url))
+}
+
 /** Passes the answer on, telling the connection check whether the server was there. */
-async function observe(request: Promise<Response>): Promise<Response> {
+async function observe(url: string, request: Promise<Response>): Promise<Response> {
   let response: Response
   try {
     response = await request
@@ -122,9 +137,7 @@ async function observe(request: Promise<Response>): Promise<Response> {
     if (err instanceof TypeError) noteNoAnswer()
     throw err
   }
-  const { status } = response
-  // A plain 503 is the server's own, as the speech service gives one. 'offline' is a stand-in.
-  if (status === 502 || status === 504 || (status === 503 && (await errorCode(response)) === 'offline')) noteNoAnswer()
+  if (await isNoAnswer(url, response)) noteNoAnswer()
   else if (response.ok) noteAnswer()
   return response
 }
@@ -133,7 +146,7 @@ async function observe(request: Promise<Response>): Promise<Response> {
 export function resendPendingLogout(): Promise<void> {
   return inTurn(async () => {
     if (!isLogoutPending()) return
-    await observe(sendChange('/api/auth/logout', { method: 'POST', credentials: 'include' }))
+    await observe('/api/auth/logout', sendChange('/api/auth/logout', { method: 'POST', credentials: 'include' }))
   }, () => {}).catch(() => {})
 }
 
@@ -226,10 +239,10 @@ export function stopViewing(): void {
   viewing = null
 }
 
-// Never rejects: an answer that is not the server's JSON has no code.
-async function errorCode(response: Response): Promise<unknown> {
+// Never rejects: an answer that is not the server's JSON has no body.
+async function errorBody(response: Response): Promise<{ error?: unknown; message?: unknown } | undefined> {
   try {
-    return (await response.clone().json()).error
+    return (await response.clone().json()) ?? undefined
   } catch {
     return undefined
   }
@@ -251,7 +264,7 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
   }
   const response = await sendRequest(url, init)
   if (response.status === 403) {
-    const code = await errorCode(response)
+    const code = (await errorBody(response))?.error
     if (view && code === 'ViewAsExpired') view.onExpired()
     else if (code === 'PasswordChangeRequired') passwordListeners.forEach((listener) => listener())
   }
@@ -260,7 +273,7 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
 
 async function sendRequest(url: string, init?: RequestInit): Promise<Response> {
   const changesSession = CHANGES_SESSION.test(url)
-  const transmit = () => observe(changesSession ? sendChange(url, init) : fetch(url, init))
+  const transmit = () => observe(url, changesSession ? sendChange(url, init) : fetch(url, init))
   // Only the request itself takes a turn: holding it while renewing would deadlock.
   const send = (request: () => Promise<Response>) =>
     changesSession ? inTurn(request, () => unreachableResponse()) : request()

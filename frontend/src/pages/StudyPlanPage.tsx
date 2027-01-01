@@ -10,6 +10,7 @@ import { PlaceHeader } from '../components/PlaceHeader'
 import { NotLoaded } from '../components/NotLoaded'
 import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { connectionLoss } from '../services/connection'
+import { waitBriefly } from '../services/answer-saves'
 import { syncQueue } from '../services/sync-queue'
 import { getStudyDataUser } from '../services/user-study-data'
 import { StudyIcon } from '../components/StudyIcons'
@@ -41,8 +42,8 @@ export function StudyPlanPage() {
 
   const load = useCallback(async () => {
     setLoadError('')
-    // Answers on their way count too.
-    await syncQueue.settled(getStudyDataUser()).catch(() => {})
+    // Answers on their way count too, though a slow send must not hold the page up.
+    await waitBriefly(syncQueue.settled(getStudyDataUser()))
     try {
       setPlan(await api.getStudyPlan())
       setLost(null)

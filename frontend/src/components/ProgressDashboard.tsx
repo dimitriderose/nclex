@@ -10,6 +10,7 @@ import { NotLoaded } from './NotLoaded';
 import { useProblem } from '../hooks/useProblem';
 import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect';
 import { connectionLoss } from '../services/connection';
+import { waitBriefly } from '../services/answer-saves';
 import { syncQueue } from '../services/sync-queue';
 import { getStudyDataUser } from '../services/user-study-data';
 import { spacedRepetitionService } from '../services/spaced-repetition';
@@ -140,8 +141,8 @@ export function ProgressDashboard() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    // Answers on their way count too.
-    await syncQueue.settled(getStudyDataUser()).catch(() => {});
+    // Answers on their way count too, though a slow send must not hold the page up.
+    await waitBriefly(syncQueue.settled(getStudyDataUser()));
     try {
       setProgress(await api.getProgress());
       setFailure(null);

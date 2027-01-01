@@ -498,9 +498,33 @@ describe('QuestionVoice', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('still asks about an option tapped while no answer came, and "yes" submits it', async () => {
+    let fail: () => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }))
+    await handsFree()
+    await sayAndWait('hint one')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Digoxin/ }))
+    spoken = []
+    await act(async () => { fail() })
+    const failure = "I can't reach the server right now. I can still read this question aloud."
+    const heardBack = said().replace(/\s+/g, ' ').trim()
+    expect(heardBack.startsWith(failure)).toBe(true)
+    expect(heardBack).toMatch(/Digoxin.*Submit\?$/)
+    const opened = mics.length
+    await finishSpeaking()
+    await tick(60_000)
+    expect(mics).toHaveLength(opened)
+    click('Tap to talk')
+    await heard('yes')
+    expect(results).toHaveLength(1)
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/voice/ask')).toHaveLength(1)
+  })
+
   it('sends Claude only its own turns as history', async () => {
     await handsFree()
-    const history = () => JSON.parse(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].body).conversationHistory
+    // Not simply the last call: the connection check asks about the server too.
+    const asks = () => fetchMock.mock.calls.filter(([url]) => url === '/api/voice/ask')
+    const history = () => JSON.parse(asks()[asks().length - 1][1].body).conversationHistory
     await heard('b')
     await heard('hint one')
     expect(history()).toEqual([])

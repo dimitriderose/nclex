@@ -53,7 +53,7 @@ afterEach(() => {
 })
 
 describe('connection', () => {
-  it('stays online, with no timers, when the check finds the server', async () => {
+  it('stays online, and then has no timers, when the check finds the server', async () => {
     connection.noteNoAnswer()
     connection.noteNoAnswer()
     await wait(0)
@@ -61,7 +61,65 @@ describe('connection', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(fetchMock).toHaveBeenCalledWith('/api/health', expect.objectContaining({ cache: 'no-store' }))
     expect(connection.getConnection()).toBe('online')
+    await wait(3_000)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('tells the listeners of an outage too short to be seen, once no more has failed for a moment', async () => {
+    const order: string[] = []
+    connection.onReconnect(() => order.push('reload'))
+    connection.onReconnect(() => order.push('send'), { sends: true })
+    // A request and its retries, as api.ts spaces them.
+    connection.noteNoAnswer()
+    await wait(1_000)
+    connection.noteNoAnswer()
+    await wait(2_000)
+    connection.noteNoAnswer()
+    await wait(2_999)
+    expect(order).toEqual([])
+
+    await wait(1)
+    expect(order).toEqual(['send', 'reload'])
+    await wait(60_000)
+    expect(order).toHaveLength(2)
+  })
+
+  it('tells them after a check whose first try failed', async () => {
+    const back = vi.fn()
+    connection.onReconnect(back)
+    fetchMock.mockImplementationOnce(down)
+    connection.noteNoAnswer()
+    await wait(3_000)
+    expect(back).toHaveBeenCalledOnce()
+  })
+
+  it('does not tell them again within 30 s of failing again', async () => {
+    const back = vi.fn(() => connection.noteNoAnswer())
+    connection.onReconnect(back)
+    connection.noteNoAnswer()
+    await wait(120_000)
+    expect(back).toHaveBeenCalledOnce()
+
+    connection.noteNoAnswer()
+    await wait(3_000)
+    expect(back).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['the server is found to be down', async () => {
+      fetchMock.mockImplementation(down)
+      connection.noteNoAnswer()
+      await wait(2_000)
+    }],
+    ['the browser goes offline', async () => browser(false)],
+  ])('drops the notice when %s first', async (_name, happens) => {
+    const back = vi.fn()
+    connection.onReconnect(back)
+    connection.noteNoAnswer()
+    await wait(1_000)
+    await happens()
+    await wait(3_000)
+    expect(back).not.toHaveBeenCalled()
   })
 
   it('says the server is down only after a second check about 2 s later fails too', async () => {

@@ -320,8 +320,11 @@ export function VoiceAssistant({
     else if (question) say(result ? resultToSpeech(question, result) : questionToSpeech(question));
   };
 
-  /** Says once that no answer came. The mic then stays closed until the student opens it. */
-  const sayFailure = (text: string) => {
+  /**
+   * Says once that no answer came. The mic then stays closed until the student opens it.
+   * `asked`: a question put along with it, which "yes" then answers and "repeat" says again.
+   */
+  const sayFailure = (text: string, asked = text) => {
     clearTimeout(silenceTimerRef.current);
     shutMic();
     // Hands-free stays on, with "Tap to talk"; held, so that its speech is not listened over.
@@ -330,7 +333,7 @@ export function VoiceAssistant({
     setHeld(handsFreeRef.current);
     setWaitedAt(0);
     replyExpectedRef.current = false;
-    lastSaidRef.current = text;
+    lastSaidRef.current = asked;
     speakAloud(text);
   };
 
@@ -514,9 +517,17 @@ export function VoiceAssistant({
       if (question) content += ' I can still read this question aloud.';
       else if (practice) content += ' You can still practice saved questions.';
       const said = !silent && latest.current.active && !overtaken();
+      // An option tapped meanwhile is still asked about, so that "yes" submits it. In the one
+      // message, as only the last has the buttons.
+      const ids = said && question && tappedRef.current && !latest.current.result ? card?.current?.selection() ?? [] : [];
+      const confirm = question && ids.length > 0 ? confirmChoice(question, ids) : undefined;
+      if (confirm) {
+        pendingRef.current = { kind: 'confirm', text: confirm, taps: card?.current?.taps() ?? 0 };
+        content = `${content} ${confirm}`;
+      }
       // Only a reply that will be said closes the mic: otherwise the student has moved on.
       answer(content, undefined, undefined, silent, { asked: message, practice });
-      if (said) sayFailure(content);
+      if (said) sayFailure(content, confirm);
     };
 
     if (!navigator.onLine) {
