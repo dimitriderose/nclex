@@ -367,6 +367,23 @@ describe('api service', () => {
       // Handler returns null
       expect(result).toBeNull()
     })
+
+    const answers = (response: () => Response) => server.use(http.get('/api/reading-positions/:key', response))
+
+    it('reads an empty answer as no saved place', async () => {
+      answers(() => new HttpResponse(null, { status: 200 }))
+      await expect(api.getReadingPosition('test-key')).resolves.toBeNull()
+    })
+
+    it('returns a saved place', async () => {
+      answers(() => HttpResponse.json({ contentKey: 'test-key', position: { page: 7 } }))
+      await expect(api.getReadingPosition('test-key')).resolves.toMatchObject({ position: { page: 7 } })
+    })
+
+    it('fails on an answer that is not JSON', async () => {
+      answers(() => HttpResponse.html('<html>Sign in to the Wi-Fi</html>'))
+      await expect(api.getReadingPosition('test-key')).rejects.toThrow(SyntaxError)
+    })
   })
 
   describe('setReadingPosition', () => {
