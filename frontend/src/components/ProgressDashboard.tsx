@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content';
 import type { FlaggedQuestion, Progress, StudentFlagCategory } from '../types';
@@ -6,6 +6,12 @@ import { PracticeByWeek } from './PracticeByWeek';
 import { QuestionVolume } from './QuestionVolume';
 import { StudyCalendar } from './StudyCalendar';
 import { Fold } from './Fold';
+import { NotLoaded } from './NotLoaded';
+import { useProblem } from '../hooks/useProblem';
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect';
+import { connectionLoss } from '../services/connection';
+import { syncQueue } from '../services/sync-queue';
+import { getStudyDataUser } from '../services/user-study-data';
 import { spacedRepetitionService } from '../services/spaced-repetition';
 import { api } from '../services/api';
 import { formatScore } from '../services/format-score';
@@ -71,16 +77,24 @@ const FLAG_ROWS: [StudentFlagCategory, string][] = [
 
 function FlaggedSummary() {
   const [flags, setFlags] = useState<FlaggedQuestion[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem, lost] = useProblem();
+  // Also when it is no longer said: the fold still has nothing to show.
+  const failed = !!problem || lost;
 
-  useEffect(() => {
-    api.getFlags()
-      .then(setFlags)
-      .catch((err) => {
+  const load = useCallback(() => {
+    api.getFlags().then(
+      (loaded) => {
+        setFlags(loaded);
+        setProblem('');
+      },
+      (err) => {
         logger.error('Failed to load flagged questions', { error: String(err) });
-        setFailed(true);
-      });
-  }, []);
+        setProblem('Could not load', err);
+      },
+    );
+  }, [setProblem]);
+  useEffect(load, [load]);
+  useReloadOnReconnect(lost, load);
 
   if (!flags && !failed) return null;
 
@@ -122,20 +136,27 @@ function FlaggedSummary() {
 export function ProgressDashboard() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ lost: ReturnType<typeof connectionLoss> } | null>(null);
 
-  useEffect(() => {
-    api.getProgress()
-      .then(setProgress)
-      .catch((err) => {
-        logger.error('Failed to load progress', { error: String(err) });
-        setFailed(true);
-      })
-      .finally(() => setLoading(false));
+  const load = useCallback(async () => {
+    setLoading(true);
+    // Answers on their way count too.
+    await syncQueue.settled(getStudyDataUser()).catch(() => {});
+    try {
+      setProgress(await api.getProgress());
+      setFailure(null);
+    } catch (err) {
+      logger.error('Failed to load progress', { error: String(err) });
+      setFailure({ lost: connectionLoss(err) });
+    }
+    setLoading(false);
   }, []);
+  useEffect(() => { load(); }, [load]);
+  useReloadOnReconnect(failure?.lost, load);
 
   if (loading) return <div className="dashboard-loading">Loading progress...</div>;
-  if (failed || !progress) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
+  if (failure?.lost) return <NotLoaded what="progress" lost={failure.lost} onRetry={load} />;
+  if (failure || !progress) return <div className="dashboard-empty" role="alert">Could not load your progress. Please try again.</div>;
   const { questionsAnswered, streak, ncjmmSteps, activity, today } = progress;
   // The backend deploys separately, so an older one can briefly answer without these fields.
   const exam = today && progress.examDate && <p>{examCaption(today, progress.examDate)}</p>;

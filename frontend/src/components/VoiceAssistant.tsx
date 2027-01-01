@@ -2,6 +2,9 @@ import { useState, useCallback, useEffect, useLayoutEffect, useRef, useSyncExter
 import type { ReactNode, RefObject } from 'react';
 import { phraseBeingSaid, speak, stopSpeaking, unlockDeviceVoice } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
+import { connectionLoss } from '../services/connection';
+import type { Connection } from '../services/connection';
+import { offlineBank } from '../services/offline-bank';
 import {
   confirmChoice, confirmDosage, isNextRequest, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech,
   toVoiceQuestion,
@@ -39,6 +42,13 @@ const STOPPED_REPLY = "I've stopped listening. Tap to talk when you're ready.";
 const VOICE_SAMPLE = "Hi, this is how I'll sound.";
 const UNSAID_NOTICE = "Voice can't speak right now. The text is on screen.";
 const UNSUPPORTED = "This browser has no Web Speech API support, so Voice can't listen. Type your question instead.";
+// Why no answer came: the student's internet, our server, or the AI behind it.
+type Failure = Exclude<Connection, 'online'> | 'ai-down';
+const FAILURES: Record<Failure, string> = {
+  offline: "You're offline, so I can't answer that.",
+  'server-down': "I can't reach the server right now.",
+  'ai-down': "I can't answer right now. The AI service isn't responding.",
+};
 const privacyNote = (
   <p className="voice-privacy">
     Your browser may send your voice to its maker to turn it into text. Your words and a summary of your progress go
@@ -204,8 +214,8 @@ export function VoiceAssistant({
     held.deliver(held.silent);
   }, []);
 
-  const reply = useCallback((content: string, source?: string, suggestions?: Suggestion[]) => {
-    setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions }]);
+  const reply = useCallback((content: string, source?: string, suggestions?: Suggestion[], failed?: Message['failed']) => {
+    setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions, failed }]);
   }, []);
 
   const speakAloud = useCallback((text: string, then?: () => void, voiceURI?: string) => {
@@ -308,6 +318,20 @@ export function VoiceAssistant({
     const { question, result } = latest.current;
     if (lastSaidRef.current) say(lastSaidRef.current);
     else if (question) say(result ? resultToSpeech(question, result) : questionToSpeech(question));
+  };
+
+  /** Says once that no answer came. The mic then stays closed until the student opens it. */
+  const sayFailure = (text: string) => {
+    clearTimeout(silenceTimerRef.current);
+    shutMic();
+    // Hands-free stays on, with "Tap to talk"; held, so that its speech is not listened over.
+    if (handsFreeRef.current) clearMic();
+    else setConversation(false);
+    setHeld(handsFreeRef.current);
+    setWaitedAt(0);
+    replyExpectedRef.current = false;
+    lastSaidRef.current = text;
+    speakAloud(text);
   };
 
   const respond = (text: string, leadIn?: string, keepWords?: boolean) => {
@@ -413,8 +437,11 @@ export function VoiceAssistant({
     return !!parseVoiceCommand(words, question, !!result, confirming);
   };
 
-  /** Spoken, typed and tapped words all go this way. `wasOn`: the mic was open as they were sent. */
-  const handleSend = async (words: string, wasOn = false) => {
+  /**
+   * Spoken, typed and tapped words all go this way. `wasOn`: the mic was open as they were sent.
+   * `failed`: the reply being tried again, whose words are already in the conversation.
+   */
+  const handleSend = async (words: string, wasOn = false, failed?: Message) => {
     const { question, result } = latest.current;
     let text = words.trim();
     if (!text || (latest.current.isProcessing && !conversationRef.current)) return;
@@ -435,9 +462,10 @@ export function VoiceAssistant({
     const pending = asked && asked.text === lastSaidRef.current ? asked : null;
     pendingRef.current = null;
 
-    const command = question ? parseVoiceCommand(text, question, !!result, pending?.kind === 'confirm') : null;
-    const waitOnly = !question && isWaitRequest(text);
-    const nextOnly = !question && !!onNext && isNextRequest(text);
+    // Words tried again went to Claude the first time, so they still do.
+    const command = question && !failed ? parseVoiceCommand(text, question, !!result, pending?.kind === 'confirm') : null;
+    const waitOnly = !question && !failed && isWaitRequest(text);
+    const nextOnly = !question && !failed && !!onNext && isNextRequest(text);
     if (command || waitOnly || nextOnly) {
       setMessages((prev) => [...prev, { role: 'user', content: text }]);
       if (question && command) runCommand(command, question, pending, wasOn);
@@ -449,20 +477,23 @@ export function VoiceAssistant({
     }
 
     if (earlier) text = `${earlier.text} ${text}`;
-    const message: Message = { role: 'user', content: text };
-    setMessages((prev) => (earlier ? prev.map((m) => (m === earlier.message ? message : m)) : [...prev, message]));
+    const message: Message = failed?.failed?.asked ?? { role: 'user', content: text };
+    setMessages((prev) => {
+      if (failed) return prev.filter((m) => m !== failed);
+      return earlier ? prev.map((m) => (m === earlier.message ? message : m)) : [...prev, message];
+    });
     // Afresh, so that the words just sent cannot come back. It stays open until the reply.
     if (wasOn && conversationRef.current) openRecognition(Infinity);
 
-    const offlineReply = 'Voice needs an internet connection to answer questions.'
-      + (question ? ' I can still read the question aloud.' : '');
     const generation = generationRef.current;
     const request = new AbortController();
     const stale = () => generation !== generationRef.current || request.signal.aborted;
     // Submitted while waiting: the reply shows, without talking over the result.
     const overtaken = () => !result && !!latest.current.result;
-    const answer = (content: string, source?: string, suggestions?: Suggestion[], silent = false) => {
-      reply(content, source, suggestions);
+    const answer = (
+      content: string, source?: string, suggestions?: Suggestion[], silent = false, failure?: Message['failed'],
+    ) => {
+      reply(content, source, suggestions, failure);
       // Nor is one that arrives later about the result.
       if (overtaken()) setBeforeResult(latest.current.messages.length + 1);
       if (silent || !latest.current.active || overtaken()) {
@@ -470,15 +501,26 @@ export function VoiceAssistant({
         if (handsFreeRef.current && micOnRef.current && !micWords().trim()) openMic();
         return;
       }
+      if (failure) return;
       // An option tapped meanwhile is asked about now, so that "yes" submits it.
       const ids = tappedRef.current && !latest.current.result ? card?.current?.selection() ?? [] : [];
       if (question && ids.length > 0) ask('confirm', confirmChoice(question, ids), content, true);
       else say(content, undefined, true);
     };
     const unanswered = question ? !result : isQuestionActive ?? false;
+    const fail = (kind: Failure, silent = false) => {
+      const practice = !question && offlineBank.getBankSize() > 0;
+      let content = FAILURES[kind];
+      if (question) content += ' I can still read this question aloud.';
+      else if (practice) content += ' You can still practice saved questions.';
+      const said = !silent && latest.current.active && !overtaken();
+      // Only a reply that will be said closes the mic: otherwise the student has moved on.
+      answer(content, undefined, undefined, silent, { asked: message, practice });
+      if (said) sayFailure(content);
+    };
 
     if (!navigator.onLine) {
-      answer(offlineReply);
+      fail('offline');
       return;
     }
 
@@ -510,21 +552,32 @@ export function VoiceAssistant({
         deliver = (silent) =>
           answer("You've reached the hourly limit for questions to Voice. Try again later.", undefined, undefined, silent);
       } else {
-        if (!res.ok) throw new Error('Request failed');
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          // 'offline' is what stands in for a server that did not answer.
+          const fromServer = !!body?.message && body.error !== 'offline';
+          throw Object.assign(new Error('Request failed'), { status: res.status, fromServer });
+        }
         const data = await res.json();
         deliver = (silent) => {
+          if (data.error) {
+            fail('ai-down', silent);
+            return;
+          }
           const content = data.answer || 'I could not generate a response.';
           onResponse?.(content);
-          if (data.answer && !data.error) {
+          if (data.answer) {
             historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content });
           }
           // Asked before submitting: none are kept, even to show afterwards.
           answer(content, data.source, unanswered ? [] : toSuggestions(data.suggestions), silent);
         };
       }
-    } catch {
-      const content = navigator.onLine ? 'Sorry, I encountered an error. Please try again.' : offlineReply;
-      deliver = (silent) => answer(content, undefined, undefined, silent);
+    } catch (err) {
+      const lost = connectionLoss(err);
+      deliver = lost
+        ? (silent) => fail(lost, silent)
+        : (silent) => answer('Sorry, I encountered an error. Please try again.', undefined, undefined, silent);
     }
     if (stale()) return;
     waiting.deliver = deliver;
@@ -794,6 +847,15 @@ export function VoiceAssistant({
     if (on && lastWordAt.current !== null) countFromNow();
   };
 
+  const readQuestion = question ? () => say(questionToSpeech(question)) : undefined;
+
+  const retry = (failed: Message) => {
+    // A tap, which some browsers need before they play sound.
+    unlockBeep();
+    unlockDeviceVoice();
+    void handleSend(failed.failed!.asked.content, false, failed);
+  };
+
   const leave = () => {
     // Whether asked in a conversation or typed: a suggestion was opened instead of listening.
     hush();
@@ -945,7 +1007,7 @@ export function VoiceAssistant({
       <div className="voice-messages" ref={listRef}>
         {question && (
           <div className="voice-read">
-            <button type="button" className="voice-pill" onClick={() => say(questionToSpeech(question))}>Read question</button>
+            <button type="button" className="voice-pill" onClick={readQuestion}>Read question</button>
             {result && (
               <button type="button" className="voice-pill" onClick={() => say(resultToSpeech(question, result))}>
                 Read explanation
@@ -980,6 +1042,8 @@ export function VoiceAssistant({
           showSuggestions={showSuggestions}
           onLeave={leave}
           onRead={setReading}
+          onRetry={retry}
+          onReadQuestion={readQuestion}
         />
       </div>
 
@@ -1055,6 +1119,8 @@ export function VoiceAssistant({
             if (micWords().trim()) countFromNow();
           }}
           onStopSpeaking={handleStopSpeaking}
+          onRetry={retry}
+          onReadQuestion={readQuestion}
           onRepeat={() => {
             // Repeating drops what was not sent. A reply held for it is then the thing to say.
             clearMic();

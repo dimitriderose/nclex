@@ -30,6 +30,8 @@ interface Props {
   onTalk: () => void
   onStopSpeaking: () => void
   onRepeat: () => void
+  onRetry: (failed: Message) => void
+  onReadQuestion?: () => void
   onWait: () => void
   onNext?: () => void
   /** On Review, where `onNext` after an answer means it was missed. */
@@ -59,6 +61,7 @@ export function HandsFreeView(props: Props) {
   const {
     question, questionNumber, result, picked, status, heard, waiting, loadError, notice, canListen,
     onPick, onDosage, onSubmit, onTalk, onStopSpeaking, onRepeat, onWait, onNext, onGrade, onExit, inReview,
+    onRetry, onReadQuestion, lastMessage,
   } = props
   const viewRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -188,6 +191,12 @@ export function HandsFreeView(props: Props) {
                   {label}
                 </button>
               ))}
+            </div>
+          )}
+          {lastMessage?.failed && !heard && status !== 'Thinking' && (
+            <div className="hf-row">
+              {onReadQuestion && <button type="button" className="hf-btn" onClick={onReadQuestion}>Read question</button>}
+              <button type="button" className="hf-btn" onClick={() => onRetry(lastMessage)}>Try again</button>
             </div>
           )}
           <div className="hf-row">

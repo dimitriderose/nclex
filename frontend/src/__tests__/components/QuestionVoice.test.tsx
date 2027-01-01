@@ -508,8 +508,11 @@ describe('QuestionVoice', () => {
     await heard('hint two')
     fetchMock.mockImplementationOnce(() => reply({}, 500))
     await heard('hint three')
+    // No answer closed the mic, as it does after the next one too.
+    click('Tap to talk')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Trouble', error: true }))
     await heard('hint four')
+    click('Tap to talk')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Withheld', withheld: true }))
     await heard('hint five')
     await heard('hint six')
@@ -678,7 +681,7 @@ describe('QuestionVoice', () => {
     click('Voice')
     await send('a hint')
     expect(panel().getByText(
-      'Voice needs an internet connection to answer questions. I can still read the question aloud.'
+      "You're offline, so I can't answer that. I can still read this question aloud."
     )).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
 
@@ -693,7 +696,7 @@ describe('QuestionVoice', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     render(<VoiceAssistant />)
     await send('what is digoxin')
-    expect(screen.getByText('Voice needs an internet connection to answer questions.')).toBeInTheDocument()
+    expect(screen.getByText("You're offline, so I can't answer that.")).toBeInTheDocument()
     online.mockRestore()
   })
 

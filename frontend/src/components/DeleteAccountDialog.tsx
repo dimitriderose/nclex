@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useConnection } from '../hooks/useConnection'
 import { useDialogKeys } from '../hooks/useDialogKeys'
+import { useProblem } from '../hooks/useProblem'
 import { api } from '../services/api'
 import { errorMessage } from '../services/form-helpers'
 import type { AccountDeletion } from '../types'
@@ -14,7 +16,8 @@ interface Props {
 export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }: Props) {
   const [typed, setTyped] = useState('')
   const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useProblem()
+  const away = useConnection() !== 'online'
   const dialogRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const matches = typed.trim().toLowerCase() === email.trim().toLowerCase()
@@ -29,7 +32,7 @@ export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!matches || deleting) return
+    if (!matches || deleting || away) return
     // The buttons are about to be disabled, which would drop focus out of the dialog.
     inputRef.current?.focus()
     setDeleting(true)
@@ -37,7 +40,7 @@ export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }
     try {
       onDeleted(await api.deleteAccount(typed.trim()))
     } catch (err) {
-      setError(errorMessage(err, 'Could not delete your account.'))
+      setError(errorMessage(err, 'Could not delete your account.'), err)
       setDeleting(false)
     }
   }
@@ -73,7 +76,7 @@ export function DeleteAccountDialog({ email, returnFocusTo, onClose, onDeleted }
           {error && <p className="acct-error" role="alert">{error}</p>}
           <div className="settings-dialog-actions">
             <button type="button" className="acct-btn" onClick={onClose} disabled={deleting}>Cancel</button>
-            <button type="submit" className="acct-btn danger" disabled={!matches || deleting}>
+            <button type="submit" className="acct-btn danger" disabled={!matches || deleting || away}>
               {deleting ? 'Deleting...' : 'Delete my account'}
             </button>
           </div>

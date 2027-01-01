@@ -9,6 +9,9 @@ interface Props {
   /** A card was opened. */
   onLeave: () => void
   onRead: (chapter: TextbookChapter) => void
+  onRetry: (failed: Message) => void
+  /** Where a question is open. */
+  onReadQuestion?: () => void
 }
 
 const ICONS = { CHAPTER: 'book', PRACTICE: 'practice', VIDEO: 'video' } as const
@@ -54,13 +57,25 @@ function Card({ suggestion: s, onLeave, onRead }: { suggestion: Suggestion } & P
   )
 }
 
-export function VoiceConversation({ messages, showSuggestions, onLeave, onRead }: Props) {
+export function VoiceConversation({ messages, showSuggestions, onLeave, onRead, onRetry, onReadQuestion }: Props) {
   return (
     <>
       {messages.map((msg, i) => (
         <div key={i} className={`voice-msg voice-msg-${msg.role}`}>
           <div className="msg-content">{msg.content}</div>
           {msg.source && <div className="msg-source">Source: {msg.source}</div>}
+          {/* Only on the last: further up, the moment has passed. */}
+          {msg.failed && i === messages.length - 1 && (
+            <div className="voice-next">
+              {onReadQuestion && (
+                <button type="button" className="voice-pill primary" onClick={onReadQuestion}>Read question</button>
+              )}
+              {!onReadQuestion && msg.failed.practice && (
+                <Link className="voice-pill primary" to="/practice" onClick={onLeave}>Start practicing</Link>
+              )}
+              <button type="button" className="voice-pill" onClick={() => onRetry(msg)}>Try again</button>
+            </div>
+          )}
           {showSuggestions && !!msg.suggestions?.length && (
             <ul className="voice-suggestions" aria-label="Suggestions">
               {msg.suggestions.map((s, j) => (

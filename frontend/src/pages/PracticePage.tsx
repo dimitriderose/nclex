@@ -10,10 +10,12 @@ import { questionService } from '../services/question-service'
 import { offlineBank } from '../services/offline-bank'
 import { addMissToReviewCopy, refreshReviewCopy } from '../services/review-store'
 import { onSyncItemDone, syncQueue } from '../services/sync-queue'
-import { getConnection } from '../services/connection'
+import { connectionLoss, getConnection } from '../services/connection'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { trackAnswerSave } from '../services/answer-saves'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
+import type { ApiError } from '../services/api'
 import { ANY_TOPIC, NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content'
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content'
 
@@ -131,7 +133,10 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   // A new object for each failure, so that Voice says it again when a retry fails too.
-  const [error, setError] = useState<{ message: string } | null>(null)
+  // `cantWrite`: the server answered, and only the AI that writes questions is out.
+  const [error, setError] = useState<{ message: string; cantWrite?: boolean; lost?: boolean } | null>(null)
+  // "Practice saved questions" was chosen: they come from this device until the choice changes.
+  const savedRef = useRef(false)
   const [initial] = useState(() => initialChoice({ ...filter, topic: filter?.topic ?? planned?.topic }))
   const [selectedTopic, setSelectedTopic] = useState(initial.topic)
   const [selectedSubtopic, setSelectedSubtopic] = useState(initial.subtopic)
@@ -342,6 +347,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     // Loading by itself, for a narrow selection: this one question and no more.
     const onlyThis = quiet === true && isNarrow(selection)
 
+    if (savedRef.current) {
+      const saved = offlineBank.getRandomQuestion(ANY_TOPIC, [...shownRef.current])
+      if (saved) {
+        setLoading(false)
+        show(saved)
+        return
+      }
+    }
+
     // Serve instantly from the prefetch queue when possible — no spinner in the common case.
     const queued = queueRef.current.shift()
     if (queued) {
@@ -389,7 +403,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       show(q)
       // So that the next one is ready.
       if (!onlyThis) startFill(selection, true)
-    } catch {
+    } catch (e) {
       if (requestRef.current !== request) return
       // Try offline bank
       const wanted = selection.questionType === 'mixed' ? undefined : selection.questionType
@@ -403,8 +417,11 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
         if (wanted && offlineQ.type !== wanted) {
           setMissingType(QUESTION_TYPES.find((t) => t.value === wanted)!.label)
         }
+      } else if ((e as ApiError).status === 502 && (e as ApiError).fromServer) {
+        setError({ message: "New questions can't be written right now.", cantWrite: true })
       } else {
         setError({
+          lost: connectionLoss(e) !== null,
           message: isNarrow(selection)
             ? 'Could not find a question for this sub-topic or step. Check your connection, or choose all sub-topics or all steps.'
             : 'Could not generate a question. Check your connection or try a different topic.',
@@ -425,6 +442,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   // gets a matching one by itself.
   useEffect(() => {
     queueRef.current = []
+    savedRef.current = false
     setLoading(false)
     setError(null)
     setMissingType(null)
@@ -585,7 +603,16 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     if (closed > 0) newQuestionRef.current?.focus()
   }, [closed])
 
+  // The plan's question loads by itself, so it does again once the connection is back.
+  useReloadOnReconnect(planned && error?.lost, generateQuestion)
+
+  const practiceSaved = () => {
+    savedRef.current = true
+    generateQuestion()
+  }
+
   const closeQuestion = () => {
+    savedRef.current = false
     clearTimeout(debounceRef.current)
     requestRef.current = null
     const fill = fillRef.current
@@ -698,7 +725,16 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       {error && (
         <div className="practice-error">
           {error.message}
-          {planned && <button type="button" onClick={generateQuestion}>Try again</button>}
+          {error.cantWrite ? (
+            <div className="practice-error-actions">
+              {offlineBank.getBankSize() > 0 && (
+                <button type="button" onClick={practiceSaved}>Practice saved questions</button>
+              )}
+              <Link to="/review">Go to Review</Link>
+            </div>
+          ) : (
+            planned && <button type="button" onClick={generateQuestion}>Try again</button>
+          )}
         </div>
       )}
 

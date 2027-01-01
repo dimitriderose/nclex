@@ -19,6 +19,9 @@ import { ResultIcon, resultKind } from './ResultIcon'
 import { AddFlashcardButton } from './AddFlashcardButton'
 import { ReportQuestion } from './ReportQuestion'
 import './ExamSimulation.css'
+import { useConnection } from '../hooks/useConnection'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
+import { connectionLoss, type Connection } from '../services/connection'
 import { usePlaceHold } from '../hooks/usePlaceHold'
 
 const MIN_QUESTIONS = 85
@@ -64,10 +67,24 @@ function formatDuration(seconds: number): string {
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`
 }
 
+type Lost = Exclude<Connection, 'online'>
+
+/** What failed for want of a connection, and is done again when it is back. */
+type Unsent = { lost: Lost } & (
+  | { what: 'answer'; questionId: string; answers: string[] }
+  | { what: 'finish' | 'time-up' | 'load' }
+)
+
+const lostWords = (lost: Lost) => (lost === 'offline' ? "You're offline." : "Can't reach the server.")
+
 type CurrentExamCheck =
   | { status: 'loading' }
-  | { status: 'failed'; message: string }
+  | { status: 'failed'; message: string; lost: Lost | null }
   | { status: 'loaded'; exam: CurrentExam | null }
+
+const failedCheck = (err: unknown): CurrentExamCheck => (
+  { status: 'failed', message: errorMessage(err, 'Request failed'), lost: connectionLoss(err) }
+)
 
 /** `header` sits above the start screen only. */
 export function ExamSimulation({ header }: { header?: ReactNode }) {
@@ -100,6 +117,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   const endExamButtonRef = useRef<HTMLButtonElement>(null)
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
+  const connection = useConnection()
+  const [unsent, setUnsent] = useState<Unsent | null>(null)
 
   // The last question is often answered from far down the page.
   useEffect(() => {
@@ -114,6 +133,7 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     const attempt = attemptRef.current
     const request = ++requestRef.current
     setLoading(true)
+    setUnsent(null)
     return {
       isStale: () => attemptRef.current !== attempt,
       // Only the newest request may clear `loading`.
@@ -132,7 +152,7 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
         if (!cancelled) setCurrent({ status: 'loaded', exam })
       },
       (err: unknown) => {
-        if (!cancelled) setCurrent({ status: 'failed', message: errorMessage(err, 'Request failed') })
+        if (!cancelled) setCurrent(failedCheck(err))
       }
     )
     return () => {
@@ -151,6 +171,7 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     attemptRef.current += 1
     setLoading(false)
     setError(null)
+    setUnsent(null)
     setNotice(message)
     setSelectedAnswers([])
     recheckCurrentExam()
@@ -183,6 +204,7 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
       return
     }
     setResults(data)
+    setUnsent(null)
     setError(null)
     setNotice(null)
     setSelectedAnswers([])
@@ -211,11 +233,12 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     setSelectedAnswers([])
     setQuestionStartTime(Date.now())
     setError(null)
+    setUnsent(null)
     setNotice(null)
     setPhase('exam')
   }
 
-  const finish = useCallback(async (id: string) => {
+  const finish = useCallback(async (id: string, what: 'finish' | 'time-up' = 'finish') => {
     const request = beginRequest()
     setError(null)
     try {
@@ -224,7 +247,14 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     } catch (err: unknown) {
       // The server may have ended the exam before the response was lost.
       refreshReviewCopy()
-      if (!request.isStale()) setError(errorMessage(err, 'Failed to finish exam'))
+      if (request.isStale()) return
+      const lost = connectionLoss(err)
+      if (!lost) setError(errorMessage(err, 'Failed to finish exam'))
+      else {
+        setUnsent({ what, lost })
+        // On the start screen, where this is "See Results".
+        setCurrent((now) => (now.status === 'loaded' && now.exam?.expired ? failedCheck(err) : now))
+      }
     } finally {
       request.done()
     }
@@ -232,6 +262,10 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
 
   const handleFinish = useCallback(async () => {
     if (sessionId) await finish(sessionId)
+  }, [sessionId, finish])
+
+  const handleTimeUp = useCallback(async () => {
+    if (sessionId) await finish(sessionId, 'time-up')
   }, [sessionId, finish])
 
   /** Shows whatever the server says the exam is at now. */
@@ -272,8 +306,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   useEffect(() => {
     if (phase !== 'exam' || elapsedSeconds < timeLimitMinutes * 60 || timeUpHandledRef.current) return
     timeUpHandledRef.current = true
-    handleFinish()
-  }, [phase, elapsedSeconds, timeLimitMinutes, handleFinish])
+    handleTimeUp()
+  }, [phase, elapsedSeconds, timeLimitMinutes, handleTimeUp])
 
   const formatTime = (seconds: number): string => {
     const h = Math.floor(seconds / 3600)
@@ -308,6 +342,11 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
       // The old exam may have been ended before the request failed.
       refreshReviewCopy()
       if (request.isStale()) return
+      // For want of a connection, the screen says so in place of the buttons.
+      if (connectionLoss(err)) {
+        setCurrent(failedCheck(err))
+        return
+      }
       setError(errorMessage(err, 'Failed to start exam'))
       // The old exam may have been ended before the request failed.
       recheckCurrentExam()
@@ -323,7 +362,11 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     try {
       await loadExam(id, request.isStale)
     } catch (err: unknown) {
-      if (!request.isStale()) setError(errorMessage(err, failure))
+      if (request.isStale()) return
+      const lost = connectionLoss(err)
+      if (!lost) setError(errorMessage(err, failure))
+      else if (phase === 'exam') setUnsent({ what: 'load', lost })
+      else setCurrent(failedCheck(err))
     } finally {
       request.done()
     }
@@ -346,6 +389,11 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     setError(null)
     setNotice(null)
     const timeSpent = Math.round((Date.now() - questionStartTime) / 1000)
+    const failed = (err: unknown, fallback: string) => {
+      const lost = connectionLoss(err)
+      if (lost) setUnsent({ what: 'answer', lost, questionId: currentQuestion.questionId, answers: selectedAnswers })
+      else setError(errorMessage(err, fallback))
+    }
     try {
       const data = await examApi.submitAnswer(
         sessionId,
@@ -367,13 +415,13 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     } catch (err: unknown) {
       if (request.isStale()) return
       if (!isConflict(err)) {
-        setError(errorMessage(err, 'Failed to submit answer'))
+        failed(err, 'Failed to submit answer')
         return
       }
       try {
         await reloadAfterConflict(sessionId, request.isStale)
       } catch (reloadError: unknown) {
-        if (!request.isStale()) setError(errorMessage(reloadError, 'Failed to reload the exam'))
+        if (!request.isStale()) failed(reloadError, 'Failed to reload the exam')
       }
     } finally {
       request.done()
@@ -390,11 +438,36 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
       setNotice(null)
       setPhase('history')
     } catch (err: unknown) {
-      if (!request.isStale()) setError(errorMessage(err, 'Failed to load history'))
+      if (request.isStale()) return
+      if (phase === 'start' && connectionLoss(err)) setCurrent(failedCheck(err))
+      else setError(errorMessage(err, 'Failed to load history'))
     } finally {
       request.done()
     }
   }
+
+  // Once for each return, and only what the student was still waiting for.
+  useReloadOnReconnect(unsent || (phase === 'start' && current.status === 'failed' && current.lost), () => {
+    if (phase === 'start') {
+      setUnsent(null)
+      recheckCurrentExam()
+      return
+    }
+    if (!unsent || phase !== 'exam' || loading) return
+    setUnsent(null)
+    if (unsent.what === 'time-up') handleTimeUp()
+    // "Keep Going" or "End Exam" since then says what they want now.
+    else if (unsent.what === 'finish') {
+      if (confirmingEnd) handleFinish()
+    } else if (confirmingEnd || !sessionId) return
+    else if (unsent.what === 'load') {
+      if (!currentQuestion) handleResume(sessionId)
+    } else if (
+      unsent.what === 'answer' &&
+      currentQuestion?.questionId === unsent.questionId &&
+      selectedAnswers.join() === unsent.answers.join()
+    ) handleAnswer()
+  })
 
   // ── Start Screen ──────────────────────────────────────────────
 
@@ -427,8 +500,27 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     // The facts above describe the exam in progress until a new one is being chosen.
     const shownLength = exam && !exam.expired && !confirmingNew ? exam.questionCount : lengthChoice
 
+    // Why nothing can be started: not connected, or the last try found it so.
+    const away: Lost | null =
+      connection !== 'online' ? connection : current.status === 'failed' ? current.lost : null
+
     let actions
-    if (current.status === 'failed') {
+    if (away) {
+      actions = (
+        <>
+          <p className="exam-away" role="alert">
+            {lostWords(away)}{' '}
+            {away === 'offline' ? 'Exams need a connection.' : "Exams can't start until it's back."}
+          </p>
+          <p className="exam-away">If you already started one, its clock is still running.</p>
+          <div className="exam-actions">
+            <button className="btn-primary" onClick={recheckCurrentExam} disabled={current.status === 'loading'}>
+              Try again
+            </button>
+          </div>
+        </>
+      )
+    } else if (current.status === 'failed') {
       actions = (
         <>
           <p className="exam-error" role="alert">
@@ -661,6 +753,13 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
         )}
 
         {error && <p className="exam-error" role="alert">{error}</p>}
+        {unsent && (
+          <p className="exam-lost" role="alert">
+            {lostWords(connection === 'online' ? unsent.lost : connection)}
+            {/* At time up no clock is left to speak of. */}
+            {unsent.what !== 'time-up' && ' Your answer is still here, and the clock is still running.'}
+          </p>
+        )}
 
         {/* Actions */}
         {confirmingEnd ? (

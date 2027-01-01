@@ -441,7 +441,7 @@ class VoiceAssistantControllerTest {
             val result = controller.ask(body, httpRequest)
 
             assertThat(result.statusCode.value()).isEqualTo(200)
-            assertThat(result.body!!.answer).contains("trouble processing")
+            assertThat(result.body!!.answer).contains("AI service isn't responding")
             assertThat(result.body!!.error).isTrue()
             assertThat(result.body!!.withheld).isFalse()
             assertThat(result.body!!.source).isNull()
@@ -467,7 +467,7 @@ class VoiceAssistantControllerTest {
             // The ExternalServiceException is caught by the catch block, returning friendly message
             val result = controllerNoKey.ask(body, httpRequest)
 
-            assertThat(result.body!!.answer).contains("trouble processing")
+            assertThat(result.body!!.answer).contains("AI service isn't responding")
         }
 
         @Test
@@ -485,7 +485,7 @@ class VoiceAssistantControllerTest {
             val body = VoiceRequest(question = "Tell me about nursing assessment concepts")
             val result = controller.ask(body, httpRequest)
 
-            assertThat(result.body!!.answer).contains("trouble processing")
+            assertThat(result.body!!.answer).contains("AI service isn't responding")
         }
 
         @Test
@@ -503,7 +503,7 @@ class VoiceAssistantControllerTest {
             val body = VoiceRequest(question = "Tell me about nursing clinical care")
             val result = controller.ask(body, httpRequest)
 
-            assertThat(result.body!!.answer).contains("trouble processing")
+            assertThat(result.body!!.answer).contains("AI service isn't responding")
         }
 
         @Test
@@ -523,7 +523,7 @@ class VoiceAssistantControllerTest {
             val body = VoiceRequest(question = "Tell me about nursing drug interactions")
             val result = controller.ask(body, httpRequest)
 
-            assertThat(result.body!!.answer).contains("trouble processing")
+            assertThat(result.body!!.answer).contains("AI service isn't responding")
         }
     }
 
@@ -1008,7 +1008,7 @@ class VoiceAssistantControllerTest {
             val response = ask()
 
             assertThat(response.error).isTrue()
-            assertThat(response.answer).contains("trouble processing")
+            assertThat(response.answer).contains("AI service isn't responding")
             assertThat(response.suggestions).isEmpty()
         }
 

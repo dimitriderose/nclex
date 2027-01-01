@@ -15,6 +15,12 @@ export interface Message {
   content: string
   source?: string
   suggestions?: Suggestion[]
+  /** On a reply saying that no answer came: the words to send again. */
+  failed?: {
+    asked: Message
+    /** Whether there are saved questions to offer. */
+    practice: boolean
+  }
 }
 
 // One leading slash only; browsers read a backslash as a slash and drop tabs and newlines.

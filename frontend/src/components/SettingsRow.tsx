@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useConnection } from '../hooks/useConnection'
+import { useProblem } from '../hooks/useProblem'
 import { errorMessage } from '../services/form-helpers'
 
 /** Which setting is open. Only one is at a time, and none can be left while one is saving. */
 export function useSettingsRows() {
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Whatever needs the server can't be used meanwhile.
+  const away = useConnection() !== 'online'
   // The row just closed, whose button takes the focus back.
   const returnTo = useRef<string | null>(null)
   // What was typed and not saved, by row, kept for the visit. Never a password.
@@ -12,6 +16,7 @@ export function useSettingsRows() {
   return {
     open,
     busy,
+    away,
     setBusy,
     returnTo,
     drafts,
@@ -44,7 +49,8 @@ export function useDraft(rows: SettingsRows, id: string, saved: string) {
 }
 
 export function useReturnFocus(rows: SettingsRows, id: string, button: RefObject<HTMLButtonElement>) {
-  const { open, busy, returnTo } = rows
+  const { open, returnTo } = rows
+  const busy = rows.busy || rows.away
   useEffect(() => {
     // A disabled button cannot take the focus, so it waits for the save to finish.
     if (open === id || busy || returnTo.current !== id) return
@@ -57,7 +63,7 @@ export function useReturnFocus(rows: SettingsRows, id: string, button: RefObject
 /** Runs a save from an open form, which stays open and says why if it fails. */
 export function useSave(rows: SettingsRows, problem: (err: unknown) => string) {
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useProblem()
   const save = async (action: () => Promise<void>) => {
     setSaving(true)
     rows.setBusy(true)
@@ -65,7 +71,7 @@ export function useSave(rows: SettingsRows, problem: (err: unknown) => string) {
     try {
       await action()
     } catch (err) {
-      setError(problem(err))
+      setError(problem(err), err)
     } finally {
       setSaving(false)
       rows.setBusy(false)
@@ -88,9 +94,10 @@ export function SavedNote({ children }: { children: ReactNode }) {
 }
 
 export function FormActions({ submit, saving, onCancel }: { submit: string; saving: boolean; onCancel: () => void }) {
+  const away = useConnection() !== 'online'
   return (
     <div className="set-actions">
-      <button type="submit" className="acct-btn" disabled={saving}>{submit}</button>
+      <button type="submit" className="acct-btn" disabled={saving || away}>{submit}</button>
       <button type="button" className="acct-btn quiet" onClick={onCancel} disabled={saving}>Cancel</button>
     </div>
   )
@@ -145,7 +152,7 @@ export function SettingsRow({ rows, id, label, value, shown, children }: {
           className="acct-link"
           ref={button}
           aria-label={`Change ${label.toLowerCase()}`}
-          disabled={rows.busy}
+          disabled={rows.busy || rows.away}
           onClick={() => {
             setSaved(null)
             rows.show(id)

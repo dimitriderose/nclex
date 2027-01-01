@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { NCJMM_STEPS } from '../types/content'
@@ -7,6 +7,11 @@ import { formatScore } from '../services/format-score'
 import { chapterUrl } from '../services/textbook'
 import { examHeadline } from '../services/dates'
 import { PlaceHeader } from '../components/PlaceHeader'
+import { NotLoaded } from '../components/NotLoaded'
+import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
+import { connectionLoss } from '../services/connection'
+import { syncQueue } from '../services/sync-queue'
+import { getStudyDataUser } from '../services/user-study-data'
 import { StudyIcon } from '../components/StudyIcons'
 import type { StudyPlan, StudyPlanItem, StudyPlanLevel } from '../types'
 import '../styles/StudyPlanPage.css'
@@ -23,6 +28,7 @@ const LEVEL_LABELS: Record<StudyPlanLevel, string> = {
 export function StudyPlanPage() {
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [lost, setLost] = useState<ReturnType<typeof connectionLoss>>(null)
   const [changing, setChanging] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -33,19 +39,28 @@ export function StudyPlanPage() {
     if (saved) toggle.current?.focus()
   }, [saved])
 
-  useEffect(() => {
-    api.getStudyPlan()
-      .then(setPlan)
-      .catch((err) => setLoadError(errorMessage(err, 'Could not load your study plan.')))
+  const load = useCallback(async () => {
+    setLoadError('')
+    // Answers on their way count too.
+    await syncQueue.settled(getStudyDataUser()).catch(() => {})
+    try {
+      setPlan(await api.getStudyPlan())
+      setLost(null)
+    } catch (err) {
+      setLost(connectionLoss(err))
+      setLoadError(errorMessage(err, 'Could not load your study plan.'))
+    }
   }, [])
+  useEffect(() => { load() }, [load])
+  useReloadOnReconnect(lost, load)
 
   if (!plan) {
     return (
       <>
         <PlaceHeader place="study" />
-        {loadError
-          ? <div className="study-plan-message" role="alert">{loadError}</div>
-          : <div className="study-plan-message">Loading your study plan...</div>}
+        {!loadError ? <div className="study-plan-message">Loading your study plan...</div>
+          : lost ? <NotLoaded what="plan" lost={lost} onRetry={load} />
+          : <div className="study-plan-message" role="alert">{loadError}</div>}
       </>
     )
   }

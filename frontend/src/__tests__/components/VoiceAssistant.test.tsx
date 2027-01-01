@@ -171,8 +171,12 @@ describe('VoiceAssistant - handleSend flow', () => {
     expect(onResponse).toHaveBeenCalledWith('Metformin is used for Type 2 DM.')
   })
 
-  it('shows the error message when the server answers with a failure', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 })
+  it('keeps its own words for a failure the server explains', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: 'InternalServerError', message: 'An unexpected error occurred' }),
+    })
     mockUseSpeechRecognition.mockReturnValue({
       isListening: false,
       transcript: 'What is sepsis?',

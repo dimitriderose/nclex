@@ -1,0 +1,20 @@
+.not-loaded {
+  max-width: 320px;
+  margin: 0 auto;
+  padding: 40px 16px;
+  text-align: center;
+  color: #64748b;
+}
+
+.not-loaded button {
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 0 26px;
+  border: 1.5px solid #c3d2f7;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

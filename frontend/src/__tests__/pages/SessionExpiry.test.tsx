@@ -187,11 +187,16 @@ describe('an exam across an expired login', () => {
 
   it('keeps the question and the choice when the server cannot be reached', async () => {
     guardAnswer()
-    server.use(http.post('/api/auth/refresh', () => HttpResponse.error()))
+    server.use(
+      http.post('/api/auth/refresh', () => HttpResponse.error()),
+      http.get('/api/health', () => HttpResponse.json({ status: 'UP' })),
+    )
 
     await answerFirstQuestion()
 
-    expect(await screen.findByText('Could not reach the server. Please try again.')).toBeInTheDocument()
+    expect(await screen.findByText(
+      "Can't reach the server. Your answer is still here, and the clock is still running.",
+    )).toBeInTheDocument()
     expect(screen.getByText('Test question stem?')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Option A/ })).toHaveClass('selected')
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
