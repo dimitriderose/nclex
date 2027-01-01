@@ -55,7 +55,7 @@ describe('the privacy page', () => {
       'Changes to this policy',
     ])
     const text = screen.getByRole('main').textContent
-    expect(text).toContain('Last updated: December 31, 2026')
+    expect(text).toContain('Last updated: January 1, 2027')
     expect(text).toContain('This policy covers only the copy of the app that Dimitri DeRose runs.')
     expect(text).toContain('are kept on Railway’s servers. See')
     expect(text).toContain('Anything you post there is public, and GitHub’s own policy applies.')

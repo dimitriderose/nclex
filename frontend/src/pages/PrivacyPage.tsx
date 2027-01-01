@@ -40,7 +40,7 @@ export function PrivacyPage() {
       </Link>
       <article>
         <h1>NCLEX Trainer privacy policy</h1>
-        <p>Last updated: December 31, 2026</p>
+        <p>Last updated: January 1, 2027</p>
         <ChangeBox />
         <p>
           NCLEX Trainer is a free study app for the NCLEX-RN exam. We collect what the app needs to run your account
