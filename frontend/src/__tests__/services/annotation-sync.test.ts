@@ -325,6 +325,188 @@ describe('annotationSync', () => {
     })
   })
 
+  describe('server failures', () => {
+    const httpError = (status: number) => Object.assign(new Error(`status ${status}`), { status })
+    const queued = (type = 'bookmark') =>
+      JSON.parse(localStorage.getItem(`nclex:${type}_queue:user:u1`) || '[]') as { clientId: string; retries: number }[]
+    const enqueue = (...ids: string[]) =>
+      ids.forEach((clientId) => annotationSync.enqueueBookmark('upsert', { clientId, contentKey: 'book1' }))
+    const sentIds = () => mockSyncBookmarks.mock.calls.map(([items]) => items.map((i: { clientId: string }) => i.clientId))
+    // A batch is saved in one transaction, so one bad entry fails all of it.
+    const failsOn = (status: number, ...bad: string[]) => {
+      const accepted: string[] = []
+      mockSyncBookmarks.mockImplementation(async (items: { clientId: string }[]) => {
+        if (items.some((i) => bad.includes(i.clientId))) throw httpError(status)
+        accepted.push(...items.map((i) => i.clientId))
+        return {}
+      })
+      return accepted
+    }
+
+    beforeEach(() => {
+      // Earlier tests leave their failures on the mocks.
+      mockSyncBookmarks.mockReset().mockResolvedValue({})
+      mockSyncHighlights.mockReset().mockResolvedValue({})
+    })
+
+    it.each([
+      ['bookmark', mockSyncBookmarks, () => annotationSync.enqueueBookmark('upsert', { clientId: 'x', contentKey: 'book1' })],
+      ['highlight', mockSyncHighlights, () => annotationSync.enqueueHighlight('upsert', { id: 'x', contentKey: 'book1' })],
+    ])('keeps a %s through many 500s, then sends it', async (type, push, add) => {
+      push.mockRejectedValue(httpError(500))
+      add()
+
+      for (let i = 0; i < 7; i++) await annotationSync.pushChanges()
+      expect(queued(type)).toMatchObject([{ clientId: 'x', retries: 0 }])
+
+      push.mockReset().mockResolvedValue({})
+      await annotationSync.pushChanges()
+      expect(push).toHaveBeenCalledWith([expect.objectContaining({ clientId: 'x' })], expect.any(AbortSignal))
+      expect(queued(type)).toEqual([])
+    })
+
+    it.each([
+      [500, 0],
+      [400, 1],
+    ])('sends the others when one entry gets a %i', async (status, retries) => {
+      const accepted = failsOn(status, 'bad')
+      enqueue('a', 'b', 'bad', 'c', 'd')
+
+      await annotationSync.pushChanges()
+
+      expect(accepted).toEqual(['a', 'b', 'c', 'd'])
+      expect(queued()).toMatchObject([{ clientId: 'bad', retries }])
+    })
+
+    it('drops a refused entry after 5 retries, and only that one', async () => {
+      const accepted = failsOn(400, 'bad')
+      enqueue('bad')
+      for (let i = 0; i < 5; i++) await annotationSync.pushChanges()
+      expect(queued()).toMatchObject([{ retries: 5 }])
+      enqueue('a')
+
+      await annotationSync.pushChanges()
+
+      expect(accepted).toEqual(['a'])
+      expect(queued()).toEqual([])
+    })
+
+    it.each([408, 429, 502, 504])('ends the push on a %i without splitting or counting', async (status) => {
+      mockSyncBookmarks.mockRejectedValue(httpError(status))
+      enqueue('a', 'b')
+
+      await annotationSync.pushChanges()
+
+      expect(mockSyncBookmarks).toHaveBeenCalledTimes(1)
+      expect(queued()).toMatchObject([{ retries: 0 }, { retries: 0 }])
+    })
+
+    it('does not try every entry when everything gets a 500', async () => {
+      mockSyncBookmarks.mockRejectedValue(httpError(500))
+      enqueue(...Array.from({ length: 40 }, (_, i) => `a${i}`))
+
+      await annotationSync.pushChanges()
+
+      expect(mockSyncBookmarks.mock.calls.length).toBeLessThan(12)
+      expect(sentIds().filter((ids) => ids.length === 1)).toHaveLength(3)
+      expect(queued()).toHaveLength(40)
+      expect(queued().every((e) => e.retries === 0)).toBe(true)
+    })
+
+    it('does not let bad entries at the front hold up the rest', async () => {
+      const accepted = failsOn(500, 'x', 'y', 'z')
+      enqueue('x', 'y', 'z', 'a', 'b', 'c')
+
+      await annotationSync.pushChanges()
+      await annotationSync.pushChanges()
+
+      expect(accepted).toEqual(['a', 'b', 'c'])
+      expect(queued().map((e) => e.clientId)).toEqual(['x', 'y', 'z'])
+    })
+
+    it('stops an outage that starts after a batch was accepted', async () => {
+      mockSyncBookmarks.mockRejectedValue(httpError(500)).mockResolvedValueOnce({})
+      enqueue(...Array.from({ length: 540 }, (_, i) => `a${i}`))
+
+      await annotationSync.pushChanges()
+
+      expect(mockSyncBookmarks.mock.calls.length).toBeLessThan(13)
+      expect(queued()).toHaveLength(40)
+      expect(queued().every((e) => e.retries === 0)).toBe(true)
+    })
+
+    it('goes on past bad entries that are not in a row', async () => {
+      const accepted = failsOn(500, 'x', 'y', 'z')
+      enqueue('x', 'a', 'y', 'b', 'z', 'c')
+
+      await annotationSync.pushChanges()
+
+      expect(accepted).toEqual(['a', 'b', 'c'])
+    })
+
+    it.each([
+      ['bookmark', mockSyncBookmarks, (id: string) => annotationSync.enqueueBookmark('upsert', { clientId: id, contentKey: 'book1' })],
+      ['highlight', mockSyncHighlights, (id: string) => annotationSync.enqueueHighlight('upsert', { id, contentKey: 'book1' })],
+    ])('tries each part of a split %s batch only once', async (_type, push, add) => {
+      push.mockRejectedValueOnce(httpError(500))
+      add('a')
+      add('b')
+
+      await annotationSync.pushChanges()
+
+      // The whole batch keeps the usual attempts.
+      expect(push.mock.calls.map((call) => call[2])).toEqual([undefined, 1, 1])
+    })
+
+    it.each([
+      ['a later batch', 501, 'a500', () => mockSyncBookmarks.mockResolvedValue({})],
+      ['a split', 4, 'a3', () => mockSyncBookmarks.mockResolvedValue({}).mockRejectedValueOnce(httpError(500))],
+    ])('does not send an entry replaced before %s', async (_name, size, replaced, answers) => {
+      answers()
+      const answer = mockSyncBookmarks.getMockImplementation()!
+      mockSyncBookmarks.mockImplementationOnce(async (...args: unknown[]) => {
+        annotationSync.enqueueBookmark('delete', { clientId: replaced, contentKey: 'book1' })
+        if (size === 4) throw httpError(500)
+        return answer(...args)
+      })
+      enqueue(...Array.from({ length: size }, (_, i) => `a${i}`))
+
+      await annotationSync.pushChanges()
+
+      expect(sentIds().slice(1).flat()).not.toContain(replaced)
+      expect(sentIds().every((ids) => ids.length > 0)).toBe(true)
+      expect(queued()).toMatchObject([{ clientId: replaced, action: 'delete' }])
+    })
+
+    it('keeps changes to one page in order when one of them is moved to the end', async () => {
+      const bookmark = (action: 'upsert' | 'delete', clientId: string, page: number) =>
+        annotationSync.enqueueBookmark(action, { clientId, contentKey: 'book1', page })
+      mockSyncBookmarks.mockImplementationOnce(async () => {
+        bookmark('upsert', 'a', 6)
+        bookmark('upsert', 'bk2', 5)
+        throw httpError(500)
+      })
+      bookmark('delete', 'bk1', 5)
+
+      await annotationSync.pushChanges()
+
+      expect(queued().map((e) => e.clientId)).toEqual(['a', 'bk1', 'bk2'])
+    })
+
+    it('stops splitting when the student changes', async () => {
+      mockSyncBookmarks.mockRejectedValueOnce(httpError(500)).mockImplementationOnce(async () => {
+        setStudyDataUser('u2')
+        throw httpError(400)
+      })
+      enqueue('a', 'b', 'c', 'd')
+
+      await annotationSync.pushChanges()
+
+      expect(mockSyncBookmarks).toHaveBeenCalledTimes(2)
+      expect(queued().map((e) => [e.clientId, e.retries])).toEqual([['a', 0], ['b', 0], ['c', 0], ['d', 0]])
+    })
+  })
+
   describe('several students on one browser', () => {
     const queued = (student: string) =>
       JSON.parse(localStorage.getItem(`nclex:bookmark_queue:user:${student}`) || '[]')

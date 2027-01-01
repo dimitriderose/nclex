@@ -495,7 +495,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages. `useEPUBLoader` streams the file to report progress, stops when the student cancels, and tells an offline start, a dropped download and a bad file apart. Sizes are `epubBytes` in `books.ts`, in units of 1,000,000 bytes; a test compares them with the files.
 - At 640px and narrower `PhoneToolbar` replaces the reader's bar, with the settings in a sheet and bookmarks and highlights in a menu.
-- The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend. A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
+- The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend. Highlights and bookmarks wait in their own queues on the device until the server has them, however long it fails (Error Handling Strategy, section 4.4). A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
 
 ## 12. Backend
 

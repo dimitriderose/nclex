@@ -398,6 +398,22 @@ describe('api service', () => {
     })
   })
 
+  it.each([
+    ['bookmarks', () => api.syncBookmarks([], undefined, 1)],
+    ['highlights', () => api.syncHighlights([], undefined, 1)],
+  ])('tries a %s sync once when asked to', async (type, sync) => {
+    let calls = 0
+    server.use(
+      http.post(`/api/annotations/${type}/sync`, () => {
+        calls++
+        return HttpResponse.json({}, { status: 500 })
+      })
+    )
+
+    await expect(sync()).rejects.toMatchObject({ status: 500 })
+    expect(calls).toBe(1)
+  })
+
   describe.each([
     ['bookmarks', (signal: AbortSignal) => api.syncBookmarks([], signal)],
     ['highlights', (signal: AbortSignal) => api.syncHighlights([], signal)],

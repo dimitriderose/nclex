@@ -54,7 +54,7 @@ export function isTransient(e: unknown): boolean {
 }
 
 // A queued item outlives a server fault or a busy server, so neither counts against it.
-function keepsQueued(e: unknown): boolean {
+export function keepsQueued(e: unknown): boolean {
   const { status = 0 } = (e ?? {}) as { status?: number };
   return isTransient(e) || status >= 500 || status === 408 || status === 429;
 }
