@@ -501,7 +501,7 @@ describe('syncQueue', () => {
 
       vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
       expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
-      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt, undefined)
       expect(syncQueue.getQueue()).toEqual([])
     })
 
