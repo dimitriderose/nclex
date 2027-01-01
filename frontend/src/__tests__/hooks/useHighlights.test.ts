@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { setStudyDataUser } from '../../services/user-study-data'
+import { api } from '../../services/api'
 import { useHighlights, resolveXPath } from '../../hooks/useHighlights'
 
 const mockEnqueueHighlight = vi.fn()
@@ -349,5 +350,37 @@ describe('useHighlights and a deleted row the server has blanked', () => {
     await act(async () => {})
     expect(mockFullSync).toHaveBeenCalled()
     expect(result.current.highlights).toEqual([])
+  })
+})
+
+describe('useHighlights with the real sync service', () => {
+  it('keeps a deleted highlight gone when a sync cannot send the delete', async () => {
+    const { annotationSync: real } = await vi.importActual<typeof import('../../services/annotation-sync')>(
+      '../../services/annotation-sync',
+    )
+    const item = { color: 'yellow', text: 't', startXpath: '', startOffset: 0, endXpath: '', endOffset: 1, createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z' }
+    setStudyDataUser('u1')
+    localStorage.setItem('reader-highlights-test-book:user:u1', JSON.stringify([{ ...item, id: 'x1' }]))
+    vi.spyOn(api, 'getMe').mockResolvedValue({ authenticated: true, userId: 'u1' })
+    vi.spyOn(api, 'syncHighlights').mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+    const serverRow = { ...item, clientId: 'x1', contentKey: 'test-book', deletedAt: null }
+    vi.spyOn(api, 'getAnnotationChanges').mockResolvedValue({
+      bookmarks: [], highlights: [serverRow], serverTime: '2025-02-01T00:00:00Z',
+    } as never)
+    mockEnqueueHighlight.mockImplementation((action, value) => real.enqueueHighlight(action, value))
+    let synced: Promise<unknown> | undefined
+    mockFullSync.mockImplementation((key: string) => (synced = real.fullSync(key)))
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    const { result } = renderHook(() => useHighlights('test-book'))
+    act(() => result.current.removeHighlight('x1'))
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await synced
+    })
+
+    expect(api.syncHighlights).toHaveBeenCalled()
+    expect(result.current.highlights).toEqual([])
+    vi.restoreAllMocks()
   })
 })

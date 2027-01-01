@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { setStudyDataUser } from '../../services/user-study-data'
+import { api } from '../../services/api'
 import { useBookmarks } from '../../hooks/useBookmarks'
 
 const mockEnqueueBookmark = vi.fn()
@@ -231,5 +232,37 @@ describe('useBookmarks and a deleted row the server has blanked', () => {
     await act(async () => {})
     expect(mockFullSync).toHaveBeenCalled()
     expect(result.current.bookmarks).toEqual([])
+  })
+})
+
+describe('useBookmarks with the real sync service', () => {
+  it('keeps a deleted bookmark gone when a sync cannot send the delete', async () => {
+    const { annotationSync: real } = await vi.importActual<typeof import('../../services/annotation-sync')>(
+      '../../services/annotation-sync',
+    )
+    const item = { page: 5, label: 'Page 5', createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z' }
+    setStudyDataUser('u1')
+    localStorage.setItem('reader-bookmarks-test-book:user:u1', JSON.stringify([{ ...item, clientId: 'x1' }]))
+    vi.spyOn(api, 'getMe').mockResolvedValue({ authenticated: true, userId: 'u1' })
+    vi.spyOn(api, 'syncBookmarks').mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+    const serverRow = { ...item, clientId: 'x1', contentKey: 'test-book', deletedAt: null }
+    vi.spyOn(api, 'getAnnotationChanges').mockResolvedValue({
+      bookmarks: [serverRow], highlights: [], serverTime: '2025-02-01T00:00:00Z',
+    } as never)
+    mockEnqueueBookmark.mockImplementation((action, value) => real.enqueueBookmark(action, value))
+    let synced: Promise<unknown> | undefined
+    mockFullSync.mockImplementation((key: string) => (synced = real.fullSync(key)))
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    const { result } = renderHook(() => useBookmarks('test-book'))
+    act(() => result.current.removeBookmark(5))
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await synced
+    })
+
+    expect(api.syncBookmarks).toHaveBeenCalled()
+    expect(result.current.bookmarks).toEqual([])
+    vi.restoreAllMocks()
   })
 })

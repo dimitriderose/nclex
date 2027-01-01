@@ -237,6 +237,17 @@ async function pushQueues(student: string): Promise<void> {
   }
 }
 
+/** clientIds of the student's queued changes of one kind. */
+function queuedIds(baseKey: string, student: string | null, action: SyncQueueEntry['action']): string[] {
+  const queue = readQueue(studyKey(baseKey, student))
+  return queue.filter((e) => e.action === action).map((e) => e.clientId)
+}
+
+const queuedDeletes = (student: string | null) => [
+  ...queuedIds(BOOKMARK_QUEUE_KEY, student, 'delete'),
+  ...queuedIds(HIGHLIGHT_QUEUE_KEY, student, 'delete'),
+]
+
 // ──────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────
@@ -273,8 +284,7 @@ export const annotationSync = {
 
   /** clientIds of the student's bookmarks still waiting to be sent. */
   queuedBookmarkUpserts(student: string | null): Set<string> {
-    const queue = readQueue(studyKey(BOOKMARK_QUEUE_KEY, student))
-    return new Set(queue.filter((e) => e.action === 'upsert').map((e) => e.clientId))
+    return new Set(queuedIds(BOOKMARK_QUEUE_KEY, student, 'upsert'))
   },
 
   /**
@@ -347,6 +357,8 @@ export const annotationSync = {
       // A first pull also asks for changes: unlike the lists, they include deletions.
       const since = readLastSyncs(student)[book] ?? EPOCH
       readerLog.info('sync.pull_start', { since, contentKey })
+      // Read on both sides of the request: another tab may send a delete while it is on its way.
+      const deletedBefore = queuedDeletes(student)
       const result = await api.getAnnotationChanges(since)
       if (stale()) return null
       if (result.serverTime) {
@@ -354,8 +366,12 @@ export const annotationSync = {
       }
       // The changes cover every book.
       const inBook = (item: { contentKey: string }) => !contentKey || item.contentKey === contentKey
-      const bookmarks = result.bookmarks.filter(inBook)
-      const highlights = result.highlights.filter(inBook)
+      // A live row whose delete has yet to be sent would bring the item back.
+      const deleted = new Set([...deletedBefore, ...queuedDeletes(student)])
+      const wanted = (item: { clientId: string; contentKey: string; deletedAt?: string | null }) =>
+        inBook(item) && (!!item.deletedAt || !deleted.has(item.clientId))
+      const bookmarks = result.bookmarks.filter(wanted)
+      const highlights = result.highlights.filter(wanted)
       readerLog.info('sync.pull_complete', { bookmarks: bookmarks.length, highlights: highlights.length })
       return { bookmarks, highlights }
     } catch (err) {

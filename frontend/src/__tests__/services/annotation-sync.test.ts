@@ -507,6 +507,74 @@ describe('annotationSync', () => {
     })
   })
 
+  describe('deletes that are still queued', () => {
+    const row = (clientId: string, deletedAt: string | null = null) => ({ clientId, contentKey: 'book1', deletedAt })
+    const changes = (...rows: ReturnType<typeof row>[]) => ({
+      bookmarks: rows,
+      highlights: rows,
+      serverTime: '2025-02-01T00:00:00Z',
+    })
+    const deleteBoth = (clientId: string) => {
+      annotationSync.enqueueBookmark('delete', { clientId, contentKey: 'book1' })
+      annotationSync.enqueueHighlight('delete', { id: clientId, contentKey: 'book1' })
+    }
+    const ids = async () => {
+      const result = (await annotationSync.pullChanges('book1'))!
+      return [result.bookmarks, result.highlights].map((rows) => rows.map((r) => r.clientId))
+    }
+
+    beforeEach(() => {
+      // Earlier tests leave their failures on the mocks.
+      mockSyncBookmarks.mockReset().mockResolvedValue({})
+      mockSyncHighlights.mockReset().mockResolvedValue({})
+      mockGetAnnotationChanges.mockReset().mockResolvedValue(changes(row('gone'), row('kept')))
+    })
+
+    it('leaves out the rows of deletes the server failed to take', async () => {
+      mockSyncBookmarks.mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+      mockSyncHighlights.mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+      deleteBoth('gone')
+      await annotationSync.pushChanges()
+
+      expect(await ids()).toEqual([['kept'], ['kept']])
+    })
+
+    it('leaves out a row deleted while the pull was running', async () => {
+      mockGetAnnotationChanges.mockImplementationOnce(async () => {
+        deleteBoth('gone')
+        return changes(row('gone'), row('kept'))
+      })
+
+      expect(await ids()).toEqual([['kept'], ['kept']])
+    })
+
+    it('leaves out a row whose delete another tab sent while the pull was running', async () => {
+      deleteBoth('gone')
+      mockGetAnnotationChanges.mockImplementationOnce(async () => {
+        localStorage.removeItem('nclex:bookmark_queue:user:u1')
+        localStorage.removeItem('nclex:highlight_queue:user:u1')
+        return changes(row('gone'), row('kept'))
+      })
+
+      expect(await ids()).toEqual([['kept'], ['kept']])
+    })
+
+    it('passes on a deletion the server knows of', async () => {
+      deleteBoth('gone')
+      mockGetAnnotationChanges.mockResolvedValueOnce(changes(row('gone', '2025-01-01T00:00:00Z')))
+
+      expect(await ids()).toEqual([['gone'], ['gone']])
+    })
+
+    it("ignores another student's queue", async () => {
+      deleteBoth('gone')
+      setStudyDataUser('u2')
+      mockGetMe.mockResolvedValue({ authenticated: true, userId: 'u2' })
+
+      expect(await ids()).toEqual([['gone', 'kept'], ['gone', 'kept']])
+    })
+  })
+
   describe('several students on one browser', () => {
     const queued = (student: string) =>
       JSON.parse(localStorage.getItem(`nclex:bookmark_queue:user:${student}`) || '[]')
