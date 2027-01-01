@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { naturalSpeaking, onNaturalSpeaking, sayNaturally } from '../../services/natural-voice'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe('whether a natural voice is speaking', () => {
   const sources: any[] = []
@@ -41,5 +44,27 @@ describe('whether a natural voice is speaking', () => {
     await second
     expect(heard.mock.calls).toEqual([[true], [false], [true], [false]])
     off()
+  })
+})
+
+describe('the phrase being read', () => {
+  it('is the piece wanted now and the one before it, since words are recognized a little late', async () => {
+    const voice = await import('../../services/natural-voice')
+    const speech = await import('../../hooks/useSpeechRecognition')
+    let at: (index: number) => void = () => {}
+    vi.spyOn(voice, 'naturalVoiceForSpeech').mockReturnValue('heart')
+    vi.spyOn(voice, 'sayNaturally').mockImplementation((_pieces, _voice, _signal, onPiece) => {
+      at = onPiece
+      return new Promise(() => {})
+    })
+    const long = (word: string) => `${word} `.repeat(20).trim() + '.'
+    speech.speak(`${long('one')} ${long('two')} ${long('three')}`)
+    expect(speech.phraseBeingSaid()).toBe('')
+    at(0)
+    expect(speech.phraseBeingSaid()).toBe(long('one'))
+    at(2)
+    expect(speech.phraseBeingSaid()).toBe(`${long('two')} ${long('three')}`)
+    speech.stopSpeaking()
+    expect(speech.phraseBeingSaid()).toBe('')
   })
 })

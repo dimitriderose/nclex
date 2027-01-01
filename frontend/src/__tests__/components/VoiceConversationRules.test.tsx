@@ -368,11 +368,13 @@ describe('while Voice is thinking', () => {
     await tick(6000)
     const { signal } = fetchMock.mock.calls[0][1]
     await hear('and right heart failure')
-    expect(signal.aborted).toBe(true)
+    // Not yet dropped: the words may turn out to be nothing.
+    expect(signal.aborted).toBe(false)
     expect(status()).toBe('Thinking. Keep talking to add more.')
     await answer()
     expect(screen.queryByText('Answered.')).not.toBeInTheDocument()
     await tick(2000)
+    expect(signal.aborted).toBe(true)
     const joined = 'what is the difference between left and right heart failure'
     expect(asked()[1]).toBe(joined)
     expect(bubbles()).toEqual([joined])
@@ -412,30 +414,140 @@ describe('while Voice is thinking', () => {
     expect(status()).toBe('Listening...')
   })
 
-  it('stops waiting if reading something drops the added words', async () => {
-    pending()
+  it('shows the held reply, unspoken, if reading something drops the added words', async () => {
+    const answer = pending()
     await talk(<VoiceAssistant question={makeQuestion('q1', 'Stem?')} />)
     await hear('a hint')
     await tick(2000)
     await hear('and')
+    await answer()
     await click('Read question')
+    expect(screen.getByText('Answered.')).toBeInTheDocument()
+    expect(said()).not.toContain('Answered.')
     expect(status()).toBe('Speaking. Tap the mic to interrupt.')
     await finishSpeaking()
     expect(status()).toBe('Listening...')
   })
 
-  it('forgets the question if the added words are cleared away', async () => {
-    pending()
+  it.each([
+    ['revised to nothing', async () => { await hear('', false) }],
+    ['cleared from the box', async () => { await type('') }],
+  ])('delivers the reply as usual when the new words are %s', async (_name, vanish) => {
+    const answer = pending()
     await talk()
     await hear('first')
     await tick(2000)
-    await hear('uh')
-    await type('')
-    expect(status()).toBe("Mic is off. Your words won't send by themselves.")
-    expect(wave()).toBeUndefined()
-    await type('second')
+    await hear('uh', false)
+    await answer()
+    expect(screen.queryByText('Answered.')).not.toBeInTheDocument()
+    await vanish()
+    expect(screen.getByText('Answered.')).toBeInTheDocument()
+    expect(said()).toContain('Answered.')
+    expect(status()).toBe('Speaking. Tap the mic to interrupt.')
+    expect(asked()).toEqual(['first'])
+  })
+
+  it('does not hang on noise that vanishes before the reply', async () => {
+    const answer = pending()
+    await talk()
+    await hear('first')
+    await tick(2000)
+    await hear('uh', false)
+    await hear('', false)
+    await answer()
+    expect(screen.getByText('Answered.')).toBeInTheDocument()
+    await finishSpeaking()
+    await tick(30_000)
+    expect(status()).toBe('It was quiet, so the mic is off.')
+  })
+
+  it('keeps listening, and counts the quiet, when a send ends with no words', async () => {
+    await talk()
+    await hear('uh', false)
     await click('Send')
-    expect(asked()).toEqual(['first', 'second'])
+    await hear('')
+    expect(asked()).toEqual([])
+    expect(button('Turn mic off')).toBeInTheDocument()
+    await tick(30_000)
+    expect(status()).toBe('It was quiet, so the mic is off.')
+  })
+
+  it('does not drop a reply for text typed in the box', async () => {
+    const answer = pending()
+    await talk()
+    await hear('first')
+    await tick(2000)
+    await type('my next one')
+    await click('Turn mic on')
+    await answer()
+    expect(screen.getByText('Answered.')).toBeInTheDocument()
+    expect(box()).toHaveValue('my next one')
+    await finishSpeaking()
+    await tick(10_000)
+    expect(asked()).toEqual(['first'])
+    expect(box()).toHaveValue('my next one')
+  })
+
+  describe.each([['before', true], ['after', false]])('ending with words unsent, the reply arriving %s', (_when, early) => {
+    it.each([
+      ['the panel is hidden', async (view: ReturnType<typeof render>) => {
+        await act(async () => { view.rerender(<VoiceAssistant question={makeQuestion('q1', 'Stem?')} active={false} />) })
+        await act(async () => { view.rerender(<VoiceAssistant question={makeQuestion('q1', 'Stem?')} />) })
+      }],
+      ['hands-free is turned on and off', async () => {
+        await click('Hands-free')
+        await click('Exit')
+      }],
+    ])('is not left thinking when %s', async (_name, finish) => {
+      const answer = pending()
+      const view = await talk(<VoiceAssistant question={makeQuestion('q1', 'Stem?')} />)
+      await hear('first')
+      await tick(2000)
+      await hear('and')
+      if (early) await answer()
+      await finish(view)
+      if (!early) await answer()
+      expect(screen.getByText('Answered.')).toBeInTheDocument()
+      expect(status()).not.toContain('Thinking')
+      await type('again')
+      expect(button('Send')).toBeEnabled()
+    })
+
+    it('is not left thinking when a suggestion is opened', async () => {
+      fetchMock.mockImplementationOnce(() => reply({
+        answer: 'Watch this.', suggestions: [{ kind: 'VIDEO', title: 'A video', detail: 'x', url: 'https://www.youtube.com/results?search_query=digoxin' }],
+      }))
+      await talk()
+      await hear('show me')
+      await tick(2000)
+      await finishSpeaking()
+      const answer = pending()
+      await hear('first')
+      await tick(2000)
+      await hear('and')
+      if (early) await answer()
+      await act(async () => { fireEvent.click(screen.getByRole('link', { name: /A video/ })) })
+      if (!early) await answer()
+      expect(screen.getByText('Answered.')).toBeInTheDocument()
+      expect(status()).not.toContain('Thinking')
+      expect(button('Send')).toBeEnabled()
+    })
+  })
+
+  it('leaves the mic off after a typed send, once the student turned it off', async () => {
+    await talk()
+    await click('Turn mic off')
+    await type('typed')
+    await click('Send')
+    await finishSpeaking()
+    expect(button('Turn mic on')).toBeInTheDocument()
+    expect(mics).toHaveLength(1)
+    // Until they turn it on again.
+    await click('Turn mic on')
+    await type('more')
+    await click('Send')
+    await finishSpeaking()
+    expect(button('Turn mic off')).toBeInTheDocument()
   })
 })
 
@@ -472,6 +584,7 @@ describe('while Voice speaks', () => {
         userAgent: 'Mozilla/5.0',
         userAgentData: { mobile: false, platform: 'macOS', brands: [{ brand: 'Chromium', version: '140' }] },
         mediaDevices: { getUserMedia: () => Promise.resolve({ getAudioTracks: () => [track], getTracks: () => [track] }) },
+        permissions: { query: () => Promise.resolve({ state: 'granted' }) },
       })
     })
     async function interruptible() {
@@ -824,7 +937,58 @@ describe('beside a question', () => {
       await act(async () => { mic().onerror({ error: 'network' }) })
       expect(screen.getByRole('button', { name: 'Tap to talk' })).toBeInTheDocument()
       await click('Repeat')
+      // The added words are gone, so the reply to the question is wanted again.
+      expect(view()).toHaveTextContent('Thinking')
+    })
+
+    it('says the held reply when Repeat drops the added words', async () => {
+      const answer = pending()
+      await handsFree()
+      await hear('tell me more')
+      await tick(2000)
+      await hear('about it')
+      await answer()
+      spoken = []
+      await click('Repeat')
+      expect(said()).toContain('Answered.')
       expect(view()).not.toHaveTextContent('Thinking')
+    })
+
+    it('clears leftovers before speaking, with the mic off, so that yes is yes', async () => {
+      await handsFree()
+      await hear('option')
+      await act(async () => { mic().onerror({ error: 'network' }) })
+      await act(async () => { fireEvent.click(view().querySelector('.hf-option')!) })
+      await finishSpeaking()
+      await hear('yes')
+      await tick(2000)
+      expect(asked()).toEqual([])
+      expect(view()).toHaveTextContent('Right answer')
+    })
+
+    it('asks about an option tapped while thinking, after a joined question', async () => {
+      pending()
+      const answer = pending()
+      await handsFree()
+      await hear('give me a hint')
+      await tick(2000)
+      await act(async () => { fireEvent.click(view().querySelector('.hf-option')!) })
+      await hear('and why')
+      await tick(2000)
+      spoken = []
+      await answer()
+      expect(said()).toContain('Submit?')
+    })
+
+    it('still gives up on silence after noise that vanished', async () => {
+      await handsFree()
+      await tick(14_500)
+      await hear('uh', false)
+      await tick(1000)
+      await hear('', false)
+      await tick(60_000)
+      expect(said()).toContain("I've stopped listening.")
+      expect(mic().abort).toHaveBeenCalled()
     })
 
     it('drops unsent words on Repeat', async () => {

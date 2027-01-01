@@ -207,6 +207,13 @@ let natural: AbortController | null = null;
 // Says what is left of the current speech in the student's voice, if that has changed.
 let changeVoice: (() => void) | null = null;
 let deviceVoiceUnlocked = false;
+// What the natural voice is reading just now.
+let phrase = '';
+
+/** The piece being read and the one before it, as words are recognized a little late. */
+export function phraseBeingSaid(): string {
+  return phrase;
+}
 
 /** Call when the chosen voice changes, so that an online voice stops being sent text at once. */
 export function applyVoiceChange(): void {
@@ -220,6 +227,7 @@ function cancelSpeech(): number {
   const token = ++speechToken;
   speechQueue = [];
   changeVoice = null;
+  phrase = '';
   if (natural) {
     natural.abort();
     natural = null;
@@ -283,6 +291,7 @@ function queueNatural(chunks: string[], voice: string, onEnd?: SpeechEnd): void 
   };
   sayNaturally(chunks, voice, controller.signal, (i) => {
     current = i;
+    phrase = chunks.slice(Math.max(0, i - 1), i + 1).join(' ');
   }).then(
     () => {
       if (token !== speechToken) return;

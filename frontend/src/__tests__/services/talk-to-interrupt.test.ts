@@ -7,15 +7,20 @@ const chrome = (version = '140', extra: object = {}) =>
 let recognitions: any[]
 let track: any
 const getUserMedia = vi.fn()
+const query = vi.fn()
+const refused = (name: string) => Object.assign(new Error(name), { name })
 
 function browser(userAgentData: unknown) {
-  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0', userAgentData, mediaDevices: { getUserMedia } })
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0', userAgentData, mediaDevices: { getUserMedia }, permissions: { query },
+  })
 }
 
 beforeEach(() => {
   resetInterrupt()
   recognitions = []
   track = { getSettings: () => ({ echoCancellation: true }), stop: vi.fn() }
+  query.mockReset().mockResolvedValue({ state: 'granted' })
   getUserMedia.mockReset().mockResolvedValue({ getAudioTracks: () => [track], getTracks: () => [track] })
   vi.stubGlobal('SpeechRecognition', vi.fn(() => {
     const r = { start: vi.fn(), abort: vi.fn() }
@@ -57,6 +62,7 @@ describe('where talking can interrupt', () => {
 describe('what counts as the student talking', () => {
   const spoken = "Option A. Furosemide. Left heart failure backs blood up into the lungs. That's 2.5 mg."
   const command = (words: string) => /^(b|stop|option a)$/.test(words)
+  const choice = (words: string) => /^(b|option a|option b)$/.test(words)
   const judge = (heard: string) => judgeHeard(heard, spoken, command)
 
   it('ignores one word, its own or not', () => {
@@ -73,7 +79,19 @@ describe('what counts as the student talking', () => {
 
   it('takes a command that Voice did not just say', () => {
     expect(judge('b')).toEqual({ echo: false, words: 'b' })
-    expect(judge('option a')).toEqual({ echo: true })
+  })
+
+  it('takes an answer Voice says elsewhere, but not while it is saying it, and never calls it an echo', () => {
+    const question = 'Option A. Furosemide. Option B. Digoxin. Say yes to submit.'
+    const now = (heard: string, reading: string) =>
+      judgeHeard(heard, question, (w) => command(w) || choice(w) || w === 'yes', choice, reading)
+    expect(now('option b', 'Option A. Furosemide.')).toEqual({ echo: false, words: 'option b' })
+    expect(now('option b', 'Option B. Digoxin.')).toEqual({ echo: false })
+    expect(now('b', 'Option B. Digoxin.')).toEqual({ echo: false })
+    // Not knowing what is being said, any of it may be.
+    expect(judgeHeard('option b', question, choice, choice)).toEqual({ echo: false })
+    // "yes" submits: never taken while it is among Voice's words at all.
+    expect(now('yes', 'Option A. Furosemide.')).toEqual({ echo: false })
   })
 
   it('knows its own voice, whatever the punctuation and case', () => {
@@ -107,12 +125,32 @@ describe('listening while Voice speaks', () => {
     expect(onListening).toHaveBeenCalledWith(true)
   })
 
-  it('falls back to plain echo cancellation', async () => {
-    getUserMedia.mockRejectedValueOnce(new TypeError('no "all"'))
+  it.each(['TypeError', 'OverconstrainedError'])('falls back to plain echo cancellation on %s', async (name) => {
+    getUserMedia.mockRejectedValueOnce(refused(name))
     listen()
     await settle()
     expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { echoCancellation: true } })
     expect(recognitions[0].start).toHaveBeenCalledWith(track)
+  })
+
+  it('does not ask a second time after a refusal', async () => {
+    getUserMedia.mockRejectedValue(refused('NotAllowedError'))
+    listen()
+    await settle()
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['not yet granted', () => query.mockResolvedValue({ state: 'prompt' })],
+    ['refused', () => query.mockResolvedValue({ state: 'denied' })],
+    ['unknown', () => query.mockRejectedValue(new TypeError('no such name'))],
+  ])('never prompts: nothing is asked for where the permission is %s', async (_name, stub) => {
+    stub()
+    listen()
+    await settle()
+    expect(query).toHaveBeenCalledWith({ name: 'microphone' })
+    expect(getUserMedia).not.toHaveBeenCalled()
+    expect(onListening).toHaveBeenLastCalledWith(false)
   })
 
   it.each([false, 'remote-only', undefined])('gives up where the track reports echo cancellation %s', async (value) => {

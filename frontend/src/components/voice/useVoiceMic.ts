@@ -38,6 +38,8 @@ export function useVoiceMic(onLost: () => void) {
   useLayoutEffect(() => {
     latest.current = { transcript, interim, error, endCount, onLost }
   })
+  // The box as a question was sent, and whether the mic has heard anything since.
+  const markRef = useRef({ before: '', heard: false })
   /** When the last word was heard; null where nothing may send by itself. */
   const lastWordAt = useRef<number | null>(null)
   // Before any words, until when a mic the browser closes is reopened.
@@ -55,6 +57,7 @@ export function useVoiceMic(onLost: () => void) {
 
   /** Keeps what was heard, ahead of whatever is heard next. */
   const fold = useCallback(() => {
+    if (latest.current.transcript.trim()) markRef.current.heard = true
     setKept(words())
     dropTranscript()
   }, [setKept, words, dropTranscript])
@@ -107,13 +110,17 @@ export function useVoiceMic(onLost: () => void) {
     dropTranscript()
     setKept('')
     lastWordAt.current = null
+    markRef.current.heard = false
   }, [dropTranscript, setKept])
 
   /** The box was edited. */
   const edit = useCallback((value: string) => {
     shut()
+    // Heard words that are fixed by hand are still heard words.
+    const { heard } = markRef.current
     clear()
     setKept(value)
+    markRef.current.heard = heard
   }, [shut, clear, setKept])
 
   /** Closes the mic and hands over the words. */
@@ -129,7 +136,25 @@ export function useVoiceMic(onLost: () => void) {
     setKept(joinWords(words(), heard))
     dropTranscript()
     lastWordAt.current = Date.now()
+    markRef.current.heard = true
   }, [setKept, words, dropTranscript])
+
+  /** From here on, what the mic hears is new. */
+  const mark = useCallback(() => {
+    markRef.current = { before: words().trim(), heard: false }
+  }, [words])
+
+  /** Whether words heard since `mark` are still there. Typed and kept words never count. */
+  const newWords = useCallback(() => {
+    const text = words().trim()
+    const since = markRef.current
+    // Revised to nothing, or cleared: what was heard is gone.
+    if (!text || text === since.before) {
+      since.heard = false
+      return false
+    }
+    return since.heard || !!latest.current.transcript.trim()
+  }, [words])
 
   const countFromNow = useCallback(() => {
     lastWordAt.current = Date.now()
@@ -168,6 +193,7 @@ export function useVoiceMic(onLost: () => void) {
     if (!transcript.trim() || !latest.current.transcript.trim()) return
     lastWordAt.current = Date.now()
     atOnceRef.current = 0
+    markRef.current.heard = true
   }, [transcript])
 
   useEffect(() => {
@@ -196,6 +222,6 @@ export function useVoiceMic(onLost: () => void) {
     on, onRef, flushing, transcript, error, isSupported, lastWordAt,
     /** What the box shows. */
     text: joinWords(kept, transcript),
-    words, open, off, shut, clear, edit, take, add, countFromNow, flush,
+    words, open, off, shut, clear, edit, take, add, mark, newWords, countFromNow, flush,
   }
 }

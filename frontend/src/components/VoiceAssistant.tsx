@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { speak, stopSpeaking, unlockDeviceVoice } from '../hooks/useSpeechRecognition';
+import { phraseBeingSaid, speak, stopSpeaking, unlockDeviceVoice } from '../hooks/useSpeechRecognition';
 import { apiFetch } from '../services/session';
 import {
   confirmChoice, confirmDosage, isNextRequest, isWaitRequest, parseVoiceCommand, questionToSpeech, resultToSpeech,
@@ -81,11 +81,13 @@ interface VoiceAssistantProps {
   practiceCard?: ReactNode;
 }
 
-/** A question on its way to Claude. Words heard before its reply are joined to it. */
+/** A question not yet answered on screen. Words heard before its reply are joined to it. */
 interface Asked {
   text: string;
   message: Message;
   request: AbortController;
+  /** Set once the reply is here, and held for as long as newly heard words are unsent. */
+  deliver?: (silent: boolean) => void;
 }
 
 /** A question Voice has asked, waiting for the student's answer. */
@@ -103,6 +105,8 @@ export function VoiceAssistant({
   // The mic could not be kept open, or the student closed it.
   const [held, heldRef, setHeld] = useRefState(false);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  // The student turned the mic off. Only they turn it on again.
+  const mutedRef = useRef(false);
   const mic = useVoiceMic(useCallback(() => {
     clearTimeout(silenceTimerRef.current);
     setHeld(true);
@@ -110,7 +114,7 @@ export function VoiceAssistant({
   const { isSupported, error, transcript } = mic;
   // These keep their identity from one render to the next.
   const {
-    words: micWords, shut: shutMic, clear: clearMic, open: openRecognition, off: micOff, add: addWords, countFromNow, onRef: micOnRef, lastWordAt, edit: editWords, take: takeWords, flush: flushWords,
+    words: micWords, shut: shutMic, clear: clearMic, open: openRecognition, off: micOff, add: addWords, mark: markWords, newWords, countFromNow, onRef: micOnRef, lastWordAt, edit: editWords, take: takeWords, flush: flushWords,
   } = mic;
   const [messages, setMessages] = useState<Message[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -184,6 +188,15 @@ export function VoiceAssistant({
     setIsProcessing(false);
   }, []);
 
+  /** Shows the reply that was held, and says it unless the words it waited on were dropped for something else. */
+  const release = useCallback((silent = false) => {
+    const held = askedRef.current;
+    if (!held?.deliver) return;
+    askedRef.current = null;
+    setIsProcessing(false);
+    held.deliver(silent);
+  }, []);
+
   const reply = useCallback((content: string, source?: string, suggestions?: Suggestion[]) => {
     setMessages((prev) => [...prev, { role: 'assistant', content, source, suggestions }]);
   }, []);
@@ -206,31 +219,33 @@ export function VoiceAssistant({
     setHeld(false);
     setQuietEnded(false);
     setWaitedAt(0);
+    mutedRef.current = false;
     clearTimeout(silenceTimerRef.current);
     const handsFree = handsFreeRef.current;
     if (handsFree) {
-      // Words already heard are on their way to being sent.
-      const silent = () => handsFreeRef.current && !micWords().trim();
-      silenceTimerRef.current = setTimeout(() => {
-        if (!silent()) return;
-        if (!latest.current.error) beep();
+      // Words already heard are on their way to being sent. They may yet turn out to be noise,
+      // so the count starts over rather than stops.
+      const after = (ms: number, then: () => void) => {
         silenceTimerRef.current = setTimeout(() => {
-          if (!silent()) return;
+          if (!handsFreeRef.current) return;
+          if (micWords().trim()) countSilence();
+          else then();
+        }, ms);
+      };
+      const countSilence = () => after(beepAfter, () => {
+        if (!latest.current.error) beep();
+        after(STOP_AFTER_BEEP_MS, () => {
           shutMic();
           if (latest.current.error) return;
           reply(STOPPED_REPLY);
           replyExpectedRef.current = false;
           speakAloud(STOPPED_REPLY);
-        }, STOP_AFTER_BEEP_MS);
-      }, beepAfter);
+        });
+      });
+      countSilence();
     }
     openRecognition(Date.now() + (handsFree ? beepAfter + STOP_AFTER_BEEP_MS : QUIET_MS));
   }, [isSupported, quiet, setHeld, handsFreeRef, micWords, shutMic, openRecognition, reply, speakAloud]);
-
-  /** Call when words are thrown away: a question waiting for them is waiting for nothing. */
-  const forgetUnjoined = useCallback(() => {
-    if (askedRef.current?.request.signal.aborted) dropRequest();
-  }, [dropRequest]);
 
   /** Listens again, unless the student has the mic off or is not looking. */
   const listenAgain = useCallback(() => {
@@ -243,20 +258,23 @@ export function VoiceAssistant({
   }, [openMic, conversationRef, handsFreeRef, heldRef, setHeld]);
 
   // The mic and speech are never on together, but for talking over Voice. "Repeat" says "text"
-  // again, without any lead-in.
-  const say = useCallback((text: string, leadIn?: string) => {
+  // again, without any lead-in. `keepWords`: what is in the box was not heard, and stays.
+  const say = useCallback((text: string, leadIn?: string, keepWords = false) => {
     clearTimeout(silenceTimerRef.current);
-    // Words heard so far must not be sent while, or after, this is read.
-    if (micOnRef.current) {
+    // Words heard so far must not be sent while, or after, this is read. Hands-free cannot show
+    // what is left over, so that goes even where the mic is already off.
+    if (handsFreeRef.current || (micOnRef.current && !keepWords)) {
       shutMic();
       clearMic();
-      forgetUnjoined();
+      release(true);
+    } else if (micOnRef.current) {
+      shutMic();
     }
     setWaitedAt(0);
     lastSaidRef.current = text;
     replyExpectedRef.current = true;
     speakAloud(leadIn ? `${leadIn} ${text}` : text, listenAgain);
-  }, [micOnRef, shutMic, clearMic, forgetUnjoined, listenAgain, speakAloud]);
+  }, [handsFreeRef, micOnRef, shutMic, clearMic, release, listenAgain, speakAloud]);
 
   /** A cancelled utterance never reports that it ended, so what follows it is done here. */
   const handleStopSpeaking = () => {
@@ -283,9 +301,9 @@ export function VoiceAssistant({
     else if (question) say(result ? resultToSpeech(question, result) : questionToSpeech(question));
   };
 
-  const respond = (text: string, leadIn?: string) => {
+  const respond = (text: string, leadIn?: string, keepWords?: boolean) => {
     reply(text);
-    say(text, leadIn);
+    say(text, leadIn, keepWords);
   };
 
   const wait = () => {
@@ -293,9 +311,9 @@ export function VoiceAssistant({
     if (handsFreeRef.current) openMic(WAIT_BEEP_AFTER_MS);
   };
 
-  const ask = (kind: Pending['kind'], text: string, leadIn?: string) => {
+  const ask = (kind: Pending['kind'], text: string, leadIn?: string, keepWords?: boolean) => {
     pendingRef.current = { kind, text, taps: card?.current?.taps() ?? 0 };
-    respond(text, leadIn);
+    respond(text, leadIn, keepWords);
   };
 
   const submit = (spoken = false) => {
@@ -397,7 +415,8 @@ export function VoiceAssistant({
     dropRequest();
     quiet();
     clearTimeout(silenceTimerRef.current);
-    setHeld(false);
+    // A mic the box closed comes back after the reply; one the student turned off does not.
+    setHeld(mutedRef.current);
     setQuietEnded(false);
     setWaitedAt(0);
     spokeRef.current = false;
@@ -434,8 +453,9 @@ export function VoiceAssistant({
     const stale = () => generation !== generationRef.current || request.signal.aborted;
     // Submitted while waiting: the reply shows, without talking over the result.
     const overtaken = () => !result && !!latest.current.result;
-    const answer = (content: string, source?: string, suggestions?: Suggestion[]) => {
+    const answer = (content: string, source?: string, suggestions?: Suggestion[], silent = false) => {
       reply(content, source, suggestions);
+      if (silent) return;
       if (!latest.current.active || left !== leftRef.current || overtaken()) {
         // Nothing will be said, so hands-free starts counting the silence here.
         if (handsFreeRef.current && micOnRef.current && !micWords().trim()) openMic();
@@ -443,8 +463,8 @@ export function VoiceAssistant({
       }
       // An option tapped meanwhile is asked about now, so that "yes" submits it.
       const ids = tappedRef.current && !latest.current.result ? card?.current?.selection() ?? [] : [];
-      if (question && ids.length > 0) ask('confirm', confirmChoice(question, ids), content);
-      else say(content);
+      if (question && ids.length > 0) ask('confirm', confirmChoice(question, ids), content, true);
+      else say(content, undefined, true);
     };
     const unanswered = question ? !result : isQuestionActive ?? false;
 
@@ -453,18 +473,13 @@ export function VoiceAssistant({
       return;
     }
 
-    askedRef.current = { text, message, request };
+    const waiting: Asked = { text, message, request };
+    askedRef.current = waiting;
     setIsProcessing(true);
-    tappedRef.current = false;
-    // The student went on before the reply was seen to be here: it is no longer wanted.
-    const goneOn = () => {
-      if (!conversationRef.current || !micOnRef.current || !micWords().trim()) return false;
-      request.abort();
-      return true;
-    };
-    const settle = () => {
-      askedRef.current = null;
-    };
+    // A tap made while the question it joins was waiting is still to be asked about.
+    if (!earlier) tappedRef.current = false;
+    markWords();
+    let deliver: NonNullable<Asked['deliver']>;
     try {
       const res = await apiFetch('/api/voice/ask', {
         method: 'POST',
@@ -480,32 +495,32 @@ export function VoiceAssistant({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
-      if (stale() || goneOn()) return;
+      if (stale()) return;
 
       if (res.status === 429) {
-        settle();
-        answer("You've reached the hourly limit for questions to Voice. Try again later.");
-        return;
+        deliver = (silent) =>
+          answer("You've reached the hourly limit for questions to Voice. Try again later.", undefined, undefined, silent);
+      } else {
+        if (!res.ok) throw new Error('Request failed');
+        const data = await res.json();
+        deliver = (silent) => {
+          const content = data.answer || 'I could not generate a response.';
+          onResponse?.(content);
+          if (data.answer && !data.error) {
+            historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content });
+          }
+          // Asked before submitting: none are kept, even to show afterwards.
+          answer(content, data.source, unanswered ? [] : toSuggestions(data.suggestions), silent);
+        };
       }
-      if (!res.ok) throw new Error('Request failed');
-      const data = await res.json();
-      if (stale() || goneOn()) return;
-      settle();
-
-      const content = data.answer || 'I could not generate a response.';
-      onResponse?.(content);
-      if (data.answer && !data.error) {
-        historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content });
-      }
-      // Asked before submitting: none are kept, even to show afterwards.
-      answer(content, data.source, unanswered ? [] : toSuggestions(data.suggestions));
     } catch {
-      if (stale() || goneOn()) return;
-      settle();
-      answer(navigator.onLine ? 'Sorry, I encountered an error. Please try again.' : offlineReply);
-    } finally {
-      if (!stale()) setIsProcessing(false);
+      const content = navigator.onLine ? 'Sorry, I encountered an error. Please try again.' : offlineReply;
+      deliver = (silent) => answer(content, undefined, undefined, silent);
     }
+    if (stale()) return;
+    waiting.deliver = deliver;
+    // Held while the student is going on: sent, those words replace this; gone, it is wanted.
+    if (!conversationRef.current || !newWords()) release();
   };
 
   // The list scrolls on its own; scrollIntoView would move the page away from the question.
@@ -520,18 +535,32 @@ export function VoiceAssistant({
     if (latest.current.isProcessing && !conversationRef.current) return;
     if (!micWords().trim()) return;
     const wasOn = micOnRef.current;
-    flushWords(() => void sendRef.current(takeWords(), wasOn));
+    flushWords(() => {
+      // The guess was noise: nothing to send, so the mic carries on.
+      if (micWords().trim()) void sendRef.current(takeWords(), wasOn);
+      else if (wasOn) openMic();
+    });
+  };
+
+  /** A command that picks an answer, which is read back and never submits. */
+  const isChoice = (words: string) => {
+    const { question, result } = latest.current;
+    if (!question) return false;
+    const type = parseVoiceCommand(words, question, !!result)?.type;
+    return type === 'select' || type === 'remove' || type === 'dosage';
   };
 
   const sendRef = useRef(handleSend);
   const sendBoxRef = useRef(sendBox);
   const respondRef = useRef(respond);
   const isCommandRef = useRef(isCommand);
+  const isChoiceRef = useRef(isChoice);
   useLayoutEffect(() => {
     sendRef.current = handleSend;
     sendBoxRef.current = sendBox;
     respondRef.current = respond;
     isCommandRef.current = isCommand;
+    isChoiceRef.current = isChoice;
   });
 
   /** Ends the conversation: mic and speech off. Words not sent stay in the box. */
@@ -541,10 +570,13 @@ export function VoiceAssistant({
     setHeld(false);
     setWaitedAt(0);
     replyExpectedRef.current = false;
+    mutedRef.current = false;
     clearTimeout(silenceTimerRef.current);
     shutMic();
     quiet();
-  }, [setHandsFree, setConversation, setHeld, shutMic, quiet]);
+    // Nothing will send the words it was held for.
+    release(true);
+  }, [setHandsFree, setConversation, setHeld, shutMic, quiet, release]);
 
   // A new question starts a new conversation.
   const shownKeyRef = useRef(currentKey);
@@ -601,11 +633,10 @@ export function VoiceAssistant({
     setSettingsOpen(false);
   }, [active, endConversation]);
 
-  // New words before the reply: it would answer half a question.
+  // The words a reply was held for are gone: noise that was revised away, or cleared.
   useEffect(() => {
-    // Read as they are now: these may be the words just sent.
-    if (transcript.trim() && micWords().trim() && conversationRef.current) askedRef.current?.request.abort();
-  }, [transcript, micWords, conversationRef]);
+    if (askedRef.current?.deliver && !newWords()) release();
+  }, [mic.text, newWords, release]);
 
   // Sends after a pause. Never where the mic is off, or nothing was heard since the student last touched it.
   useEffect(() => {
@@ -675,6 +706,8 @@ export function VoiceAssistant({
     const stop = listenForInterrupt({
       spoken: speakingRef.current,
       isCommand: (words) => isCommandRef.current(words),
+      isChoice: (words) => isChoiceRef.current(words),
+      saying: phraseBeingSaid,
       onListening: setInterrupting,
       onInterrupt: (words) => {
         quiet();
@@ -772,6 +805,7 @@ export function VoiceAssistant({
     clearTimeout(silenceTimerRef.current);
     replyExpectedRef.current = false;
     micOff();
+    mutedRef.current = true;
     setHeld(true);
   };
 
@@ -787,7 +821,6 @@ export function VoiceAssistant({
     touchBox();
     editWords(value);
     setQuietEnded(false);
-    if (!value.trim()) forgetUnjoined();
   };
 
   // After the effects above: in development they are run twice over, and the first run ends speech.
@@ -882,7 +915,7 @@ export function VoiceAssistant({
           }}
         >
           <Icon name="settings" />
-          {inPractice ? 'Settings' : 'Voice settings'}
+          {inPractice ? <span className="voice-settings-text">Settings</span> : 'Voice settings'}
         </button>
         {onClose && (
           <button type="button" className="voice-close" aria-label="Close Voice" onClick={onClose}>
@@ -951,6 +984,7 @@ export function VoiceAssistant({
           // Listening over Voice: off means off, and the speech carries on.
           if (interrupting) {
             setInterrupting(false);
+            mutedRef.current = true;
             setHeld(true);
           } else toggleMic();
         }}
@@ -1004,10 +1038,10 @@ export function VoiceAssistant({
           }}
           onStopSpeaking={handleStopSpeaking}
           onRepeat={() => {
-            // Repeating drops what was not sent.
+            // Repeating drops what was not sent. A reply held for it is then the thing to say.
             clearMic();
-            forgetUnjoined();
-            readAgain();
+            if (askedRef.current?.deliver) release();
+            else readAgain();
           }}
           onWait={startWaiting}
           onGrade={onGrade}
