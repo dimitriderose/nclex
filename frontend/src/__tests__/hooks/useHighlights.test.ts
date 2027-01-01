@@ -383,4 +383,35 @@ describe('useHighlights with the real sync service', () => {
     expect(result.current.highlights).toEqual([])
     vi.restoreAllMocks()
   })
+
+  it('keeps a queued note when this clock is behind and the server row is older', async () => {
+    const { annotationSync: real } = await vi.importActual<typeof import('../../services/annotation-sync')>(
+      '../../services/annotation-sync',
+    )
+    const item = { color: 'yellow', text: 't', startXpath: '', startOffset: 0, endXpath: '', endOffset: 1, createdAt: '2025-01-01T00:00:00Z' }
+    setStudyDataUser('u1')
+    localStorage.setItem('reader-highlights-test-book:user:u1', JSON.stringify([{ ...item, id: 'x1', note: '', updatedAt: item.createdAt }]))
+    vi.spyOn(api, 'getMe').mockResolvedValue({ authenticated: true, userId: 'u1' })
+    vi.spyOn(api, 'syncHighlights').mockRejectedValue(Object.assign(new Error('no'), { status: 500 }))
+    // Ahead of anything this device's clock can stamp.
+    const serverRow = { ...item, clientId: 'x1', contentKey: 'test-book', note: 'old', updatedAt: '2999-01-01T00:00:00Z', deletedAt: null }
+    vi.spyOn(api, 'getAnnotationChanges').mockResolvedValue({
+      bookmarks: [], highlights: [serverRow], serverTime: '2025-02-01T00:00:00Z',
+    } as never)
+    mockEnqueueHighlight.mockImplementation((action, value) => real.enqueueHighlight(action, value))
+    let synced: Promise<unknown> | undefined
+    mockFullSync.mockImplementation((key: string) => (synced = real.fullSync(key)))
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    const { result } = renderHook(() => useHighlights('test-book'))
+    act(() => result.current.updateNote('x1', 'new'))
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await synced
+    })
+
+    expect(api.getAnnotationChanges).toHaveBeenCalled()
+    expect(result.current.highlights).toMatchObject([{ id: 'x1', note: 'new' }])
+    vi.restoreAllMocks()
+  })
 })

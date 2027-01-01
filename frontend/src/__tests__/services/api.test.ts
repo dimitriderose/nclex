@@ -435,6 +435,21 @@ describe('api service', () => {
   })
 
   describe('getAnnotationChanges', () => {
+    it('is not retried once aborted', async () => {
+      const controller = new AbortController()
+      let calls = 0
+      server.use(
+        http.get('/api/annotations/changes', () => {
+          calls++
+          controller.abort()
+          return new Promise<never>(() => {})
+        })
+      )
+
+      await expect(api.getAnnotationChanges('2025-01-01T00:00:00Z', controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(calls).toBe(1)
+    })
+
     it('calls GET /api/annotations/changes with since param', async () => {
       const result = await api.getAnnotationChanges('2025-01-01T00:00:00Z')
       expect(result).toHaveProperty('bookmarks')
