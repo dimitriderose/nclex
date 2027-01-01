@@ -123,6 +123,10 @@ function setFailedAt(time: string | null): void {
 }
 
 let regenerating: Promise<boolean> | null = null;
+// The early fill under way, which a refill waits for.
+let filling: Promise<boolean> | null = null;
+// By student. Not saved, so each is tried once every time the app is opened.
+const earlyFills = new Map<string, Promise<boolean>>();
 
 interface BankMeta {
   generatedAt: string;
@@ -316,15 +320,82 @@ export const offlineBank = {
   },
 
   /**
+   * For soon after the app opens, as signal may be lost before the tab is ever hidden: gives a
+   * bank that is empty or under half full what the server already has saved, and saves the case
+   * studies. No Claude calls are made. Once per student; later calls share that run. Resolves to
+   * whether anything was saved, and never rejects.
+   */
+  fillFromSaved(): Promise<boolean> {
+    const student = getStudyDataUser();
+    if (student === null || isViewingStudent()) return Promise.resolve(false);
+    const known = earlyFills.get(student);
+    if (known) return known;
+
+    const earlier = [filling, regenerating];
+    const interrupted = () => getStudyDataUser() !== student || isViewingStudent();
+    const fill: Promise<boolean> = (async () => {
+      await Promise.allSettled(earlier);
+      if (interrupted()) return false;
+      const small = this.getBankSize() < BANK_SIZE * 0.5;
+      const cases = small || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;
+      let saved = false;
+      if (small) {
+        const weakest = await weakestTopics();
+        const old = this.getBank();
+        // Dated as never refilled, so that the full refill is still due.
+        const stamp = { generatedAt: new Date(0).toISOString(), version: this.getMeta()?.version ?? BANK_VERSION };
+        const collected: GeneratedQuestion[] = [];
+        for (const slot of COMPOSITION) {
+          if (interrupted()) break;
+          const excludeIds = collected.map((q) => q.id).filter((id) => UUID.test(id));
+          try {
+            // One request a slot: saved questions come at once.
+            const batch = await questionService.generateBatch({
+              topics: slot.topics === 'weakest' ? weakest : slot.topics,
+              count: slot.count,
+              questionTypes: [slot.type],
+              difficulty: 'medium',
+              savedOnly: true,
+              ...(excludeIds.length > 0 ? { excludeIds } : {}),
+            });
+            if (batch.length === 0) continue;
+            collected.push(...batch);
+            this.setBank(topUp(old, collected), stamp);
+            saved = true;
+          } catch (e) {
+            console.warn('Could not save questions for offline use:', e);
+            break;
+          }
+        }
+      }
+      return Boolean(await cases) || saved;
+    })()
+      .catch((e) => {
+        console.warn('Could not save questions for offline use:', e);
+        return false;
+      })
+      .finally(() => {
+        if (filling === fill) filling = null;
+      });
+    filling = fill;
+    earlyFills.set(student, fill);
+    return fill;
+  },
+
+  /**
    * Convenience wrapper: regenerate the bank only if it's due (per shouldRegenerateBank),
    * and save the case studies with it, or when none are saved. Safe to call opportunistically
    * (e.g., on session end / going offline): it does nothing when signed out or while an admin
    * is viewing a student, and for an hour after a refill that left the bank due it fetches no
-   * questions. Calls that arrive during a run share it.
+   * questions. Calls that arrive during a run share it. An early fill under way goes first.
    */
   maybeRegenerateBank(): Promise<boolean> {
     if (getStudyDataUser() === null || isViewingStudent()) return Promise.resolve(false);
     regenerating ??= (async () => {
+      if (filling) {
+        await filling;
+        if (getStudyDataUser() === null || isViewingStudent()) return false;
+      }
       const due = this.shouldRegenerateBank() && !waitingToRetry();
       // Alongside the bank, so that closing the tab part way still leaves them saved.
       const cases = due || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;

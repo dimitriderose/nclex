@@ -411,6 +411,8 @@ Up to 85 questions, plus every built-in case study that has not been pulled, in 
 | 15 dosage calculation | Pharmacological Therapies |
 | 15 multiple choice | All eight |
 
+Signal may be lost before the tab is ever hidden, so 5 seconds after the app opens (or a sign-in, or reconnecting) a signed-in student's bank that is empty or under half full is given saved questions only, with no Claude calls, and the case studies are saved. This happens once per student each time the app is opened, not while an admin views a student. It leaves the bank due and sets no wait, and it and the refill below never run at once.
+
 When the tab is hidden, a signed-in student's bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. An admin viewing a student does not refill it. Each group is saved as it arrives, and old questions stay until the refill is done. When the server refuses a group, the refill moves on to the next row of the table, and a second refusal in a row ends it. A row also ends once all its topics have given nothing new. Old questions are kept for any type that came up short. If the bank is still due afterwards, that student's next refill waits an hour. A lost connection or a change of student stops the refill without that wait. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
 
 The Review Queue is saved at sign-in, when the tab is hidden, after a sync, and after a missed or flagged question. The copy holds the items due soonest, up to about 1 MB. A question missed while offline is in the queue at once (section 9.5).
