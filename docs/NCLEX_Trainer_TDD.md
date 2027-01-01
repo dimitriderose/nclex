@@ -1,8 +1,8 @@
 # NCLEX Trainer: Technical Design Document
 
-**Version:** 5.3
-**Date:** December 2026
-**Status:** Describes the app as built, checked against `main` at commit 1536db7 (pull request 87)
+**Version:** 5.4
+**Date:** January 2027
+**Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
 
 ---
 
@@ -51,6 +51,7 @@ flowchart LR
   subgraph BE [Backend container]
     API[Spring Boot API]
     JOBS[Scheduled jobs]
+    BOOKS[Textbook text, in memory]
   end
   subgraph SP [Speech container, optional]
     TTS[Kokoro-82M service]
@@ -64,11 +65,12 @@ flowchart LR
   SPA --- SW
   SW --> NG
   NG -->|"/api"| API
+  API --- BOOKS
   API --> DB
   API --> TTS
   API --> CL
   API --> MAIL
-  JOBS --> DB
+  JOBS -->|"refresh, delete what is due"| DB
   JOBS --> CL
   JOBS --> GOV
   JOBS --> MAIL
@@ -99,7 +101,12 @@ sequenceDiagram
   A-->>B: Saved questions
   opt Too few were saved
     B->>A: Ask for one more
-    A->>D: Government text on the topic
+    alt Pharmacology
+      A->>D: Which drug has the fewest saved questions?
+      A->>D: That drug's government text
+    else Any other topic or type
+      A->>D: Government text on the topic
+    end
     Note over A: Adds textbook passages held in memory
     A->>C: Write a question from this text
     C-->>A: Question
@@ -423,7 +430,7 @@ Practice takes questions from the bank that match the chosen topic, sub-topic an
 
 #### 9.8.5 Sync queue
 
-Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, review grades, removals from review, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for something the server does not have. Network errors and server faults do not count as refusals. Attempts carry the time they were answered, so a repeat is not saved twice.
+Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, review grades, removals from review, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for something the server does not have. No connection, an expired login, and a 403 or 503 answer do not count as refusals. Any other error does, including a 500. Attempts carry the time they were answered, so a repeat is not saved twice.
 
 #### 9.8.6 Service worker
 
@@ -527,7 +534,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V38. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V38, so the next is V39. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -612,13 +619,13 @@ Every 60 seconds, up to 20 unchecked questions, at most five tries each (`ANSWER
 
 ### 12.7 Errors and security headers
 
-`NclexException` subclasses map to 400, 401, 403, 404, 409, 410, 429 and 502. Every error has the shape `{error, message, requestId}`, and the same id is in the `X-Request-ID` header and the logs.
+`NclexException` subclasses map to 400, 401, 403, 404, 409, 410, 429 and 502. Errors have the shape `{error, message, requestId}`, and the same id is in the `X-Request-ID` header and the logs. The [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) has the details, and what students see.
 
 nginx sends the Content-Security-Policy, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy headers.
 
 ### 12.8 Audit logging
 
-`AuditLogger` writes business events to `audit_log` and to the application log. A failed audit write never fails the request. Outside the `dev` profile, logs are JSON with the request id and user id.
+`AuditLogger` writes business events to `audit_log` and to the application log. A failed audit write never fails the request. Outside the `dev` profile, logs are JSON with the request id and user id. The [Logging Strategy](NCLEX_Trainer_Logging_Strategy.md) lists the events and what must never be logged.
 
 Signing up and signing in are recorded against the user id, not the email address. Rows can hold an IP address, so they are kept 90 days (section 12.6.4). Permanent deletion of an account, by the student's request (section 12.6.3) or by an admin, deletes its rows; an admin's deletion then records `ADMIN_HARD_DELETE`. What a deleted account did to others (an admin's actions) stays, without its IP address and marked `byAdministrator`.
 
@@ -678,16 +685,16 @@ GitHub Actions (`.github/workflows/test.yml`) runs on pull requests and on `main
 
 A job is skipped when identical files have already passed. The frontend image does not type-check, so a deployment should wait for these checks.
 
-The end-to-end, accessibility and load suites in the Test Strategy have not been written.
+There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX_Trainer_Test_Strategy.md) says what is tested and how.
 
 ### 13.1 Companion documents
 
 | Document | Status |
 |---|---|
 | [PRD](NCLEX_Trainer_PRD.md) | What the app should do, with the status of each feature and the decisions behind it |
-| [Test Strategy](NCLEX_Trainer_Test_Strategy.md) | March 2026 plan, only partly carried out |
-| [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) | March 2026 plan. Section 12.7 here is current |
-| [Logging Strategy](NCLEX_Trainer_Logging_Strategy.md) | March 2026 plan. Section 12.8 here is current |
+| [Test Strategy](NCLEX_Trainer_Test_Strategy.md) | What is tested, how, and what isn't |
+| [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) | How errors are answered, shown and retried |
+| [Logging Strategy](NCLEX_Trainer_Logging_Strategy.md) | Log formats, audit events and what must never be logged |
 | [Personas](NCLEX_Trainer_Personas.md) | Who the app is for |
 
 ## 14. Original design compared with the app
@@ -715,3 +722,4 @@ The end-to-end, accessibility and load suites in the Test Strategy have not been
 | 5.1 | December 2026 | Brought up to pull request 87: how a question is made, speech, admin view and CI corrected |
 | 5.2 | December 2026 | Topic weights set to the 2026 test plan's targets |
 | 5.3 | December 2026 | No start without a `JWT_SECRET`, and a sign-in message for an unreachable server |
+| 5.4 | January 2027 | Checked against pull request 101. Drug choice added to the question diagram, sync queue and migration rules corrected |

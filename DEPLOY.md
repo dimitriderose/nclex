@@ -41,6 +41,8 @@ Add these environment variables in the Railway dashboard:
 
 **Email:** Railway only allows outbound SMTP on the Pro plan and above, so use Resend on Free, Trial and Hobby. With no provider configured the app still runs, but no password reset or deletion emails are sent. Before turning email on, add the provider to "Who receives it" in the privacy policy (`frontend/src/pages/PrivacyPage.tsx`), because it receives students' email addresses.
 
+**Privacy policy:** the one in the app names its maintainer and covers only the maintainer's own copy. If you run the app for other people, replace it with yours in `frontend/src/pages/PrivacyPage.tsx`.
+
 **Passkeys:** they are tied to `APP_BASE_URL`, so it must be exactly the address students see in their browser (scheme, host and port), or adding and using passkeys fails. Changing the domain stops all existing passkeys from working; students then sign in with email and password and add new ones. Browsers only offer passkeys over HTTPS, except on `localhost`.
 
 Optionally, choose which Claude models are used. Leave these unset to get the defaults:
@@ -58,7 +60,7 @@ Optionally, choose which Claude models are used. Leave these unset to get the de
 
 Any `CLAUDE_MODEL*` value already set on Railway overrides these defaults. `claude-sonnet-4-20250514` was retired on 2026-06-15, so remove or update variables that still name it.
 
-**Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content tab, to fill it straight away and replace anything stored before. A full refresh covers 274 drugs, takes roughly 10 minutes and uses about 300 of openFDA's 1,000 free requests a day.
+**Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content tab, to fill it straight away and replace anything stored before. A full refresh covers 273 drugs, takes roughly 10 minutes and uses about 300 of openFDA's 1,000 free requests a day.
 
 Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
 
@@ -115,7 +117,7 @@ Make the backend reachable only through the frontend or Railway's edge, since an
 ```bash
 # 1. Copy environment file
 cp .env.example .env
-# Edit .env with your CLAUDE_API_KEY
+# In .env, set CLAUDE_API_KEY, JWT_SECRET and POSTGRES_PASSWORD
 
 # 2. Start everything
 docker compose up --build
@@ -147,7 +149,7 @@ See `.env.example` for all available variables with descriptions.
 
 ## Troubleshooting
 
-**Backend won't start:** Check that `SPRING_DATASOURCE_URL` points to a running PostgreSQL instance and the credentials are correct.
+**Backend won't start:** Check that `JWT_SECRET` is set to your own value of at least 32 characters, and that `SPRING_DATASOURCE_URL` points to a running PostgreSQL instance and the credentials are correct.
 
 **Frontend shows blank page:** Make sure the backend is running and the nginx `proxy_pass` can reach it.
 
