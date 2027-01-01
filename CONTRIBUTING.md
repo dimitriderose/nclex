@@ -10,7 +10,7 @@ If you find a question with incorrect medical information, please open an issue 
 
 ### Suggest Drug List Edits
 
-The drug reference list lives in the content cache and is refreshed from FDA/MedlinePlus/RxNorm. If you notice a missing or incorrect drug:
+The drugs in scope are in [`docs/NCLEX_Drug_List.md`](docs/NCLEX_Drug_List.md), which the drug guide is made from. The drugs whose FDA and RxNorm text is fetched for questions are in `backend/src/main/resources/content-drugs.json`. If you notice a missing or incorrect drug:
 
 1. Open an issue with the title "Drug list: [drug name]"
 2. Describe what's missing or incorrect
@@ -47,9 +47,9 @@ The frontend runs at `http://localhost:3000` and the backend at `http://localhos
 
 - Package structure: `com.nclex.<feature>/` (e.g., `com.nclex.exam/`)
 - Each feature has its own Controller, Service, and DTOs
-- Use `runCatching` for error handling
+- For an error the client should see, throw a subclass of `NclexException`; `GlobalExceptionHandler` turns it into the response
 - Log via SLF4J (`LoggerFactory.getLogger(javaClass)`)
-- Write audit events through `AuditLogger`
+- Write audit events through `AuditLogger`. Never put an email address or text a student typed in a log line or audit event ([Logging](docs/NCLEX_Trainer_Logging_Strategy.md))
 
 **Frontend (React/TypeScript):**
 
@@ -63,11 +63,12 @@ The frontend runs at `http://localhost:3000` and the backend at `http://localhos
 
 1. Create a feature branch: `git checkout -b feat/your-feature`
 2. Make your changes
-3. Test locally with `docker compose up --build`
-4. Push and open a PR against `main`
-5. Describe what you changed and why
+3. Run the [checks that CI runs](README.md#development), and try the change with `docker compose up --build`
+4. If the app behaves differently, update the [requirements](docs/NCLEX_Trainer_PRD.md) and [technical design](docs/NCLEX_Trainer_TDD.md) too. If it stores, logs or sends something new, update the privacy policy in `frontend/src/pages/PrivacyPage.tsx`
+5. Push and open a PR against `main`
+6. Describe what you changed and why
 
-CI skips the backend or frontend checks when the same files already passed in an earlier run. To run them again anyway, re-run the job from the Actions tab.
+CI skips the backend, frontend or speech checks when the same files already passed in an earlier run. To run them again anyway, re-run the job from the Actions tab.
 
 ### Code of Conduct
 

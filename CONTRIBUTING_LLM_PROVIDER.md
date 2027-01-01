@@ -4,7 +4,9 @@ This guide explains how to add support for a new AI provider (e.g., OpenAI, Goog
 
 ## Architecture Overview
 
-The question generation pipeline currently calls Claude directly through `QuestionGenerationService`. To add a new provider, you'll create a provider abstraction and a new implementation.
+There is no provider abstraction today. Five classes call Claude directly: `QuestionGenerationService`, `NGNCaseStudyService`, `FlashcardGenerator`, `VoiceAssistantController` and `ClaudeProxyController`. They share `claude/ClaudeMessages.kt`, which builds each request and reads the reply. `ClaudeCallAudit` records each call's tokens for the admin cost estimate. To add a provider, you'll create an abstraction and a new implementation. The code below is a suggestion, not something that exists.
+
+Students' words go to the provider in Voice and case studies, so name a new one in the privacy policy (`frontend/src/pages/PrivacyPage.tsx`).
 
 ## Step-by-Step
 
@@ -104,7 +106,7 @@ class LlmProviderRegistry(
 
 ### 5. Update QuestionGenerationService
 
-Replace the direct Claude WebClient call with:
+Replace the direct Claude WebClient call, here and in the other four classes, with:
 
 ```kotlin
 private val provider = llmProviderRegistry.getProvider()

@@ -49,6 +49,7 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 
 - **Offline**: saved questions, ready-made cases and your Review Queue work without a connection and sync later.
 - **Passkeys**: sign in with a fingerprint, face or device PIN.
+- **Your data**: download everything the app holds about you, or delete your account, in Settings. The privacy policy is at `/privacy`.
 - **Admin dashboard**: accounts, reported questions, source content, usage and estimated Claude cost.
 
 ![The study plan on a laptop, with today's topics, question counts and a textbook section to read for each](docs/images/study-plan.png)
@@ -82,7 +83,7 @@ To stop the app, run `docker compose down`. Your data is kept.
 
 ## Using the app
 
-1. **Sign up.** Give your exam date, if you have one, and how long you can study each day. Your first questions follow.
+1. **Sign up.** The app is for people aged 18 and over. Give your exam date, if you have one, and how long you can study each day. Your first questions follow.
 2. **Open Today.** It shows how far you are through the day's questions, what is due for review and what to read first.
 3. **Answer and read why.** Missed questions go to **Review** by themselves.
 4. **Report anything that looks wrong.** An admin can then correct it or take it out.
@@ -114,7 +115,7 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | `SPEECH_URL` | No | Address of the natural voice service |
 | `CLAUDE_MODEL_*` | No | Uses other Claude models |
 
-[`.env.example`](.env.example) describes the rest, and [DEPLOY.md](DEPLOY.md) covers production.
+[`.env.example`](.env.example) describes the rest, and [DEPLOY.md](DEPLOY.md) covers production. The privacy policy covers only the maintainer's own copy, so if you run the app for other people, replace it with yours in `frontend/src/pages/PrivacyPage.tsx`.
 
 ## How it works
 
@@ -167,9 +168,10 @@ Run each from the top folder. The backend and frontend must keep at least 90% te
 | [Product requirements](docs/NCLEX_Trainer_PRD.md) | What the app should do, what is built and what isn't |
 | [Technical design and architecture](docs/NCLEX_Trainer_TDD.md) | How the app works |
 | [Deployment](DEPLOY.md) | Running it for other people |
+| [Testing](docs/NCLEX_Trainer_Test_Strategy.md) | What is tested, how, and what isn't |
+| [Error handling](docs/NCLEX_Trainer_Error_Handling_Strategy.md) | How errors are answered, shown and retried |
+| [Logging](docs/NCLEX_Trainer_Logging_Strategy.md) | Log formats, audit events and what is never logged |
 | [Personas](docs/NCLEX_Trainer_Personas.md) | Who it is for |
-
-The test, error handling and logging strategies in [`docs/`](docs/) are plans from before the app was built, and only partly describe it.
 
 ## Contributing
 
