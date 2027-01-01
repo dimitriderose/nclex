@@ -125,7 +125,8 @@ function setFailedAt(time: string | null): void {
 let regenerating: Promise<boolean> | null = null;
 // The early fill under way, which a refill waits for.
 let filling: Promise<boolean> | null = null;
-// By student. Not saved, so each is tried once every time the app is opened.
+// By student. Not saved, so each is filled once every time the app is opened. A run that failed
+// or was interrupted is forgotten, so that the next call tries again.
 const earlyFills = new Map<string, Promise<boolean>>();
 
 interface BankMeta {
@@ -322,8 +323,8 @@ export const offlineBank = {
   /**
    * For soon after the app opens, as signal may be lost before the tab is ever hidden: gives a
    * bank that is empty or under half full what the server already has saved, and saves the case
-   * studies. No Claude calls are made. Once per student; later calls share that run. Resolves to
-   * whether anything was saved, and never rejects.
+   * studies. No Claude calls are made. Once per student; later calls share that run, unless it
+   * failed or was interrupted. Resolves to whether anything was saved, and never rejects.
    */
   fillFromSaved(): Promise<boolean> {
     const student = getStudyDataUser();
@@ -333,12 +334,14 @@ export const offlineBank = {
 
     const earlier = [filling, regenerating];
     const interrupted = () => getStudyDataUser() !== student || isViewingStudent();
+    let clean = false;
     const fill: Promise<boolean> = (async () => {
       await Promise.allSettled(earlier);
       if (interrupted()) return false;
       const small = this.getBankSize() < BANK_SIZE * 0.5;
       const cases = small || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;
       let saved = false;
+      let failed = false;
       if (small) {
         const weakest = await weakestTopics();
         const old = this.getBank();
@@ -346,7 +349,10 @@ export const offlineBank = {
         const stamp = { generatedAt: new Date(0).toISOString(), version: this.getMeta()?.version ?? BANK_VERSION };
         const collected: GeneratedQuestion[] = [];
         for (const slot of COMPOSITION) {
-          if (interrupted()) break;
+          if (interrupted()) {
+            failed = true;
+            break;
+          }
           const excludeIds = collected.map((q) => q.id).filter((id) => UUID.test(id));
           try {
             // One request a slot: saved questions come at once.
@@ -360,15 +366,24 @@ export const offlineBank = {
             });
             if (batch.length === 0) continue;
             collected.push(...batch);
-            this.setBank(topUp(old, collected), stamp);
+            this.setBank(merge(old, collected), stamp);
             saved = true;
           } catch (e) {
             console.warn('Could not save questions for offline use:', e);
+            failed = true;
             break;
           }
         }
+        // Old questions go only once every part has been asked for, and never to leave fewer.
+        if (saved && !failed && !interrupted()) {
+          const filled = topUp(old, collected);
+          if (filled.length >= old.length) this.setBank(filled, stamp);
+        }
       }
-      return Boolean(await cases) || saved;
+      // Undefined when not asked for, null when the request failed.
+      const refreshed = await cases;
+      clean = !failed && refreshed !== null && !interrupted();
+      return Boolean(refreshed) || saved;
     })()
       .catch((e) => {
         console.warn('Could not save questions for offline use:', e);
@@ -376,6 +391,7 @@ export const offlineBank = {
       })
       .finally(() => {
         if (filling === fill) filling = null;
+        if (!clean) earlyFills.delete(student);
       });
     filling = fill;
     earlyFills.set(student, fill);

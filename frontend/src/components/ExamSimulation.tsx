@@ -218,6 +218,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
       const data = await examApi.finishExam(id)
       if (!request.isStale()) showResults(data)
     } catch (err: unknown) {
+      // The server may have ended the exam before the response was lost.
+      refreshReviewCopy()
       if (!request.isStale()) setError(errorMessage(err, 'Failed to finish exam'))
     } finally {
       request.done()
@@ -299,6 +301,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
         questionCount: data.questionCount,
       })
     } catch (err: unknown) {
+      // The old exam may have been ended before the request failed.
+      refreshReviewCopy()
       if (request.isStale()) return
       setError(errorMessage(err, 'Failed to start exam'))
       // The old exam may have been ended before the request failed.

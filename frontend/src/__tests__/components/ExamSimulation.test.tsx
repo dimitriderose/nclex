@@ -426,6 +426,25 @@ describe('ExamSimulation', () => {
       expect(refreshReviewCopy).toHaveBeenCalledOnce()
     })
 
+    it('fetches Review again when a start fails, as an older exam may have been ended', async () => {
+      refreshReviewCopy.mockClear()
+      mockStartExam.mockRejectedValue(new Error('Lost'))
+      await renderChecked()
+      await clickBegin()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
+
+    it('fetches Review again when a finish fails, as the exam may have ended', async () => {
+      mockFinishExam.mockRejectedValue(new Error('Lost'))
+      await start()
+      refreshReviewCopy.mockClear()
+
+      await endExam()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
+
     it('opens the results at the top', async () => {
       mockFinishExam.mockResolvedValue({
         sessionId: 'exam-1', status: 'COMPLETED', totalQuestions: 0, correctCount: 0,
