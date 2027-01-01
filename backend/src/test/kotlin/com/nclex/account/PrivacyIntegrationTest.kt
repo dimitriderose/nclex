@@ -341,7 +341,7 @@ class PrivacyIntegrationTest {
             question, "$mark stem", question.toString()
         )
         jdbc.update(
-            "INSERT INTO question_attempts (id, user_id, question_id, correct) VALUES (?, ?, ?, true)",
+            "INSERT INTO question_attempts (id, user_id, question_id, correct, credit) VALUES (?, ?, ?, true, 1)",
             UUID.randomUUID(), id, question
         )
         jdbc.update(

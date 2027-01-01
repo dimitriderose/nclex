@@ -68,6 +68,8 @@ export interface UseReaderPreferencesReturn {
   toggleFont: () => void;
   cycleLineHeight: () => void;
   cycleMargin: () => void;
+  setLineHeightPreset: (preset: LineHeightPreset) => void;
+  setMarginPreset: (preset: MarginPreset) => void;
   setTheme: (theme: ReaderTheme) => void;
 
   // Computed
@@ -92,13 +94,13 @@ export function useReaderPreferences(): UseReaderPreferencesReturn {
     })
   );
 
-  const [lineHeightPreset, setLineHeightPreset] = useState<LineHeightPreset>(() =>
+  const [lineHeightPreset, setLineHeightState] = useState<LineHeightPreset>(() =>
     readLS(LS_KEYS.lineHeight, 'default' as LineHeightPreset, (raw) =>
       LINE_HEIGHT_CYCLE.includes(raw as LineHeightPreset) ? (raw as LineHeightPreset) : null
     )
   );
 
-  const [marginPreset, setMarginPreset] = useState<MarginPreset>(() =>
+  const [marginPreset, setMarginState] = useState<MarginPreset>(() =>
     readLS(LS_KEYS.margin, 'default' as MarginPreset, (raw) =>
       MARGIN_CYCLE.includes(raw as MarginPreset) ? (raw as MarginPreset) : null
     )
@@ -136,7 +138,7 @@ export function useReaderPreferences(): UseReaderPreferencesReturn {
   }, []);
 
   const cycleLineHeight = useCallback(() => {
-    setLineHeightPreset((prev) => {
+    setLineHeightState((prev) => {
       const idx = LINE_HEIGHT_CYCLE.indexOf(prev);
       const next = LINE_HEIGHT_CYCLE[(idx + 1) % LINE_HEIGHT_CYCLE.length];
       writeLS(LS_KEYS.lineHeight, next);
@@ -145,12 +147,22 @@ export function useReaderPreferences(): UseReaderPreferencesReturn {
   }, []);
 
   const cycleMargin = useCallback(() => {
-    setMarginPreset((prev) => {
+    setMarginState((prev) => {
       const idx = MARGIN_CYCLE.indexOf(prev);
       const next = MARGIN_CYCLE[(idx + 1) % MARGIN_CYCLE.length];
       writeLS(LS_KEYS.margin, next);
       return next;
     });
+  }, []);
+
+  const setLineHeightPreset = useCallback((preset: LineHeightPreset) => {
+    setLineHeightState(preset);
+    writeLS(LS_KEYS.lineHeight, preset);
+  }, []);
+
+  const setMarginPreset = useCallback((preset: MarginPreset) => {
+    setMarginState(preset);
+    writeLS(LS_KEYS.margin, preset);
   }, []);
 
   const setTheme = useCallback((newTheme: ReaderTheme) => {
@@ -182,6 +194,8 @@ export function useReaderPreferences(): UseReaderPreferencesReturn {
     toggleFont,
     cycleLineHeight,
     cycleMargin,
+    setLineHeightPreset,
+    setMarginPreset,
     setTheme,
     lineHeight,
     margins,

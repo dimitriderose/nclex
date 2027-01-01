@@ -3,10 +3,13 @@ import type { ReactNode, Ref } from 'react';
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
 import { DIFFICULTY_LABELS, NCJMM_STEPS, QUESTION_TYPE_LABELS } from '../types/content';
 import { questionService } from '../services/question-service';
+import { selectAllCounts, selectAllTally, selectAllTitle } from '../services/select-all';
 import { AddFlashcardButton } from './AddFlashcardButton';
+import { AnswerMark, type AnswerMarkKind } from './AnswerMark';
 import { FlagQuestion } from './FlagQuestion';
 import { ReadChapterButton } from './ReadChapterButton';
 import { ReportQuestion } from './ReportQuestion';
+import { ResultIcon, resultKind } from './ResultIcon';
 import './QuestionCard.css';
 
 interface QuestionCardProps {
@@ -41,10 +44,10 @@ export interface QuestionCardHandle {
 
 export interface AnswerResult {
   questionId: string;
+  /** Full marks. Anything less goes to Review. */
   correct: boolean;
-  /** Set on an answer that counts as correct but is only partly right. */
-  partial?: boolean;
-  score: number;
+  /** From 0 to 1; only a select-all answer can be in between. */
+  credit: number;
   selectedIds: string[];
   ncjmmStep: NCJMMStep;
   topic: string;
@@ -55,22 +58,9 @@ export interface AnswerResult {
 }
 
 interface Outcome {
-  correct: boolean;
-  /** Counted as correct, but a select-all with a wrong or missed option. */
-  partial?: boolean;
+  credit: number;
   gaveUp?: boolean;
   note?: string;
-}
-
-/** "1 right, 1 wrong, 2 missed." for a select-all that isn't perfect; empty otherwise. */
-function sataCounts(options: GeneratedQuestion['options'], selectedIds: string[]): string {
-  const picked = options.filter((o) => selectedIds.includes(o.id));
-  const right = picked.filter((o) => o.isCorrect).length;
-  const wrong = picked.length - right;
-  const missed = options.filter((o) => o.isCorrect).length - right;
-  if (!wrong && !missed) return '';
-  const parts = [[right, 'right'], [wrong, 'wrong'], [missed, 'missed']].filter(([n]) => n);
-  return `${parts.map(([n, word]) => `${n} ${word}`).join(', ')}.`;
 }
 
 export function QuestionCard({ question, onAnswer, showRationale: forceShowRationale, allowFlag, missNote, onSkip, voiceRef, quietFooter, footer }: QuestionCardProps) {
@@ -107,11 +97,9 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     }
   }
 
-  function finish(answer: Pick<AnswerResult, 'correct' | 'score' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
-    const partial = answer.correct && isSATA && sataCounts(question.options, answer.selectedIds) !== '';
+  function finish(answer: Pick<AnswerResult, 'correct' | 'credit' | 'selectedIds' | 'dosageAnswer' | 'gaveUp'>) {
     setOutcome({
-      correct: answer.correct,
-      partial,
+      credit: answer.credit,
       gaveUp: answer.gaveUp,
       note: answer.correct ? undefined : missNote?.(question),
     });
@@ -119,7 +107,6 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     onAnswer({
       questionId: question.id,
       ...answer,
-      ...(partial && { partial }),
       ncjmmStep: question.ncjmmStep,
       topic: question.topic,
       questionType: question.type,
@@ -130,26 +117,22 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
   function handleSubmit() {
     if (submitted) return;
 
-    let correct = false;
-    let score = 0;
+    let credit: number;
 
     if (isDosage && question.calculation) {
       const numAnswer = parseFloat(dosageAnswer);
-      correct = questionService.scoreDosage(
+      credit = questionService.scoreDosage(
         numAnswer,
         question.calculation.correctAnswer,
         question.calculation.tolerance
-      );
-      score = correct ? 1 : 0;
+      ) ? 1 : 0;
     } else if (isSATA) {
-      score = questionService.scoreSATA(selectedIds, question.options);
-      correct = score >= 0.8; // 80% threshold for "correct" in SATA
+      credit = questionService.scoreSATA(selectedIds, question.options);
     } else {
-      correct = questionService.scoreMC(selectedIds[0], question.options);
-      score = correct ? 1 : 0;
+      credit = questionService.scoreMC(selectedIds[0], question.options) ? 1 : 0;
     }
 
-    finish({ correct, score, selectedIds, ...(isDosage && { dosageAnswer }) });
+    finish({ correct: credit === 1, credit, selectedIds, ...(isDosage && { dosageAnswer }) });
   }
 
   const hasAnswer = isDosage ? !!dosageAnswer : selectedIds.length > 0;
@@ -170,7 +153,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       if (submitted) return;
       setSelectedIds([]);
       setDosageAnswer('');
-      finish({ correct: false, score: 0, selectedIds: [], gaveUp: true });
+      finish({ correct: false, credit: 0, selectedIds: [], gaveUp: true });
     },
     submit() {
       if (submitted || !hasAnswer) return false;
@@ -179,13 +162,13 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     },
   }));
 
-  /** The colour and words for an option, once answered. */
-  function mark(option: GeneratedQuestion['options'][number]): { state: string; label?: string } {
+  /** The colour and mark of an option, once answered. */
+  function mark(option: GeneratedQuestion['options'][number]): { state: string; kind?: AnswerMarkKind } {
     const picked = selectedIds.includes(option.id);
     if (!submitted) return { state: picked ? 'selected' : '' };
-    if (picked) return option.isCorrect ? { state: 'correct', label: 'You picked' } : { state: 'incorrect', label: 'Wrong pick' };
+    if (picked) return option.isCorrect ? { state: 'correct', kind: 'picked' } : { state: 'incorrect', kind: 'wrong' };
     if (!option.isCorrect) return { state: '' };
-    return isSATA && !outcome.gaveUp ? { state: 'missed', label: 'You missed' } : { state: 'correct', label: 'Right answer' };
+    return { state: 'missed', kind: isSATA && !outcome.gaveUp ? 'missed' : 'right' };
   }
 
   const ncjmmLabel = NCJMM_STEPS.find((s) => s.key === question.ncjmmStep)?.label || question.ncjmmStep;
@@ -200,8 +183,17 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
     />
   );
   const report = <ReportQuestion topic={question.topic} questionData={{ ...question }} short={quietFooter} />;
+  const tally = isSATA && submitted
+    ? selectAllTally(question.options.filter((o) => o.isCorrect).map((o) => o.id), selectedIds)
+    : null;
+  const kind = outcome && resultKind(outcome.credit);
+  const title = tally
+    ? selectAllTitle(tally.points, tally.of)
+    : kind === 'right' ? 'Correct' : 'Not quite';
   const detail = [
-    outcome?.gaveUp ? 'You gave up on this one.' : isSATA && submitted ? sataCounts(question.options, selectedIds) : '',
+    outcome?.gaveUp
+      ? 'You gave up on this one.'
+      : tally && [selectAllCounts(tally), tally.wrong > 0 && 'Each wrong pick takes 1 point off.'].filter(Boolean).join(' '),
     outcome?.note,
   ].filter(Boolean).join(' ');
 
@@ -211,9 +203,14 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       <div
         ref={resultRef}
         role="status"
-        className={outcome ? `question-result ${outcome.partial ? 'partial' : outcome.correct ? 'right' : 'wrong'}` : undefined}
+        className={kind ? `question-result ${kind}` : undefined}
       >
-        {outcome && <p className="question-result-title">{outcome.partial ? 'Partially correct' : outcome.correct ? 'Correct' : 'Not quite'}</p>}
+        {kind && (
+          <p className="question-result-title">
+            <ResultIcon kind={kind} />
+            {title}
+          </p>
+        )}
         {detail && <p>{detail}</p>}
       </div>
 
@@ -230,7 +227,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
       {!isDosage && (
         <div className="question-options">
           {question.options.map((option) => {
-            const { state, label } = mark(option);
+            const { state, kind: markKind } = mark(option);
             return (
               <button
                 key={option.id}
@@ -240,7 +237,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
               >
                 <span className="option-letter">{option.id}</span>
                 <span className="option-text">{option.text}</span>
-                {label && <span className="option-mark">{label}</span>}
+                {markKind && <AnswerMark kind={markKind} />}
               </button>
             );
           })}

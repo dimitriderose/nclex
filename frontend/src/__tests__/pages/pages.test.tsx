@@ -29,7 +29,7 @@ vi.mock('../../components/QuestionCard', () => ({
         correct: true,
         questionType: 'sata',
         ncjmmStep: 'recognize_cues',
-        score: 1,
+        credit: 1,
         timeTaken: 30,
       })}>
         SubmitAnswer
@@ -39,7 +39,7 @@ vi.mock('../../components/QuestionCard', () => ({
         topic: 'Test Topic',
         correct: false,
         ncjmmStep: 'recognize_cues',
-        score: 0,
+        credit: 0,
         timeTaken: 30,
       })}>
         SubmitWrongAnswer
@@ -49,7 +49,7 @@ vi.mock('../../components/QuestionCard', () => ({
         topic: 'Management of Care',
         correct: true,
         ncjmmStep: 'recognize_cues',
-        score: 1,
+        credit: 1,
         timeTaken: 30,
       })}>
         SubmitPlannedAnswer
@@ -460,9 +460,13 @@ describe('PracticePage', () => {
 
       const [type, attempt] = vi.mocked(syncQueue.enqueue).mock.calls[0]
       expect(type).toBe('attempt_record')
-      expect(attempt).toEqual({ questionId: expect.any(String), correct: true, attemptedAt: expect.any(String) })
-      expect(questionService.recordAttempt).toHaveBeenCalledWith(attempt.questionId, true, attempt.attemptedAt)
+      expect(attempt).toEqual({ questionId: expect.any(String), correct: true, credit: 1, attemptedAt: expect.any(String) })
+      expect(questionService.recordAttempt).toHaveBeenCalledWith(attempt.questionId, true, attempt.attemptedAt, 1)
       expect(syncQueue.remove).toHaveBeenCalledWith('id-attempt_record', null)
+      // Under `credit`: older entries used `score`, which followed another rule.
+      const [entry] = vi.mocked(api.appendHistory).mock.calls[0]
+      expect(entry).toMatchObject({ correct: true, credit: 1 })
+      expect(entry).not.toHaveProperty('score')
     })
 
     it.each([
@@ -984,7 +988,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String))
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String), 1)
       })
 
       fireEvent.click(screen.getByText('Next Question'))
@@ -994,7 +998,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitWrongAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(2, 'attempt-q2', false, expect.any(String))
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(2, 'attempt-q2', false, expect.any(String), 0)
       })
 
       expect(questionService.recordAttempt).toHaveBeenCalledTimes(2)
@@ -1022,7 +1026,7 @@ describe('PracticePage', () => {
       fireEvent.click(screen.getByText('SubmitAnswer'))
 
       await waitFor(() => {
-        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String))
+        expect(questionService.recordAttempt).toHaveBeenNthCalledWith(1, 'attempt-q1', true, expect.any(String), 1)
       })
 
       expect(screen.queryByText(/Could not generate a question/)).not.toBeInTheDocument()

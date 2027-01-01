@@ -15,6 +15,8 @@ import { useEPUBLoader } from '../hooks/useEPUBLoader'
 import { useReaderNavigation } from '../hooks/useReaderNavigation'
 import { useReadingPosition } from '../hooks/useReadingPosition'
 import { readerLog } from '../reader/readerLogger'
+import { OPENRN_BOOKS } from '../data/books'
+import { BookStatus } from './reader/BookStatus'
 import { ReaderToolbar } from './reader/ReaderToolbar'
 import { FlipbookContainer } from './reader/FlipbookContainer'
 import { BottomBar } from './reader/BottomBar'
@@ -61,7 +63,9 @@ export function ContentReader({
   const contentRef = useRef<HTMLDivElement>(null)
 
   // --- Extracted hooks ---
-  const { html, loading, error, readingTime, handleRetry } = useEPUBLoader(epubUrl, contentKey)
+  const bookBytes = OPENRN_BOOKS.find((book) => epubUrl.endsWith(`/${book.epubFile}`))?.epubBytes
+  const { html, loading, progress, error, failure, readingTime, handleRetry } =
+    useEPUBLoader(epubUrl, contentKey, bookBytes)
 
   const prefs = useReaderPreferences()
   const audio = useAudioReader()
@@ -271,69 +275,73 @@ export function ContentReader({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <ReaderToolbar
-        prefs={prefs}
-        onClose={onClose}
-        readingTimeText={readingTime}
-        isBookmarked={isBookmarked(currentPage + 1)}
-        bookmarkCount={bookmarks.length}
-        highlightCount={highlights.length}
-        onToggleBookmark={handleToggleBookmark}
-        onToggleBookmarks={() => setBookmarksSidebarOpen((o) => !o)}
-        onToggleHighlights={() => setHighlightsSidebarOpen((o) => !o)}
-        isTTSAvailable={audio.isAvailable}
-        isListening={audio.isPlaying || audio.isPaused}
-        onListen={() => {
-          if (audio.isPlaying || audio.isPaused) {
-            audio.stop()
-          } else {
-            // Extract only the visible page's content for TTS
-            const content = contentRef.current
-            const viewport = viewportRef.current
-            if (!content || !viewport) return
-
-            const computed = getComputedStyle(content)
-            const padLeft = parseFloat(computed.paddingLeft) || 56
-            const padRight = parseFloat(computed.paddingRight) || 56
-            const colWidth = viewport.offsetWidth - padLeft - padRight
-
-            // Walk only direct children of the column container.
-            // offsetLeft on direct children is relative to the multi-column
-            // container itself, which is reliable for column detection.
-            const gap = parseInt(computed.columnGap) || 120
-            const stepSize = colWidth + gap
-            const pageStart = currentPage * stepSize
-            const pageEnd = pageStart + colWidth
-
-            const tempEl = document.createElement('div')
-            for (const child of Array.from(content.children)) {
-              const el = child as HTMLElement
-              if (typeof el.offsetLeft !== 'number') continue
-              if (el.offsetLeft >= pageStart && el.offsetLeft < pageEnd) {
-                tempEl.appendChild(el.cloneNode(true))
-              }
-            }
-
-            if (tempEl.textContent?.trim()) {
-              audio.play(tempEl)
-            } else {
-              readerLog.warn('audio.no_page_content', { page: currentPage })
-            }
-          }
-        }}
-      />
-
-      {loading ? (
-        <div className="reader-loading">Loading&hellip;</div>
-      ) : error ? (
-        <div className="reader-error">
-          <p>{error}</p>
-          <button className="error-retry" onClick={handleRetry}>
-            Retry
-          </button>
-        </div>
+      {loading || error ? (
+        <BookStatus
+          title={bookTitle}
+          progress={progress}
+          failure={failure}
+          error={error}
+          onClose={onClose}
+          onCancel={() => {
+            readerLog.info('book.cancelled', { contentKey })
+            onClose()
+          }}
+          onRetry={handleRetry}
+        />
       ) : (
         <>
+        <ReaderToolbar
+          prefs={prefs}
+          onClose={onClose}
+          readingTimeText={readingTime}
+          isBookmarked={isBookmarked(currentPage + 1)}
+          bookmarkCount={bookmarks.length}
+          highlightCount={highlights.length}
+          onToggleBookmark={handleToggleBookmark}
+          onToggleBookmarks={() => setBookmarksSidebarOpen((o) => !o)}
+          onToggleHighlights={() => setHighlightsSidebarOpen((o) => !o)}
+          isTTSAvailable={audio.isAvailable}
+          isListening={audio.isPlaying || audio.isPaused}
+          onListen={() => {
+            if (audio.isPlaying || audio.isPaused) {
+              audio.stop()
+            } else {
+              // Extract only the visible page's content for TTS
+              const content = contentRef.current
+              const viewport = viewportRef.current
+              if (!content || !viewport) return
+
+              const computed = getComputedStyle(content)
+              const padLeft = parseFloat(computed.paddingLeft) || 56
+              const padRight = parseFloat(computed.paddingRight) || 56
+              const colWidth = viewport.offsetWidth - padLeft - padRight
+
+              // Walk only direct children of the column container.
+              // offsetLeft on direct children is relative to the multi-column
+              // container itself, which is reliable for column detection.
+              const gap = parseInt(computed.columnGap) || 120
+              const stepSize = colWidth + gap
+              const pageStart = currentPage * stepSize
+              const pageEnd = pageStart + colWidth
+
+              const tempEl = document.createElement('div')
+              for (const child of Array.from(content.children)) {
+                const el = child as HTMLElement
+                if (typeof el.offsetLeft !== 'number') continue
+                if (el.offsetLeft >= pageStart && el.offsetLeft < pageEnd) {
+                  tempEl.appendChild(el.cloneNode(true))
+                }
+              }
+
+              if (tempEl.textContent?.trim()) {
+                audio.play(tempEl)
+              } else {
+                readerLog.warn('audio.no_page_content', { page: currentPage })
+              }
+            }
+          }}
+        />
+
           <FlipbookContainer
             html={html}
             prefs={prefs}
@@ -346,20 +354,14 @@ export function ContentReader({
             onHighlight={handleHighlightColor}
             onClose={handlePopupClose}
           />
+          <BottomBar
+            currentPage={currentPage}
+            totalPages={totalPages}
+            progressPercent={progressPercent}
+            chapterInfo={chapterInfo}
+          />
+          <AudioBar audio={audio} contentRef={contentRef} />
         </>
-      )}
-
-      {!loading && !error && (
-        <BottomBar
-          currentPage={currentPage}
-          totalPages={totalPages}
-          progressPercent={progressPercent}
-          chapterInfo={chapterInfo}
-        />
-      )}
-
-      {!loading && !error && (
-        <AudioBar audio={audio} contentRef={contentRef} />
       )}
 
       <HighlightsSidebar

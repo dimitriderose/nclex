@@ -357,7 +357,7 @@ describe('NGNCaseStudyComponent', () => {
       expect.objectContaining({ scored: false, score: 0, maxScore: 0 }),
       )
     expect(screen.getByText('No scored questions')).toBeInTheDocument()
-    expect(screen.getByText('Not scored')).toBeInTheDocument()
+    expect(screen.getByText("This question couldn't be scored.")).toBeInTheDocument()
   })
 
   it('works through several questions and totals only the scored ones', () => {
@@ -381,7 +381,7 @@ describe('NGNCaseStudyComponent', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Elevated BNP: Expected' }))
     fireEvent.click(screen.getByText('Submit Answer'))
 
-    expect(screen.getByText('3 / 4 (75%)')).toBeInTheDocument()
+    expect(screen.getByText('3 of 4 points')).toBeInTheDocument()
     expect(screen.getByText('Third rationale')).toBeInTheDocument()
   })
 
@@ -734,7 +734,6 @@ describe('weakest step in the case results', () => {
     expect(rows()[0]).not.toHaveTextContent('Weakest step')
     expect(rows()[1]).toHaveTextContent('Weakest step')
     expect(rows()[1]).toHaveClass('weakest')
-    expect(rows()[1]).toHaveTextContent('Trend')
   })
 
   it('names every tied step', () => {
@@ -764,15 +763,4 @@ describe('weakest step in the case results', () => {
     expect(screen.queryByText(/Weakest/)).not.toBeInTheDocument()
   })
 
-  it('names the type of an unknown question plainly', () => {
-    render(
-      <NGNCaseStudyComponent
-        caseStudy={makeCaseStudy({ questions: [trend('1', 'recognize_cues', 'new_kind' as NGNQuestionType)] })}
-        onAnswer={vi.fn()}
-      />
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Skip Question' }))
-
-    expect(screen.getByText('new kind')).toBeInTheDocument()
-  })
 })

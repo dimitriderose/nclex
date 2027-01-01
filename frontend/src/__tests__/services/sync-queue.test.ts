@@ -464,8 +464,17 @@ describe('syncQueue', () => {
       vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined)
 
       expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
-      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt, undefined)
       expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('sends the credit saved with it', async () => {
+      vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined)
+      syncQueue.enqueue('attempt_record', { ...attempt, questionId: 'q2', credit: 0.5 })
+
+      await syncQueue.flush()
+
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q2', false, attempt.attemptedAt, 0.5)
     })
 
     it('keeps it, without counting a retry, when a sign-in page answers', async () => {
@@ -492,7 +501,7 @@ describe('syncQueue', () => {
 
       vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
       expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
-      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt, undefined)
       expect(syncQueue.getQueue()).toEqual([])
     })
 

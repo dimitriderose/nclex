@@ -104,8 +104,15 @@
   z-index: 40;
   display: flex;
   flex-direction: column;
-  transition: transform 0.3s ease;
+  transition: transform 0.3s ease, visibility 0s;
   overflow: hidden;
+}
+
+/* Off screen, so also out of the tab order. */
+.nclex-reader .highlights-sidebar:not(.open),
+.nclex-reader .bookmarks-sidebar:not(.open) {
+  visibility: hidden;
+  transition: transform 0.3s ease, visibility 0s 0.3s;
 }
 
 /* Highlights from right */
@@ -433,5 +440,35 @@
   .nclex-reader .highlights-sidebar,
   .nclex-reader .bookmarks-sidebar {
     width: 100%;
+  }
+}
+
+/* Phones: nothing waits for a hover, and targets are a finger wide. */
+@media (max-width: 640px) {
+  .nclex-reader .sidebar-close-btn,
+  .nclex-reader .sidebar-search-input,
+  .nclex-reader .sidebar-item-text,
+  .nclex-reader .sidebar-item-note,
+  .nclex-reader .sidebar-item-add-note,
+  .nclex-reader .sidebar-item-delete,
+  .nclex-reader .sidebar-note-save,
+  .nclex-reader .sidebar-note-cancel {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .nclex-reader .sidebar-item-actions,
+  .nclex-reader .sidebar-item-add-note,
+  .nclex-reader .bookmark-item .sidebar-item-delete {
+    opacity: 1;
+  }
+
+  .nclex-reader .bookmark-item .sidebar-item-delete {
+    top: 6px;
+    right: 6px;
+  }
+
+  .nclex-reader .bookmark-item .sidebar-item-text {
+    padding-right: 44px;
   }
 }

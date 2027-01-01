@@ -1,6 +1,6 @@
 import './TextbookList.css'
 import { useState, type FocusEvent, type KeyboardEvent } from 'react'
-import { CC_BY, OPENRN_BOOKS, type BookInfo } from '../data/books'
+import { CC_BY, megabytes, OPENRN_BOOKS, type BookInfo } from '../data/books'
 import { StudyIcon } from './StudyIcons'
 
 /** EPUB and PDF behind one button. Escape, or moving on, folds them away. */
@@ -62,9 +62,18 @@ export function TextbookList({ onRead }: { onRead: (book: BookInfo) => void }) {
               )}
               <Download book={book} />
             </div>
-            <button type="button" className="textbook-read" aria-label={`Read ${book.title}`} onClick={() => onRead(book)}>
-              Read
-            </button>
+            <div className="textbook-open">
+              <button
+                type="button"
+                className="textbook-read"
+                aria-label={`Read ${book.title}`}
+                aria-describedby={`size-${book.key}`}
+                onClick={() => onRead(book)}
+              >
+                Read
+              </button>
+              <small id={`size-${book.key}`}>{megabytes(book.epubBytes)} MB</small>
+            </div>
           </div>
         ))}
       </div>

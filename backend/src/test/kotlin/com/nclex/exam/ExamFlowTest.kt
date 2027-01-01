@@ -274,6 +274,49 @@ class ExamFlowTest {
     }
 
     @Test
+    fun `part marks add up through the exam and never show while it runs`() {
+        repeat(4) {
+            questions.save(
+                bankQuestion().copy(
+                    id = UUID.randomUUID(),
+                    questionType = "sata",
+                    stem = "Pick ${UUID.randomUUID()}",
+                    contentHash = UUID.randomUUID().toString(),
+                    options = listOf("a", "b", "c", "d").map { mapOf("id" to it, "text" to it) },
+                    correctAnswer = mapOf("correctOptionIds" to listOf("a", "b", "c"))
+                )
+            )
+        }
+        jdbc.update("DELETE FROM generated_questions WHERE question_type = 'mc'")
+        var (sessionId, questionId) = start()
+
+        repeat(3) {
+            val response = answer(sessionId, questionId, "a").body()
+            assertThat(response["correct"].asBoolean()).isFalse()
+            assertThat(response.has("credit")).isFalse()
+            assertThat(response.has("correctCount")).isFalse()
+            val state = get("/api/exam/$sessionId").body()
+            assertThat(state["correctCount"].asInt()).isZero()
+            assertThat(state.has("topicBreakdown")).isFalse()
+            assertThat(state.has("questionReview")).isFalse()
+            questionId = state["nextQuestion"]["questionId"].asText()
+        }
+        val results = post("/api/exam/$sessionId/finish").body()
+
+        // Three thirds are one whole mark.
+        assertThat(results["correctCount"].toString()).isEqualTo("1")
+        assertThat(results["topicBreakdown"]["Management of Care"]["correct"].toString()).isEqualTo("1")
+        assertThat(results["questionReview"].map { it["credit"].asDouble() }).containsExactly(1.0 / 3, 1.0 / 3, 1.0 / 3)
+        assertThat(jdbc.queryForList("SELECT credit FROM question_attempts", Double::class.java))
+            .containsExactly(1.0 / 3, 1.0 / 3, 1.0 / 3)
+        assertThat(count("flagged_questions")).isEqualTo(3)
+        assertThat(
+            jdbc.queryForObject("SELECT correct_count FROM exam_sessions WHERE user_id = ?", Int::class.java, userId)
+        ).isZero()
+        assertThat(get("/api/exam/history").body()[0]["correctCount"].toString()).isEqualTo("1")
+    }
+
+    @Test
     fun `misses reach review when the exam ends, whether finished or replaced`() {
         repeat(3) { bankQuestion() }
         val (first, missed) = start()

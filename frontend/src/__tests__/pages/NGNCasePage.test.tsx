@@ -13,7 +13,7 @@ vi.mock('../../components/NGNCaseStudy', () => ({
     onAnswer: (result: CaseQuestionResult) => void
     onStartAnother?: () => void
   }) => {
-    const result = { questionId: 'q1', scored: true, score: 1, maxScore: 2, ncjmmStep: 'take_action' }
+    const result = { questionId: 'q1', scored: true, score: 1, maxScore: 2, ncjmmStep: 'take_action', answers: {} }
     return (
       <div>
         CaseStudy: {caseStudy.title}

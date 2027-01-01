@@ -8,6 +8,7 @@ import { ANY_TOPIC, PRACTICE_TOPICS } from '../types/content';
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content';
 import { api } from './api';
 import { offlineCases } from './offline-cases';
+import { offlineSaved } from './offline-saved';
 import { questionService } from './question-service';
 import { isViewingStudent } from './session';
 import { getStudyDataUser, studyKey } from './user-study-data';
@@ -161,6 +162,7 @@ export const offlineBank = {
     } catch (e) {
       console.warn('Failed to save offline bank (quota?):', e);
     }
+    offlineSaved.changed();
   },
 
   getMeta(): BankMeta | null {
@@ -335,6 +337,8 @@ export const offlineBank = {
     const earlier = [filling, regenerating];
     const interrupted = () => getStudyDataUser() !== student || isViewingStudent();
     let clean = false;
+    // Set only when there are questions to save, so that the saving sign is not up for nothing.
+    let done: (() => void) | undefined;
     const fill: Promise<boolean> = (async () => {
       await Promise.allSettled(earlier);
       if (interrupted()) return false;
@@ -343,6 +347,7 @@ export const offlineBank = {
       let saved = false;
       let failed = false;
       if (small) {
+        done = offlineSaved.begin();
         const weakest = await weakestTopics();
         const old = this.getBank();
         // Dated as never refilled, so that the full refill is still due.
@@ -390,6 +395,7 @@ export const offlineBank = {
         return false;
       })
       .finally(() => {
+        done?.();
         if (filling === fill) filling = null;
         if (!clean) earlyFills.delete(student);
       });
@@ -415,7 +421,7 @@ export const offlineBank = {
       const due = this.shouldRegenerateBank() && !waitingToRetry();
       // Alongside the bank, so that closing the tab part way still leaves them saved.
       const cases = due || offlineCases.getCases().length === 0 ? offlineCases.refresh() : undefined;
-      const added = due ? await this.populateBank() : [];
+      const added = due ? await offlineSaved.during(() => this.populateBank()) : [];
       await cases;
       return added.length > 0;
     })().finally(() => {
@@ -428,5 +434,6 @@ export const offlineBank = {
     localStorage.removeItem(BANK_KEY);
     localStorage.removeItem(BANK_META_KEY);
     setFailedAt(null);
+    offlineSaved.changed();
   },
 };

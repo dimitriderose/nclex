@@ -38,6 +38,7 @@ vi.mock('../../styles/ReaderHighlights.css', () => ({}))
 vi.mock('../../styles/ReaderAudio.css', () => ({}))
 
 import { api } from '../../services/api'
+import { readerLog } from '../../reader/readerLogger'
 
 describe('ContentReader — keyboard navigation gaps', () => {
   const defaultProps = {
@@ -55,7 +56,7 @@ describe('ContentReader — keyboard navigation gaps', () => {
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
   })
@@ -139,7 +140,7 @@ describe('ContentReader — touch navigation', () => {
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
   })
@@ -208,27 +209,28 @@ describe('ContentReader — retry and error recovery', () => {
       }
       return Promise.resolve({
         ok: true,
-        headers: new Headers({ 'content-length': '1000' }),
+        headers: new Headers({ 'content-length': '8' }),
         arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
       } as Response)
     })
 
     render(<ContentReader {...defaultProps} />)
-    await waitFor(() => expect(screen.getByText('Retry')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Try again')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByText('Retry'))
+    fireEvent.click(screen.getByText('Try again'))
     await waitFor(() => expect(screen.getByText('Test content here')).toBeInTheDocument())
   })
 
   it.each([
     ['a 404', new Response('Not found', { status: 404 })],
     ['an HTML page', new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })],
-  ])('says the book is not available for %s', async (_, response) => {
+  ])('says the book could not be loaded for %s', async (_, response) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
 
     render(<ContentReader {...defaultProps} />)
 
-    expect(await screen.findByText("This book isn't available right now.")).toBeInTheDocument()
+    expect(await screen.findByText("This book couldn't be loaded.")).toBeInTheDocument()
+    expect(readerLog.error).toHaveBeenCalledWith('book.not_available', expect.any(Error), expect.anything())
   })
 
   it('shows error for too-large EPUB (content-length check)', async () => {
@@ -239,19 +241,21 @@ describe('ContentReader — retry and error recovery', () => {
     } as Response)
 
     render(<ContentReader {...defaultProps} />)
-    await waitFor(() => expect(screen.getByText(/too large/i)).toBeInTheDocument())
+    await screen.findByText("This book couldn't be loaded.")
+    expect(readerLog.error).toHaveBeenCalledWith('book.too_large', expect.any(Error), expect.anything())
   })
 
   it('shows error for too-large EPUB (buffer size check)', async () => {
     const largeBuffer = new ArrayBuffer(201 * 1024 * 1024)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(largeBuffer),
     } as Response)
 
     render(<ContentReader {...defaultProps} />)
-    await waitFor(() => expect(screen.getByText(/too large/i)).toBeInTheDocument())
+    await screen.findByText("This book couldn't be loaded.")
+    expect(readerLog.error).toHaveBeenCalledWith('book.too_large', expect.any(Error), expect.anything())
   })
 })
 
@@ -271,7 +275,7 @@ describe('ContentReader — reading position restore and save', () => {
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
   })
@@ -323,7 +327,7 @@ describe('ContentReader — bookmark and highlight sidebar toggles', () => {
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      headers: new Headers({ 'content-length': '1000' }),
+      headers: new Headers({ 'content-length': '8' }),
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     } as Response)
   })

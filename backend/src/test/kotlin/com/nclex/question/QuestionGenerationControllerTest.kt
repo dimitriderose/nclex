@@ -458,6 +458,44 @@ class QuestionGenerationControllerTest {
 
         private val sentAt = java.time.Instant.parse("2026-12-20T12:00:00.123Z")
 
+        private fun savedAttempt(body: RecordAttemptRequest): com.nclex.model.QuestionAttempt {
+            mockQuestion()
+            val saved = slot<com.nclex.model.QuestionAttempt>()
+            every { questionAttemptRepository.save(capture(saved)) } answers { firstArg() }
+            every { flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(any(), any(), any()) } returns true
+
+            val result = controller.recordAttempt(questionId, body, httpRequest)
+
+            assertThat(result.body!!["credit"]).isEqualTo(saved.captured.credit)
+            return saved.captured
+        }
+
+        @Test
+        fun `part credit is stored and the question goes to review`() {
+            val attempt = savedAttempt(RecordAttemptRequest(correct = false, credit = 2.0 / 3))
+
+            assertThat(attempt.credit).isEqualTo(2.0 / 3)
+            verify { flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, questionId, any()) }
+        }
+
+        @Test
+        fun `a missing credit follows correct`() {
+            assertThat(savedAttempt(RecordAttemptRequest(correct = true)).credit).isEqualTo(1.0)
+            assertThat(savedAttempt(RecordAttemptRequest(correct = false)).credit).isEqualTo(0.0)
+        }
+
+        @Test
+        fun `credit must be from 0 to 1 and agree with correct`() {
+            val validator = jakarta.validation.Validation.buildDefaultValidatorFactory().validator
+            fun valid(correct: Boolean, credit: Double?) =
+                validator.validate(RecordAttemptRequest(correct = correct, credit = credit)).isEmpty()
+
+            assertThat(listOf(valid(true, 1.0), valid(false, 0.0), valid(false, 0.5), valid(false, null)))
+                .containsOnly(true)
+            assertThat(listOf(valid(true, 0.5), valid(false, 1.0), valid(false, -0.5), valid(true, 2.0)))
+                .containsOnly(false)
+        }
+
         @Test
         fun `sent attemptedAt is stored`() {
             mockQuestion()
@@ -525,7 +563,7 @@ class QuestionGenerationControllerTest {
                 mapOf(
                     "id" to existing.id,
                     "questionId" to questionId,
-                    "correct" to true,
+                    "correct" to true, "credit" to 1.0,
                     "source" to "practice",
                     "attemptedAt" to sentAt.toString()
                 )

@@ -1,0 +1,46 @@
+.answer-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.answer-mark svg {
+  flex: none;
+}
+
+.answer-mark-picked,
+.answer-mark-missed,
+.answer-mark-right {
+  color: #166534;
+}
+
+.answer-mark-wrong {
+  color: #991b1b;
+}
+
+.answer-row {
+  border: 2px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* Two classes, so a row's own styles can't undo its mark. */
+.answer-row.answer-row-picked {
+  border-color: #15803d;
+  background: #f0fdf4;
+}
+
+.answer-row.answer-row-wrong {
+  border-color: #b91c1c;
+  background: #fef2f2;
+}
+
+.answer-row.answer-row-missed,
+.answer-row.answer-row-right {
+  border: 2px dashed #15803d;
+  background: #fff;
+}

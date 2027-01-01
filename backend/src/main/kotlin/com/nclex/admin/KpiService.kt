@@ -24,7 +24,7 @@ data class RetentionDto(val cohort: Long, val returned: Long, val withinDays: Lo
 data class StreaksDto(val none: Long, val days1to3: Long, val days4to7: Long, val over7: Long)
 data class TypeCountDto(val type: String, val count: Long)
 data class BandCountDto(val band: String, val count: Long)
-data class AccuracyDto(val name: String, val correct: Long, val total: Long)
+data class AccuracyDto(val name: String, val correct: Double, val total: Long)
 data class HourCountDto(val hour: Instant, val count: Long)
 data class CacheRefreshDto(val at: Instant, val refreshed: Long, val failed: Long)
 data class StepReportDto(val step: String, val reports: Long, val answers: Long)
@@ -276,7 +276,7 @@ class KpiService(
         ORDER BY SUM(correct) / SUM(total), SUM(total) DESC, name
         LIMIT $limit
         """.trimIndent(),
-        { rs, _ -> AccuracyDto(rs.getString("name"), rs.getLong("correct"), rs.getLong("total")) },
+        { rs, _ -> AccuracyDto(rs.getString("name"), rs.getDouble("correct"), rs.getLong("total")) },
         *names.toTypedArray()
     )
 

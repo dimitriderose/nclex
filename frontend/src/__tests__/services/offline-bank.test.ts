@@ -16,6 +16,7 @@ import { offlineCases } from '../../services/offline-cases'
 import { startViewing, stopViewing } from '../../services/session'
 import { setStudyDataUser } from '../../services/user-study-data'
 import { offlineBank } from '../../services/offline-bank'
+import { offlineSaved } from '../../services/offline-saved'
 import { questionService } from '../../services/question-service'
 import type { GeneratedQuestion } from '../../types/content'
 
@@ -944,5 +945,72 @@ describe('offline-bank', () => {
         await expect(offlineBank.maybeRegenerateBank()).resolves.toBe(false)
       })
     })
+  })
+})
+
+describe('the saving sign', () => {
+  let students = 0
+  /** Whether it was up at each request. */
+  let during: boolean[]
+
+  beforeEach(() => {
+    localStorage.clear()
+    stopViewing()
+    setStudyDataUser(`sign-${++students}`)
+    vi.mocked(api.getProgress).mockReset().mockResolvedValue({ topics: [] } as never)
+    vi.mocked(offlineCases.getCases).mockReset().mockReturnValue([{ id: 'c' } as never])
+    vi.mocked(offlineCases.refresh).mockReset().mockResolvedValue([])
+    during = []
+    let next = 0
+    vi.mocked(questionService.generateBatch).mockReset().mockImplementation(async ({ count, questionTypes }) => {
+      during.push(offlineSaved.isSaving())
+      return Array.from({ length: count ?? 0 }, () => makeQuestion({ id: uuid(next++), type: questionTypes![0] }))
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  it.each([
+    ['an early fill', () => offlineBank.fillFromSaved()],
+    ['a refill', () => offlineBank.maybeRegenerateBank()],
+  ])('is up during %s and down after it', async (_name, save) => {
+    const seen = vi.fn()
+    const unsubscribe = offlineSaved.subscribe(seen)
+    await save()
+    unsubscribe()
+
+    expect(during.length).toBeGreaterThan(0)
+    expect(during.every(Boolean)).toBe(true)
+    expect(offlineSaved.isSaving()).toBe(false)
+    // Once as it starts, once for each change to the bank, once as it ends.
+    expect(seen.mock.calls.length).toBeGreaterThan(2)
+  })
+
+  it('comes down when a save fails', async () => {
+    vi.mocked(questionService.generateBatch).mockRejectedValue(new Error('offline'))
+    await offlineBank.fillFromSaved()
+    await offlineBank.maybeRegenerateBank()
+
+    expect(offlineSaved.isSaving()).toBe(false)
+  })
+
+  it('stays down when there is nothing to save', async () => {
+    offlineBank.setBank(Array.from({ length: BANK_SIZE }, (_, i) => makeQuestion({ id: uuid(i) })))
+    const seen = vi.fn()
+    const unsubscribe = offlineSaved.subscribe(seen)
+    await offlineBank.fillFromSaved()
+    await offlineBank.maybeRegenerateBank()
+    unsubscribe()
+
+    expect(seen).not.toHaveBeenCalled()
+  })
+
+  it('counts overlapping saves, and one ended twice only once', () => {
+    const first = offlineSaved.begin()
+    const second = offlineSaved.begin()
+    first()
+    first()
+    expect(offlineSaved.isSaving()).toBe(true)
+    second()
+    expect(offlineSaved.isSaving()).toBe(false)
   })
 })

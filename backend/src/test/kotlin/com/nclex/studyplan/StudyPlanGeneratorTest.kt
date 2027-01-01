@@ -198,7 +198,7 @@ class StudyPlanGeneratorTest {
     @Test
     fun `each topic names its two weakest areas with enough answers`() {
         fun inArea(topic: String, area: String, correct: Int, total: Int) =
-            List(total) { FocusAnswer(topic, area, it < correct) }
+            List(total) { FocusAnswer(topic, area, if (it < correct) 1.0 else 0.0) }
         val pharmacology = "Pharmacological Therapies"
 
         val plan = plan(
@@ -216,8 +216,8 @@ class StudyPlanGeneratorTest {
     @Test
     fun `spelling variants of an area count together`() {
         val plan = plan(
-            focus = List(3) { FocusAnswer("Management of Care", "Beta-Blockers", false) } +
-                List(2) { FocusAnswer("Management of Care", "beta blockers", true) }
+            focus = List(3) { FocusAnswer("Management of Care", "Beta-Blockers", 0.0) } +
+                List(2) { FocusAnswer("Management of Care", "beta blockers", 1.0) }
         )
 
         assertThat(plan.items.first().focusAreas).containsExactly(Accuracy("Beta-Blockers", 2.0, 5))
@@ -226,8 +226,8 @@ class StudyPlanGeneratorTest {
     @Test
     fun `an area is judged on its latest answers, so a mastered one drops off`() {
         // Newest first, as the attempts are loaded.
-        val focus = List(30) { FocusAnswer("Management of Care", "Delegation", true) } +
-            List(20) { FocusAnswer("Management of Care", "Delegation", false) }
+        val focus = List(30) { FocusAnswer("Management of Care", "Delegation", 1.0) } +
+            List(20) { FocusAnswer("Management of Care", "Delegation", 0.0) }
 
         assertThat(plan(focus = focus).items.first().focusAreas).isEmpty()
         assertThat(plan(focus = focus.reversed()).items.first().focusAreas)

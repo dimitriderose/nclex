@@ -1,7 +1,9 @@
 package com.nclex.exam
 
 import com.nclex.model.GeneratedQuestion
+import com.nclex.stats.fullOrNothing
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 // Same limits as the frontend's scoreDosage. The share keeps a tenth from passing a wrong small dose.
@@ -9,17 +11,31 @@ private const val DEFAULT_DOSAGE_TOLERANCE = 0.1
 private const val MAX_DOSAGE_ERROR = 0.05
 private const val ROUNDING_SLACK = 1e-9
 
-/** All or nothing. [selected] holds option ids, or for a dosage question the one typed number. */
-internal fun gradeAnswer(question: GeneratedQuestion, selected: List<String>): Boolean {
+/** Full marks. Anything less is not correct. */
+internal fun gradeAnswer(question: GeneratedQuestion, selected: List<String>): Boolean =
+    answerCredit(question, selected) == 1.0
+
+/**
+ * From 0 to 1. A select-all answer gets a point per right pick and loses one per wrong pick, never
+ * below 0, out of the number of right answers; the rest are all or nothing. [selected] holds option
+ * ids, or for a dosage question the one typed number.
+ */
+internal fun answerCredit(question: GeneratedQuestion, selected: List<String>): Double {
     val correctOptionIds = (question.correctAnswer["correctOptionIds"] as? List<*>)
         ?.filterIsInstance<String>()
         ?.toSet()
         .orEmpty()
     return when (question.questionType) {
-        "dosage" -> gradeDosage(question.correctAnswer["calculation"] as? Map<*, *>, selected)
-        "sata" -> selected.toSet() == correctOptionIds
-        else -> selected.singleOrNull() in correctOptionIds
+        "dosage" -> fullOrNothing(gradeDosage(question.correctAnswer["calculation"] as? Map<*, *>, selected))
+        "sata" -> selectAllCredit(correctOptionIds, selected.toSet())
+        else -> fullOrNothing(selected.singleOrNull() in correctOptionIds)
     }
+}
+
+private fun selectAllCredit(correct: Set<String>, picked: Set<String>): Double {
+    if (correct.isEmpty()) return 0.0
+    val right = picked.count { it in correct }
+    return max(0, right - (picked.size - right)).toDouble() / correct.size
 }
 
 private fun gradeDosage(calculation: Map<*, *>?, selected: List<String>): Boolean {

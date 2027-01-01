@@ -24,5 +24,9 @@ data class QuestionAttempt(
     val source: String = "practice",
 
     @Column(name = "attempted_at", updatable = false)
-    val attemptedAt: Instant = Instant.now()
+    val attemptedAt: Instant = Instant.now(),
+
+    /** From 0 to 1; only a select-all answer can be in between. */
+    @Column(nullable = false)
+    val credit: Double = if (correct) 1.0 else 0.0
 )

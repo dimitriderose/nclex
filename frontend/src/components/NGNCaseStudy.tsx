@@ -1,8 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { NCJMM_STEPS } from '../types/content';
-import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion, NGNQuestionType } from '../types/content';
+import type { NGNCaseStudy as CaseStudyType, NGNCaseQuestion } from '../types/content';
 import {
   HIGHLIGHT_SLOT,
   TREND_SLOT,
@@ -10,8 +7,6 @@ import {
   parameterSlot,
   parseNGNQuestion,
   scoreNGNQuestion,
-  stepKey,
-  weakestSteps,
 } from '../services/ngn-scoring';
 import type {
   BowTieQuestion,
@@ -21,32 +16,13 @@ import type {
   HighlightTextQuestion,
   MatrixQuestion,
   NGNAnswers,
-  StepScore,
   TrendQuestion,
 } from '../services/ngn-scoring';
-import { formatScore } from '../services/format-score';
-import { AddFlashcardButton } from './AddFlashcardButton';
-import { ReadChapterButton } from './ReadChapterButton';
+import { CaseResults } from './CaseResults';
+import { ScrollTable } from './ScrollTable';
 import { ReportQuestion } from './ReportQuestion';
 import './NGNCaseStudy.css';
 import { usePlaceHold } from '../hooks/usePlaceHold';
-
-const TYPE_LABELS: Record<NGNQuestionType, string> = {
-  matrix_multiple_choice: 'Matrix',
-  matrix_multiple_response: 'Matrix',
-  multiple_response_grouping: 'Grouping',
-  cloze_drop_down: 'Drop-down',
-  drop_down_cloze: 'Drop-down',
-  drop_down_rationale: 'Drop-down',
-  drop_down_table: 'Drop-down table',
-  drag_and_drop_cloze: 'Drag and drop',
-  drag_and_drop_rationale: 'Drag and drop',
-  enhanced_hot_spot: 'Hot spot',
-  highlight_text: 'Highlight text',
-  highlight_table: 'Highlight table',
-  bow_tie: 'Bow-tie',
-  trend: 'Trend',
-};
 
 type CaseView = 'chart' | 'question';
 
@@ -65,6 +41,8 @@ export interface CaseQuestionResult {
   score: number;
   maxScore: number;
   ncjmmStep: string;
+  /** What the student picked, for the results to show. */
+  answers: NGNAnswers;
 }
 
 export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: NGNCaseStudyProps) {
@@ -137,44 +115,9 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   }
 
   if (showSummary) {
-    const totalScore = results.reduce((sum, r) => sum + r.score, 0);
-    const maxTotal = results.reduce((sum, r) => sum + r.maxScore, 0);
-    const weakest = weakestSteps(results);
     return (
       <div className="ngn-case-study">
-        <h2 ref={resultsRef} tabIndex={-1}>{caseStudy.title} — Results</h2>
-        <div className="case-summary">
-          <div className="summary-score">
-            {maxTotal > 0
-              ? `${totalScore} / ${maxTotal} (${Math.round((totalScore / maxTotal) * 100)}%)`
-              : 'No scored questions'}
-          </div>
-          {weakest.length > 0 && <WeakestSteps steps={weakest} />}
-          <ReadChapterButton subtopic={caseStudy.topic} />
-          {results.map((r, i) => {
-            const isWeakest = r.scored && weakest.some((w) => w.step === stepKey(r.ncjmmStep));
-            const { type } = caseStudy.questions[i];
-            return (
-              <div key={i} className={`summary-question${isWeakest ? ' weakest' : ''}`}>
-                <div className="summary-row">
-                  <span>Question {i + 1}</span>
-                  <span className="summary-type">{TYPE_LABELS[type] ?? String(type).replace(/_/g, ' ')}</span>
-                  <span>{r.scored ? `${r.score}/${r.maxScore}` : 'Not scored'}</span>
-                  <span className="badge badge-ncjmm">{r.ncjmmStep.replace(/_/g, ' ')}</span>
-                  {isWeakest && <span className="summary-weakest">Weakest step</span>}
-                </div>
-                <p className="summary-rationale">{caseStudy.questions[i].rationale}</p>
-                <AddFlashcardButton
-                  topic={caseStudy.topic}
-                  rationale={caseStudy.questions[i].rationale}
-                  stem={caseStudy.questions[i].prompt}
-                  source={caseStudy.source}
-                />
-                <ReportQuestion topic={caseStudy.topic} questionData={reportData(caseStudy.questions[i])} />
-              </div>
-            );
-          })}
-        </div>
+        <CaseResults caseStudy={caseStudy} results={results} headingRef={resultsRef} reportData={reportData} />
         {safetyWarning}
         {onStartAnother && (
           <button type="button" className="submit-btn start-another" onClick={onStartAnother}>
@@ -248,33 +191,6 @@ export function NGNCaseStudyComponent({ caseStudy, onAnswer, onStartAnother }: N
   );
 }
 
-function WeakestSteps({ steps }: { steps: StepScore[] }) {
-  const id = useId();
-  const tied = steps.length > 1;
-  return (
-    <div className="weakest-steps">
-      {tied && <p className="weakest-heading">Weakest steps</p>}
-      <ul>
-        {steps.map(({ step, score, maxScore }) => {
-          const known = NCJMM_STEPS.find((s) => s.key === step);
-          return (
-            <li key={step}>
-              <span id={`${id}-${step}`} className="weakest-name">
-                {tied ? '' : 'Weakest step: '}
-                {known?.label ?? step.replace(/_/g, ' ')} ({formatScore(score)} of {formatScore(maxScore)}{' '}
-                {maxScore === 1 ? 'point' : 'points'})
-              </span>
-              {known && (
-                <Link to={`/?step=${step}`} aria-describedby={`${id}-${step}`}>Practice this step</Link>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuestion; onComplete: (r: CaseQuestionResult) => void }) {
   const [answers, setAnswers] = useState<NGNAnswers>({});
   const parsed = useMemo(() => parseNGNQuestion(question), [question]);
@@ -288,6 +204,7 @@ function NGNQuestionRenderer({ question, onComplete }: { question: NGNCaseQuesti
       scored: parsed !== null,
       ...result,
       ncjmmStep: question.ncjmmStep,
+      answers,
     });
   }
 
@@ -435,36 +352,6 @@ function HighlightTextInput({ question, answers, onToggle }: AnswerProps & { que
         <HighlightButton key={segment.id} segment={segment} answers={answers} onToggle={onToggle} />
       ))}
     </div>
-  );
-}
-
-/** A table that says so when it is too wide to see all at once. */
-function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [overflows, setOverflows] = useState(false);
-
-  useEffect(() => {
-    const box = ref.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    // Also fires when a hidden view is shown, which is when the widths first exist.
-    const observer = new ResizeObserver(() => setOverflows(box.scrollWidth > box.clientWidth + 1));
-    observer.observe(box);
-    if (box.firstElementChild) observer.observe(box.firstElementChild);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <>
-      {overflows && <p className="swipe-hint">Swipe the table to see more</p>}
-      {/* Focusable only when it scrolls, so a keyboard can scroll it. */}
-      <div
-        ref={ref}
-        className="matrix-container"
-        {...(overflows ? { tabIndex: 0, role: 'region', 'aria-label': label } : {})}
-      >
-        {children}
-      </div>
-    </>
   );
 }
 

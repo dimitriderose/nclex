@@ -37,7 +37,8 @@ class ReadinessUpdaterTest {
         override val subtopic: String? = null,
         override val questionType: String = "mc",
         override val stem: String = "Stem",
-        override val attemptedAt: Instant = Instant.now()
+        override val attemptedAt: Instant = Instant.now(),
+        override val credit: Double = if (correct) 1.0 else 0.0
     ) : AttemptedQuestion
 
     private fun practice(topic: String, correct: Int, total: Int, step: String = "recognize_cues") = List(total) {

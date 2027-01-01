@@ -1,5 +1,7 @@
 package com.nclex.model
 
+import com.nclex.stats.entryCredit
+import com.nclex.stats.wholeIfClose
 import jakarta.persistence.*
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -62,7 +64,16 @@ data class ExamSession(
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant = Instant.now()
-)
+) {
+    /**
+     * The marks earned: [correctCount] fully right answers, plus the shares of those that were only
+     * partly right.
+     */
+    val score: Double
+        get() = wholeIfClose(
+            correctCount + questionHistory.filter { it["correct"] != true }.sumOf { entryCredit(it) }
+        )
+}
 
 enum class ExamStatus {
     IN_PROGRESS, COMPLETED, TIMED_OUT, ABANDONED

@@ -14,6 +14,8 @@ function createPrefs(overrides = {}) {
     toggleFont: vi.fn(),
     cycleLineHeight: vi.fn(),
     cycleMargin: vi.fn(),
+    setLineHeightPreset: vi.fn(),
+    setMarginPreset: vi.fn(),
     setTheme: vi.fn(),
     lineHeight: 1.72,
     margins: { desktop: 56, mobile: 20 },

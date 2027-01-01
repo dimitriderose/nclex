@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../../services/session', () => ({ apiFetch: vi.fn() }))
 
 import { offlineCases } from '../../services/offline-cases'
+import { offlineSaved } from '../../services/offline-saved'
 import { apiFetch } from '../../services/session'
 
 const answer = (body: unknown, status = 200) =>
@@ -24,6 +25,16 @@ describe('offlineCases', () => {
     answer([])
     await offlineCases.refresh()
     expect(offlineCases.getCases()).toEqual([])
+  })
+
+  it('marks a save as under way, and says when the new cases are in', async () => {
+    const seen: [boolean, number][] = []
+    const unsubscribe = offlineSaved.subscribe(() => seen.push([offlineSaved.isSaving(), offlineCases.getCases().length]))
+    answer([{ id: 'c1' }])
+    await offlineCases.refresh()
+    unsubscribe()
+
+    expect(seen).toEqual([[true, 0], [false, 1]])
   })
 
   it.each([

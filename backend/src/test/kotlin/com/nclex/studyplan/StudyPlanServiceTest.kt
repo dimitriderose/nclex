@@ -46,7 +46,8 @@ class StudyPlanServiceTest {
         override val ncjmmStep: String? = "take_action",
         override val subtopic: String? = null,
         override val questionType: String = "mc",
-        override val attemptedAt: Instant = Instant.parse("2026-12-20T12:00:00Z")
+        override val attemptedAt: Instant = Instant.parse("2026-12-20T12:00:00Z"),
+        override val credit: Double = if (correct) 1.0 else 0.0
     ) : AttemptedQuestion
 
     @BeforeEach

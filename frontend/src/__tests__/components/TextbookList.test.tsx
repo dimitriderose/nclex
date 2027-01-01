@@ -16,6 +16,14 @@ describe('TextbookList', () => {
     expect(screen.getAllByText(/OpenRN/)).toHaveLength(1)
   })
 
+  it('shows each book\'s size by Read, and reads it out with the button', () => {
+    render(<TextbookList onRead={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: 'Read Nursing Skills 2e' })).toHaveAccessibleDescription('130 MB')
+    expect(screen.getByRole('button', { name: 'Read Nursing Pharmacology 3e' })).toHaveAccessibleDescription('122 MB')
+    expect(screen.getAllByText(/^\d+ MB$/)).toHaveLength(8)
+  })
+
   it('says which books are not for commercial use, with their licence', () => {
     render(<TextbookList onRead={vi.fn()} />)
 

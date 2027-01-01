@@ -101,6 +101,29 @@ class ProgressServiceTest {
         verify(exactly = 1) { ngnResultRepository.findByUserId(userId) }
     }
 
+    @Test
+    fun `practice history counts its part marks, and older entries go by correct`() {
+        fun entry(correct: Boolean, extra: Pair<String, Any>? = null) = mapOf<String, Any>(
+            "topic" to "Management of Care", "correct" to correct, "timestamp" to "2026-12-22T10:00:00Z"
+        ) + listOfNotNull(extra).toMap()
+        every { userStatsRepository.findByUserId(userId) } returns UserStats(
+            userId = userId,
+            history = listOf(
+                entry(false, "credit" to 1.0 / 3),
+                entry(false, "credit" to 1.0 / 3),
+                entry(false, "credit" to 1.0 / 3),
+                // The old key followed the old rule, and a credit that contradicts the mark is ignored.
+                entry(true, "score" to 0.8),
+                entry(false, "credit" to 5)
+            )
+        )
+        givenResults()
+
+        val progress = service.getProgress(userId, ZoneOffset.UTC, now)
+
+        assertThat(progress.topics).containsExactly(TopicProgress("Management of Care", 2.0, 5))
+    }
+
     @ParameterizedTest
     @CsvSource(
         // Today and the two days before.

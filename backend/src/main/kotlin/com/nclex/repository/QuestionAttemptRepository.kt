@@ -15,6 +15,7 @@ interface AttemptedQuestion {
     val questionType: String
     val stem: String
     val correct: Boolean
+    val credit: Double
     val source: String
     val attemptedAt: Instant
 }
@@ -32,7 +33,7 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
         """
         SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.questionType AS questionType,
                q.stem AS stem,
-               a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
+               a.correct AS correct, a.credit AS credit, a.source AS source, a.attemptedAt AS attemptedAt
         FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
         WHERE a.userId = :userId
         ORDER BY a.attemptedAt DESC
@@ -45,7 +46,7 @@ interface QuestionAttemptRepository : JpaRepository<QuestionAttempt, UUID> {
         """
         SELECT q.topic AS topic, q.subtopic AS subtopic, q.ncjmmStep AS ncjmmStep, q.questionType AS questionType,
                q.stem AS stem,
-               a.correct AS correct, a.source AS source, a.attemptedAt AS attemptedAt
+               a.correct AS correct, a.credit AS credit, a.source AS source, a.attemptedAt AS attemptedAt
         FROM QuestionAttempt a JOIN GeneratedQuestion q ON q.id = a.questionId
         WHERE a.userId = :userId AND a.source = 'exam'
         """

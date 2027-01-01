@@ -36,6 +36,9 @@
 }
 
 .question-card .question-result-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 18px;
   font-weight: 700;
 }
@@ -168,17 +171,6 @@
 .question-card .option-text {
   flex: 1;
   min-width: 0;
-}
-
-.question-card .option-mark {
-  font-size: 13px;
-  font-weight: 600;
-  color: #166534;
-  white-space: nowrap;
-}
-
-.question-card .incorrect .option-mark {
-  color: #991b1b;
 }
 
 .question-card .dosage-input {

@@ -2,6 +2,7 @@ package com.nclex.studyplan
 
 import com.nclex.question.QuestionGenerationService
 import com.nclex.question.subtopicKey
+import com.nclex.stats.sumCredit
 import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.practiceTopicName
@@ -20,7 +21,7 @@ enum class ExamDateStatus { NOT_SET, UPCOMING, TODAY, PAST }
 enum class PlanLevel { PRIORITY, EXPLORE, REINFORCE, REVIEW }
 
 /** One answer in [topic], tagged with the drug class or condition it was about. */
-data class FocusAnswer(val topic: String, val area: String, val correct: Boolean)
+data class FocusAnswer(val topic: String, val area: String, val credit: Double)
 
 data class Accuracy(val name: String, val correct: Double, val answered: Int) {
     val percent: Int = if (answered == 0) 0 else (correct * 100 / answered).roundToInt()
@@ -188,7 +189,7 @@ class StudyPlanGenerator {
             .take(MAX_FOCUS_AREAS)
 
     private fun recentAreaAccuracy(recent: List<FocusAnswer>) =
-        Accuracy(recent.first().area, recent.count { it.correct }.toDouble(), recent.size)
+        Accuracy(recent.first().area, recent.sumCredit { it.credit }, recent.size)
 
     private fun topicCount(minutes: Int) = when {
         minutes <= 15 -> 2

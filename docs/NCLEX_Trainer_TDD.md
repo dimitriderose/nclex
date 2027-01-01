@@ -278,7 +278,7 @@ Topics that are not suitable for a nursing case are refused with a 400. Built-in
 
 ### 7.2 Scoring
 
-`ngn-scoring.ts` scores in the browser with partial credit, and leaves out any question it cannot validate. Results are saved in `ngn_results`, one row per question. For built-in cases only the first attempt counts.
+`ngn-scoring.ts` scores in the browser with partial credit, and leaves out any question it cannot validate. `markNGNQuestion` marks every choice as picked, wrong or missed and the score is the sum of those marks, so what `CaseResults` shows always agrees with the points. The answers themselves are not saved. Results are saved in `ngn_results`, one row per question. For built-in cases only the first attempt counts.
 
 The results name the clinical judgment step with the lowest share of points and link to practice on that step. Ties are all named. Nothing is named if fewer than two steps were scored or all came out level.
 
@@ -386,7 +386,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - 85 to 150 questions, up to 5 hours. These limits are constants in `ExamSimulationService`. The `EXAM_*` settings in `application.yml` are not read.
 - The student picks a length: adaptive, or exactly 85, 100, 125 or 150 questions. It is stored in `exam_sessions.question_count`, null for adaptive. The server accepts any number from 85 to 150.
 - Questions are multiple choice (`mc`), select all that apply (`sata`, about 3 in 10) and, under pharmacology only, dosage calculations (1 in 5). NGN case studies are not part of the exam.
-- `gradeAnswer` marks each question right or wrong on the server. Select all that apply is all or nothing, stricter than practice, which counts 80% as right. A dose may be off by the question's tolerance, but never by more than 5%.
+- `gradeAnswer` marks each question right or wrong on the server, and `answerCredit` gives its credit from 0 to 1. For select all that apply this is right picks minus wrong picks, never below 0, divided by the number of right answers; any other type is 0 or 1. Practice works it out the same way in `select-all.ts`. "Right" means full credit everywhere, and only that makes the next question harder. Each answer's credit is in `question_history`; `correct_count` stays the number of fully right answers, and `ExamSession.score` adds the parts. During the exam only `correct_count` is sent, so that parts don't show early. A dose may be off by the question's tolerance, but never by more than 5%.
 - Topics are picked by weight (`TOPIC_DISTRIBUTION`) and the student's weaker areas. The weights are `NCLEX_WEIGHTS` in `ReadinessScoreService`, which the study plan also uses. They are the target percentages of the 2026 test plan, in force through March 31, 2029; the [PRD](NCLEX_Trainer_PRD.md#8-not-built-and-not-yet-proven) lists them. Difficulty moves up after a right answer and down after a wrong one.
 - After 85 questions an adaptive exam ends once the 95% confidence interval of the ability estimate is clear of the pass line. It also ends at 150 questions. An exam of a set length runs to that length. Either ends when time runs out.
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
@@ -419,6 +419,8 @@ Up to 85 questions, plus every built-in case study that has not been pulled, in 
 | 15 multiple choice | All eight |
 
 Signal may be lost before the tab is ever hidden, so 5 seconds after the app opens (or a sign-in, or reconnecting) a signed-in student's bank that is empty or under half full is given saved questions only, with no Claude calls, and the case studies are saved. This happens once per student each time the app is opened, not while an admin views a student; a run that failed or was interrupted is tried again at the next sign-in or reconnection. It leaves the bank due and sets no wait, and it and the refill below never run at once.
+
+`offline-saved.ts` tells Today how much is saved and whether a save is running. It counts only questions and cases the student can answer, and is hidden while an admin views a student.
 
 When the tab is hidden, a signed-in student's bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. An admin viewing a student does not refill it. Each group is saved as it arrives, and old questions stay until the refill is done. When the server refuses a group, the refill moves on to the next row of the table, and a second refusal in a row ends it. A row also ends once all its topics have given nothing new. Old questions are kept for any type that came up short. If the bank is still due afterwards, that student's next refill waits an hour. A lost connection or a change of student stops the refill without that wait. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
 
@@ -491,7 +493,8 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 500 MB.
 - The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
-- `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages.
+- `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages. `useEPUBLoader` streams the file to report progress, stops when the student cancels, and tells an offline start, a dropped download and a bad file apart. Sizes are `epubBytes` in `books.ts`, in units of 1,000,000 bytes; a test compares them with the files.
+- At 640px and narrower `PhoneToolbar` replaces the reader's bar, with the settings in a sheet and bookmarks and highlights in a menu.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud. Highlights, bookmarks and the reading position sync through the backend. Highlights and bookmarks wait in their own queues on the device until the server has them, however long it fails (Error Handling Strategy, section 4.4). A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
 
 ## 12. Backend
@@ -522,7 +525,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `refresh_tokens` | Refresh tokens and what replaced them |
 | `webauthn_credentials` | Passkeys |
 | `user_stats` | Practice history, computed scores, exam date, daily minutes |
-| `question_attempts` | Each answer to a bank question, in practice or an exam |
+| `question_attempts` | Each answer to a bank question, in practice or an exam, with its `credit` from 0 to 1 (V39). Answers from before V39 keep the mark they had |
 | `ngn_results` | Each answered case study question |
 | `readiness_snapshots` | One readiness score a day for active students |
 | `generated_questions` | The shared question bank, with answer check and pulled state, and the drug a pharmacology question was written about |
@@ -534,7 +537,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V38, so the next is V39. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V39, so the next is V40. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 

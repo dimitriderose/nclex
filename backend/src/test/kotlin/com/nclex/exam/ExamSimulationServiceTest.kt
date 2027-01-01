@@ -1186,6 +1186,7 @@ class ExamSimulationServiceTest {
                 mapOf(
                     "questionId" to questionId.toString(),
                     "correct" to true,
+                    "credit" to 1.0,
                     "stem" to resolvableQuestion.stem,
                     "options" to listOf(
                         mapOf("id" to "a", "text" to "Notify the provider immediately"),
@@ -1219,6 +1220,7 @@ class ExamSimulationServiceTest {
                 mapOf(
                     "questionId" to unresolvableId.toString(),
                     "correct" to false,
+                    "credit" to 0.0,
                     "stem" to "",
                     "options" to emptyList<Map<String, String>>(),
                     "type" to "",

@@ -4,6 +4,7 @@ import com.nclex.model.FlagCategory
 import com.nclex.model.UserStats
 import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.CASE_TYPE
 import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.Progress
 import com.nclex.stats.ProgressService
@@ -79,8 +80,8 @@ class VoiceStudentProfile(
         const val WEAK_BELOW = 80
         const val MAX_WEAK_TOPICS = 3
 
-        // Practice marks a select-all answer right from this share up
-        const val RIGHT_FROM = 0.8
+        // A case question still counts as got from this share up; any other needs full marks
+        const val CASE_RIGHT_FROM = 0.8
 
         // A flag reviewed this many times in a row counts as mastered
         const val MASTERED_REPETITIONS = 3
@@ -112,7 +113,7 @@ class VoiceStudentProfile(
         val today = answers
             .filter { it.answeredAt.atZone(zone).toLocalDate() == progress.today }
             .groupBy { it.topic }
-        val missedToday = today.mapValues { (_, inTopic) -> inTopic.count { it.credit < RIGHT_FROM } }.filterValues { it > 0 }
+        val missedToday = today.mapValues { (_, inTopic) -> inTopic.count { it.credit < if (it.questionType == CASE_TYPE) CASE_RIGHT_FROM else 1.0 } }.filterValues { it > 0 }
 
         val weak = weakTopics(topics)
         val focus = plan.items.associate { practiceTopicName(it.topic) to it.focusAreas.firstOrNull()?.name }

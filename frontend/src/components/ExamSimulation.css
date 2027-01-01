@@ -595,34 +595,17 @@
   border-left-color: #ef4444;
 }
 
+/* A double line, so part marks don't rest on colour. */
+.review-answer-row.partial {
+  border-left: 6px double #b45309;
+}
+
 .review-answer-row-header {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-bottom: 10px;
   flex-wrap: wrap;
-}
-
-.review-indicator {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  font-weight: 700;
-  font-size: 1rem;
-  flex-shrink: 0;
-}
-
-.review-indicator.correct {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.review-indicator.incorrect {
-  background: #fee2e2;
-  color: #991b1b;
 }
 
 .review-question-number {
@@ -691,9 +674,82 @@
   display: block;
 }
 
+.review-result {
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+  color: #1e293b;
+}
+
+.review-result-title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.review-result-title.right {
+  color: #166534;
+}
+
+.review-result-title.partial {
+  color: #92400e;
+}
+
+.review-result-title.wrong {
+  color: #991b1b;
+}
+
 .review-sata-rule {
   font-size: 0.85rem;
-  color: #555;
+  color: #475569;
+}
+
+.review-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  color: #1e293b;
+}
+
+.review-option,
+.review-pick {
+  display: flex;
+  min-width: 0;
+  padding: 8px 10px;
+  overflow-wrap: break-word;
+}
+
+/* The mark drops below the option where there is no room beside it. */
+.review-option {
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.review-pick {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.review-option-letter {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-option-text {
+  flex: 1 1 130px;
+  min-width: 0;
 }
 
 .review-rationale {
@@ -721,6 +777,12 @@
   .exam-header {
     flex-direction: column;
     gap: 8px;
+  }
+  .exam-review-card {
+    padding: 14px;
+  }
+  .review-answer-row {
+    padding: 12px;
   }
   .exam-review-header {
     flex-direction: column;

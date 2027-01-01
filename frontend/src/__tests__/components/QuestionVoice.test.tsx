@@ -369,7 +369,7 @@ describe('QuestionVoice', () => {
     expect(results).toHaveLength(0)
 
     await sayAndWait('give up')
-    expect(results).toEqual([expect.objectContaining({ correct: false, score: 0, selectedIds: [], gaveUp: true })])
+    expect(results).toEqual([expect.objectContaining({ correct: false, credit: 0, selectedIds: [], gaveUp: true })])
     expect(said()).toContain('Counted as missed. The correct answer is B. Digoxin. The apical pulse is low.')
     expect(unanswered()).toBe(false)
     // What was selected is not marked as a wrong pick.
@@ -399,7 +399,7 @@ describe('QuestionVoice', () => {
     await handsFree([sata])
     await heard('give up')
     await sayAndWait('give up')
-    expect(results[0]).toMatchObject({ correct: false, score: 0, selectedIds: [] })
+    expect(results[0]).toMatchObject({ correct: false, credit: 0, selectedIds: [] })
   })
 
   it('confirms before submitting, and submits on yes', async () => {

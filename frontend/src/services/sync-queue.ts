@@ -285,8 +285,8 @@ export const syncQueue = {
         break;
       }
       case 'attempt_record': {
-        const { questionId, correct, attemptedAt } = item.payload as { questionId: string; correct: boolean; attemptedAt: string };
-        await questionService.recordAttempt(questionId, correct, attemptedAt);
+        const { questionId, correct, attemptedAt, credit } = item.payload as { questionId: string; correct: boolean; attemptedAt: string; credit?: number };
+        await questionService.recordAttempt(questionId, correct, attemptedAt, credit);
         break;
       }
       default:

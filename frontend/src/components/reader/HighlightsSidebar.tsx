@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSidebarFocus } from './useSidebarFocus'
 import type { Highlight } from '../../hooks/useHighlights'
 
 interface HighlightsSidebarProps {
@@ -46,8 +47,10 @@ export function HighlightsSidebar({
     setEditText('')
   }
 
+  const ref = useSidebarFocus(isOpen, onClose)
+
   return (
-    <div className={`highlights-sidebar${isOpen ? ' open' : ''}`}>
+    <div ref={ref} className={`highlights-sidebar${isOpen ? ' open' : ''}`}>
       <div className="sidebar-header">
         <h3>Highlights ({highlights.length})</h3>
         <button className="sidebar-close-btn" onClick={onClose} aria-label="Close highlights">

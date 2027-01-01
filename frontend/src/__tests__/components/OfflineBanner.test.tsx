@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { OfflineBanner, SyncStatusIndicator } from '../../components/OfflineBanner'
-import { usePlaceHold } from '../../hooks/usePlaceHold'
 
 // Mock the useOnlineStatus hook
 const mockTriggerSync = vi.fn().mockResolvedValue(undefined)
@@ -9,8 +8,6 @@ const mockHookReturn = {
   isOnline: true,
   queueLength: 0,
   lastSyncAt: null as string | null,
-  offlineBankSize: 50,
-  offlineCaseCount: 3,
   triggerSync: mockTriggerSync,
 }
 
@@ -29,8 +26,6 @@ describe('OfflineBanner', () => {
     mockHookReturn.isOnline = true
     mockHookReturn.queueLength = 0
     mockHookReturn.lastSyncAt = null
-    mockHookReturn.offlineBankSize = 50
-    mockHookReturn.offlineCaseCount = 3
     mockTriggerSync.mockClear()
   })
 
@@ -39,38 +34,12 @@ describe('OfflineBanner', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('shows offline banner when offline', () => {
+  // The bar's "Offline" pill says it, and Today counts what is saved.
+  it.each([0, 3])('shows nothing while offline, with %i waiting to be sent', (queued) => {
     mockHookReturn.isOnline = false
-    render(<OfflineBanner />)
-    expect(screen.getByText(/you're offline/i)).toBeInTheDocument()
-  })
-
-  it.each(['exam-in-progress', 'case-in-progress'] as const)(
-    'leaves it to the bar to say so while %s',
-    (hold) => {
-      mockHookReturn.isOnline = false
-      function Page({ active }: { active: boolean }) {
-        usePlaceHold(hold, active)
-        return <OfflineBanner />
-      }
-      const view = render(<Page active />)
-      expect(screen.queryByText(/you're offline/i)).not.toBeInTheDocument()
-
-      view.rerender(<Page active={false} />)
-      expect(screen.getByText(/you're offline/i)).toBeInTheDocument()
-    },
-  )
-
-  it.each([
-    [50, 3, '50 saved questions and 3 case studies'],
-    [1, 1, '1 saved question and 1 case study'],
-    [0, 0, '0 saved questions and 0 case studies'],
-  ])('counts what is saved (%i, %i)', (questions, cases, text) => {
-    mockHookReturn.isOnline = false
-    mockHookReturn.offlineBankSize = questions
-    mockHookReturn.offlineCaseCount = cases
-    render(<OfflineBanner />)
-    expect(screen.getByText(`You're offline. You can practice with ${text}.`)).toBeInTheDocument()
+    mockHookReturn.queueLength = queued
+    const { container } = render(<OfflineBanner />)
+    expect(container.firstChild).toBeNull()
   })
 
   it('shows pending sync items when online with queue', () => {
@@ -100,35 +69,24 @@ describe('OfflineBanner', () => {
   })
 
   it('shows last sync time when available', () => {
-    mockHookReturn.isOnline = false
+    mockHookReturn.queueLength = 1
     mockHookReturn.lastSyncAt = '2026-01-15T10:30:00Z'
     render(<OfflineBanner />)
     expect(screen.getByText(/last synced/i)).toBeInTheDocument()
   })
 
   it('does not show last sync time when null', () => {
-    mockHookReturn.isOnline = false
-    mockHookReturn.lastSyncAt = null
+    mockHookReturn.queueLength = 1
     render(<OfflineBanner />)
     expect(screen.queryByText(/last synced/i)).not.toBeInTheDocument()
   })
 
-  it.each([
-    ['offline', false, 0, '\u26A0\uFE0F'],
-    ['syncing', true, 1, '\uD83D\uDD04'],
-  ])('renders the %s icon as a hidden emoji', (_state, online, queued, icon) => {
-    mockHookReturn.isOnline = online
-    mockHookReturn.queueLength = queued
+  it('renders its icon as a hidden emoji', () => {
+    mockHookReturn.queueLength = 1
     const { container } = render(<OfflineBanner />)
     const el = container.querySelector('.banner-icon')
-    expect(el?.textContent).toBe(icon)
+    expect(el?.textContent).toBe('\uD83D\uDD04')
     expect(el).toHaveAttribute('aria-hidden', 'true')
-  })
-
-  it('applies offline CSS class when offline', () => {
-    mockHookReturn.isOnline = false
-    const { container } = render(<OfflineBanner />)
-    expect(container.querySelector('.offline')).toBeInTheDocument()
   })
 
   it('applies syncing CSS class when online with pending items', () => {
