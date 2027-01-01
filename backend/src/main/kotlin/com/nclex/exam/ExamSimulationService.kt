@@ -190,9 +190,9 @@ class ExamSimulationService(
         session.currentQuestionId = null
         session.elapsedSeconds = elapsed
 
-        session.correctCount = addCredit(session.correctCount, credit)
-        // Only a fully right answer makes the next question harder.
+        // Only a fully right answer counts here and makes the next question harder.
         if (isCorrect) {
+            session.correctCount++
             session.currentDifficulty = min(MAX_DIFFICULTY, session.currentDifficulty + DIFFICULTY_STEP_UP)
         } else {
             session.currentDifficulty = max(MIN_DIFFICULTY, session.currentDifficulty - DIFFICULTY_STEP_DOWN)
@@ -279,7 +279,7 @@ class ExamSimulationService(
                 put("sessionId", sessionId.toString())
                 put("status", status.name)
                 put("totalQuestions", session.totalQuestions)
-                put("correctCount", marks(session.correctCount))
+                put("correctCount", marks(session.score))
                 put("elapsedSeconds", session.elapsedSeconds)
             }
         )
@@ -311,13 +311,7 @@ class ExamSimulationService(
             "sessionId" to session.id,
             "status" to session.status.name,
             "totalQuestions" to session.totalQuestions,
-            // The running total would give away each answer's credit, so until the end it counts
-            // only the fully right ones, which the answer's own response already said.
-            "correctCount" to if (session.status == ExamStatus.IN_PROGRESS) {
-                session.questionHistory.count { it["correct"] == true }
-            } else {
-                marks(session.correctCount)
-            },
+            "correctCount" to shownCount(session),
             "currentDifficulty" to session.currentDifficulty,
             "elapsedSeconds" to elapsed,
             "timeLimitMinutes" to session.timeLimitMinutes,
@@ -380,20 +374,20 @@ class ExamSimulationService(
                 "sessionId" to session.id,
                 "status" to session.status.name,
                 "totalQuestions" to session.totalQuestions,
-                "correctCount" to marks(
-                    // An exam in progress is not marked yet: see getExamState.
-                    if (session.status == ExamStatus.IN_PROGRESS) {
-                        session.questionHistory.count { it["correct"] == true }.toDouble()
-                    } else {
-                        session.correctCount
-                    }
-                ),
+                "correctCount" to shownCount(session),
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
             ) + OLD_PAGE_FIELDS
         }
     }
+
+    /**
+     * The marks so far would give away each answer's credit, so until the exam ends only the fully
+     * right answers are counted, which each answer's own response already said.
+     */
+    private fun shownCount(session: ExamSession): Number =
+        if (session.status == ExamStatus.IN_PROGRESS) session.correctCount else marks(session.score)
 
     // ── Question Generation ──────────────────────────────────────
 
@@ -534,7 +528,7 @@ class ExamSimulationService(
     /** Kept off 0 and 1, where the logit is infinite; one half before any answer. */
     private fun proportionCorrect(session: ExamSession): Double {
         if (session.totalQuestions == 0) return 0.5
-        val proportion = session.correctCount / session.totalQuestions
+        val proportion = session.score / session.totalQuestions
         return max(0.01, min(0.99, proportion))
     }
 
@@ -632,7 +626,7 @@ class ExamSimulationService(
     @Suppress("UNCHECKED_CAST")
     private fun buildExamResults(session: ExamSession): Map<String, Any?> {
         val accuracy = if (session.totalQuestions > 0)
-            session.correctCount / session.totalQuestions * 100 else 0.0
+            session.score / session.totalQuestions * 100 else 0.0
 
         // Time analysis
         val questionTimes = session.questionHistory.mapNotNull {
@@ -646,7 +640,7 @@ class ExamSimulationService(
             "sessionId" to session.id,
             "status" to session.status.name,
             "totalQuestions" to session.totalQuestions,
-            "correctCount" to marks(session.correctCount),
+            "correctCount" to marks(session.score),
             "accuracy" to accuracy,
             "topicBreakdown" to inTestPlanOrder(session.topicBreakdown, session.totalQuestions),
             "stepBreakdown" to stepBreakdown(session, questionsById),

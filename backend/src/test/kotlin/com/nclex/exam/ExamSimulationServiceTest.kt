@@ -227,7 +227,7 @@ class ExamSimulationServiceTest {
 
         private fun createInProgressSession(
             totalQuestions: Int = 10,
-            correctCount: Double = 5.0,
+            correctCount: Int = 5,
             currentDifficulty: Double = 0.5,
             startedAt: Instant = Instant.now(),
             questionHistory: List<Map<String, Any>> = emptyList()
@@ -318,7 +318,7 @@ class ExamSimulationServiceTest {
 
         @Test
         fun `exam continues when CAT returns null (under MIN_QUESTIONS)`() {
-            val session = createInProgressSession(totalQuestions = 10, correctCount = 5.0)
+            val session = createInProgressSession(totalQuestions = 10, correctCount = 5)
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
             every { examSessionRepository.save(any()) } answers { firstArg() }
 
@@ -354,7 +354,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = totalQuestions,
-                correctCount = 2.0,
+                correctCount = 2,
                 currentDifficulty = currentDifficulty,
                 startedAt = Instant.now()
             )
@@ -447,7 +447,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 4,
-            correctCount = 2.0,
+            correctCount = 2,
             currentDifficulty = 0.5,
             startedAt = Instant.now()
         )
@@ -524,7 +524,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 1,
-            correctCount = 1.0,
+            correctCount = 1,
             currentDifficulty = difficulty,
             startedAt = Instant.now()
         )
@@ -579,7 +579,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 1,
-            correctCount = 1.0,
+            correctCount = 1,
             currentDifficulty = difficulty,
             startedAt = Instant.now()
         )
@@ -682,7 +682,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 10,
-            correctCount = 5.0,
+            correctCount = 5,
             currentDifficulty = 0.5,
             startedAt = Instant.now()
         )
@@ -745,7 +745,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 10,
-            correctCount = 5.0,
+            correctCount = 5,
             currentDifficulty = 0.5,
             startedAt = Instant.now()
         )
@@ -781,7 +781,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.IN_PROGRESS,
             totalQuestions = 10,
-            correctCount = 5.0,
+            correctCount = 5,
             currentDifficulty = 0.5,
             startedAt = Instant.now()
         )
@@ -898,7 +898,7 @@ class ExamSimulationServiceTest {
         fun `an adaptive stop puts the misses in review`() {
             val session = sessionWithHistory().apply {
                 totalQuestions = 100
-                correctCount = 95.0
+                correctCount = 95
                 questionHistory = questionHistory + List(96) { entry(UUID.randomUUID(), true) }
             }
 
@@ -937,7 +937,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 0,
-                correctCount = 0.0,
+                correctCount = 0,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now()
             )
@@ -973,7 +973,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.COMPLETED,
             totalQuestions = history.size,
-            correctCount = history.count { it["correct"] == true }.toDouble(),
+            correctCount = history.count { it["correct"] == true },
             currentDifficulty = 0.5,
             startedAt = Instant.now().minusSeconds(3600),
             completedAt = Instant.now(),
@@ -1142,7 +1142,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.COMPLETED,
             totalQuestions = history.size,
-            correctCount = history.count { it["correct"] == true }.toDouble(),
+            correctCount = history.count { it["correct"] == true },
             currentDifficulty = 0.5,
             startedAt = Instant.now().minusSeconds(3600),
             completedAt = Instant.now(),
@@ -1260,7 +1260,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = history.size,
-                correctCount = 2.0,
+                correctCount = 2,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now().minusSeconds(1800),
                 questionHistory = history
@@ -1284,7 +1284,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 0,
-                correctCount = 0.0,
+                correctCount = 0,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now()
             )
@@ -1324,7 +1324,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 149, // will become 150 after this answer
-                correctCount = 80.0,
+                correctCount = 80,
                 currentDifficulty = 0.6,
                 startedAt = Instant.now(),
                 questionHistory = history
@@ -1343,7 +1343,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 50,
-                correctCount = 40.0,
+                correctCount = 40,
                 currentDifficulty = 0.8,
                 startedAt = Instant.now()
             )
@@ -1373,7 +1373,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 99,
-                correctCount = 95.0, // 95/99 ~ 96% correct
+                correctCount = 95, // 95/99 ~ 96% correct
                 currentDifficulty = 0.8,
                 startedAt = Instant.now(),
                 questionHistory = history
@@ -1405,7 +1405,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 99,
-                correctCount = 5.0, // 5/99 ~ 5% correct
+                correctCount = 5, // 5/99 ~ 5% correct
                 currentDifficulty = 0.2,
                 startedAt = Instant.now(),
                 questionHistory = history
@@ -1426,7 +1426,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = answered,
-                correctCount = correct.toDouble(),
+                correctCount = correct,
                 questionHistory = (1..answered).map { mapOf<String, Any>("questionId" to "q$it") }
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -1440,7 +1440,7 @@ class ExamSimulationServiceTest {
             val option = if (right) "a" else "b"
             val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf(option), 30))
             assertThat(session.totalQuestions).isEqualTo(85)
-            assertThat(session.correctCount).isEqualTo(correct.toDouble())
+            assertThat(session.correctCount).isEqualTo(correct)
             return session to result
         }
 
@@ -1486,7 +1486,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 90,
-                correctCount = 50.0,
+                correctCount = 50,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now().minusSeconds(3600)
             )
@@ -1507,7 +1507,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 90,
-                correctCount = 50.0,
+                correctCount = 50,
                 startedAt = Instant.now().minusSeconds(3600)
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -1535,7 +1535,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 50,
-                correctCount = 25.0,
+                correctCount = 25,
                 startedAt = Instant.now().minusSeconds(3600)
             )
             every { examSessionRepository.findByIdForUpdate(session.id) } returns session
@@ -1560,7 +1560,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now()
             )
@@ -1591,7 +1591,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
-                correctCount = 50.0,
+                correctCount = 50,
                 currentDifficulty = 0.6,
                 startedAt = Instant.now().minusSeconds(3600),
                 completedAt = Instant.now()
@@ -1612,9 +1612,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                // While the exam runs only the fully right answers are counted out.
-                correctCount = 5.5,
-                questionHistory = (1..10).map { mapOf<String, Any>("correct" to (it <= 5), "questionId" to "q$it") },
+                correctCount = 5,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now()
             )
@@ -1643,7 +1641,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
-                correctCount = 50.0,
+                correctCount = 50,
                 completedAt = Instant.now(),
                 elapsedSeconds = 3600
             )
@@ -1651,7 +1649,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.TIMED_OUT,
                 totalQuestions = 60,
-                correctCount = 30.0,
+                correctCount = 30,
                 completedAt = Instant.now(),
                 elapsedSeconds = 18000
             )
@@ -1674,7 +1672,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.ABANDONED,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 completedAt = null,
                 elapsedSeconds = 600
             )
@@ -1831,7 +1829,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = answered,
-                correctCount = correct.toDouble(),
+                correctCount = correct,
                 currentDifficulty = 0.3,
                 startedAt = startedAt
             )
@@ -1844,7 +1842,7 @@ class ExamSimulationServiceTest {
             userId = userId,
             status = ExamStatus.COMPLETED,
             totalQuestions = answered,
-            correctCount = answered.toDouble()
+            correctCount = answered
         )
 
         @Test
@@ -1917,7 +1915,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 149,
-                correctCount = 20.0,
+                correctCount = 20,
                 currentDifficulty = 0.3, // below 0.5
                 startedAt = Instant.now(),
                 questionHistory = history
@@ -1948,7 +1946,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now(),
                 topicBreakdown = existingBreakdown
@@ -2064,7 +2062,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 startedAt = Instant.now().minusSeconds(600),
                 completedAt = null,
                 questionHistory = emptyList()
@@ -2083,7 +2081,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
-                correctCount = 50.0,
+                correctCount = 50,
                 completedAt = Instant.now(),
                 elapsedSeconds = 3600
             )
@@ -2109,7 +2107,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 0,
-                correctCount = 0.0,
+                correctCount = 0,
                 startedAt = Instant.now().minusSeconds(60),
                 questionHistory = emptyList()
             )
@@ -2150,7 +2148,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 3,
-                correctCount = 2.0,
+                correctCount = 2,
                 startedAt = Instant.now().minusSeconds(3600),
                 questionHistory = history
             )
@@ -2175,7 +2173,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
-                correctCount = 60.0,
+                correctCount = 60,
                 startedAt = Instant.now().minusSeconds(3600),
                 completedAt = Instant.now(),
                 questionHistory = listOf(
@@ -2212,7 +2210,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 1,
-                correctCount = 1.0,
+                correctCount = 1,
                 startedAt = Instant.now().minusSeconds(3600),
                 questionHistory = historyWithMissingKeys,
                 completedAt = null
@@ -2248,7 +2246,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 1,
-                correctCount = 1.0,
+                correctCount = 1,
                 startedAt = Instant.now().minusSeconds(3600),
                 questionHistory = historyWithWrongTypes
             )
@@ -2281,7 +2279,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now(),
                 topicBreakdown = breakdownWithWrongType
@@ -2310,7 +2308,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 currentDifficulty = 0.5,
                 startedAt = Instant.now(),
                 topicBreakdown = breakdownWithWrongInnerTypes
@@ -2435,7 +2433,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.IN_PROGRESS,
                 totalQuestions = 99,
-                correctCount = 2.0, // 2/99 ~ 2% correct -> very negative logit
+                correctCount = 2, // 2/99 ~ 2% correct -> very negative logit
                 currentDifficulty = 0.1,
                 startedAt = Instant.now(),
                 questionHistory = history
@@ -2466,7 +2464,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.COMPLETED,
                 totalQuestions = 80,
-                correctCount = 50.0,
+                correctCount = 50,
                 completedAt = completedTime,
                 elapsedSeconds = 3600
             )
@@ -2484,7 +2482,7 @@ class ExamSimulationServiceTest {
                 userId = userId,
                 status = ExamStatus.ABANDONED,
                 totalQuestions = 10,
-                correctCount = 5.0,
+                correctCount = 5,
                 completedAt = null,
                 elapsedSeconds = 300
             )
@@ -2940,7 +2938,7 @@ class ExamSimulationServiceTest {
             val session = ExamSession(
                 userId = userId,
                 totalQuestions = answered,
-                correctCount = correct.toDouble(),
+                correctCount = correct,
                 questionCount = questionCount,
                 questionHistory = (1..answered).map { mapOf<String, Any>("questionId" to "q$it") }
             )

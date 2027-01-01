@@ -148,7 +148,7 @@ class AdminAccountService(
             dailyStudyMinutes = (userStatsRepository.findByUserId(userId) ?: UserStats(userId = userId)).dailyStudyMinutes,
             progress = progressService.getProgress(userId, zone),
             exams = exams.map {
-                AdminExamDto(it.id, it.startedAt, it.completedAt, it.status.name, it.totalQuestions, it.correctCount)
+                AdminExamDto(it.id, it.startedAt, it.completedAt, it.status.name, it.totalQuestions, it.score)
             },
             flags = AdminFlagsDto(
                 counts = flags.groupingBy { it.category.name }.eachCount(),

@@ -311,8 +311,8 @@ class ExamFlowTest {
             .containsExactly(1.0 / 3, 1.0 / 3, 1.0 / 3)
         assertThat(count("flagged_questions")).isEqualTo(3)
         assertThat(
-            jdbc.queryForObject("SELECT correct_count FROM exam_sessions WHERE user_id = ?", Double::class.java, userId)
-        ).isEqualTo(1.0)
+            jdbc.queryForObject("SELECT correct_count FROM exam_sessions WHERE user_id = ?", Int::class.java, userId)
+        ).isZero()
         assertThat(get("/api/exam/history").body()[0]["correctCount"].toString()).isEqualTo("1")
     }
 
@@ -454,7 +454,7 @@ class ExamFlowTest {
         bankQuestion()
         val old = sessions.save(
             ExamSession(
-                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 90, correctCount = 60.0
+                userId = userId, status = ExamStatus.COMPLETED, totalQuestions = 90, correctCount = 60
             )
         )
         val (sessionId, questionId) = start()

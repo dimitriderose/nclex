@@ -118,7 +118,7 @@ class DataExportService(
     }
 
     private fun exam(session: ExamSession) = ExportedExam(
-        session.id, session.status.name, session.questionCount, session.totalQuestions, session.correctCount,
+        session.id, session.status.name, session.questionCount, session.totalQuestions, session.score,
         session.currentDifficulty, session.currentQuestionId, session.topicBreakdown, session.timeLimitMinutes,
         session.elapsedSeconds, session.startedAt, session.completedAt, session.updatedAt,
         session.questionHistory.map {

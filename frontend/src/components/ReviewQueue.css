@@ -196,33 +196,9 @@
 }
 
 .review-queue .question-card .question-result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 12px;
   padding: 13px 16px;
   border-radius: 16px;
   font-size: 15px;
-}
-
-.review-queue .question-card .question-result::before {
-  content: '\2713' / '';
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.review-queue .question-card .question-result.right::before {
-  color: #166534;
-}
-
-.review-queue .question-card .question-result.wrong::before {
-  content: '\2715' / '';
-  color: #a02318;
-}
-
-.review-queue .question-card .question-result.partial::before {
-  content: '!' / '';
-  color: #92400e;
 }
 
 .review-queue .question-card .question-topic {
