@@ -89,7 +89,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 - Each question carries its topic, sub-topic, difficulty, clinical judgment step and source. Details that could give the answer away stay hidden until it is answered.
 - Before a new question is used, Claude solves it without seeing the marked answer. If the two disagree, it is dropped.
 - After answering, the student sees whether they were right, the right answer, a link to the matching textbook section, and one explanation covering why options are right or wrong.
-- Select all that apply shows how many picks were right, wrong and missed. 80% or more counts as right in practice.
+- Select all that apply gives partial credit, in practice and in exams: 1 point for each right pick, 1 off for each wrong pick, never below 0, out of the number of right answers. The card says "Partly right, 1 of 3 points" and marks each option. Anything less than full points goes to Review.
 - A dosage question shows its formula only on request until it is answered.
 - Finished questions go into a bank shared by all students. The bank doesn't give a student a question they have already answered.
 
@@ -108,7 +108,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 - 47 listed topics, or one the student types. A topic that doesn't suit a nursing case is refused.
 - Twelve built-in cases open at once and work offline. Writing a new case takes a minute or two.
 - Question formats: bow-tie, trend, matrix (one or several answers per row), drop-down cloze, highlight text and highlight table.
-- Scoring gives partial credit. Results show each clinical judgment step, name the weakest, and link to practice on it and to the textbook when it covers the topic.
+- Scoring gives partial credit. For each question, results show what was asked, what the student picked, what was right, the points and why. Questions with full points fold to one line. Results also show each clinical judgment step, name the weakest, and link to practice on it and to the textbook when it covers the topic.
 - On a phone, the patient chart and the question are one tap apart.
 - A second Claude call reviews each new case for safety. A case that fails is shown with a warning, not withheld.
 - Built-in cases were checked against published sources, not by a nurse.
@@ -198,7 +198,7 @@ This is required for any release. A wrong question can teach unsafe care.
 **Status: Built, without case studies, unscored pilot questions or break reminders.**
 
 - Up to 5 hours. The student chooses an adaptive exam, which ends by itself after 85 to 150 questions, or a fixed length of 85, 100, 125 or 150.
-- Multiple choice, select all that apply (all or nothing) and dosage questions.
+- Multiple choice, select all that apply (with partial credit, as in practice) and dosage questions. Totals can include a part, such as "62.5 of 120 right".
 - No going back, no explanations until the end, and no Voice.
 - An exam can be left and resumed. Its clock keeps running.
 - Results show how many were right overall, for all eight topics (including any not reached) and for each clinical judgment step, then every question with explanations for the misses. **They do not predict a pass.**
@@ -222,6 +222,7 @@ This is required for any release. A wrong question can teach unsafe care.
 **Status: Built, except asking Voice about a page and opening outside websites.**
 
 - Eight OpenRN textbooks, to read in the app or download as EPUB or PDF. Six are CC BY 4.0. Pharmacology 3e and Advanced Skills 2e are CC BY-NC-SA 4.0, and the Library says they are not for commercial use.
+- The Library shows each book's download size. Opening one shows how much has arrived and can be cancelled. On a phone the reader's settings are behind one button, so the way back always fits.
 - One search box covers all eight, forgives typos and opens the section found.
 - After an answer, **Read** opens the matching textbook section beside the question, or over it on a phone. Review, case results, Voice and the study plan link to sections too.
 - When the books don't cover a subject, no link is shown. A few subjects, such as burns, shock and heat stroke, have no section to link to.
@@ -248,7 +249,7 @@ This is required for any release. A wrong question can teach unsafe care.
 - The app saves questions by itself. The student doesn't have to prepare. The first ones are saved soon after the app opens.
 - Saved questions lean toward the student's three weakest topics.
 - Answers, grades, flags and reports are sent in order on reconnecting, to the right account, and are not counted twice.
-- The app says when it is offline.
+- The app says when it is offline. Today says how many questions and case studies are saved.
 
 ### 5.12 Admin
 
