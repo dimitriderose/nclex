@@ -20,6 +20,15 @@ class WrongAnswerFlagger(
         flaggedQuestionRepository.save(wrongFlag(userId, question))
     }
 
+    /** [flag] for many at once, with one query for those already flagged. */
+    fun flagAll(userId: UUID, questions: List<GeneratedQuestion>) {
+        if (questions.isEmpty()) return
+        val flagged = flaggedQuestionRepository
+            .findFlaggedQuestionIds(userId, FlagCategory.WRONG, questions.map { it.id })
+            .toSet()
+        flaggedQuestionRepository.saveAll(questions.filterNot { it.id in flagged }.map { wrongFlag(userId, it) })
+    }
+
     private fun wrongFlag(userId: UUID, question: GeneratedQuestion) = FlaggedQuestion(
         userId = userId,
         topic = question.topic,

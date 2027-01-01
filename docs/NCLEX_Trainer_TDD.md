@@ -385,7 +385,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
 - Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. No pass prediction is shown, stored or logged; the confidence interval only decides when an adaptive exam ends.
-- Missed questions go into the Review Queue. Voice is off during an exam.
+- Missed questions go into the Review Queue when the exam ends, however it ends, so that the Review count doesn't show during the exam which answers were wrong. One that ran out of time ends when it is next opened or another is started. Voice is off during an exam.
 
 ### 9.8 Offline mode
 

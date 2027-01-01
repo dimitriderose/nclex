@@ -156,12 +156,8 @@ class ExamFlowTest {
         assertThat(body.has("nextQuestion")).isTrue()
         assertThat(body["nextQuestion"].isNull).isTrue()
         assertThat(count("question_attempts")).isEqualTo(1)
-        assertThat(
-            jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flagged_questions WHERE user_id = ? AND question_id = ? AND category = 'WRONG'",
-                Int::class.java, userId, only.id
-            )
-        ).isEqualTo(1)
+        // Review would show the miss before the exam is over.
+        assertThat(count("flagged_questions")).isZero()
 
         val state = get("/api/exam/$sessionId").body()
         assertThat(state["status"].asText()).isEqualTo("IN_PROGRESS")
@@ -272,8 +268,31 @@ class ExamFlowTest {
         post("/api/questions/$questionId/attempt", """{"correct":false}""").body(201)
 
         answer(sessionId, questionId, "b").body()
+        post("/api/exam/$sessionId/finish").body()
 
         assertThat(count("flagged_questions")).isEqualTo(1)
+    }
+
+    @Test
+    fun `misses reach review when the exam ends, whether finished or replaced`() {
+        repeat(3) { bankQuestion() }
+        val (first, missed) = start()
+        answer(first, missed, "b").body()
+        assertThat(count("flagged_questions")).isZero()
+
+        val (second, alsoMissed) = start()
+        assertThat(statusOf(first)).isEqualTo(ExamStatus.ABANDONED)
+        assertThat(count("flagged_questions")).isEqualTo(1)
+
+        answer(second, alsoMissed, "b").body()
+        post("/api/exam/$second/finish").body()
+
+        assertThat(
+            jdbc.queryForList(
+                "SELECT question_id::text FROM flagged_questions WHERE user_id = ? AND category = 'WRONG'",
+                String::class.java, userId
+            )
+        ).containsExactlyInAnyOrder(missed, alsoMissed)
     }
 
     @Test

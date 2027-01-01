@@ -97,11 +97,6 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
 
-  // The server adds what was missed to Review, so its count is fetched as the exam is left.
-  useEffect(() => {
-    if (phase !== 'exam') return
-    return () => { refreshReviewCopy() }
-  }, [phase])
   // The last question is often answered from far down the page.
   useEffect(() => {
     if (phase === 'results') document.documentElement.scrollTop = 0
@@ -176,6 +171,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     // The exam is over, so anything still in flight for it no longer matters.
     attemptRef.current += 1
     setLoading(false)
+    // The server has now added what was missed to Review.
+    refreshReviewCopy()
     // Another tab replaced this exam, so it has no result to show.
     if (data.status === 'ABANDONED') {
       goToStart(ENDED_MESSAGE)
@@ -289,6 +286,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     setNotice(null)
     try {
       const data: ExamStartResponse = await examApi.startExam(lengthChoice)
+      // An exam this one replaced has put its misses in Review.
+      refreshReviewCopy()
       if (request.isStale()) return
       enterExam({
         sessionId: data.sessionId,

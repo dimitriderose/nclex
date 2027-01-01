@@ -122,6 +122,7 @@ class ExamSimulationService(
                 it.completedAt = Instant.now()
                 it.updatedAt = Instant.now()
                 examSessionRepository.save(it)
+                flagMisses(it)
             }
         }
     }
@@ -166,7 +167,6 @@ class ExamSimulationService(
                 source = "exam"
             )
         )
-        if (!isCorrect) wrongAnswerFlagger.flag(userId, servedQuestion)
 
         // Only the id is stored; results look the content up in the bank.
         // The step is kept too, so that the results don't depend on the row staying in the bank.
@@ -259,6 +259,7 @@ class ExamSimulationService(
         session.updatedAt = Instant.now()
 
         examSessionRepository.save(session)
+        flagMisses(session)
         readinessUpdater.recordExam(userId)
 
         val results = buildExamResults(session)
@@ -276,6 +277,20 @@ class ExamSimulationService(
         )
 
         return results
+    }
+
+    /**
+     * Puts the exam's misses into Review. Only once it has ended, or the Review count would tell
+     * the student which answers were wrong.
+     */
+    private fun flagMisses(session: ExamSession) {
+        val missed = session.questionHistory
+            .filter { it["correct"] == false }
+            .mapNotNull { entry -> runCatching { UUID.fromString(entry["questionId"] as? String) }.getOrNull() }
+            .distinct()
+        if (missed.isEmpty()) return
+        // Those no longer in the bank are left out.
+        wrongAnswerFlagger.flagAll(session.userId, generatedQuestionRepository.findAllById(missed))
     }
 
     // ── Get Exam State ───────────────────────────────────────────

@@ -172,7 +172,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built.**
 
-- Missed questions from practice and exams go into review by themselves. Students can also flag a question as "Guessed", "Confused" or "Review later".
+- Missed questions go into review by themselves: from practice at once, from an exam when it ends. Students can also flag a question as "Guessed", "Confused" or "Review later".
 - One button turns an explanation into a flashcard.
 
 | Item | Comes back |
