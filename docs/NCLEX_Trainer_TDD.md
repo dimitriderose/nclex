@@ -1,6 +1,6 @@
 # NCLEX Trainer: Technical Design Document
 
-**Version:** 5.4
+**Version:** 5.5
 **Date:** January 2027
 **Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
 
@@ -156,7 +156,7 @@ The policy's text is in `PrivacyPage.tsx`. A change to what the app stores, logs
 
 | Store | What it holds |
 |---|---|
-| localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, the offline question bank and the saved case studies |
+| localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, Voice's choices (section 10), the offline question bank and the saved case studies |
 | localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept), chosen reading voice, the privacy change notice closed here. Keys come from `studyKey()` and end in the user's id |
 | localStorage, saved login | `nclex:saved_login`: who was signed in, for 7 days, so the app can open offline. It holds no password or token |
 | IndexedDB `nclex-textbooks` | Store for extracted textbook chapters (section 4.1). Nothing reads it yet |
@@ -444,17 +444,31 @@ Speech recognition runs in the browser, and speech output by default on the app'
 
 **The screens.**
 
-- The Voice page has a "Voice settings" button, four starter questions that ask at once, "Practice hands-free", the conversation, and a bar with "Tap to talk" and a text box. With the textbook open on a wide screen, the conversation moves to the left of it.
-- A student can type wherever Voice appears, with or without speech recognition or a microphone. Typed and tapped questions go the same way as spoken ones, commands included, and replies are spoken. Words being heard show in the text box; editing them closes the mic.
-- On practice and review questions, a "Voice" button above the question opens a panel: a sheet at the bottom on narrow screens, and beside the question on wide ones (in the question's column while the textbook is open).
-- Voice settings (a sheet on phones, a dialog elsewhere) holds the voice, each with "Try it" (which does not choose it), the answer length and, on the Voice page, hands-free conversation.
+- The Voice page has a "Voice settings" button, four starter questions that ask at once, "Practice hands-free", the conversation, and one bar that holds the text box and every control (`voice/VoiceBar.tsx`). With the textbook open on a wide screen, the conversation moves to the left of it. Once a conversation starts, the starters go.
+- A student can type wherever Voice appears, with or without speech recognition or a microphone. Typed and tapped questions go the same way as spoken ones, commands included, and replies are spoken. Typing never opens the mic outside a conversation.
+- On practice and review questions, a "Voice" button above the question opens a panel with the same bar: a sheet at the bottom on narrow screens, and beside the question on wide ones (in the question's column while the textbook is open). Its header has a "Hands-free" button.
+- Voice settings (a sheet on phones, a dialog elsewhere) holds the voice, each with "Try it" (which does not choose it), the answer length and "Pause before sending" (Normal, 2 seconds; Longer, 6).
 - "Practice hands-free" goes to Practice and starts hands-free with a question. The tap on it turns audio on.
+- Kept in localStorage for the device: `voice-auto-send` (on unless `off`), `voice-pause` (`normal` or `longer`), `voice-answer-length`, and `voice-talked`, which ends the first-time line.
+
+**The conversation.** "Start talking" starts it and the X ends it: mic off, speech off, a reply on its way dropped, unsent words kept in the box. The X also shows while a typed question is answered outside a conversation. `voice/useVoiceMic.ts` holds the mic and the words not yet sent; `voice/send-rules.ts` holds the waits and the status wording.
+
+- **Sending.** With "Send when I stop talking" ticked, words send after the pause chosen, or 6 seconds if they end on an unfinished word (and, or, but, because, the, a, an, of, between, with, to, um, uh). Commands always take 2. The arrow sends at once, as does Enter in the box or with nothing focused and no dialog open. If the last result is still interim, up to 1 second is allowed for the final one.
+- **Thinking.** The mic stays on, on a new recognition so that the words sent cannot come back. Words heard before the reply abort the request; when sent, they are joined to the question, whose bubble is replaced, and the history holds only the joined question. A command is run instead.
+- **Speaking.** The mic is off, and tapping it stops the speech. Afterwards it opens again by itself, unless the student turned it off.
+- **Fixing words.** Focusing or tapping the text box closes the mic before any typing. Nothing then sends by itself until the mic is tapped and new words are heard.
+- **The browser closing the mic.** It is reopened: before any words until the quiet time ends, after words always, adding the new words to the old. After an error, or three recognitions running that end within a second, the mic stays off and nothing sends by itself.
+- **Quiet.** Outside hands-free, 30 seconds with no words ends the conversation, without a sound. With words that do not send by themselves, 30 seconds without new ones turns the mic off and keeps them.
+- **Hidden tab.** The mic closes and the words stay, except in hands-free.
+- **Beside a question.** After a spoken "yes" the result is read aloud, then Voice listens. A tapped submit is not read. The next question keeps the conversation and is not read aloud.
+
+**Talking to interrupt** (`services/talk-to-interrupt.ts`). **It has not been tried with a real microphone.** It runs only when all of these hold: desktop Chromium 135 or later (by `navigator.userAgentData`), a natural voice is speaking (through the Web Audio context), a conversation is on with the mic not turned off, and `getUserMedia` gives a track that reports echo cancellation on (`all` is asked for, then `true`). Recognition then runs on that track. Words that Voice is saying are ignored; two or more of the student's own, or a command, stop the speech and begin the next question. Hearing three of Voice's words in a row (or nothing but its words, two or more) counts as an echo and turns this off until the page is reloaded. Any failure leaves tapping the mic. The tracks are stopped when the speech ends.
 
 **Keeping the answer hidden.** Until the student has answered, the backend refuses requests for the answer and blocks any reply that states it. The browser does not send the answer to the backend until it has been submitted. A student can say "I give up"; the question then counts as missed and is explained.
 
-**Hands-free.** The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. While the text box holds something not yet sent, the mic stays closed.
+**Hands-free.** A conversation for practice without looking or touching. The app reads the question, listens, repeats the chosen answer for confirmation, reads the result and moves on. It always sends by itself. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" with nothing said gives a minute; with words heard, it keeps them and allows 10 seconds after the tap or the last new word.
 
-With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review, hands-free offers the same grades as the screen after a right answer (9.5), and after a miss only "We'll bring this back soon." and "Next"; either reads the next question. Grades are tapped, not spoken. The card stays behind it, and Voice acts on the card.
+With a question, hands-free covers the screen: the question and its options, whether Voice is listening, speaking, thinking or waiting, what was heard or asked, and "Repeat", "Wait" and "Exit". "Repeat" drops words not yet sent, and "Exit" returns to the question with the mic off. Tapping an option (or typing a dose) chooses it on the card; "Submit answer" sends it. An option tapped while a reply is on its way is asked about after the reply. The right answer and the explanation show only after submission, and what was said before it is cleared from the screen. On Review, hands-free offers the same grades as the screen after a right answer (9.5), and after a miss only "We'll bring this back soon." and "Next"; either reads the next question. Grades are tapped, not spoken. The card stays behind it, and Voice acts on the card.
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 
@@ -710,6 +724,7 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | A written explanation for each answer option | One rationale per question |
 | Unsafe case studies discarded | Flagged only |
 | Voice explaining the answer in full when a student struggles | Stronger hints until the question is answered or given up |
+| Tap to talk, with sending by itself only in hands-free | A conversation: words send after a pause and Voice listens again, with a checkbox to turn the sending off |
 | Reader opening beside a question, and showing outside websites | Textbook sections open beside a question. Outside websites are not shown |
 | Admin viewing any screen as a student | Practice, Study Plan and Progress only |
 | Audit log archive and textbook reminder emails | Audit rows are deleted after 90 days, not archived. No reminder emails |
@@ -726,3 +741,4 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | 5.2 | December 2026 | Topic weights set to the 2026 test plan's targets |
 | 5.3 | December 2026 | No start without a `JWT_SECRET`, and a sign-in message for an unreachable server |
 | 5.4 | January 2027 | Checked against pull request 101. Drug choice added to the question diagram, sync queue and migration rules corrected |
+| 5.5 | January 2027 | Voice as a conversation: one bar, sending rules, and talking to interrupt |

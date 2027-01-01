@@ -35,7 +35,7 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 - **Questions**: multiple choice, select all that apply, dosage calculation and pharmacology, across all eight Client Needs categories. Narrow them to a sub-topic or a clinical judgment step.
 - **Next Generation NCLEX case studies**: 12 ready-made cases, and new ones on 47 listed topics or your own.
 - **Exam simulation**: a timed, adaptive exam of 85 to 150 questions that you can leave and resume.
-- **Voice**: ask about a question aloud or by typing, or practice hands-free.
+- **Voice**: talk it through like a call, or type, and practice hands-free.
 
 **Study and review**
 

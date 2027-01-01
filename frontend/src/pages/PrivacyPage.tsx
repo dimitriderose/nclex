@@ -176,8 +176,11 @@ export function PrivacyPage() {
 
         <h2>Voice and your microphone</h2>
         <p>
-          Voice listens only after you turn on the microphone and allow it in your browser. In hands-free mode, it
-          listens again after each reply until you turn it off. You can also type instead.
+          Voice listens only after you turn on the microphone and allow it in your browser. Once you tap Start
+          talking or turn on hands-free, the microphone stays on while Voice thinks, and it listens again after each
+          reply until you end the conversation or turn it off. In Chrome or Edge on a computer, with one of the
+          app’s natural voices, it may also stay on while Voice speaks, so that you can talk to interrupt. You can
+          also type instead.
         </p>
         <ul>
           <li>
