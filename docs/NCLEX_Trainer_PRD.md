@@ -173,7 +173,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built.**
 
-- Missed questions from practice and exams go into review by themselves. Students can also flag a question as "Guessed", "Confused" or "Review later".
+- Missed questions go into review by themselves: from practice at once, from an exam when it ends. Students can also flag a question as "Guessed", "Confused" or "Review later".
 - One button turns an explanation into a flashcard.
 
 | Item | Comes back |
@@ -245,7 +245,7 @@ This is required for any release. A wrong question can teach unsafe care.
 |---|---|
 | Up to 85 saved questions of all four types, the built-in case studies, Review Queue and flashcards, study guides, opening the app when recently signed in | New questions and cases, exams, Voice, making flashcards, search, books not already open |
 
-- The app saves questions by itself. The student doesn't have to prepare.
+- The app saves questions by itself. The student doesn't have to prepare. The first ones are saved soon after the app opens.
 - Saved questions lean toward the student's three weakest topics.
 - Answers, grades, flags and reports are sent in order on reconnecting, to the right account, and are not counted twice.
 - The app says when it is offline.

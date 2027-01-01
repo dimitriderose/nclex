@@ -5,6 +5,8 @@ import { api } from '../../services/api'
 
 // Mock CSS import
 vi.mock('../../components/ExamSimulation.css', () => ({}))
+const { refreshReviewCopy } = vi.hoisted(() => ({ refreshReviewCopy: vi.fn() }))
+vi.mock('../../services/review-store', () => ({ refreshReviewCopy }))
 
 // Mock exam-api
 const mockStartExam = vi.fn()
@@ -395,6 +397,53 @@ describe('ExamSimulation', () => {
     }
 
     const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'End Exam' }))
+
+    it('fetches Review again once the exam has ended, not while it goes on', async () => {
+      mockFinishExam.mockResolvedValue({ status: 'COMPLETED', totalQuestions: 0 })
+      mockSubmitAnswer.mockResolvedValue({
+        questionsAnswered: 1,
+        elapsedSeconds: 60,
+        examContinues: true,
+        nextQuestion: mockExamStart.currentQuestion,
+      })
+      await start()
+      refreshReviewCopy.mockClear()
+      fireEvent.click(screen.getByText('Beta blocker'))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+      })
+      expect(refreshReviewCopy).not.toHaveBeenCalled()
+
+      await endExam()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
+
+    it('fetches Review again after a start, which may have ended an older exam', async () => {
+      refreshReviewCopy.mockClear()
+      await start()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
+
+    it('fetches Review again when a start fails, as an older exam may have been ended', async () => {
+      refreshReviewCopy.mockClear()
+      mockStartExam.mockRejectedValue(new Error('Lost'))
+      await renderChecked()
+      await clickBegin()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
+
+    it('fetches Review again when a finish fails, as the exam may have ended', async () => {
+      mockFinishExam.mockRejectedValue(new Error('Lost'))
+      await start()
+      refreshReviewCopy.mockClear()
+
+      await endExam()
+
+      expect(refreshReviewCopy).toHaveBeenCalledOnce()
+    })
 
     it('opens the results at the top', async () => {
       mockFinishExam.mockResolvedValue({

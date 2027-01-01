@@ -37,6 +37,13 @@ interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
      */
     fun existsByUserIdAndQuestionIdAndCategory(userId: UUID, questionId: UUID, category: FlagCategory): Boolean
 
+    /** Which of [questionIds] the user already has a flag of [category] on. */
+    @Query(
+        "SELECT f.questionId FROM FlaggedQuestion f " +
+            "WHERE f.userId = :userId AND f.category = :category AND f.questionId IN :questionIds"
+    )
+    fun findFlaggedQuestionIds(userId: UUID, category: FlagCategory, questionIds: Collection<UUID>): List<UUID>
+
     fun findByUserIdAndQuestionIdAndCategoryIn(
         userId: UUID,
         questionId: UUID,

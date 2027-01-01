@@ -649,6 +649,160 @@ describe('offline-bank', () => {
     })
   })
 
+  describe('fillFromSaved', () => {
+    // Each student is filled once per app open, so each test needs its own.
+    let students = 0
+    const signIn = () => setStudyDataUser(`early-${++students}`)
+    const requests = () => vi.mocked(questionService.generateBatch).mock.calls.map(([options]) => options)
+
+    beforeEach(() => {
+      vi.mocked(api.getProgress).mockResolvedValue({ topics: [] } as never)
+      vi.mocked(offlineCases.refresh).mockResolvedValue([])
+      signIn()
+    })
+
+    it('fills an empty bank from saved questions alone, and saves the cases', async () => {
+      serveBatches()
+      expect(await offlineBank.fillFromSaved()).toBe(true)
+
+      expect(offlineBank.getBankSize()).toBe(BANK_SIZE)
+      expect(requests()).toHaveLength(5)
+      expect(requests().every((r) => r.savedOnly && r.count! <= 20)).toBe(true)
+      expect(offlineCases.refresh).toHaveBeenCalledOnce()
+    })
+
+    it('leaves the full refill due, which then runs', async () => {
+      serveBatches()
+      await offlineBank.fillFromSaved()
+      expect(offlineBank.shouldRegenerateBank()).toBe(true)
+
+      vi.mocked(questionService.generateBatch).mockClear()
+      await offlineBank.maybeRegenerateBank()
+
+      expect(requests().length).toBeGreaterThan(0)
+      expect(requests().some((r) => r.savedOnly)).toBe(false)
+      expect(offlineBank.shouldRegenerateBank()).toBe(false)
+    })
+
+    it('does not date a small bank as fresh', async () => {
+      offlineBank.setBank([makeQuestion({ id: 'kept' })])
+      serveBatches(() => false, (call) => call > 0)
+      await offlineBank.fillFromSaved()
+
+      expect(offlineBank.getBank().map((q) => q.id)).toContain('kept')
+      expect(offlineBank.shouldRegenerateBank()).toBe(true)
+    })
+
+    it('holds a refill back until it is done', async () => {
+      let release = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      vi.mocked(questionService.generateBatch).mockImplementation(async () => {
+        await held
+        return []
+      })
+      const fill = offlineBank.fillFromSaved()
+      const refill = offlineBank.maybeRegenerateBank()
+      await vi.waitFor(() => expect(requests()).toHaveLength(1))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(requests()).toHaveLength(1)
+
+      release()
+      await Promise.all([fill, refill])
+      expect(requests().filter((r) => !r.savedOnly).length).toBeGreaterThan(0)
+    })
+
+    it('waits for a refill under way, and then has nothing to do', async () => {
+      serveBatches()
+      const refill = offlineBank.maybeRegenerateBank()
+      await offlineBank.fillFromSaved()
+      await refill
+
+      expect(requests().some((r) => r.savedOnly)).toBe(false)
+    })
+
+    it('asks once per student, however little there is', async () => {
+      serveBatches(() => false, () => true)
+      await offlineBank.fillFromSaved()
+      await offlineBank.fillFromSaved()
+
+      expect(requests()).toHaveLength(5)
+    })
+
+    it('tries again after a failed request, sharing the run under way, and sets no wait', async () => {
+      serveBatches(() => true)
+      await Promise.all([offlineBank.fillFromSaved(), offlineBank.fillFromSaved()])
+      expect(requests()).toHaveLength(1)
+
+      serveBatches()
+      expect(await offlineBank.fillFromSaved()).toBe(true)
+      expect(offlineBank.getBankSize()).toBe(BANK_SIZE)
+      expect(await offlineBank.maybeRegenerateBank()).toBe(true)
+    })
+
+    it('tries again when only the case studies failed', async () => {
+      serveBatches()
+      vi.mocked(offlineCases.refresh).mockResolvedValueOnce(null)
+      await offlineBank.fillFromSaved()
+      await offlineBank.fillFromSaved()
+
+      expect(offlineCases.refresh).toHaveBeenCalledTimes(2)
+    })
+
+    it('tries again after being interrupted', async () => {
+      const student = `early-${++students}`
+      setStudyDataUser(student)
+      serveBatches()
+      const serve = vi.mocked(questionService.generateBatch).getMockImplementation()!
+      vi.mocked(questionService.generateBatch).mockImplementationOnce((options) => {
+        signIn()
+        return serve(options)
+      })
+      await offlineBank.fillFromSaved()
+      expect(requests()).toHaveLength(1)
+
+      setStudyDataUser(student)
+      await offlineBank.fillFromSaved()
+      expect(requests().length).toBeGreaterThan(1)
+    })
+
+    it('never shrinks the saved bank, part way or at the end', async () => {
+      const old = Array.from({ length: 42 }, (_, i) => makeQuestion({ id: `old-${i}` }))
+      offlineBank.setBank(old)
+      serveBatches(() => false, (call) => call > 0)
+      const sizes: number[] = []
+      const setBank = offlineBank.setBank.bind(offlineBank)
+      const spy = vi.spyOn(offlineBank, 'setBank').mockImplementation((questions, stamp) => {
+        sizes.push(questions.length)
+        setBank(questions, stamp)
+      })
+      await offlineBank.fillFromSaved()
+      spy.mockRestore()
+
+      expect(sizes.length).toBeGreaterThan(0)
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(old.length)
+    })
+
+    it('leaves a bank that is at least half full alone', async () => {
+      offlineBank.setBank(oldBank())
+      vi.mocked(offlineCases.getCases).mockReturnValueOnce([{} as never])
+      expect(await offlineBank.fillFromSaved()).toBe(false)
+      expect(requests()).toHaveLength(0)
+      expect(offlineCases.refresh).not.toHaveBeenCalled()
+    })
+
+    it('does nothing when signed out or while an admin views a student', async () => {
+      setStudyDataUser(null)
+      expect(await offlineBank.fillFromSaved()).toBe(false)
+      signIn()
+      startViewing('token', () => {})
+      expect(await offlineBank.fillFromSaved()).toBe(false)
+      stopViewing()
+
+      expect(requests()).toHaveLength(0)
+      expect(offlineCases.refresh).not.toHaveBeenCalled()
+    })
+  })
+
   describe('maybeRegenerateBank', () => {
     beforeEach(() => setStudyDataUser('u1'))
 

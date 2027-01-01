@@ -362,6 +362,8 @@ Three passes clear a flagged question. A miss or a lucky guess starts again at t
 
 After a right answer the student picks "Guessed", "Hard" or "Knew it" (on a flashcard, "Didn't know" for the first), saved as SM-2 quality 2, 3 or 5. A wrong or partly right answer is not graded: it is saved as 2 as soon as it is submitted, so leaving before "Next" keeps it. A next review is due from local midnight of its day. "Next" ignores taps for half a second, so a double tap on "Submit" doesn't skip the explanation. Only the schedule is stored, not the quality. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
 
+The flag of a missed question keeps its own copy of it, with the clinical judgment step, sub-topic and source where it has them. V38 added these to older flags.
+
 The number due (on the Review tab and Today) is counted from the copy of the flags saved on the device, with unsent changes laid over it. A miss in Practice counts, and can be reviewed, before the server has it: its queued attempt carries the question, under a stand-in id that is swapped for the server's flag when a grade or removal is sent. If that flag already has a schedule, the grade is worked out again from it.
 
 Claude writes flashcards from a question's rationale. A student gets at most one card per rationale. When an admin withdraws a rationale, its cards are hidden.
@@ -390,7 +392,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
 - Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. No pass prediction is shown, stored or logged; the confidence interval only decides when an adaptive exam ends.
-- Missed questions go into the Review Queue. Voice is off during an exam.
+- Missed questions go into the Review Queue when the exam ends, however it ends, so that the Review count doesn't show during the exam which answers were wrong. One that ran out of time ends when it is next opened or another is started. Voice is off during an exam.
 
 ### 9.8 Offline mode
 
@@ -415,6 +417,8 @@ Up to 85 questions, plus every built-in case study that has not been pulled, in 
 | 15 pharmacology | Pharmacological Therapies |
 | 15 dosage calculation | Pharmacological Therapies |
 | 15 multiple choice | All eight |
+
+Signal may be lost before the tab is ever hidden, so 5 seconds after the app opens (or a sign-in, or reconnecting) a signed-in student's bank that is empty or under half full is given saved questions only, with no Claude calls, and the case studies are saved. This happens once per student each time the app is opened, not while an admin views a student; a run that failed or was interrupted is tried again at the next sign-in or reconnection. It leaves the bank due and sets no wait, and it and the refill below never run at once.
 
 When the tab is hidden, a signed-in student's bank is refilled in groups of five if it is missing, under half full or more than 24 hours old. An admin viewing a student does not refill it. Each group is saved as it arrives, and old questions stay until the refill is done. When the server refuses a group, the refill moves on to the next row of the table, and a second refusal in a row ends it. A row also ends once all its topics have given nothing new. Old questions are kept for any type that came up short. If the bank is still due afterwards, that student's next refill waits an hour. A lost connection or a change of student stops the refill without that wait. Most questions come from the shared bank; writing new ones stops when 20 of the student's hourly Claude calls are left (section 12.5). The case studies come from `GET /api/ngn/built-in`, which calls no AI.
 
@@ -530,7 +534,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V37, so the next is V38. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V38, so the next is V39. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 

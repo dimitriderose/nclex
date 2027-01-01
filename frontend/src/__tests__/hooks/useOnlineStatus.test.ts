@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useOnlineStatus } from '../../hooks/useOnlineStatus'
+import { EARLY_FILL_DELAY_MS, useOnlineStatus } from '../../hooks/useOnlineStatus'
 import { setStudyDataUser } from '../../services/user-study-data'
 
 // Mock sync-queue
@@ -17,11 +17,13 @@ vi.mock('../../services/sync-queue', () => ({
 // Mock offline-bank
 const mockGetBankSize = vi.fn().mockReturnValue(50)
 const mockMaybeRegenerateBank = vi.fn().mockResolvedValue(false)
+const mockFillFromSaved = vi.fn().mockResolvedValue(false)
 
 vi.mock('../../services/offline-bank', () => ({
   offlineBank: {
     getBankSize: () => mockGetBankSize(),
     maybeRegenerateBank: (...args: unknown[]) => mockMaybeRegenerateBank(...args),
+    fillFromSaved: () => mockFillFromSaved(),
   },
 }))
 
@@ -44,6 +46,7 @@ describe('useOnlineStatus', () => {
     mockGetQueueLength.mockReset().mockReturnValue(0)
     mockGetBankSize.mockReset().mockReturnValue(50)
     mockMaybeRegenerateBank.mockReset().mockResolvedValue(false)
+    mockFillFromSaved.mockReset().mockResolvedValue(false)
 
     // Default: online
     Object.defineProperty(navigator, 'onLine', {
@@ -339,6 +342,54 @@ describe('useOnlineStatus', () => {
 
       expect(docRemoveSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
       expect(winRemoveSpy).toHaveBeenCalledWith('pagehide', expect.any(Function))
+    })
+  })
+
+  describe('saving questions early', () => {
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+    it('waits for the first screen, then reports the new sizes', async () => {
+      mockGetBankSize.mockReturnValue(0)
+      mockFillFromSaved.mockImplementation(async () => {
+        mockGetBankSize.mockReturnValue(60)
+        mockGetCases.mockReturnValue([{}])
+        return true
+      })
+      const { result } = renderHook(() => useOnlineStatus())
+
+      await wait(EARLY_FILL_DELAY_MS - 1)
+      expect(mockFillFromSaved).not.toHaveBeenCalled()
+
+      await wait(1)
+      expect(result.current.offlineBankSize).toBe(60)
+      expect(result.current.offlineCaseCount).toBe(1)
+    })
+
+    it('waits for a connection', async () => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+      renderHook(() => useOnlineStatus())
+      await wait(EARLY_FILL_DELAY_MS)
+      expect(mockFillFromSaved).not.toHaveBeenCalled()
+
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+      act(() => { window.dispatchEvent(new Event('online')) })
+      await wait(EARLY_FILL_DELAY_MS)
+      expect(mockFillFromSaved).toHaveBeenCalledOnce()
+    })
+
+    it('tries again when a student signs in, and not after unmounting', async () => {
+      const { unmount } = renderHook(() => useOnlineStatus())
+      await wait(EARLY_FILL_DELAY_MS)
+      mockFillFromSaved.mockClear()
+
+      act(() => setStudyDataUser('u3'))
+      await wait(EARLY_FILL_DELAY_MS)
+      expect(mockFillFromSaved).toHaveBeenCalledOnce()
+
+      unmount()
+      setStudyDataUser(null)
+      await wait(EARLY_FILL_DELAY_MS)
+      expect(mockFillFromSaved).toHaveBeenCalledOnce()
     })
   })
 
