@@ -430,7 +430,7 @@ Practice takes questions from the bank that match the chosen topic, sub-topic an
 
 #### 9.8.5 Sync queue
 
-Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, review grades, removals from review, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for something the server does not have. No connection, an expired login, and a 403 or 503 answer do not count as refusals. Any other error does, including a 500. Attempts carry the time they were answered, so a repeat is not saved twice.
+Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags, review grades, removals from review, reports and case results. When the connection returns, the app first confirms that the same student is signed in, then sends them in order. An item is dropped after the server refuses it three times, or at once for something the server does not have. No connection, a timeout, an expired login, a 403, a rate limit (429) and any server error (500 and above) do not count as refusals: the item waits for the next sync, however often that happens. Any other error counts. Attempts and history entries carry the time they were answered, so a repeat is not saved twice.
 
 #### 9.8.6 Service worker
 

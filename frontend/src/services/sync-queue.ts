@@ -53,6 +53,12 @@ export function isTransient(e: unknown): boolean {
   return e instanceof TypeError || e instanceof SyntaxError || name === 'AbortError' || status === 401 || status === 403 || status === 503;
 }
 
+// A queued item outlives a server fault or a busy server, so neither counts against it.
+function keepsQueued(e: unknown): boolean {
+  const { status = 0 } = (e ?? {}) as { status?: number };
+  return isTransient(e) || status >= 500 || status === 408 || status === 429;
+}
+
 const queueListeners = new Set<() => void>();
 
 /** Told when this tab changes a queue. */
@@ -189,7 +195,7 @@ export const syncQueue = {
           continue;
         }
         // Nor does a refusal that arrives after the student has changed.
-        if (!isTransient(e) && getStudyDataUser() === student) {
+        if (!keepsQueued(e) && getStudyDataUser() === student) {
           const retries = item.retries + 1;
           // An attempt on a question that the server does not have will never be taken.
           const refused = item.type === 'attempt_record' && (status === 400 || status === 404);

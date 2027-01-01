@@ -128,11 +128,11 @@ Before sending, the app checks that the same student is signed in. Items are the
 | Answer | What happens to the item |
 |---|---|
 | Accepted | Removed |
-| No connection, a timeout, 401, 403 or 503 | Kept, and not counted |
+| No connection, a timeout, 401, 403, 408, 429, or 500 and above | Kept, and not counted |
 | 404 for a review grade or a removal; 400 or 404 for an answer | Removed, as the server doesn't have what it is about |
 | Any other error | Counted. Removed after the third |
 
-So a fault that gives a 500 on three syncs in a row does lose the item. An answer carries the time it was given, so sending it twice stores it once.
+So a fault on the server never loses an item, however long it lasts. One that the server can never handle stays in the queue, and the banner goes on counting it as pending. An answer and its history entry carry the time it was given, so sending them twice stores them once.
 
 ## 5. Writing messages
 

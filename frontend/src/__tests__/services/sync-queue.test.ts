@@ -194,6 +194,11 @@ describe('syncQueue', () => {
       ['a 401', Object.assign(new Error('auth'), { status: 401 })],
       ['a 403', Object.assign(new Error('forbidden'), { status: 403 })],
       ['a 503', Object.assign(new Error('offline'), { status: 503 })],
+      ['a 500', Object.assign(new Error('server error'), { status: 500 })],
+      ['a 502', Object.assign(new Error('bad gateway'), { status: 502 })],
+      ['a 504', Object.assign(new Error('gateway timeout'), { status: 504 })],
+      ['a 408', Object.assign(new Error('request timeout'), { status: 408 })],
+      ['a 429', Object.assign(new Error('too many requests'), { status: 429 })],
     ])('never counts %s toward the retry limit', async (_name, error) => {
       syncQueue.enqueue('stats_update', {})
       vi.mocked(api.updateStats).mockRejectedValue(error)
@@ -202,6 +207,17 @@ describe('syncQueue', () => {
       vi.mocked(api.updateStats).mockResolvedValue({} as never)
 
       expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+    })
+
+    it('sends the rest of the queue when one item gets a 500', async () => {
+      vi.mocked(api.updateStats).mockRejectedValueOnce(Object.assign(new Error('server error'), { status: 500 }))
+      syncQueue.enqueue('stats_update', {})
+      syncQueue.enqueue('history_append', { topic: 'a' })
+
+      expect(await syncQueue.flush()).toEqual({ success: 1, failed: 1 })
+
+      expect(api.appendHistory).toHaveBeenCalledWith({ topic: 'a' })
+      expect(syncQueue.getQueue()).toMatchObject([{ type: 'stats_update', retries: 0 }])
     })
 
     it('counts other server errors and drops the item on the third', async () => {
@@ -477,8 +493,20 @@ describe('syncQueue', () => {
       expect(syncQueue.getQueue()).toEqual([])
     })
 
-    it('retries another failure as other items are', async () => {
+    it('keeps it through server errors and sends it once the server recovers', async () => {
       refuse(500)
+
+      for (let i = 0; i < 5; i++) await syncQueue.flush()
+      expect(syncQueue.getQueue()).toMatchObject([{ retries: 0 }])
+
+      vi.mocked(questionService.recordAttempt).mockReset().mockResolvedValue(undefined)
+      expect(await syncQueue.flush()).toEqual({ success: 1, failed: 0 })
+      expect(questionService.recordAttempt).toHaveBeenCalledWith('q1', false, attempt.attemptedAt)
+      expect(syncQueue.getQueue()).toEqual([])
+    })
+
+    it('retries another failure as other items are', async () => {
+      refuse(409)
 
       await syncQueue.flush()
       expect(syncQueue.getQueue()[0].retries).toBe(1)

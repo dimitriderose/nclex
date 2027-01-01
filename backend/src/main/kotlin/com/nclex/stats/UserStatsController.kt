@@ -81,6 +81,12 @@ class UserStatsController(
         val stats = userStatsRepository.findByUserIdForUpdate(userId)
             ?: throw NotFoundException("Stats not found for user")
 
+        // A client resends an entry whose save it never heard of. The row lock makes copies take turns.
+        val timestamp = entry["timestamp"]
+        if (timestamp != null && stats.history.any { it["timestamp"] == timestamp && it["topic"] == entry["topic"] }) {
+            return ResponseEntity.ok(stats)
+        }
+
         stats.history = stats.history + entry
         stats.lastActiveAt = Instant.now()
         stats.updatedAt = Instant.now()
