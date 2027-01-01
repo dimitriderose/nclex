@@ -176,7 +176,7 @@ export function ContentReader({
       initialChapter, contentKey, pageOf, flipTo])
 
   // --- Reading position restore + auto-save ---
-  useReadingPosition({ contentKey, currentPage, totalPages, flipTo, openedAt })
+  useReadingPosition({ contentKey, currentPage, totalPages, ready, flipTo, openedAt })
 
   // --- Text selection handling for highlight popup ---
   useEffect(() => {
