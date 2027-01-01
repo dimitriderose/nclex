@@ -2,7 +2,7 @@ import { api } from './api'
 import { readerLog } from '../reader/readerLogger'
 import { withTimeout } from './session'
 import { getStudyDataUser, studyKey, watchForStudyDataClear } from './user-study-data'
-import { isSignedInAs, isTransient } from './sync-queue'
+import { isSignedInAs, keepsQueued } from './sync-queue'
 import type {
   BookmarkDTO,
   BookmarkSyncItem,
@@ -90,42 +90,87 @@ function coalesce(queue: SyncQueueEntry[], entry: SyncQueueEntry): SyncQueueEntr
   return [...queue.filter((e) => e.clientId !== entry.clientId), entry]
 }
 
+// Changes to one page must stay in order, so they share a key and move together.
+function pageOf({ clientId, contentKey, data }: SyncQueueEntry): string {
+  return JSON.stringify(data.page === undefined ? [clientId] : [contentKey, data.page])
+}
+
+// The maxAttempts argument of a sync request, left out for the default.
+type Attempts = [maxAttempts?: number]
+
 /**
  * Send one student's queue in batches that stay within server limits, then remove from it
- * what was sent. Entries added or changed meanwhile stay queued.
+ * what was sent. Entries added or changed meanwhile stay queued, and those replaced or removed
+ * before their turn are not sent.
+ * The server saves a batch in one transaction, so a failing one is split to find the entry at fault.
  */
 async function pushQueue(
   type: 'bookmarks' | 'highlights',
   baseKey: string,
   student: string,
   queue: SyncQueueEntry[],
-  send: (batch: SyncQueueEntry[], signal: AbortSignal) => Promise<unknown>,
+  send: (batch: SyncQueueEntry[], signal: AbortSignal, ...attempts: Attempts) => Promise<unknown>,
   cleared: () => boolean,
 ): Promise<void> {
   const BATCH_SIZE = 500
   const key = studyKey(baseKey, student)
   const sent = new Set<string>()
-  let countFailure = false
+  const failedPages = new Set<string>()
+  const counted = new Set<string>()
+  const batches: SyncQueueEntry[][] = []
+  for (let i = 0; i < queue.length; i += BATCH_SIZE) batches.push(queue.slice(i, i + BATCH_SIZE))
+  const halves = new WeakSet<SyncQueueEntry[]>()
+  let failuresInARow = 0
   try {
-    for (let i = 0; i < queue.length; i += BATCH_SIZE) {
+    let batch: SyncQueueEntry[] | undefined
+    while ((batch = batches.shift())) {
       if (cleared() || getStudyDataUser() !== student) break
-      const batch = queue.slice(i, i + BATCH_SIZE)
-      await withTimeout(SYNC_TIMEOUT_MS, (signal) => send(batch, signal))
+      // Another tab may have sent a newer change since the push began.
+      const current = new Set(readQueue(key).map((e) => JSON.stringify(e)))
+      const items = batch.filter((e) => current.has(JSON.stringify(e)))
+      if (items.length === 0) continue
+      // Each try takes seconds and the pull waits, so the requests of a split get one.
+      const attempts: Attempts = halves.has(batch) ? [1] : []
+      try {
+        await withTimeout(SYNC_TIMEOUT_MS, (signal) => send(items, signal, ...attempts))
+      } catch (err) {
+        if (cleared()) return
+        const { status = 0 } = (err ?? {}) as { status?: number }
+        const atFault = status === 500 || (status >= 400 && status < 500 && !keepsQueued(err))
+        if (!atFault || getStudyDataUser() !== student) throw err
+        readerLog.error(`sync.push_${type}_refused`, err, { count: items.length })
+        if (items.length > 1) {
+          const half = Math.ceil(items.length / 2)
+          const split = [items.slice(0, half), items.slice(half)]
+          split.forEach((part) => halves.add(part))
+          batches.unshift(...split)
+          continue
+        }
+        failedPages.add(pageOf(items[0]))
+        if (!keepsQueued(err)) counted.add(JSON.stringify(items[0]))
+        // This many with none accepted between them: more likely the server than the entries.
+        if (++failuresInARow >= 3) break
+        continue
+      }
       if (cleared()) return
-      batch.forEach((e) => sent.add(JSON.stringify(e)))
+      failuresInARow = 0
+      items.forEach((e) => sent.add(JSON.stringify(e)))
     }
     readerLog.info(`sync.push_${type}_complete`, { count: sent.size })
   } catch (err) {
     readerLog.error(`sync.push_${type}_failed`, err)
-    countFailure = !isTransient(err) && getStudyDataUser() === student
+    if (!keepsQueued(err) && getStudyDataUser() === student) {
+      queue.forEach((e) => counted.add(JSON.stringify(e)))
+    }
   }
   if (cleared()) return
 
-  // Increment retries of what failed, drop entries that exceed max
-  const attempted = new Set(queue.map((e) => JSON.stringify(e)))
+  // Increment retries of what failed, drop entries that exceed max. What failed on its own goes
+  // last, with the rest of its page, or a few at the front would end every push before the rest.
   const unsent = readQueue(key)
     .filter((e) => !sent.has(JSON.stringify(e)))
-    .map((e) => (countFailure && attempted.has(JSON.stringify(e)) ? { ...e, retries: e.retries + 1 } : e))
+    .sort((a, b) => Number(failedPages.has(pageOf(a))) - Number(failedPages.has(pageOf(b))))
+    .map((e) => (counted.has(JSON.stringify(e)) ? { ...e, retries: e.retries + 1 } : e))
   const kept = unsent.filter((e) => e.retries <= 5)
   if (kept.length < unsent.length) {
     readerLog.warn('sync.entries_dropped', { type, dropped: unsent.length - kept.length })
@@ -153,7 +198,7 @@ async function pushQueues(student: string): Promise<void> {
   // Push bookmarks
   try {
     if (bQueue.length > 0) {
-      await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch, signal) => {
+      await pushQueue('bookmarks', BOOKMARK_QUEUE_KEY, student, bQueue, (batch, signal, ...attempts) => {
         const items: BookmarkSyncItem[] = batch.map((e) => ({
           clientId: e.clientId,
           contentKey: e.contentKey,
@@ -161,7 +206,7 @@ async function pushQueues(student: string): Promise<void> {
           label: (e.data.label as string) ?? '',
           action: e.action,
         }))
-        return api.syncBookmarks(items, signal)
+        return api.syncBookmarks(items, signal, ...attempts)
       }, cleared)
     }
   } catch (err) {
@@ -171,7 +216,7 @@ async function pushQueues(student: string): Promise<void> {
   // Push highlights
   try {
     if (hQueue.length > 0) {
-      await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch, signal) => {
+      await pushQueue('highlights', HIGHLIGHT_QUEUE_KEY, student, hQueue, (batch, signal, ...attempts) => {
         const items: HighlightSyncItem[] = batch.map((e) => ({
           clientId: e.clientId,
           contentKey: e.contentKey,
@@ -184,7 +229,7 @@ async function pushQueues(student: string): Promise<void> {
           endOffset: (e.data.endOffset as number) ?? 0,
           action: e.action,
         }))
-        return api.syncHighlights(items, signal)
+        return api.syncHighlights(items, signal, ...attempts)
       }, cleared)
     }
   } catch (err) {
@@ -262,7 +307,8 @@ export const annotationSync = {
    * Push all queued changes to the server.
    * Successfully synced entries are removed from the queue.
    * Failed entries have their retry count incremented (dropped after 5 retries), unless
-   * the failure was a timeout, an expired login or an unreachable server.
+   * the failure was a timeout, an expired login, an unreachable or busy server, or a server
+   * fault. A batch that gets a 500 or a refusal is split, so only the entry at fault is held back.
    * Callers that arrive while a push is running share the one that follows it.
    */
   async pushChanges(): Promise<void> {
