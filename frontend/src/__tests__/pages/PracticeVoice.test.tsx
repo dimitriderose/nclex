@@ -79,7 +79,8 @@ describe('PracticePage voice', () => {
     render(<PracticePage />, { wrapper: MemoryRouter })
     await act(async () => { fireEvent.click(screen.getByText('New Question')) })
     fireEvent.click(screen.getByRole('button', { name: 'Voice' }))
-    fireEvent.click(screen.getByRole('checkbox'))
+    const handsFree = () => fireEvent.click(screen.getByRole('button', { name: 'Hands-free' }))
+    handsFree()
     await finishSpeaking()
 
     vi.mocked(questionService.generate).mockRejectedValue(new Error('offline'))
@@ -97,8 +98,8 @@ describe('PracticePage voice', () => {
     }
 
     // Turning hands-free back on says it too.
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('checkbox'))
+    handsFree()
+    handsFree()
     expect(said()).toBe(failure)
     await finishSpeaking()
 

@@ -130,7 +130,7 @@ const submitted = () => !screen.queryByRole('button', { name: 'Submit Answer' })
 async function handsFree(props: Parameters<typeof Practice>[0] = {}) {
   const rendered = render(<Practice {...props} />)
   await click(screen.getByRole('button', { name: 'Voice' }))
-  await click(screen.getByRole('checkbox'))
+  await click(screen.getByRole('button', { name: 'Hands-free' }))
   return rendered
 }
 
@@ -154,7 +154,7 @@ describe('typing to Voice', () => {
     vi.stubGlobal('SpeechRecognition', undefined)
     render(<VoiceAssistant />)
     expect(screen.getByText(/Web Speech API support/)).toHaveTextContent('Type your question instead.')
-    expect(screen.queryByRole('button', { name: 'Tap to talk' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start talking' })).not.toBeInTheDocument()
     type('what is digoxin')
     await click(sendButton())
     expect(screen.getByText('Think about the pulse.')).toBeInTheDocument()
@@ -162,7 +162,7 @@ describe('typing to Voice', () => {
 
   it('works after the microphone is refused', async () => {
     render(<VoiceAssistant />)
-    await click(screen.getByRole('button', { name: 'Tap to talk' }))
+    await click(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => { mic().onerror({ error: 'not-allowed' }) })
     expect(screen.getByRole('alert')).toHaveTextContent('not-allowed')
     type('what is digoxin')
@@ -190,11 +190,11 @@ describe('typing to Voice', () => {
   it('shows the heard words in the box, where editing them closes the mic', async () => {
     render(<VoiceAssistant />)
     type('left over')
-    await click(screen.getByRole('button', { name: 'Tap to talk' }))
-    expect(box()).toHaveValue('')
+    await click(screen.getByRole('button', { name: 'Start talking' }))
+    expect(box()).toHaveValue('left over')
     await hear('what is the joxin')
-    expect(box()).toHaveValue('what is the joxin')
-    expect(screen.getByRole('button', { name: 'Stop listening' })).toBeInTheDocument()
+    expect(box()).toHaveValue('left over what is the joxin')
+    expect(screen.getByRole('button', { name: 'Turn mic off' })).toBeInTheDocument()
 
     type('what is digoxin')
     expect(mic().abort).toHaveBeenCalled()
@@ -211,37 +211,7 @@ describe('typing to Voice', () => {
     type('two')
     await click(sendButton())
     expect(vi.mocked(window.speechSynthesis.cancel).mock.calls.length).toBeGreaterThan(cancels)
-    expect(screen.queryByRole('button', { name: 'Stop speaking' })).not.toBeInTheDocument()
-  })
-})
-
-describe('typing while hands-free', () => {
-  async function typingWhileSpeaking() {
-    render(<VoiceAssistant />)
-    await click(screen.getByRole('button', { name: 'Voice settings' }))
-    await click(screen.getByRole('checkbox'))
-    await click(screen.getByRole('button', { name: 'Close' }))
-    type('one')
-    await click(sendButton())
-    type('half typed')
-    const opened = mics.length
-    await finishSpeaking()
-    expect(mics).toHaveLength(opened)
-    expect(box()).toHaveValue('half typed')
-    return opened
-  }
-
-  it('leaves the mic shut while there is a draft, and opens it once it is cleared', async () => {
-    const opened = await typingWhileSpeaking()
-    type('')
-    expect(mics).toHaveLength(opened + 1)
-  })
-
-  it('listens again after the reply to a sent draft', async () => {
-    const opened = await typingWhileSpeaking()
-    await click(sendButton())
-    await finishSpeaking()
-    expect(mics).toHaveLength(opened + 1)
+    expect(screen.getByRole('status')).toHaveTextContent('Thinking.')
   })
 })
 
@@ -256,7 +226,8 @@ describe('Voice settings', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true')
 
     const close = within(dialog).getByRole('button', { name: 'Close' })
-    const last = within(dialog).getByRole('checkbox')
+    // One stop for the group of radios with a choice made.
+    const last = within(dialog).getByRole('radio', { name: /^Normal/ })
     fireEvent.keyDown(dialog, { key: 'Tab' })
     expect(close).toHaveFocus()
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
@@ -289,33 +260,29 @@ describe('Voice settings', () => {
     render(<VoiceAssistant question={question} />)
     await click(opener())
     await click(screen.getByRole('button', { name: 'Voices on this device' }))
-    const length = screen.getByRole('radio', { name: /^Short/ })
-    act(() => length.focus())
-    fireEvent.keyDown(length, { key: 'Tab' })
+    const short = screen.getByRole('radio', { name: /^Short/ })
+    act(() => short.focus())
+    fireEvent.keyDown(short, { key: 'Tab' })
+    const pause = screen.getByRole('radio', { name: /^Normal/ })
+    expect(pause).toHaveFocus()
+    fireEvent.keyDown(pause, { key: 'Tab' })
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
   })
 
-  it('leaves the hands-free switch out beside a question, and closes when out of sight', async () => {
+  it('has no hands-free switch, and closes when out of sight', async () => {
     const view = render(<VoiceAssistant question={question} />)
     await click(opener())
     expect(within(screen.getByRole('dialog')).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).queryByText(/Hands-free|Conversation/)).not.toBeInTheDocument()
     view.rerender(<VoiceAssistant question={question} active={false} />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('turns conversation hands-free off from the screen too', async () => {
-    render(<VoiceAssistant />)
-    await click(opener())
-    await click(screen.getByRole('checkbox'))
-    await click(screen.getByRole('button', { name: 'Close' }))
-    await click(screen.getByRole('button', { name: 'Turn off' }))
-    expect(screen.queryByText('Hands-free is on.')).not.toBeInTheDocument()
   })
 })
 
 const PRIVACY =
   'Your browser may send your voice to its maker to turn it into text. ' +
-  'Your words and a summary of your progress go to Claude, an AI made by Anthropic.'
+  'Your words and a summary of your progress go to Claude, an AI made by Anthropic. ' +
+  'While the mic is on, it may also hear people near you.'
 
 describe('the privacy note', () => {
   it.each([['in the question panel', true], ['on the full screen', false]])(
@@ -352,7 +319,7 @@ describe('hands-free practice', () => {
     expect(view().textContent).not.toMatch(/apical|Right answer/)
     await click(inView().getByRole('button', { name: 'Exit' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Hands-free' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('leaves on Escape', async () => {
@@ -449,7 +416,7 @@ describe('hands-free practice', () => {
     vi.mocked(loadReviewFlags).mockResolvedValue({ flags: [flag(1), flag(2)] as never, savedAt: '2026-01-01T00:00:00Z' })
     render(<ReviewQueue />, { wrapper: MemoryRouter })
     await click(await screen.findByRole('button', { name: 'Voice' }))
-    await click(screen.getByRole('checkbox'))
+    await click(screen.getByRole('button', { name: 'Hands-free' }))
     const dialog = () => within(screen.getByRole('dialog'))
     expect(dialog().queryByRole('button', { name: 'Knew it' })).not.toBeInTheDocument()
     await click(dialog().getByRole('button', { name: /Digoxin/ }))
@@ -473,7 +440,7 @@ describe('hands-free practice', () => {
     vi.mocked(loadReviewFlags).mockResolvedValue({ flags: [flag(1), flag(2)] as never, savedAt: '2026-01-01T00:00:00Z' })
     render(<ReviewQueue />, { wrapper: MemoryRouter })
     await click(await screen.findByRole('button', { name: 'Voice' }))
-    await click(screen.getByRole('checkbox'))
+    await click(screen.getByRole('button', { name: 'Hands-free' }))
     const dialog = () => within(screen.getByRole('dialog'))
     await click(dialog().getByRole('button', { name: /Furosemide/ }))
     await click(dialog().getByRole('button', { name: 'Submit answer' }))

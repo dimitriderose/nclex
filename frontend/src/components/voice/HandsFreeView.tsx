@@ -18,6 +18,8 @@ interface Props {
   picked: { ids: string[]; dosage: string }
   status: 'Listening' | 'Speaking' | 'Thinking' | 'Your turn'
   heard: string
+  /** "Wait" was tapped with words still to send. */
+  waiting: boolean
   lastMessage?: Message
   loadError?: string
   notice: string | null
@@ -55,7 +57,7 @@ function saidLine({ question, result, picked, heard, lastMessage, status }: Prop
 /** Hands-free practice, over the whole screen. The card stays mounted behind it: Voice acts on it. */
 export function HandsFreeView(props: Props) {
   const {
-    question, questionNumber, result, picked, status, loadError, notice, canListen,
+    question, questionNumber, result, picked, status, heard, waiting, loadError, notice, canListen,
     onPick, onDosage, onSubmit, onTalk, onStopSpeaking, onRepeat, onWait, onNext, onGrade, onExit, inReview,
   } = props
   const viewRef = useRef<HTMLDivElement>(null)
@@ -165,6 +167,7 @@ export function HandsFreeView(props: Props) {
             </div>
           )}
           {said && <p className="hf-said">{said}</p>}
+          {heard && status === 'Listening' && <p className="hf-hint">{waiting ? 'OK. Take your time.' : 'Sends when you pause.'}</p>}
           {notice && <p className="hf-said hf-problem" role="alert">{notice}</p>}
           {!canListen && <p className="hf-said">This browser can't listen. Tap an answer instead.</p>}
           {status === 'Your turn' && canListen && (

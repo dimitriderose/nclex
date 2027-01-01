@@ -239,10 +239,13 @@ describe('the other pages that call the server directly', () => {
   })
 
   it('renews for a voice question', async () => {
+    // Heard once: the mic that opens while the reply is on its way hears nothing.
+    let heard = false
     vi.stubGlobal('SpeechRecognition', class {
       onresult: ((e: unknown) => void) | null = null
       start() {
-        this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Sepsis?' }], { isFinal: true })] })
+        if (!heard) this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Sepsis?' }], { isFinal: true })] })
+        heard = true
       }
       stop() {}
     })
@@ -254,7 +257,7 @@ describe('the other pages that call the server directly', () => {
     expired = true
     render(<VoiceAssistant isQuestionActive={false} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start talking' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Send' }))
 
     expect(await screen.findByText('An infection response.')).toBeInTheDocument()

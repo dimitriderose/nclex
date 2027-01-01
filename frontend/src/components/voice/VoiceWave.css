@@ -1,0 +1,31 @@
+.voice-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 44px;
+  margin-bottom: 4px;
+}
+
+.voice-wave i {
+  width: 5px;
+  border-radius: 3px;
+}
+
+/* A narrow phone fits the 31 bars of speaking. */
+@media (max-width: 360px) {
+  .voice-wave {
+    gap: 3px;
+  }
+
+  .voice-wave i {
+    width: 4px;
+  }
+}
+
+@media (min-width: 900px) {
+  .voice-wave {
+    height: 54px;
+    margin-bottom: 6px;
+  }
+}

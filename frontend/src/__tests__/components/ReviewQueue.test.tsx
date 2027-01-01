@@ -115,13 +115,14 @@ describe('ReviewQueue', () => {
     render(<ReviewQueue />, { wrapper: MemoryRouter })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Voice' }))
-    fireEvent.click(screen.getByRole('checkbox'))
+    const handsFree = () => screen.getByRole('button', { name: 'Hands-free' })
+    fireEvent.click(handsFree())
     fireEvent.click(screen.getByText('Mock Answer'))
     expect(screen.getByRole('button', { name: 'Read explanation' })).toBeInTheDocument()
 
     fireEvent.click(pill(/Flashcards/))
     fireEvent.click(pill(/Questions/))
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(handsFree()).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('shows loading state initially', () => {

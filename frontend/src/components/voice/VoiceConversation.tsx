@@ -5,7 +5,6 @@ import type { Message, Suggestion } from './suggestions'
 
 interface Props {
   messages: Message[]
-  thinking: boolean
   showSuggestions: boolean
   /** A card was opened. */
   onLeave: () => void
@@ -55,7 +54,7 @@ function Card({ suggestion: s, onLeave, onRead }: { suggestion: Suggestion } & P
   )
 }
 
-export function VoiceConversation({ messages, thinking, showSuggestions, onLeave, onRead }: Props) {
+export function VoiceConversation({ messages, showSuggestions, onLeave, onRead }: Props) {
   return (
     <>
       {messages.map((msg, i) => (
@@ -73,7 +72,6 @@ export function VoiceConversation({ messages, thinking, showSuggestions, onLeave
           )}
         </div>
       ))}
-      {thinking && <div className="voice-msg voice-msg-assistant"><div className="msg-content typing">Thinking...</div></div>}
     </>
   )
 }

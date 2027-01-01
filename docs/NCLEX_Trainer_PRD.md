@@ -1,6 +1,6 @@
 # NCLEX Trainer: Product Requirements Document
 
-**Version:** 4.1
+**Version:** 4.2
 **Date:** January 2027
 **Status:** Matches the app on `main` at commit e36cc43 (pull request 101)
 
@@ -208,12 +208,17 @@ This is required for any release. A wrong question can teach unsafe care.
 **Status: Built.**
 
 - Students can talk or type, on the Voice page and on practice and review questions. Voice is off in exams and is not in case studies.
+- **It is a conversation, like a call.** After one tap on **Start talking**, the student talks, the words send when they stop, Voice answers aloud and listens again. The X ends it. **Send when I stop talking** is on by default; off, words send only with the arrow or Enter.
+- **The pause before sending** is 2 seconds, or 6 with "Longer" or after an unfinished sentence ("and", "because", "the"). Answers and commands like "B" or "yes" always take 2.
+- **A question sent too soon can be finished.** The mic stays on while Voice thinks, and new words are joined to the question.
+- **Interrupting.** Tapping the mic stops the speech. On a computer with Chrome or Edge 135 or later and a natural voice, talking stops it too. This has not been tried with a real microphone.
+- **The mic closes** when the student taps it or the text box, changes tab, or stays quiet for 30 seconds.
 - **It keeps the answer hidden.** Until the student answers, Voice gives hints only, more direct ones when the student is finding the topic hard. "I give up" counts as a miss and is then explained.
 - **It knows the student's progress**, so it can answer "What am I weak on?" and "What should I study today?" It uses the same counts as Progress and does not predict a pass.
 - **It names its sources.** Asked what the textbook says, it quotes a short passage or says that none covers it.
 - **It suggests** a textbook section, practice on a topic or a YouTube search, but never while a question is unanswered.
 - **It stays on nursing exam topics** and declines others.
-- **Hands-free:** it reads the question, listens, repeats the choice before submitting, reads the result and moves on. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time.
+- **Hands-free** is for practice without looking or touching, beside a question: it reads the question, listens, repeats the choice before submitting, reads the result and moves on, and always sends by itself. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time.
 - Answers are short or full, as the student chooses.
 - **It sounds natural for free.** An open source voice runs on the app's own server, with four voices to choose from. Without that server, the device's own voice is used. The app never picks a voice that sends text to another company when one on the device can be used.
 
@@ -330,14 +335,16 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 ## 7. Decisions that changed the plan
 
-These replaced a March 2026 requirement. All were made in December 2026.
+These replaced a March 2026 requirement. All were made in December 2026 or January 2027.
 
 | March 2026 requirement | Decision | Why |
 |---|---|---|
 | Readiness score with bands on the home screen, and a goal that "High" students pass more than 85% of the time | Plain counts and topics to work on | The score was never compared with real results. Half right scored about 65% |
 | Pass prediction after an exam | Number right, overall, by topic and by step | Same reason |
 | Voice gives the full explanation when a student struggles | More direct hints until the question is answered or given up | An answer given away would then count as right |
-| Voice waits 3 seconds, then listens | Listens for 15 seconds, beeps, then 15 more | Three seconds is too short to think |
+| Voice waits 3 seconds, then listens | Listens for 15 seconds, beeps, then 15 more in hands-free; 30 quiet seconds elsewhere | Three seconds is too short to think |
+| Tap to talk, then tap Send; sending by itself only in hands-free | One tap starts a conversation that sends when the student stops talking, with a checkbox to turn that off | The owner tried a Claude voice call and wanted Voice to work the same way (January 2027). A thinking pause can be read as the end, so the mic stays on while Voice thinks, and the pause can be made longer |
+| The mic and speech are never on together | On computers that can cancel the echo, talking interrupts Voice | Part of working like a call. Elsewhere the student taps the mic |
 | Voice speaks with the browser's voice | A free natural voice on the app's own server | Browser voices sound robotic, and the app is open source |
 | 100 saved questions, including case study questions | 85 questions, plus the built-in cases | Built-in cases need no AI and can all be saved |
 | Bow-tie and trend items left for a later version | Included | |
@@ -384,6 +391,9 @@ One name still differs: the app says "Safety and Infection Control", the plan's 
 - No student results have been compared with real NCLEX results.
 - Question difficulty labels have not been measured against real answers.
 - Voice has not been tested with a wide range of accents, microphones or background noise.
+- Talking to interrupt Voice has not been tried with a real microphone and speakers.
+- Whether 2 and 6 seconds suit students before sending has not been tested.
+- Whether the mic reopens after each reply on an iPhone, without going deaf, has not been tried.
 - Load, accessibility and end-to-end test suites have not been written.
 
 ## 9. Ready for a public launch
@@ -404,3 +414,4 @@ The app is ready to open to students at large when:
 | 1.0 to 3.7 | March 2026 | Requirements written before the app was built. See git history |
 | 4.0 | December 2026 | Rewritten to match the app as built, with a status for each feature and the decisions made since |
 | 4.1 | January 2027 | Checked against pull request 101: even drug coverage, required settings and audit log retention |
+| 4.2 | January 2027 | Voice is a conversation: it sends when the student stops talking, and listens again |

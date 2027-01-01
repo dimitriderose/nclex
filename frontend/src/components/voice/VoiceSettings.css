@@ -31,6 +31,13 @@
 }
 
 .voice-sheet-header {
+  /* The title and the X stay in view while the settings scroll under them. */
+  position: sticky;
+  top: -18px;
+  z-index: 1;
+  margin-top: -18px;
+  padding-top: 18px;
+  background: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -93,8 +100,7 @@
   background: #eff6ff;
 }
 
-.voice-option > label,
-label.voice-option {
+.voice-option > label {
   display: flex;
   flex: 1;
   align-items: center;
@@ -112,8 +118,7 @@ label.voice-option {
   accent-color: #1d4ed8;
 }
 
-.voice-option label > span,
-label.voice-option > span {
+.voice-option label > span {
   display: flex;
   flex-direction: column;
   min-width: 0;
