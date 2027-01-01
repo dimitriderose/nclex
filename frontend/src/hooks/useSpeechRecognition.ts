@@ -32,11 +32,14 @@ interface SpeechRecognitionConstructor {
 interface SpeechRecognitionHook {
   isListening: boolean;
   transcript: string;
+  /** The last result is still a guess that may change. */
+  interim: boolean;
   error: string | null;
   isSupported: boolean;
   /** Goes up each time the browser ends the current recognition. */
   endCount: number;
-  startListening: () => void;
+  /** False where the mic could not be opened. */
+  startListening: () => boolean;
   /** Stops the mic; words already heard may still arrive. */
   stopListening: () => void;
   /** Stops the mic and drops anything it has not delivered yet. */
@@ -47,6 +50,7 @@ interface SpeechRecognitionHook {
 export function useSpeechRecognition(): SpeechRecognitionHook {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
+  const [interim, setInterim] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [endCount, setEndCount] = useState(0);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -79,12 +83,13 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
   const startListening = useCallback(() => {
     if (!SpeechRecognitionCtor) {
       setError('Speech recognition not supported in this browser');
-      return;
+      return false;
     }
 
     discard();
     setError(null);
     setIsListening(false);
+    setInterim(false);
     const recognition = new SpeechRecognitionCtor();
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -103,6 +108,7 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
         finalTranscript += event.results[i][0].transcript;
       }
       setTranscript(finalTranscript);
+      setInterim((event.results[event.results.length - 1] as SpeechRecognitionResult | undefined)?.isFinal === false);
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
@@ -127,7 +133,9 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
     } catch (e) {
       console.warn('Could not start speech recognition:', e);
       recognitionRef.current = null;
+      return false;
     }
+    return true;
   }, [SpeechRecognitionCtor, discard]);
 
   const stopListening = useCallback(() => {
@@ -144,10 +152,11 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
 
   const resetTranscript = useCallback(() => {
     setTranscript('');
+    setInterim(false);
   }, []);
 
   return {
-    isListening, transcript, error, isSupported, endCount,
+    isListening, transcript, interim, error, isSupported, endCount,
     startListening, stopListening, cancelListening, resetTranscript,
   };
 }

@@ -1,0 +1,210 @@
+.voice-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 6px;
+}
+
+.voice-bar > * {
+  position: relative;
+}
+
+.voice-state {
+  min-height: 22px;
+  margin: 4px 0 12px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  color: #334155;
+}
+
+/* Out of sight but still announced; the rule above would give it its size back. */
+.voice-bar > .voice-state.sr-only {
+  position: absolute;
+  min-height: 0;
+  margin: -1px;
+}
+
+/* The glow sits behind the status while Voice is thinking or speaking. */
+.voice-bar.busy::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -66px;
+  height: 210px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(147, 197, 253, 0.34), rgba(191, 219, 254, 0.2) 55%, rgba(147, 197, 253, 0));
+  animation: voice-glow 3s ease-in-out infinite;
+}
+
+@keyframes voice-glow {
+  50% { opacity: 0.6; }
+}
+
+/* The one bar: words, then every control. */
+.voice-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid #8494ab;
+  border-radius: 30px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgba(30, 58, 138, 0.1);
+}
+
+.voice-box:focus-within {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 2px #1d4ed8;
+}
+
+.voice-assistant .voice-box textarea {
+  flex: 1 0 100%;
+  min-width: 0;
+  height: 36px;
+  max-height: 120px;
+  padding: 6px 12px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: #1e293b;
+  font: inherit;
+  /* Below 16px, iOS zooms the page on focus. */
+  font-size: 17px;
+  line-height: 25px;
+}
+
+.voice-box textarea::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+.voice-round {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 22px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.voice-round.on {
+  border: 2px solid #1d4ed8;
+  background: #bfd3ff;
+  color: #1e40af;
+  box-shadow: 0 0 0 3px #e0e9ff;
+}
+
+.voice-round.off {
+  border-color: #64748b;
+}
+
+.voice-end {
+  border-color: #e8edf4;
+  background: #e8edf4;
+}
+
+.voice-send {
+  border-color: transparent;
+  background: none;
+  color: #64748b;
+}
+
+.voice-send:disabled {
+  cursor: default;
+}
+
+.voice-send.go {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.voice-begin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice-below {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 0 12px;
+  font-size: 14px;
+  color: #475569;
+}
+
+.voice-auto {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.voice-auto input {
+  width: 18px;
+  height: 18px;
+  accent-color: #1d4ed8;
+}
+
+/* A key to press is shown on computers only. */
+.voice-key {
+  display: none;
+}
+
+.voice-panel .voice-bar {
+  padding: 0 12px 4px;
+}
+
+@media (min-width: 900px) {
+  .voice-full .voice-bar {
+    padding: 0 24px 12px;
+  }
+
+  .voice-full .voice-box {
+    flex-wrap: nowrap;
+  }
+
+  .voice-assistant.voice-full .voice-box textarea {
+    flex: 1 1 0;
+    padding-left: 16px;
+  }
+
+  .voice-full .voice-below {
+    padding: 0 18px 0 17px;
+  }
+}
+
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .voice-key {
+    display: inline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar.busy::before {
+    animation: none;
+  }
+}

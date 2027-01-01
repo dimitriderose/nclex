@@ -1,0 +1,173 @@
+/**
+ * Listens while Voice speaks, so that the student can talk over it. Speech recognition hears the
+ * speakers too, so it is run on a mic track with echo cancellation, which only desktop Chromium 135
+ * or later can do. It has not been tried with a real microphone.
+ */
+
+const MIN_CHROMIUM = 135
+/** Words of its own that stop Voice. */
+const WORDS_TO_STOP = 2
+/** This many of Voice's words in a row mean the cancelling is not working. */
+const ECHO_RUN = 3
+const AT_ONCE_MS = 1000
+const AT_ONCE_LIMIT = 3
+
+interface Recognition {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onstart: (() => void) | null
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onend: (() => void) | null
+  start(track: MediaStreamTrack): void
+  abort(): void
+}
+
+interface UserAgentData {
+  mobile?: boolean
+  platform?: string
+  brands?: { brand: string; version: string }[]
+}
+
+// For the rest of the visit, once Voice has heard itself.
+let heardItself = false
+
+const recognitionCtor = () => {
+  const w = window as unknown as Record<'SpeechRecognition' | 'webkitSpeechRecognition', (new () => Recognition) | undefined>
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition
+}
+
+export function canInterrupt(): boolean {
+  if (heardItself) return false
+  const ua = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData
+  if (!ua || ua.mobile !== false || ua.platform === 'Android' || /android/i.test(navigator.userAgent)) return false
+  const recent = ua.brands?.some((b) => b.brand === 'Chromium' && Number(b.version) >= MIN_CHROMIUM)
+  return !!recent && !!navigator.mediaDevices?.getUserMedia && !!recognitionCtor()
+}
+
+/** For tests: a visit starts over. */
+export function resetInterrupt(): void {
+  heardItself = false
+}
+
+const toWords = (text: string) =>
+  text.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9.]+|\.(?!\d)/g, ' ').trim().split(' ').filter(Boolean)
+
+/**
+ * What was heard while `spoken` was being said. `echo`: Voice heard itself. `words`: the student
+ * is talking, and these begin what they are saying. Neither: too little to act on.
+ */
+export function judgeHeard(
+  heard: string, spoken: string, isCommand: (words: string) => boolean
+): { echo: boolean; words?: string } {
+  const said = ` ${toWords(spoken).join(' ')} `
+  const raw = heard.trim().split(/\s+/)
+  const plain = raw.map((word) => toWords(word).join(' '))
+  const all = plain.filter(Boolean)
+  const inSpoken = (words: string[]) => said.includes(` ${words.join(' ')} `)
+  const own = all.filter((word) => !inSpoken([word]))
+  const run = all.some((_, i) => i + ECHO_RUN <= all.length && inSpoken(all.slice(i, i + ECHO_RUN)))
+  if (run || (all.length >= WORDS_TO_STOP && inSpoken(all))) return { echo: true }
+  if (all.length > 0 && !inSpoken(all) && isCommand(heard.trim())) return { echo: false, words: heard.trim() }
+  if (own.length < WORDS_TO_STOP) return { echo: false }
+  // From the first word that is not Voice's: words they share may follow it.
+  return { echo: false, words: raw.slice(plain.findIndex((word) => word && !inSpoken([word]))).join(' ') }
+}
+
+interface Options {
+  /** What Voice is saying. */
+  spoken: string
+  isCommand: (words: string) => boolean
+  /** Whether the student can now be heard over Voice. */
+  onListening: (listening: boolean) => void
+  /** They spoke: stop Voice, and start their question with `words`. */
+  onInterrupt: (words: string) => void
+}
+
+async function microphone(): Promise<MediaStream> {
+  try {
+    // "all" cancels what this computer plays, not only a call's other side. Not every browser has it.
+    const all = { echoCancellation: { exact: 'all' } } as unknown as MediaTrackConstraints
+    return await navigator.mediaDevices.getUserMedia({ audio: all })
+  } catch {
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })
+  }
+}
+
+/** Returns what stops it and lets the mic go. Any failure just stops it: tapping the mic still works. */
+export function listenForInterrupt({ spoken, isCommand, onListening, onInterrupt }: Options): () => void {
+  let stream: MediaStream | null = null
+  let recognition: Recognition | null = null
+  let stopped = false
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    try {
+      recognition?.abort()
+    } catch {
+      // Already over.
+    }
+    stream?.getTracks().forEach((track) => track.stop())
+    onListening(false)
+  }
+
+  const listen = (track: MediaStreamTrack) => {
+    const Ctor = recognitionCtor()!
+    let startedAt = 0
+    let atOnce = 0
+    const run = () => {
+      const r = new Ctor()
+      recognition = r
+      r.continuous = true
+      r.interimResults = true
+      r.lang = 'en-US'
+      r.onstart = () => {
+        if (!stopped) onListening(true)
+      }
+      r.onresult = (event) => {
+        if (stopped) return
+        const heard = Array.from(event.results, (result) => result[0].transcript).join(' ')
+        const { echo, words } = judgeHeard(heard, spoken, isCommand)
+        if (echo) {
+          heardItself = true
+          stop()
+        } else if (words) {
+          stop()
+          onInterrupt(words)
+        }
+      }
+      r.onerror = (event) => {
+        if (event.error !== 'no-speech') stop()
+      }
+      r.onend = () => {
+        if (stopped) return
+        atOnce = Date.now() - startedAt < AT_ONCE_MS ? atOnce + 1 : 0
+        if (atOnce >= AT_ONCE_LIMIT) stop()
+        else run()
+      }
+      startedAt = Date.now()
+      try {
+        r.start(track)
+      } catch {
+        stop()
+      }
+    }
+    run()
+  }
+
+  microphone().then((got) => {
+    stream = got
+    const track = got.getAudioTracks()[0]
+    const cancelling: unknown = track?.getSettings().echoCancellation
+    // "remote-only" leaves this computer's own sound in.
+    if (stopped || (cancelling !== true && cancelling !== 'all')) {
+      got.getTracks().forEach((t) => t.stop())
+      stopped = true
+      return
+    }
+    listen(track)
+  }).catch(stop)
+
+  return stop
+}

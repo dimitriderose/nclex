@@ -27,6 +27,24 @@ let askAgainAt = 0
 /** Until then, after a failure, the device voice is used. */
 let restUntil = 0
 const listeners = new Set<() => void>()
+/** How many speeches in a natural voice are under way. */
+let speaking = 0
+const speakingListeners = new Set<() => void>()
+
+/** Whether a natural voice is what is being heard. */
+export const naturalSpeaking = () => speaking > 0
+
+export function onNaturalSpeaking(listener: () => void): () => void {
+  speakingListeners.add(listener)
+  return () => {
+    speakingListeners.delete(listener)
+  }
+}
+
+function countSpeaking(change: number): void {
+  speaking += change
+  speakingListeners.forEach((listener) => listener())
+}
 
 /** How a natural voice is saved, apart from the browser's own voices. */
 export const naturalVoiceURI = (id: string) => PREFIX + id
@@ -164,7 +182,16 @@ export async function sayNaturally(
   onPiece: (index: number) => void
 ): Promise<void> {
   const request = new AbortController()
-  const cancel = () => request.abort()
+  let counted = false
+  const quietened = () => {
+    if (!counted) return
+    counted = false
+    countSpeaking(-1)
+  }
+  const cancel = () => {
+    request.abort()
+    quietened()
+  }
   signal.addEventListener('abort', cancel)
   const get = (i: number) => {
     const piece = fetchPiece(pieces[i], voice, request.signal)
@@ -180,10 +207,15 @@ export async function sayNaturally(
       const buffer = await within(PIECE_WAIT_MS, next)
       if (signal.aborted) return
       if (i + 1 < pieces.length) next = get(i + 1)
+      if (!counted) {
+        counted = true
+        countSpeaking(1)
+      }
       await play(buffer, signal)
     }
   } finally {
     signal.removeEventListener('abort', cancel)
     request.abort()
+    quietened()
   }
 }
