@@ -132,6 +132,15 @@ describe('QuestionCard', () => {
     expect(screen.getByText('Recognize Cues')).toBeInTheDocument()
   })
 
+  it.each([false, true])('leaves out a missing step (quiet footer: %s)', (quietFooter) => {
+    const question = makeMCQuestion({ ncjmmStep: undefined })
+    const { container } = render(<QuestionCard question={question} onAnswer={onAnswer} quietFooter={quietFooter} />)
+    answer()
+    expect(container).not.toHaveTextContent('undefined')
+    expect(container.querySelector('.badge-ncjmm')).toBeNull()
+    if (quietFooter) expect(screen.getByText('Multiple choice \u00B7 Easy')).toBeInTheDocument()
+  })
+
   it('does not mark a question as approved', () => {
     render(<QuestionCard question={makeMCQuestion({ ncjmmValidated: true })} onAnswer={onAnswer} />)
     answer()

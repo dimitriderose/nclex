@@ -6,6 +6,7 @@ import com.nclex.model.AuditLog
 import com.nclex.model.ExamSession
 import com.nclex.model.ExamStatus
 import com.nclex.model.FlagCategory
+import com.nclex.model.FlaggedQuestion
 import com.nclex.model.GeneratedQuestion
 import com.nclex.question.QuestionBankService
 import com.nclex.question.WrongAnswerFlagger
@@ -809,24 +810,116 @@ class ExamSimulationServiceTest {
             }
         }
 
-        @Test
-        fun `a wrong answer goes to review and a right one does not`() {
-            fun answerWith(option: String) {
-                val session = sessionFor()
-                every { examSessionRepository.findByIdForUpdate(session.id) } returns session
-                every { examSessionRepository.save(any()) } answers { firstArg() }
-                service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf(option), 30))
-            }
+        private val missedId = UUID.randomUUID()
+        private val flaggedBefore = UUID.randomUUID()
+        private val rightId = UUID.randomUUID()
+        private val goneId = UUID.randomUUID()
 
-            answerWith("a")
-            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+        private fun entry(id: UUID, correct: Boolean) = mapOf<String, Any>("questionId" to id.toString(), "correct" to correct)
 
-            answerWith("b")
-            verify(exactly = 1) {
-                flaggedQuestionRepository.save(
-                    match { it.userId == userId && it.questionId == knownId && it.category == FlagCategory.WRONG }
+        /** An exam with misses behind it, one of them of a question since removed from the bank. */
+        private fun sessionWithHistory(startedAt: Instant = Instant.now()): ExamSession {
+            val session = sessionFor().copy(startedAt = startedAt).apply {
+                questionHistory = listOf(
+                    entry(missedId, false), entry(flaggedBefore, false), entry(rightId, true), entry(goneId, false)
                 )
             }
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+            every { examSessionRepository.save(any()) } answers { firstArg() }
+            every { generatedQuestionRepository.findAllById(any<List<UUID>>()) } answers {
+                firstArg<List<UUID>>().filter { it != goneId }.map { bankQuestion(id = it) }
+            }
+            every { flaggedQuestionRepository.findFlaggedQuestionIds(userId, FlagCategory.WRONG, any()) } returns
+                listOf(flaggedBefore)
+            return session
+        }
+
+        private fun verifyMissesFlagged() {
+            verify(exactly = 1) {
+                flaggedQuestionRepository.saveAll(
+                    match<List<FlaggedQuestion>> { flags ->
+                        flags.map { it.questionId } == listOf(missedId) && flags.all {
+                            it.userId == userId && it.category == FlagCategory.WRONG
+                        }
+                    }
+                )
+            }
+            verify(exactly = 1) { flaggedQuestionRepository.findFlaggedQuestionIds(any(), any(), any()) }
+        }
+
+        @BeforeEach
+        fun noFlagsSaved() {
+            every { flaggedQuestionRepository.saveAll(any<List<FlaggedQuestion>>()) } answers { firstArg() }
+        }
+
+        @Test
+        fun `a wrong answer is not in review while the exam goes on`() {
+            val session = sessionWithHistory()
+
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("b"), 30))
+
+            verify(exactly = 0) { flaggedQuestionRepository.save(any()) }
+            verify(exactly = 0) { flaggedQuestionRepository.saveAll(any<List<FlaggedQuestion>>()) }
+        }
+
+        @Test
+        fun `finishing puts the misses in review, once`() {
+            val session = sessionWithHistory()
+
+            repeat(2) { service.finishExam(userId, session.id) }
+
+            verifyMissesFlagged()
+        }
+
+        @Test
+        fun `running out of time puts the misses in review`() {
+            val session = sessionWithHistory(startedAt = Instant.now().minusSeconds(6 * 3600))
+
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("b"), 30))
+
+            verifyMissesFlagged()
+        }
+
+        @Test
+        fun `the answer that ends the exam puts its miss in review with the others`() {
+            val session = sessionWithHistory().copy(questionCount = 5)
+            every { examSessionRepository.findByIdForUpdate(session.id) } returns session
+
+            service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("b"), 30))
+
+            verify {
+                flaggedQuestionRepository.saveAll(
+                    match<List<FlaggedQuestion>> { flags -> flags.map { it.questionId } == listOf(missedId, knownId) }
+                )
+            }
+        }
+
+        @Test
+        fun `an adaptive stop puts the misses in review`() {
+            val session = sessionWithHistory().apply {
+                totalQuestions = 100
+                correctCount = 95
+                questionHistory = questionHistory + List(96) { entry(UUID.randomUUID(), true) }
+            }
+
+            val result = service.submitAnswer(userId, session.id, AnswerRequest(knownId.toString(), listOf("a"), 30))
+
+            assertThat(result["examContinues"]).isEqualTo(false)
+            verifyMissesFlagged()
+        }
+
+        @Test
+        fun `an exam abandoned for a new one puts its misses in review`() {
+            val old = sessionWithHistory()
+            val new = ExamSession(userId = userId)
+            every {
+                examSessionRepository.findAllByUserIdAndStatusForUpdate(userId, ExamStatus.IN_PROGRESS)
+            } returns listOf(old, new)
+
+            service.endOtherExams(userId, new.id)
+
+            assertThat(old.status).isEqualTo(ExamStatus.ABANDONED)
+            verifyMissesFlagged()
         }
     }
 

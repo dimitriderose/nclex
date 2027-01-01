@@ -6,6 +6,9 @@ import { refreshReviewCopy } from '../services/review-store';
 import { getStudyDataUser, onStudyDataUserChange } from '../services/user-study-data';
 import type { OfflineState } from '../types/content';
 
+// Lets the first screen load first.
+export const EARLY_FILL_DELAY_MS = 5000;
+
 export function useOnlineStatus(): OfflineState & {
   offlineCaseCount: number;
   triggerSync: () => Promise<void>;
@@ -88,6 +91,35 @@ export function useOnlineStatus(): OfflineState & {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', maybeRegenerate);
+    };
+  }, []);
+
+  // Signal may be lost before the tab is ever hidden, so some are saved soon after the app opens,
+  // or once a student signs in or the connection returns.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fill = () => {
+      if (!navigator.onLine) return;
+      offlineBank.fillFromSaved()
+        .then((saved) => {
+          if (!saved) return;
+          setOfflineBankSize(offlineBank.getBankSize());
+          setOfflineCaseCount(offlineCases.getCases().length);
+        })
+        .catch(() => {});
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(fill, EARLY_FILL_DELAY_MS);
+    };
+
+    schedule();
+    window.addEventListener('online', schedule);
+    const unsubscribe = onStudyDataUserChange(schedule);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', schedule);
+      unsubscribe();
     };
   }, []);
 

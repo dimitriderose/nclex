@@ -97,11 +97,6 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
   const restoreEndFocusRef = useRef(false)
   usePlaceHold('exam-in-progress', phase === 'exam')
 
-  // The server adds what was missed to Review, so its count is fetched as the exam is left.
-  useEffect(() => {
-    if (phase !== 'exam') return
-    return () => { refreshReviewCopy() }
-  }, [phase])
   // The last question is often answered from far down the page.
   useEffect(() => {
     if (phase === 'results') document.documentElement.scrollTop = 0
@@ -176,6 +171,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     // The exam is over, so anything still in flight for it no longer matters.
     attemptRef.current += 1
     setLoading(false)
+    // The server has now added what was missed to Review.
+    refreshReviewCopy()
     // Another tab replaced this exam, so it has no result to show.
     if (data.status === 'ABANDONED') {
       goToStart(ENDED_MESSAGE)
@@ -221,6 +218,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
       const data = await examApi.finishExam(id)
       if (!request.isStale()) showResults(data)
     } catch (err: unknown) {
+      // The server may have ended the exam before the response was lost.
+      refreshReviewCopy()
       if (!request.isStale()) setError(errorMessage(err, 'Failed to finish exam'))
     } finally {
       request.done()
@@ -289,6 +288,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
     setNotice(null)
     try {
       const data: ExamStartResponse = await examApi.startExam(lengthChoice)
+      // An exam this one replaced has put its misses in Review.
+      refreshReviewCopy()
       if (request.isStale()) return
       enterExam({
         sessionId: data.sessionId,
@@ -300,6 +301,8 @@ export function ExamSimulation({ header }: { header?: ReactNode }) {
         questionCount: data.questionCount,
       })
     } catch (err: unknown) {
+      // The old exam may have been ended before the request failed.
+      refreshReviewCopy()
       if (request.isStale()) return
       setError(errorMessage(err, 'Failed to start exam'))
       // The old exam may have been ended before the request failed.

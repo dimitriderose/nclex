@@ -17,22 +17,23 @@ class WrongAnswerFlagger(
         if (flaggedQuestionRepository.existsByUserIdAndQuestionIdAndCategory(userId, question.id, FlagCategory.WRONG)) {
             return
         }
-        flaggedQuestionRepository.save(
-            FlaggedQuestion(
-                userId = userId,
-                topic = question.topic,
-                question = buildMap {
-                    put("stem", question.stem)
-                    put("options", question.options)
-                    put("rationale", question.rationale)
-                    put("type", question.questionType)
-                    put("difficulty", question.difficulty)
-                    // Dosage questions can't be shown or scored in review without it.
-                    question.correctAnswer["calculation"]?.let { put("calculation", it) }
-                },
-                category = FlagCategory.WRONG,
-                questionId = question.id
-            )
-        )
+        flaggedQuestionRepository.save(wrongFlag(userId, question))
     }
+
+    /** [flag] for many at once, with one query for those already flagged. */
+    fun flagAll(userId: UUID, questions: List<GeneratedQuestion>) {
+        if (questions.isEmpty()) return
+        val flagged = flaggedQuestionRepository
+            .findFlaggedQuestionIds(userId, FlagCategory.WRONG, questions.map { it.id })
+            .toSet()
+        flaggedQuestionRepository.saveAll(questions.filterNot { it.id in flagged }.map { wrongFlag(userId, it) })
+    }
+
+    private fun wrongFlag(userId: UUID, question: GeneratedQuestion) = FlaggedQuestion(
+        userId = userId,
+        topic = question.topic,
+        question = reviewCopy(question) + listOfNotNull(question.subtopic?.let { "subtopic" to it }),
+        category = FlagCategory.WRONG,
+        questionId = question.id
+    )
 }
