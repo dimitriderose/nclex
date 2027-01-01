@@ -201,6 +201,37 @@
   }
 }
 
+/* A phone on its side: the words and the buttons share one row, as on a laptop. */
+@media (max-height: 500px) and (min-width: 600px) {
+  .voice-panel .voice-box {
+    flex-wrap: nowrap;
+  }
+
+  .voice-assistant.voice-panel .voice-box textarea {
+    flex: 1 1 0;
+    max-height: 44px;
+  }
+
+  .voice-panel .voice-wave {
+    display: none;
+  }
+
+  .voice-assistant.voice-panel .voice-messages {
+    min-height: 32px;
+  }
+
+  /* The glow stops at the bar's foot, so that it gives the sheet nothing to scroll. */
+  .voice-panel .voice-bar.busy::before {
+    bottom: 0;
+    height: auto;
+  }
+
+  .voice-panel .voice-below,
+  .voice-panel .voice-auto {
+    min-height: 44px;
+  }
+}
+
 @media (min-width: 900px) {
   .voice-full .voice-bar {
     padding: 0 24px 12px;

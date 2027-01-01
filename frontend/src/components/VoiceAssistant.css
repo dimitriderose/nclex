@@ -344,10 +344,17 @@
 }
 
 /* A sheet over the lower part, under the textbook's. The list in it scrolls; the bar stays put. */
-:root {
-  /* Taller than 55% on a short phone, which would not fit the bar otherwise. */
-  --voice-sheet: 55vh;
-  --voice-sheet: max(55dvh, min(23rem, 100dvh - var(--tabbar-height, 0px) - 3rem));
+/* On body, where the tab bar's height is set. Taller than 55% on a short phone, which would not
+   fit the bar otherwise, and no higher than the top bar. */
+body {
+  --voice-sheet: max(55vh, min(23rem, 100vh - var(--tabbar-height, 0px) - var(--nav-height)));
+}
+
+/* A custom property takes any value, so one with dvh would win even where dvh is not understood. */
+@supports (height: 100dvh) {
+  body {
+    --voice-sheet: max(55dvh, min(23rem, 100dvh - var(--tabbar-height, 0px) - var(--nav-height)));
+  }
 }
 
 .voice-panel {
