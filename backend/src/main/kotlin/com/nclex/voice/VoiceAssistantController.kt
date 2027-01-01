@@ -408,7 +408,12 @@ class VoiceAssistantController(
         if (!active && answered != null) {
             lines.add("The student has answered this question.")
             lines.add("Student's answer: ${quoted(answered.studentAnswer, MAX_OPTION_TEXT)}")
-            lines.add("The student was ${if (answered.correct == true) "correct" else "not correct"}.")
+            val mark = when {
+                answered.correct == true -> "correct"
+                (answered.credit ?: 0.0) > 0 -> "partly right"
+                else -> "not correct"
+            }
+            lines.add("The student was $mark.")
             lines.add("Correct answer: ${quoted(answered.correctAnswer, MAX_RATIONALE)}")
             lines.add("Rationale: ${quoted(answered.rationale, MAX_RATIONALE)}")
         }
@@ -577,7 +582,9 @@ data class CurrentAnswer(
     val correct: Boolean? = null,
     val correctAnswer: String? = null,
     val rationale: String? = null,
-    val subtopic: String? = null
+    val subtopic: String? = null,
+    /** The share of a select-all answer earned, 0 to 1. */
+    val credit: Double? = null
 )
 
 data class VoiceResponse(

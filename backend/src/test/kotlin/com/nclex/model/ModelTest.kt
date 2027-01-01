@@ -402,7 +402,7 @@ class ModelTest {
             val es = ExamSession(userId = UUID.randomUUID())
             assertThat(es.status).isEqualTo(ExamStatus.IN_PROGRESS)
             assertThat(es.totalQuestions).isEqualTo(0)
-            assertThat(es.correctCount).isEqualTo(0)
+            assertThat(es.correctCount).isEqualTo(0.0)
             assertThat(es.currentDifficulty).isEqualTo(0.5)
             assertThat(es.questionHistory).isEmpty()
             assertThat(es.topicBreakdown).isEmpty()
@@ -423,7 +423,7 @@ class ModelTest {
             val es = ExamSession(userId = UUID.randomUUID())
             es.status = ExamStatus.COMPLETED
             es.totalQuestions = 80
-            es.correctCount = 50
+            es.correctCount = 50.0
             es.currentDifficulty = 0.7
             es.questionHistory = listOf(mapOf("q" to 1))
             es.topicBreakdown = mapOf("Pharm" to mapOf("correct" to 5))

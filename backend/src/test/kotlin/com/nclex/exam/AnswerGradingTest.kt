@@ -85,4 +85,39 @@ class AnswerGradingTest {
         assertThat(question.grade("0.05", "0.05")).isFalse()
         assertThat(options("dosage", "a").grade("1")).isFalse()
     }
+
+    @Test
+    fun `sata earns a point per right pick and loses one per wrong pick, never below nothing`() {
+        val question = options("sata", "a", "b", "d")
+
+        fun credit(vararg selected: String) = answerCredit(question, selected.toList())
+
+        assertThat(credit("a", "b", "d")).isEqualTo(1.0)
+        assertThat(credit("a", "d", "c")).isEqualTo(1.0 / 3)
+        assertThat(credit("a", "b")).isEqualTo(2.0 / 3)
+        assertThat(credit("a", "c", "e")).isEqualTo(0.0)
+        assertThat(credit()).isEqualTo(0.0)
+        // Everything picked: 3 right less 3 wrong.
+        assertThat(credit("a", "b", "c", "d", "e", "f")).isEqualTo(0.0)
+        // A repeated id is one pick.
+        assertThat(credit("a", "a", "a")).isEqualTo(1.0 / 3)
+        assertThat(question.grade("a", "b", "d", "d")).isTrue()
+    }
+
+    @Test
+    fun `sata with one right answer is all of it or nothing`() {
+        val question = options("sata", "a")
+
+        assertThat(answerCredit(question, listOf("a"))).isEqualTo(1.0)
+        assertThat(answerCredit(question, listOf("a", "b"))).isEqualTo(0.0)
+        assertThat(answerCredit(options("sata"), emptyList())).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `other types earn all or nothing`() {
+        assertThat(answerCredit(options("mc", "a"), listOf("a"))).isEqualTo(1.0)
+        assertThat(answerCredit(options("mc", "a"), listOf("b"))).isEqualTo(0.0)
+        assertThat(answerCredit(dosage(10.0), listOf("10"))).isEqualTo(1.0)
+        assertThat(answerCredit(dosage(10.0), listOf("12"))).isEqualTo(0.0)
+    }
 }

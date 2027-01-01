@@ -271,7 +271,7 @@ class AccountIntegrationTest {
             UUID.randomUUID(), userId, UUID.randomUUID().toString()
         )
         jdbc.update(
-            "INSERT INTO question_attempts (id, user_id, question_id, correct) VALUES (?, ?, ?, true)",
+            "INSERT INTO question_attempts (id, user_id, question_id, correct, credit) VALUES (?, ?, ?, true, 1)",
             UUID.randomUUID(), userId, questionId
         )
         jdbc.update("INSERT INTO audit_log (event_type, user_id, actor_id) VALUES ('SEED', ?, ?)", userId, userId)

@@ -138,7 +138,7 @@ class AdminKpiIntegrationTest {
     }
 
     private fun attempt(user: UUID, question: UUID, daysAgo: Long) = jdbc.update(
-        "INSERT INTO question_attempts (id, user_id, question_id, correct, attempted_at) VALUES (?, ?, ?, true, ?)",
+        "INSERT INTO question_attempts (id, user_id, question_id, correct, credit, attempted_at) VALUES (?, ?, ?, true, 1, ?)",
         UUID.randomUUID(), user, question, ago(daysAgo)
     )
 
@@ -297,9 +297,9 @@ class AdminKpiIntegrationTest {
 
         val figures = kpis.figures()
 
-        assertThat(figures.weakestStep).isEqualTo(AccuracyDto("Recognize Cues", 5, 10))
+        assertThat(figures.weakestStep).isEqualTo(AccuracyDto("Recognize Cues", 5.0, 10))
         assertThat(figures.weakestTopics).containsExactly(
-            AccuracyDto("Psychosocial Integrity", 2, 12), AccuracyDto("Management of Care", 10, 20)
+            AccuracyDto("Psychosocial Integrity", 2.0, 12), AccuracyDto("Management of Care", 10.0, 20)
         )
     }
 

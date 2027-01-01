@@ -11,7 +11,7 @@ import java.time.Instant
 
 data class AnsweredQuestion(
     val topic: String,
-    /** 1 for right, 0 for wrong; a case question can earn part of a mark. */
+    /** 1 for right, 0 for wrong; a select-all or case question can earn part of a mark. */
     val credit: Double,
     val answeredAt: Instant,
     val ncjmmStep: String? = null,
@@ -72,7 +72,7 @@ class StudentAnswersLoader(
         val examAnswers = questionAttemptRepository.findExamWithQuestion(stats.userId)
             .map {
                 AnsweredQuestion(
-                    practiceTopicName(it.topic), credit(it.correct), it.attemptedAt, it.ncjmmStep,
+                    practiceTopicName(it.topic), it.credit, it.attemptedAt, it.ncjmmStep,
                     knownType(it.questionType)
                 )
             }
@@ -83,15 +83,13 @@ class StudentAnswersLoader(
         return StudentAnswers(stats.history.mapNotNull(::toAnswer) + examAnswers + caseAnswers, attempts)
     }
 
-    private fun credit(correct: Boolean) = if (correct) 1.0 else 0.0
-
     /** History is free-form JSON sent by the client, so entries that don't fit are skipped. */
     private fun toAnswer(entry: Map<String, Any?>): AnsweredQuestion? {
         val topic = entry["topic"] as? String ?: return null
         val correct = entry["correct"] as? Boolean ?: return null
         val answeredAt = runCatching { Instant.parse(entry["timestamp"] as String) }.getOrNull() ?: return null
         return AnsweredQuestion(
-            practiceTopicName(topic), credit(correct), answeredAt, entry["ncjmmStep"] as? String,
+            practiceTopicName(topic), entryCredit(entry, correct), answeredAt, entry["ncjmmStep"] as? String,
             knownType(entry["questionType"] as? String)
         )
     }

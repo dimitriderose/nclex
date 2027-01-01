@@ -188,7 +188,7 @@ class ExamResumeTest {
         val userId = newStudent()
         val startedAt = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS)
         val old = sessions.save(
-            ExamSession(userId = userId, totalQuestions = 1, correctCount = 1, startedAt = startedAt)
+            ExamSession(userId = userId, totalQuestions = 1, correctCount = 1.0, startedAt = startedAt)
         )
 
         val started = service.startExam(userId)

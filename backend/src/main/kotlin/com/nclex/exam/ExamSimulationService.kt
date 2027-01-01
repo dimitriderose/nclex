@@ -16,6 +16,10 @@ import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.ReadinessScoreService
 import com.nclex.stats.ReadinessUpdater
 import com.nclex.stats.topicNames
+import com.nclex.stats.addCredit
+import com.nclex.stats.entryCredit
+import com.nclex.stats.marks
+import com.nclex.stats.sumCredit
 import com.nclex.audit.AuditLogger
 import com.nclex.exception.ConflictException
 import com.nclex.exception.ExternalServiceException
@@ -157,13 +161,15 @@ class ExamSimulationService(
 
         val servedQuestion = lookupServedQuestion(request.questionId)
             ?: throw ConflictException("That question is no longer available")
-        val isCorrect = gradeAnswer(servedQuestion, request.selectedAnswers)
+        val credit = answerCredit(servedQuestion, request.selectedAnswers)
+        val isCorrect = credit == 1.0
 
         questionAttemptRepository.save(
             QuestionAttempt(
                 userId = userId,
                 questionId = servedQuestion.id,
                 correct = isCorrect,
+                credit = credit,
                 source = "exam"
             )
         )
@@ -174,6 +180,7 @@ class ExamSimulationService(
             "questionId" to request.questionId,
             "selectedAnswers" to request.selectedAnswers,
             "correct" to isCorrect,
+            "credit" to credit,
             "difficulty" to shownDifficulty(session, servedQuestion.difficulty),
             "timeSpentSeconds" to request.timeSpentSeconds,
             "timestamp" to Instant.now().toString()
@@ -183,15 +190,16 @@ class ExamSimulationService(
         session.currentQuestionId = null
         session.elapsedSeconds = elapsed
 
+        session.correctCount = addCredit(session.correctCount, credit)
+        // Only a fully right answer makes the next question harder.
         if (isCorrect) {
-            session.correctCount++
             session.currentDifficulty = min(MAX_DIFFICULTY, session.currentDifficulty + DIFFICULTY_STEP_UP)
         } else {
             session.currentDifficulty = max(MIN_DIFFICULTY, session.currentDifficulty - DIFFICULTY_STEP_DOWN)
         }
 
         val topic = canonicalTopic(servedQuestion.topic)
-        session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, isCorrect)
+        session.topicBreakdown = updateTopicBreakdown(session.topicBreakdown, topic, credit)
         session.updatedAt = Instant.now()
 
         // Check CAT termination rules
@@ -271,7 +279,7 @@ class ExamSimulationService(
                 put("sessionId", sessionId.toString())
                 put("status", status.name)
                 put("totalQuestions", session.totalQuestions)
-                put("correctCount", session.correctCount)
+                put("correctCount", marks(session.correctCount))
                 put("elapsedSeconds", session.elapsedSeconds)
             }
         )
@@ -303,7 +311,13 @@ class ExamSimulationService(
             "sessionId" to session.id,
             "status" to session.status.name,
             "totalQuestions" to session.totalQuestions,
-            "correctCount" to session.correctCount,
+            // The running total would give away each answer's credit, so until the end it counts
+            // only the fully right ones, which the answer's own response already said.
+            "correctCount" to if (session.status == ExamStatus.IN_PROGRESS) {
+                session.questionHistory.count { it["correct"] == true }
+            } else {
+                marks(session.correctCount)
+            },
             "currentDifficulty" to session.currentDifficulty,
             "elapsedSeconds" to elapsed,
             "timeLimitMinutes" to session.timeLimitMinutes,
@@ -366,7 +380,14 @@ class ExamSimulationService(
                 "sessionId" to session.id,
                 "status" to session.status.name,
                 "totalQuestions" to session.totalQuestions,
-                "correctCount" to session.correctCount,
+                "correctCount" to marks(
+                    // An exam in progress is not marked yet: see getExamState.
+                    if (session.status == ExamStatus.IN_PROGRESS) {
+                        session.questionHistory.count { it["correct"] == true }.toDouble()
+                    } else {
+                        session.correctCount
+                    }
+                ),
                 "startedAt" to session.startedAt.toString(),
                 "completedAt" to (session.completedAt?.toString() ?: ""),
                 "elapsedSeconds" to session.elapsedSeconds
@@ -513,7 +534,7 @@ class ExamSimulationService(
     /** Kept off 0 and 1, where the logit is infinite; one half before any answer. */
     private fun proportionCorrect(session: ExamSession): Double {
         if (session.totalQuestions == 0) return 0.5
-        val proportion = session.correctCount.toDouble() / session.totalQuestions
+        val proportion = session.correctCount / session.totalQuestions
         return max(0.01, min(0.99, proportion))
     }
 
@@ -585,15 +606,15 @@ class ExamSimulationService(
     private fun updateTopicBreakdown(
         breakdown: Map<String, Any>,
         topic: String,
-        isCorrect: Boolean
+        credit: Double
     ): Map<String, Any> {
         val mutable = breakdown.toMutableMap()
         val topicData = (mutable[topic] as? Map<String, Any>)?.toMutableMap() ?: mutableMapOf()
-        val correct = ((topicData["correct"] as? Number)?.toInt() ?: 0) + if (isCorrect) 1 else 0
+        val correct = addCredit((topicData["correct"] as? Number)?.toDouble() ?: 0.0, credit)
         val total = ((topicData["total"] as? Number)?.toInt() ?: 0) + 1
-        topicData["correct"] = correct
+        topicData["correct"] = marks(correct)
         topicData["total"] = total
-        topicData["accuracy"] = if (total > 0) correct.toDouble() / total * 100 else 0.0
+        topicData["accuracy"] = if (total > 0) correct / total * 100 else 0.0
         mutable[topic] = topicData
         return mutable
     }
@@ -611,7 +632,7 @@ class ExamSimulationService(
     @Suppress("UNCHECKED_CAST")
     private fun buildExamResults(session: ExamSession): Map<String, Any?> {
         val accuracy = if (session.totalQuestions > 0)
-            session.correctCount.toDouble() / session.totalQuestions * 100 else 0.0
+            session.correctCount / session.totalQuestions * 100 else 0.0
 
         // Time analysis
         val questionTimes = session.questionHistory.mapNotNull {
@@ -625,7 +646,7 @@ class ExamSimulationService(
             "sessionId" to session.id,
             "status" to session.status.name,
             "totalQuestions" to session.totalQuestions,
-            "correctCount" to session.correctCount,
+            "correctCount" to marks(session.correctCount),
             "accuracy" to accuracy,
             "topicBreakdown" to inTestPlanOrder(session.topicBreakdown, session.totalQuestions),
             "stepBreakdown" to stepBreakdown(session, questionsById),
@@ -658,11 +679,11 @@ class ExamSimulationService(
 
     /** Adds up the counts of one topic's rows. No rows gives an empty one. */
     private fun combinedRow(rows: List<Any>): Map<String, Any> {
-        fun sum(field: String) = rows.sumOf { ((it as? Map<*, *>)?.get(field) as? Number)?.toInt() ?: 0 }
-        val correct = sum("correct")
-        val total = sum("total")
-        val accuracy = if (total > 0) correct.toDouble() / total * 100 else 0.0
-        return mapOf("correct" to correct, "total" to total, "accuracy" to accuracy)
+        fun number(row: Any, field: String) = (row as? Map<*, *>)?.get(field) as? Number
+        val correct = rows.sumCredit { number(it, "correct")?.toDouble() ?: 0.0 }
+        val total = rows.sumOf { number(it, "total")?.toInt() ?: 0 }
+        val accuracy = if (total > 0) correct / total * 100 else 0.0
+        return mapOf("correct" to marks(correct), "total" to total, "accuracy" to accuracy)
     }
 
     /** The bank rows of the answered questions. One deleted since is missing. */
@@ -681,7 +702,7 @@ class ExamSimulationService(
             ?.let { questionsById[it] }
 
     /**
-     * Right answers out of those given, by clinical judgment step. Steps with none are listed only
+     * Marks earned out of the answers given, by clinical judgment step. Steps with none are listed only
      * when every answer's step is known.
      */
     private fun stepBreakdown(
@@ -700,7 +721,7 @@ class ExamSimulationService(
             .filter { complete || it in byStep }
             .associateWith { step ->
                 val entries = byStep[step].orEmpty()
-                mapOf("correct" to entries.count { it["correct"] == true }, "total" to entries.size)
+                mapOf("correct" to marks(entries.sumCredit { entryCredit(it) }), "total" to entries.size)
             }
     }
 
@@ -721,6 +742,7 @@ class ExamSimulationService(
             mapOf<String, Any>(
                 "questionId" to questionIdStr,
                 "correct" to isCorrect,
+                "credit" to entryCredit(entry),
                 "stem" to (question?.stem ?: ""),
                 "options" to (question?.options?.map {
                     mapOf("id" to (it["id"] as? String ?: ""), "text" to (it["text"] as? String ?: ""))

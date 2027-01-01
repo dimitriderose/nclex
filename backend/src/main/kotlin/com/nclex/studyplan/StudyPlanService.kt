@@ -85,6 +85,6 @@ class StudyPlanService(
         val area = attempt.subtopic
             ?: drugClassMatcher.classOf(attempt.stem).takeIf { topic == PHARMACOLOGY }
             ?: return null
-        return FocusAnswer(topic, area, attempt.correct)
+        return FocusAnswer(topic, area, attempt.credit)
     }
 }

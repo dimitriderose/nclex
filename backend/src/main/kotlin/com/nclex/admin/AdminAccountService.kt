@@ -57,7 +57,7 @@ data class AdminExamDto(
     val completedAt: Instant?,
     val status: String,
     val answered: Int,
-    val correct: Int
+    val correct: Double
 )
 
 data class AdminFlagsDto(val counts: Map<String, Int>, val recent: List<AdminFlagDto>)

@@ -5,6 +5,8 @@ import com.nclex.config.extractUserId
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.NotFoundException
 import com.nclex.model.QuestionAttempt
+import com.nclex.stats.fullOrNothing
+import com.nclex.stats.isValidCredit
 import com.nclex.repository.GeneratedQuestionRepository
 import com.nclex.repository.QuestionAttemptRepository
 import com.nclex.repository.UserStatsRepository
@@ -169,6 +171,7 @@ class QuestionGenerationController(
                 userId = userId,
                 questionId = id,
                 correct = body.correct,
+                credit = body.credit ?: fullOrNothing(body.correct),
                 source = body.source ?: "practice",
                 attemptedAt = sentAt ?: now
             )
@@ -183,6 +186,7 @@ class QuestionGenerationController(
                 "id" to attempt.id,
                 "questionId" to attempt.questionId,
                 "correct" to attempt.correct,
+                "credit" to attempt.credit,
                 "source" to attempt.source,
                 "attemptedAt" to attempt.attemptedAt.toString()
             )
@@ -293,8 +297,15 @@ data class RecordAttemptRequest(
     // ExamSimulationService with source = "exam".
     val source: String? = "practice",
     // When the question was answered, if sent later. Missing or well in the future means now.
-    val attemptedAt: Instant? = null
-)
+    val attemptedAt: Instant? = null,
+    // The share of a select-all answer earned, 0 to 1. Missing (an older page or a queued answer)
+    // means all of it or none, by `correct`.
+    val credit: Double? = null
+) {
+    @get:AssertTrue(message = "credit must be from 0 to 1, and 1 exactly when correct")
+    val isCreditConsistent: Boolean
+        get() = credit == null || isValidCredit(credit, correct)
+}
 
 data class GeneratedQuestionResponse(
     val id: String,

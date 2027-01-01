@@ -24,7 +24,7 @@ data class ExamSession(
     var totalQuestions: Int = 0,
 
     @Column(name = "correct_count", nullable = false)
-    var correctCount: Int = 0,
+    var correctCount: Double = 0.0,
 
     @Column(name = "current_difficulty", nullable = false)
     var currentDifficulty: Double = 0.5,

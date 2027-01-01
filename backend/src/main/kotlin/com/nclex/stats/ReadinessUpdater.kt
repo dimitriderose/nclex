@@ -48,7 +48,7 @@ class ReadinessUpdater(
     }
 
     private fun tally(answers: List<AnsweredQuestion>?): Map<String, Number> =
-        mapOf("correct" to answers.orEmpty().sumOf { it.credit }, "total" to answers.orEmpty().size)
+        mapOf("correct" to answers.orEmpty().sumCredit { it.credit }, "total" to answers.orEmpty().size)
 
     /** "Recognize Cues" is stored on answers as recognize_cues. */
     private fun stepKey(label: String) = label.lowercase().replace(' ', '_')

@@ -717,7 +717,7 @@ class ReportedQuestionIntegrationTest {
         val before = kpis()
         val bank = question()
         fun attempt(source: String, at: String) = jdbc.update(
-            "INSERT INTO question_attempts (id, user_id, question_id, correct, source, attempted_at) VALUES (?, ?, ?, true, ?, $at)",
+            "INSERT INTO question_attempts (id, user_id, question_id, correct, credit, source, attempted_at) VALUES (?, ?, ?, true, 1, ?, $at)",
             UUID.randomUUID(), studentId, bank.id, source
         )
         attempt("practice", "now()")

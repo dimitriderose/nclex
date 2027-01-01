@@ -657,6 +657,20 @@ class VoiceAssistantControllerTest {
         }
 
         @Test
+        fun `a part mark is reported as partly right`() {
+            ask("why", answered.copy(answered = answered.answered!!.copy(credit = 1.0 / 3)))
+
+            assertThat(systemPrompt()).contains("The student was partly right.")
+        }
+
+        @Test
+        fun `no marks is reported as not correct`() {
+            ask("why", answered.copy(answered = answered.answered!!.copy(credit = 0.0)))
+
+            assertThat(systemPrompt()).contains("The student was not correct.")
+        }
+
+        @Test
         fun `correct answer is reported as correct`() {
             ask("why", answered.copy(answered = answered.answered!!.copy(correct = true)))
 

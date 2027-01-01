@@ -74,6 +74,7 @@ data class ExportedAttempt(
     val topic: String?,
     val questionStem: String?,
     val correct: Boolean,
+    val credit: Double,
     val source: String,
     val attemptedAt: Instant
 )
@@ -83,7 +84,7 @@ data class ExportedExam(
     val status: String,
     val chosenLength: Int?,
     val totalQuestions: Int,
-    val correctCount: Int,
+    val correctCount: Double,
     val currentDifficulty: Double,
     val currentQuestionId: UUID?,
     val topicBreakdown: Map<String, Any>,
@@ -99,6 +100,7 @@ data class ExportedExamAnswer(
     val questionId: Any?,
     val selectedAnswers: Any?,
     val correct: Any?,
+    val credit: Any?,
     val difficulty: Any?,
     val clinicalJudgmentStep: Any?,
     val timeSpentSeconds: Any?,

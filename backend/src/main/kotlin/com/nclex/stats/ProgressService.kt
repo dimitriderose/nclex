@@ -56,20 +56,20 @@ class ProgressService(
             questionsAnswered = answers.size,
             streak = streak(perDay.keys, today),
             topics = answers.groupBy { it.topic }
-                .map { (topic, inTopic) -> TopicProgress(topic, inTopic.sumOf { it.credit }, inTopic.size) },
+                .map { (topic, inTopic) -> TopicProgress(topic, inTopic.sumCredit { it.credit }, inTopic.size) },
             ncjmmSteps = QuestionGenerationService.NCJMM_STEPS.map { step ->
                 val inStep = byStep[step].orEmpty()
-                StepProgress(step, inStep.sumOf { it.credit }, inStep.size)
+                StepProgress(step, inStep.sumCredit { it.credit }, inStep.size)
             },
             activity = perDay
                 .filterKeys { it <= today }
                 .toSortedMap()
-                .map { (date, onDay) -> DayActivity(date, onDay.size, onDay.sumOf { it.credit }) },
+                .map { (date, onDay) -> DayActivity(date, onDay.size, onDay.sumCredit { it.credit }) },
             today = today,
             examDate = stats.examDate,
             questionTypes = TYPE_GROUPS.map { type ->
                 val ofType = byType[type].orEmpty()
-                TypeProgress(type, ofType.sumOf { it.credit }, ofType.size)
+                TypeProgress(type, ofType.sumCredit { it.credit }, ofType.size)
             },
             sessions = sessions(answers.map { it.answeredAt })
         )

@@ -113,7 +113,7 @@ class DataExportService(
             .associateBy { it.id }
         return attempts.map {
             val question = questions[it.questionId]
-            ExportedAttempt(it.questionId, question?.topic, question?.stem, it.correct, it.source, it.attemptedAt)
+            ExportedAttempt(it.questionId, question?.topic, question?.stem, it.correct, it.credit, it.source, it.attemptedAt)
         }
     }
 
@@ -126,7 +126,7 @@ class DataExportService(
                 it["questionId"],
                 // Older exams saved a single answer.
                 it["selectedAnswers"] ?: it["selectedAnswer"],
-                it["correct"], it["difficulty"], it["ncjmmStep"], it["timeSpentSeconds"], it["timestamp"]
+                it["correct"], it["credit"], it["difficulty"], it["ncjmmStep"], it["timeSpentSeconds"], it["timestamp"]
             )
         }
     )

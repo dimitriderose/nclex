@@ -5,6 +5,7 @@ import com.nclex.model.FlaggedQuestion
 import com.nclex.model.UserStats
 import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.UserStatsRepository
+import com.nclex.stats.CASE_TYPE
 import com.nclex.stats.AnsweredQuestion
 import com.nclex.stats.ProgressService
 import com.nclex.stats.StudentAnswers
@@ -228,13 +229,22 @@ class VoiceStudentProfileTest {
 
     @Test
     fun `a case answer that earned most of its marks is not a miss`() {
-        val nearly = List(3) { AnsweredQuestion("Physiological Adaptation", 0.9, now) }
-        val half = AnsweredQuestion("Physiological Adaptation", 0.5, now)
+        fun case(credit: Double) =
+            AnsweredQuestion("Physiological Adaptation", credit, now, questionType = CASE_TYPE)
+        val nearly = List(3) { case(0.9) }
+        val half = case(0.5)
 
         val profile = load(nearly)
         assertThat(profile.line("Missed today")).isEqualTo("Missed today: nothing")
         assertThat(profile.strugglingWith("Physiological Adaptation")).isFalse()
         assertThat(load(nearly + half).line("Missed today")).isEqualTo("Missed today: Physiological Adaptation 1")
+    }
+
+    @Test
+    fun `a partly right select-all answer is a miss, however much it earned`() {
+        val partly = AnsweredQuestion("Physiological Adaptation", 0.9, now, questionType = "sata")
+
+        assertThat(load(listOf(partly)).line("Missed today")).isEqualTo("Missed today: Physiological Adaptation 1")
     }
 
     @Test

@@ -182,7 +182,7 @@ class ModelEntityTest {
             val session = ExamSession(userId = UUID.randomUUID())
             assertThat(session.status).isEqualTo(ExamStatus.IN_PROGRESS)
             assertThat(session.totalQuestions).isEqualTo(0)
-            assertThat(session.correctCount).isEqualTo(0)
+            assertThat(session.correctCount).isEqualTo(0.0)
             assertThat(session.currentDifficulty).isEqualTo(0.5)
             assertThat(session.questionHistory).isEmpty()
             assertThat(session.topicBreakdown).isEmpty()
@@ -196,7 +196,7 @@ class ModelEntityTest {
             val session = ExamSession(userId = UUID.randomUUID())
             session.status = ExamStatus.COMPLETED
             session.totalQuestions = 80
-            session.correctCount = 50
+            session.correctCount = 50.0
             session.currentDifficulty = 0.7
             session.questionHistory = listOf(mapOf("q" to "1"))
             session.topicBreakdown = mapOf("topic" to mapOf("correct" to 5))
