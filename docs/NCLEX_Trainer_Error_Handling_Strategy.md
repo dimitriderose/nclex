@@ -134,7 +134,7 @@ Before sending, the app checks that the same student is signed in. Items are the
 
 So a fault on the server never loses an item, however long it lasts. One that the server can never handle stays in the queue, and the banner goes on counting it as pending. An answer and its history entry carry the time it was given, so sending them twice stores them once.
 
-Library highlights and bookmarks have queues of their own (`annotation-sync.ts`), sent in batches of up to 500. The same answers are kept and not counted, and a refused entry is removed after the sixth refusal. The server saves a batch whole or not at all, so after a 500 or a refusal the batch is split until the entry at fault is alone and the others get through. After three single entries in a row fail, the rest wait for the next sync, which starts with them.
+Library highlights and bookmarks have queues of their own (`annotation-sync.ts`), sent in batches of up to 500. The same answers are kept and not counted, and a refused entry is removed after the sixth refusal. The server saves a batch whole or not at all, so after a 500 or a refusal the batch is split until the entry at fault is alone and the others get through. After three single entries in a row fail, the rest wait for the next sync, which starts with them. Until a deletion has been sent, the server's copy of that highlight or bookmark is left out of what is fetched, so it doesn't come back.
 
 ## 5. Writing messages
 
