@@ -175,6 +175,14 @@ describe('useFlipbook', () => {
     expect(result.current.currentPage).toBe(max)
   })
 
+  it('shades no page turn for a jump without animation', () => {
+    const { result } = renderFlipbook()
+    act(() => result.current.paginate())
+    act(() => result.current.flipTo(1, false))
+    expect(result.current.currentPage).toBe(1)
+    expect(result.current.isFlipping).toBe(false)
+  })
+
   it('isFlipping resets after timeout', () => {
     const { result } = renderFlipbook()
     act(() => result.current.paginate())

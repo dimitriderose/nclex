@@ -492,7 +492,10 @@ export const api = {
 
   async getReadingPosition(contentKey: string): Promise<ReadingPosition | null> {
     const res = await authedFetch(`/reading-positions/${encodeURIComponent(contentKey)}`)
-    return res.json()
+    // No saved place is a 200 with nothing in it. Anything else must be JSON: a Wi-Fi sign-in
+    // page answers HTML, and that is a failure.
+    const body = await res.text()
+    return body ? JSON.parse(body) : null
   },
 
   async setReadingPosition(contentKey: string, position: Record<string, unknown>): Promise<ReadingPosition> {

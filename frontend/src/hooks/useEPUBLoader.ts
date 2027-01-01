@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { parseEpub } from '../reader/epubParser'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { parseEpub, type ParsedEpub } from '../reader/epubParser'
 import { readerLog } from '../reader/readerLogger'
 
 const WORDS_PER_MINUTE = 238
@@ -123,7 +123,9 @@ export interface UseEPUBLoaderResult {
 }
 
 export function useEPUBLoader(epubUrl: string, contentKey: string, expectedBytes?: number): UseEPUBLoaderResult {
-  const [html, setHtml] = useState('')
+  const [book, setBook] = useState<ParsedEpub | null>(null)
+  // A parsed book not yet rendered, in case the reader closes first.
+  const unshownRef = useRef<ParsedEpub | null>(null)
   const [loading, setLoading] = useState(true)
   const [progress, setProgress] = useState<BookProgress>(STARTING)
   const [failure, setFailure] = useState<BookFailure | null>(null)
@@ -132,6 +134,7 @@ export function useEPUBLoader(epubUrl: string, contentKey: string, expectedBytes
 
   const loadEpub = useCallback(
     async (signal: AbortSignal) => {
+      setBook(null)
       setLoading(true)
       setFailure(null)
       setProgress({ ...STARTING, total: expectedBytes ?? null })
@@ -152,12 +155,16 @@ export function useEPUBLoader(epubUrl: string, contentKey: string, expectedBytes
           setProgress({ phase: 'downloading', received, total }),
         )
         setProgress({ phase: 'opening', received: null, total: null })
-        const result = await parseEpub(buffer).catch((err) => {
+        const result = await parseEpub(buffer, signal).catch((err) => {
           throw short ? new ConnectionError(String(err)) : err
         })
-        if (signal.aborted) return
+        if (signal.aborted) {
+          result.release()
+          return
+        }
 
-        setHtml(result.html)
+        unshownRef.current = result
+        setBook(result)
         readerLog.info('book.opened', { contentKey, title: result.title })
         setReadingTime(estimateReadingTime(stripHtmlTags(result.html)))
       } catch (err: unknown) {
@@ -171,6 +178,14 @@ export function useEPUBLoader(epubUrl: string, contentKey: string, expectedBytes
     },
     [epubUrl, contentKey, expectedBytes],
   )
+
+  // A book's image URLs are revoked only after the render that takes it off screen.
+  useEffect(() => {
+    if (!book) return
+    unshownRef.current = null
+    return book.release
+  }, [book])
+  useEffect(() => () => unshownRef.current?.release(), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -186,5 +201,5 @@ export function useEPUBLoader(epubUrl: string, contentKey: string, expectedBytes
   }, [])
 
   const error = failure && BOOK_ERRORS[failure]
-  return { html, loading, progress, error, failure, readingTime, handleRetry }
+  return { html: book?.html ?? '', loading, progress, error, failure, readingTime, handleRetry }
 }

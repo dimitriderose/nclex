@@ -183,7 +183,7 @@ describe('parseEpub', () => {
     await expect(parse(new ArrayBuffer(8))).rejects.toThrow('readable content')
   })
 
-  it('handles images in chapters — converts to base64', async () => {
+  it('handles images in chapters — gives them blob: URLs', async () => {
     const containerXml = `<?xml version="1.0"?>
       <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
         <rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles>
@@ -224,12 +224,14 @@ describe('parseEpub', () => {
       readerLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     }))
 
+    // jsdom has no createObjectURL.
+    URL.createObjectURL = vi.fn(() => 'blob:test/fig1')
+
     const { parseEpub: parse } = await import('../../reader/epubParser')
     const result = await parse(new ArrayBuffer(8))
     expect(result.title).toBe('Image Book')
     expect(result.html).toContain('Text')
-    // Image should have been converted to base64 data URI
-    expect(result.html).toContain('data:image/png;base64,')
+    expect(result.html).toContain('src="blob:test/fig1"')
   })
 
   it('handles missing image files gracefully', async () => {
