@@ -46,7 +46,7 @@ describe('useReadingPosition', () => {
 
     set({ ready: true, totalPages: 1000 })
     if (when === 'after') await act(async () => answer(place(500)))
-    expect(flipTo.mock.calls).toEqual([[500]])
+    expect(flipTo.mock.calls).toEqual([[500, false]])
     set({ currentPage: 500 })
     await wait()
     set({ totalPages: 900 })

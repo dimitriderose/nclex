@@ -600,9 +600,11 @@
 .nclex-reader .book-cover {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  /* Over everything in the book; the closed sidebars are higher, and off screen. */
+  z-index: 52;
   display: flex;
   flex-direction: column;
+  background: var(--bg);
 }
 
 .nclex-reader .book-status-bar {

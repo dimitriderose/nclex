@@ -331,8 +331,10 @@ export function ContentReader({
         </div>
       )}
       {opened && (
-        // Hidden, not removed: out of reach of focus and screen readers, but still laid out.
-        <div style={{ display: 'contents', visibility: ready ? undefined : 'hidden' }}>
+        // Painted under the cover, not hidden: showing it later would repaint the whole book, which
+        // froze Chrome for half a minute on one. Inert keeps focus and screen readers out.
+        // React 18 passes inert through only as a string.
+        <div style={{ display: 'contents' }} {...(!ready && { inert: '', 'aria-hidden': true })}>
         <ReaderToolbar
           prefs={prefs}
           onClose={onClose}

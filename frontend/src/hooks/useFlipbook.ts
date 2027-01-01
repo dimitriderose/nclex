@@ -240,6 +240,8 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     updateChapterInfo(clamped);
     readerLog.info('flipbook.flip', { to: clamped, direction: 'jump' });
 
+    // A jump has no turn to shade, and the shading costs a repaint of the whole book.
+    if (!animate) return;
     setIsFlipping(true);
     if (flipTimeoutRef.current) clearTimeout(flipTimeoutRef.current);
     flipTimeoutRef.current = setTimeout(() => setIsFlipping(false), FLIP_DURATION);

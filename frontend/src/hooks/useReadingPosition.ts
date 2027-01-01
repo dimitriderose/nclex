@@ -10,7 +10,7 @@ export interface UseReadingPositionOptions {
   totalPages: number
   /** The book is paginated. Until then nothing is restored or saved. */
   ready: boolean
-  flipTo: (page: number) => void
+  flipTo: (page: number, animate?: boolean) => void
   /**
    * Set when the book is opened at a section instead of the saved position: null until it is
    * there, then the page. Nothing is saved until the student leaves that page.
@@ -64,7 +64,8 @@ export function useReadingPosition({
     if (!ready || positionRestored || answer?.contentKey !== contentKey) return
     const { page } = answer
     if (typeof page === 'number' && page >= 0) {
-      flipTo(page)
+      // Not animated, like the jump to a section: a slide over the whole book can freeze the browser.
+      flipTo(page, false)
       readerLog.info('reading_position.restored', { contentKey, page })
     }
     setRestored({ contentKey, failed: !!answer.failed })

@@ -310,16 +310,20 @@ describe('ContentReader', () => {
 
   it('covers the reader again for another book, until it has paginated', async () => {
     const opening = () => screen.queryByRole('heading', { name: 'Opening book…' })
+    const held = () => screen.getByText('Hello World').closest('[inert]')
     const { rerender } = render(<ContentReader {...defaultProps} />)
-    await waitFor(() => expect(screen.getByText('Hello World')).toBeVisible())
-    expect(opening()).toBeNull()
+    await waitFor(() => expect(screen.getByText('Hello World')).toBeInTheDocument())
+    await waitFor(() => expect(opening()).toBeNull())
+    expect(held()).toBeNull()
 
     rerender(<ContentReader {...defaultProps} epubUrl="/books/epubs/other.epub" />)
     expect(screen.getByRole('heading', { name: 'Downloading Test Book' })).toBeInTheDocument()
     await waitFor(() => expect(opening()).not.toBeNull())
-    expect(screen.getByText('Hello World')).not.toBeVisible()
-    await waitFor(() => expect(opening()).toBeNull())
+    // Under the cover it stays painted, as hiding it would mean repainting it all later.
     expect(screen.getByText('Hello World')).toBeVisible()
+    expect(held()).toHaveAttribute('aria-hidden', 'true')
+    await waitFor(() => expect(opening()).toBeNull())
+    expect(held()).toBeNull()
   })
 
   it('paginates only once the book\'s pictures have loaded, and releases them when off screen', async () => {
