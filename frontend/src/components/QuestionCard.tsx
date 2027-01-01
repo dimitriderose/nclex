@@ -322,7 +322,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
           <>
             <p className="question-source">
               {source && <span>{source}</span>}
-              <span>{`${QUESTION_TYPE_LABELS[question.type]} \u00B7 ${DIFFICULTY_LABELS[question.difficulty]} \u00B7 ${ncjmmLabel}`}</span>
+              <span>{[QUESTION_TYPE_LABELS[question.type], DIFFICULTY_LABELS[question.difficulty], ncjmmLabel].filter(Boolean).join(' \u00B7 ')}</span>
             </p>
             <div className="question-actions">
               {addFlashcard}
@@ -344,7 +344,7 @@ export function QuestionCard({ question, onAnswer, showRationale: forceShowRatio
             <div className="question-badges">
               <span className="badge badge-type">{QUESTION_TYPE_LABELS[question.type]}</span>
               <span className="badge badge-difficulty">{DIFFICULTY_LABELS[question.difficulty]}</span>
-              <span className="badge badge-ncjmm">{ncjmmLabel}</span>
+              {ncjmmLabel && <span className="badge badge-ncjmm">{ncjmmLabel}</span>}
             </div>
           )}
 

@@ -8,6 +8,7 @@ import com.nclex.exception.ValidationException
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
 import com.nclex.model.GeneratedQuestion
+import com.nclex.question.reviewCopy
 import com.nclex.repository.FlaggedQuestionRepository
 import com.nclex.repository.GeneratedQuestionRepository
 import jakarta.servlet.http.HttpServletRequest
@@ -270,23 +271,7 @@ class FlaggedQuestionsController(
         return FlaggedQuestion(
             userId = userId,
             topic = question.topic,
-            question = buildMap {
-                put("stem", question.stem)
-                put("options", question.options)
-                put("rationale", question.rationale)
-                put("type", question.questionType)
-                put("difficulty", question.difficulty)
-                question.correctAnswer["calculation"]?.let { put("calculation", it) }
-                question.ncjmmStep?.let {
-                    put("ncjmmStep", it)
-                    put("ncjmmValidated", true)
-                }
-                // A generated question's sourceKey is its topic.
-                question.source?.let {
-                    put("source", it)
-                    put("sourceKey", question.topic)
-                }
-            },
+            question = reviewCopy(question),
             category = category,
             questionId = question.id,
             intervalDays = days,

@@ -355,6 +355,8 @@ Three passes clear a flagged question. A miss or a lucky guess starts again at t
 
 After a right answer the student picks "Guessed", "Hard" or "Knew it" (on a flashcard, "Didn't know" for the first), saved as SM-2 quality 2, 3 or 5. A wrong or partly right answer is not graded: it is saved as 2 as soon as it is submitted, so leaving before "Next" keeps it. A next review is due from local midnight of its day. "Next" ignores taps for half a second, so a double tap on "Submit" doesn't skip the explanation. Only the schedule is stored, not the quality. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device.
 
+The flag of a missed question keeps its own copy of it, with the clinical judgment step, sub-topic and source where it has them. V38 added these to older flags.
+
 The number due (on the Review tab and Today) is counted from the copy of the flags saved on the device, with unsent changes laid over it. A miss in Practice counts, and can be reviewed, before the server has it: its queued attempt carries the question, under a stand-in id that is swapped for the server's flag when a grade or removal is sent. If that flag already has a schedule, the grade is worked out again from it.
 
 Claude writes flashcards from a question's rationale. A student gets at most one card per rationale. When an admin withdraws a rationale, its cards are hidden.
@@ -523,7 +525,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V37. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V38. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
