@@ -61,7 +61,7 @@ const toWords = (text: string) =>
 export function judgeHeard(
   heard: string, spoken: string, isCommand: (words: string) => boolean,
   isChoice: (words: string) => boolean = () => false, saying = ''
-): { echo: boolean; words?: string } {
+): { echo: boolean; words?: string; ignored?: boolean } {
   const said = ` ${toWords(spoken).join(' ')} `
   const raw = heard.trim().split(/\s+/)
   const plain = raw.map((word) => toWords(word).join(' '))
@@ -72,7 +72,7 @@ export function judgeHeard(
   if (all.length > 0 && isCommand(heard.trim())) {
     const now = ` ${toWords(saying || spoken).join(' ')} `
     const theirs = !inSpoken(all) || (isChoice(heard.trim()) && !now.includes(` ${all.join(' ')} `))
-    return theirs ? { echo: false, words: heard.trim() } : { echo: false }
+    return theirs ? { echo: false, words: heard.trim() } : { echo: false, ignored: true }
   }
   const own = all.filter((word) => !inSpoken([word]))
   const run = all.some((_, i) => i + ECHO_RUN <= all.length && inSpoken(all.slice(i, i + ECHO_RUN)))
@@ -131,6 +131,8 @@ export function listenForInterrupt({
     onListening(false)
   }
 
+  const judge = (heard: string) => judgeHeard(heard, spoken, isCommand, isChoice, saying?.())
+
   const listen = (track: MediaStreamTrack) => {
     const Ctor = recognitionCtor()!
     let startedAt = 0
@@ -138,6 +140,8 @@ export function listenForInterrupt({
     const run = () => {
       const r = new Ctor()
       recognition = r
+      // How many words at the start were a command that may have been Voice's: not the student's.
+      let dropped = 0
       r.continuous = true
       r.interimResults = true
       r.lang = 'en-US'
@@ -146,14 +150,17 @@ export function listenForInterrupt({
       }
       r.onresult = (event) => {
         if (stopped) return
-        const heard = Array.from(event.results, (result) => result[0].transcript).join(' ')
-        const { echo, words } = judgeHeard(heard, spoken, isCommand, isChoice, saying?.())
-        if (echo) {
+        const all = Array.from(event.results, (result) => result[0].transcript).join(' ').trim().split(/\s+/)
+        const { echo, words, ignored } = judge(all.slice(dropped).join(' '))
+        // Voice hearing itself is told from all of it, dropped words included.
+        if (echo || (dropped > 0 && judge(all.join(' ')).echo)) {
           heardItself = true
           stop()
         } else if (words) {
           stop()
           onInterrupt(words)
+        } else if (ignored) {
+          dropped = all.length
         }
       }
       r.onerror = (event) => {

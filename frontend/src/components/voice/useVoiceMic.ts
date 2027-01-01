@@ -13,6 +13,33 @@ const AT_ONCE_LIMIT = 3
 /** The longest a send waits for words the browser has not settled on. */
 const FINAL_WAIT_MS = 1000
 
+/** From and to, as character positions. */
+type Span = [number, number]
+
+/** Where words joined after `kept` begin: past the space between, which is not one of them. */
+const nextStart = (kept: string) => (kept ? kept.trimEnd().length + 1 : 0)
+
+/**
+ * Where a span is after the text was edited: fixing a letter or a word inside it keeps it. Null
+ * once all that was in it has been deleted or typed over.
+ */
+export function moveSpan([from, to]: Span, before: string, after: string): Span | null {
+  const most = Math.min(before.length, after.length)
+  let start = 0
+  while (start < most && before[start] === after[start]) start++
+  let end = 0
+  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
+  // The stretch of `before` that was replaced, and by what ends where.
+  const cut = before.length - end
+  if (start <= from && cut >= to && (start < cut || after.length < before.length)) return null
+  const grown = after.length - before.length
+  const moved: Span = [
+    from <= start ? from : from >= cut ? from + grown : start,
+    to <= start ? to : to >= cut ? to + grown : after.length - end,
+  ]
+  return moved[1] > moved[0] ? moved : null
+}
+
 /** State that timers and recognition events can read as it is now. */
 export function useRefState<T>(initial: T) {
   const [value, setValue] = useState(initial)
@@ -38,8 +65,8 @@ export function useVoiceMic(onLost: () => void) {
   useLayoutEffect(() => {
     latest.current = { transcript, interim, error, endCount, onLost }
   })
-  // The box as a question was sent, and whether the mic has heard anything since.
-  const markRef = useRef({ before: '', heard: false })
+  // Where in the kept words those heard since `mark` are. The current recognition's are all new.
+  const heardRef = useRef<Span | null>(null)
   /** When the last word was heard; null where nothing may send by itself. */
   const lastWordAt = useRef<number | null>(null)
   // Before any words, until when a mic the browser closes is reopened.
@@ -57,10 +84,12 @@ export function useVoiceMic(onLost: () => void) {
 
   /** Keeps what was heard, ahead of whatever is heard next. */
   const fold = useCallback(() => {
-    if (latest.current.transcript.trim()) markRef.current.heard = true
+    if (latest.current.transcript.trim()) {
+      heardRef.current = [heardRef.current?.[0] ?? nextStart(keptRef.current), words().length]
+    }
     setKept(words())
     dropTranscript()
-  }, [setKept, words, dropTranscript])
+  }, [keptRef, setKept, words, dropTranscript])
 
   const cancelFlush = useCallback(() => {
     flushRef.current = null
@@ -110,18 +139,17 @@ export function useVoiceMic(onLost: () => void) {
     dropTranscript()
     setKept('')
     lastWordAt.current = null
-    markRef.current.heard = false
+    heardRef.current = null
   }, [dropTranscript, setKept])
 
   /** The box was edited. */
   const edit = useCallback((value: string) => {
     shut()
-    // Heard words that are fixed by hand are still heard words.
-    const { heard } = markRef.current
+    const heard = heardRef.current && moveSpan(heardRef.current, keptRef.current, value)
     clear()
     setKept(value)
-    markRef.current.heard = heard
-  }, [shut, clear, setKept])
+    heardRef.current = heard
+  }, [shut, clear, keptRef, setKept])
 
   /** Closes the mic and hands over the words. */
   const take = useCallback(() => {
@@ -133,28 +161,23 @@ export function useVoiceMic(onLost: () => void) {
 
   /** Words heard some other way; their wait counts from now. */
   const add = useCallback((heard: string) => {
-    setKept(joinWords(words(), heard))
-    dropTranscript()
+    fold()
+    const from = heardRef.current?.[0] ?? nextStart(keptRef.current)
+    setKept(joinWords(keptRef.current, heard))
+    heardRef.current = [from, keptRef.current.length]
     lastWordAt.current = Date.now()
-    markRef.current.heard = true
-  }, [setKept, words, dropTranscript])
+  }, [fold, setKept, keptRef])
 
   /** From here on, what the mic hears is new. */
   const mark = useCallback(() => {
-    markRef.current = { before: words().trim(), heard: false }
-  }, [words])
+    heardRef.current = null
+  }, [])
 
   /** Whether words heard since `mark` are still there. Typed and kept words never count. */
   const newWords = useCallback(() => {
-    const text = words().trim()
-    const since = markRef.current
-    // Revised to nothing, or cleared: what was heard is gone.
-    if (!text || text === since.before) {
-      since.heard = false
-      return false
-    }
-    return since.heard || !!latest.current.transcript.trim()
-  }, [words])
+    const heard = heardRef.current
+    return !!latest.current.transcript.trim() || (!!heard && !!keptRef.current.slice(...heard).trim())
+  }, [keptRef])
 
   const countFromNow = useCallback(() => {
     lastWordAt.current = Date.now()
@@ -193,7 +216,6 @@ export function useVoiceMic(onLost: () => void) {
     if (!transcript.trim() || !latest.current.transcript.trim()) return
     lastWordAt.current = Date.now()
     atOnceRef.current = 0
-    markRef.current.heard = true
   }, [transcript])
 
   useEffect(() => {

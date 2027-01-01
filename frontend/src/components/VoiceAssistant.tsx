@@ -81,12 +81,16 @@ interface VoiceAssistantProps {
   practiceCard?: ReactNode;
 }
 
-/** A question not yet answered on screen. Words heard before its reply are joined to it. */
+/**
+ * The one question not yet answered on screen: waiting for its reply, or holding it (`deliver`)
+ * for as long as words heard since it was sent are unsent. Those words are joined to it.
+ */
 interface Asked {
   text: string;
   message: Message;
   request: AbortController;
-  /** Set once the reply is here, and held for as long as newly heard words are unsent. */
+  /** Its reply is to be shown without being said: the student has moved on from hearing it. */
+  silent: boolean;
   deliver?: (silent: boolean) => void;
 }
 
@@ -171,8 +175,6 @@ export function VoiceAssistant({
   const replyExpectedRef = useRef(false);
   // Changes with the question, so a reply to the previous one is dropped.
   const generationRef = useRef(0);
-  // Changes when a suggestion is opened, so a reply still on its way is not read out.
-  const leftRef = useRef(0);
   // Words typed before hands-free, which cannot show them.
   const typedRef = useRef('');
 
@@ -188,13 +190,18 @@ export function VoiceAssistant({
     setIsProcessing(false);
   }, []);
 
-  /** Shows the reply that was held, and says it unless the words it waited on were dropped for something else. */
-  const release = useCallback((silent = false) => {
+  /** From here on, the reply to the question waiting is only shown. */
+  const hush = useCallback(() => {
+    if (askedRef.current) askedRef.current.silent = true;
+  }, []);
+
+  /** Delivers the reply if it is here. */
+  const release = useCallback(() => {
     const held = askedRef.current;
     if (!held?.deliver) return;
     askedRef.current = null;
     setIsProcessing(false);
-    held.deliver(silent);
+    held.deliver(held.silent);
   }, []);
 
   const reply = useCallback((content: string, source?: string, suggestions?: Suggestion[]) => {
@@ -266,7 +273,9 @@ export function VoiceAssistant({
     if (handsFreeRef.current || (micOnRef.current && !keepWords)) {
       shutMic();
       clearMic();
-      release(true);
+      // A reply held for those words would talk over this.
+      if (askedRef.current?.deliver) hush();
+      release();
     } else if (micOnRef.current) {
       shutMic();
     }
@@ -274,7 +283,7 @@ export function VoiceAssistant({
     lastSaidRef.current = text;
     replyExpectedRef.current = true;
     speakAloud(leadIn ? `${leadIn} ${text}` : text, listenAgain);
-  }, [handsFreeRef, micOnRef, shutMic, clearMic, release, listenAgain, speakAloud]);
+  }, [handsFreeRef, micOnRef, shutMic, clearMic, hush, release, listenAgain, speakAloud]);
 
   /** A cancelled utterance never reports that it ended, so what follows it is done here. */
   const handleStopSpeaking = () => {
@@ -448,15 +457,15 @@ export function VoiceAssistant({
     const offlineReply = 'Voice needs an internet connection to answer questions.'
       + (question ? ' I can still read the question aloud.' : '');
     const generation = generationRef.current;
-    const left = leftRef.current;
     const request = new AbortController();
     const stale = () => generation !== generationRef.current || request.signal.aborted;
     // Submitted while waiting: the reply shows, without talking over the result.
     const overtaken = () => !result && !!latest.current.result;
     const answer = (content: string, source?: string, suggestions?: Suggestion[], silent = false) => {
       reply(content, source, suggestions);
-      if (silent) return;
-      if (!latest.current.active || left !== leftRef.current || overtaken()) {
+      // Nor is one that arrives later about the result.
+      if (overtaken()) setBeforeResult(latest.current.messages.length + 1);
+      if (silent || !latest.current.active || overtaken()) {
         // Nothing will be said, so hands-free starts counting the silence here.
         if (handsFreeRef.current && micOnRef.current && !micWords().trim()) openMic();
         return;
@@ -473,7 +482,7 @@ export function VoiceAssistant({
       return;
     }
 
-    const waiting: Asked = { text, message, request };
+    const waiting: Asked = { text, message, request, silent: false };
     askedRef.current = waiting;
     setIsProcessing(true);
     // A tap made while the question it joins was waiting is still to be asked about.
@@ -538,6 +547,8 @@ export function VoiceAssistant({
     flushWords(() => {
       // The guess was noise: nothing to send, so the mic carries on.
       if (micWords().trim()) void sendRef.current(takeWords(), wasOn);
+      // While a question is waiting, it is not the student's silence to count.
+      else if (wasOn && askedRef.current) openRecognition(Infinity);
       else if (wasOn) openMic();
     });
   };
@@ -565,6 +576,8 @@ export function VoiceAssistant({
 
   /** Ends the conversation: mic and speech off. Words not sent stay in the box. */
   const endConversation = useCallback(() => {
+    // A question asked in the conversation is no longer to be heard; a typed one outside it still is.
+    if (conversationRef.current) hush();
     setHandsFree(false);
     setConversation(false);
     setHeld(false);
@@ -575,8 +588,8 @@ export function VoiceAssistant({
     shutMic();
     quiet();
     // Nothing will send the words it was held for.
-    release(true);
-  }, [setHandsFree, setConversation, setHeld, shutMic, quiet, release]);
+    release();
+  }, [conversationRef, hush, setHandsFree, setConversation, setHeld, shutMic, quiet, release]);
 
   // A new question starts a new conversation.
   const shownKeyRef = useRef(currentKey);
@@ -618,13 +631,17 @@ export function VoiceAssistant({
     if (!result || !question) return;
     lastSaidRef.current = null;
     pendingRef.current = null;
+    // A reply held from before is shown first, so that it is not taken to be about the result.
+    const held = askedRef.current?.deliver ? 1 : 0;
+    if (held) hush();
+    release();
     // Giving up adds one message, which reads the result out.
-    setBeforeResult(latest.current.messages.length + (result.gaveUp ? 1 : 0));
+    setBeforeResult(latest.current.messages.length + held + (result.gaveUp ? 1 : 0));
     // Giving up was promised an explanation, hands-free or not.
     if (result.gaveUp) respondRef.current(resultToSpeech(question, result));
     else if (handsFreeRef.current || saidYesRef.current) say(resultToSpeech(question, result));
     saidYesRef.current = false;
-  }, [result, say, handsFreeRef]);
+  }, [result, say, hush, release, handsFreeRef]);
 
   useEffect(() => {
     if (active) return;
@@ -778,7 +795,8 @@ export function VoiceAssistant({
   };
 
   const leave = () => {
-    leftRef.current++;
+    // Whether asked in a conversation or typed: a suggestion was opened instead of listening.
+    hush();
     endConversation();
   };
 

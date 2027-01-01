@@ -86,12 +86,13 @@ describe('what counts as the student talking', () => {
     const now = (heard: string, reading: string) =>
       judgeHeard(heard, question, (w) => command(w) || choice(w) || w === 'yes', choice, reading)
     expect(now('option b', 'Option A. Furosemide.')).toEqual({ echo: false, words: 'option b' })
-    expect(now('option b', 'Option B. Digoxin.')).toEqual({ echo: false })
-    expect(now('b', 'Option B. Digoxin.')).toEqual({ echo: false })
+    const ignored = { echo: false, ignored: true }
+    expect(now('option b', 'Option B. Digoxin.')).toEqual(ignored)
+    expect(now('b', 'Option B. Digoxin.')).toEqual(ignored)
     // Not knowing what is being said, any of it may be.
-    expect(judgeHeard('option b', question, choice, choice)).toEqual({ echo: false })
+    expect(judgeHeard('option b', question, choice, choice)).toEqual(ignored)
     // "yes" submits: never taken while it is among Voice's words at all.
-    expect(now('yes', 'Option A. Furosemide.')).toEqual({ echo: false })
+    expect(now('yes', 'Option A. Furosemide.')).toEqual(ignored)
   })
 
   it('knows its own voice, whatever the punctuation and case', () => {
@@ -178,6 +179,34 @@ describe('listening while Voice speaks', () => {
     hear('the heart pumps')
     expect(onInterrupt).not.toHaveBeenCalled()
     expect(track.stop).toHaveBeenCalled()
+    expect(canInterrupt()).toBe(false)
+  })
+
+  it.each([
+    ['in a later result', ['option b', ' option d']],
+    ['in the same result', ['option b option d']],
+  ])('forgets a command it ignored, before the next one %s', async (_name, next) => {
+    listenForInterrupt({
+      spoken: 'Option A. Furosemide. Option B. Digoxin. Option D. Aspirin.',
+      isCommand: (words) => /^option [abd]$/.test(words), isChoice: () => true,
+      saying: () => 'Option B. Digoxin.', onListening, onInterrupt,
+    })
+    await settle()
+    hear('option b')
+    expect(onInterrupt).not.toHaveBeenCalled()
+    hear(...next)
+    // "option d" is not being read, so it is theirs, and "option b" is not part of it.
+    expect(onInterrupt).toHaveBeenCalledWith('option d')
+  })
+
+  it('still knows an echo that starts with an ignored command', async () => {
+    listenForInterrupt({
+      spoken: 'Option A. Furosemide.', isCommand: (words) => words === 'option a', onListening, onInterrupt,
+    })
+    await settle()
+    hear('option a')
+    hear('option a furosemide')
+    expect(onInterrupt).not.toHaveBeenCalled()
     expect(canInterrupt()).toBe(false)
   })
 
