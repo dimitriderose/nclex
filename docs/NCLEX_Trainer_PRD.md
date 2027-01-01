@@ -290,7 +290,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 - Name, email, password, passkeys, exam date, daily study time and default question type.
 - Changing an email or password needs the current password and signs out other devices.
-- The Account card links to the privacy policy.
+- The Account card links to the privacy policy. While a privacy change is announced, and for 30 days after it takes effect, the row gives its date.
 - Help and feedback links open GitHub issue forms to report a problem or suggest a feature. Posts there are public, and the error screen links to the problem form too.
 
 #### 5.13.3 Progress
@@ -311,6 +311,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 - Audit log entries are deleted after 90 days.
 - The privacy policy is a page in the app at `/privacy`, open with or without an account, and linked from sign-up and Settings. It covers only the copy of the app that Dimitri DeRose runs.
 - A change to what the app stores, logs or sends to other companies must update the policy page, and its "Last updated" date, in the same change.
+- A significant change is also announced in the app, at least 30 days before it takes effect. A student who had an account before the announcement gets a pop-up once, on any device, with links to the policy, the data download and account deletion. It never interrupts an exam or case study. The policy page shows what changes until 30 days after. No change is announced today.
 
 ---
 

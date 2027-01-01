@@ -52,7 +52,9 @@ class DataExportService(
                 user.id, user.email, user.displayName, user.role, user.mustChangePassword,
                 user.createdAt, user.updatedAt, user.deletionRequestedAt, user.deletionScheduledAt
             ),
-            settings = ExportedSettings(user.questionMode, stats?.examDate, stats?.dailyStudyMinutes),
+            settings = ExportedSettings(
+                user.questionMode, stats?.examDate, stats?.dailyStudyMinutes, user.privacyNoticeDate
+            ),
             stats = stats?.let {
                 ExportedStats(
                     it.streak, it.readinessScore, it.lastActiveAt, it.topicScores, it.ncjmmScores,

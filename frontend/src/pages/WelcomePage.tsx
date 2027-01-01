@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { localDay } from '../services/dates'
 import { errorMessage } from '../services/form-helpers'
 import { getStudyDataUser, noteWelcomed } from '../services/user-study-data'
 import type { StudyPlan } from '../types'
@@ -11,13 +12,6 @@ import './WelcomePage.css'
 const MINUTES_PER_QUESTION = 1.5
 const PAST_DATE = "Exam date can't be in the past. Choose today or a later date."
 const INCOMPLETE_DATE = 'Finish the exam date, or choose "I don\'t have a date yet".'
-
-/** Today as yyyy-mm-dd on the student's own calendar. */
-function localToday(): string {
-  const now = new Date()
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-}
 
 /**
  * The two questions asked at first sign-in. `onDone` shows Today: with the saved plan where
@@ -53,7 +47,7 @@ export function WelcomePage({ minutes: initialMinutes, onDone }: {
     setSaveError('')
     // A half-typed date has no value, and must not be saved as no date.
     if (dateInput.current?.validity.badInput) return refuseDate(INCOMPLETE_DATE)
-    if (examDate && examDate < localToday()) return refuseDate(PAST_DATE)
+    if (examDate && examDate < localDay()) return refuseDate(PAST_DATE)
     setDateError('')
     setSaving(true)
     const student = getStudyDataUser()
@@ -99,7 +93,7 @@ export function WelcomePage({ minutes: initialMinutes, onDone }: {
             ref={dateInput}
             id="welcome-date"
             type="date"
-            min={localToday()}
+            min={localDay()}
             max="9999-12-31"
             value={examDate}
             aria-invalid={!!dateError}

@@ -139,12 +139,18 @@ Section 6 has the rules and limits.
 
 The policy's text is in `PrivacyPage.tsx`. A change to what the app stores, logs or sends to other companies must update that page, and its "Last updated" date, in the same change.
 
+**Announcing a change.** Fill in `PRIVACY_CHANGE` in `frontend/src/data/privacy-change.ts`: `announcedOn`, `effectiveOn` (both yyyy-mm-dd, at least 30 days apart), and the notice's text `before` and `after` that day. Update the policy page in the same change. Set it back to `null` to stop the pop-up. It is `null` today.
+
+- **Pop-up** (`PrivacyNotice.tsx`): once per student per `effectiveOn`, to accounts created before `announcedOn`, until the constant is cleared. Moving `effectiveOn` shows it again. It waits while an exam or case study is under way (and on that page afterwards), on `/exam`, over the welcome questions (`useNoticeWait`), over another dialog, during content setup, and while an online app has not had its saved login confirmed. It is never shown signed out, on `/privacy`, the passkey offer or the new-password page, or to an admin viewing as a student.
+- **Settings and the policy page** mention the change until 30 days after `effectiveOn`.
+- **Closing** it, by any of its links too, is saved in the browser under the student's own key and sent to `PUT /api/account/privacy-notice`. If that fails, it is sent again at a later open.
+
 ## 3. Data kept in the browser
 
 | Store | What it holds |
 |---|---|
 | localStorage, shared | The 14 bundled study modules (`nclex:` prefix), `db:meta`, reader preferences, the offline question bank and the saved case studies |
-| localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept), chosen reading voice. Keys come from `studyKey()` and end in the user's id |
+| localStorage, per student | Sync queue, review schedule, when an offline refill last failed, saved Review Queue (only the latest student's is kept), chosen reading voice, the privacy change notice closed here. Keys come from `studyKey()` and end in the user's id |
 | localStorage, saved login | `nclex:saved_login`: who was signed in, for 7 days, so the app can open offline. It holds no password or token |
 | IndexedDB `nclex-textbooks` | Store for extracted textbook chapters (section 4.1). Nothing reads it yet |
 | Service worker cache `nclex-v1` | The app's own files |
@@ -501,7 +507,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 
 | Table | Holds |
 |---|---|
-| `users` | Email, password hash, role, `token_version`, display name, question mode, deletion dates, whether the password must be changed |
+| `users` | Email, password hash, role, `token_version`, display name, question mode, deletion dates, whether the password must be changed, the effective date of the last privacy notice closed (`privacy_notice_date`, added by V37) |
 | `refresh_tokens` | Refresh tokens and what replaced them |
 | `webauthn_credentials` | Passkeys |
 | `user_stats` | Practice history, computed scores, exam date, daily minutes |
@@ -517,7 +523,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
 
-**Adding a migration.** The latest is V36. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V37. V33 and V34 were set aside for pull requests that were open when it was written, so merge those before the first deploy. V24 to V27 and V29 were set aside for features built at the same time, so merge those before the first deploy; after it, any of them not on main must stay unused. V2 and V11 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -619,7 +625,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | Path | Purpose |
 |---|---|
 | `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me` |
-| `/api/account` | Password, email, profile, question mode, passkeys, deletion, data download (`/export`) |
+| `/api/account` | Password, email, profile, question mode, closed privacy notice (`/privacy-notice`), passkeys, deletion, data download (`/export`) |
 | `/api/questions` | Generate one or a batch, list sub-topics, record an attempt |
 | `/api/ngn` | Generate a case, fetch the built-in cases, list templates and types, save results |
 | `/api/exam` | Start, answer, finish, current, one exam, history |
@@ -636,6 +642,8 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
 | `/api/admin` | Users, viewing as a student, audit log, reports, content cache, library use, KPIs |
+
+**Closed privacy notice.** `PUT /api/account/privacy-notice` with `{"date": "yyyy-mm-dd"}`, the change's effective date, returns the stored `privacyNoticeDate`. It stores the date last closed, even one earlier than before; repeating it changes nothing, and it is not audited. Anything but a date is a 400. `GET /api/auth/me` returns `privacyNoticeDate` and the account's `createdAt`.
 
 **Age confirmation.** `POST /api/auth/register` needs `ageConfirmed: true`. Without it the answer is 400, "Confirm that you are 18 or older to create an account. If you don't see a box for this, refresh the page.", and no account is made. Nothing about it is stored or logged.
 

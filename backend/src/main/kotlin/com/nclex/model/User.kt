@@ -2,6 +2,7 @@ package com.nclex.model
 
 import jakarta.persistence.*
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -38,6 +39,10 @@ data class User(
     @Column(name = "question_mode", nullable = false, length = 10)
     @Enumerated(EnumType.STRING)
     var questionMode: QuestionMode = QuestionMode.MC,
+
+    /** The effective date of the last privacy change notice the student closed. */
+    @Column(name = "privacy_notice_date")
+    var privacyNoticeDate: LocalDate? = null,
 
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,

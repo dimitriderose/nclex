@@ -243,7 +243,9 @@ class AuthController(
                 "role" to role,
                 "displayName" to httpRequest.getAttribute("displayName") as? String,
                 "questionMode" to httpRequest.getAttribute("questionMode") as? String,
-                "mustChangePassword" to (httpRequest.getAttribute("mustChangePassword") == true)
+                "mustChangePassword" to (httpRequest.getAttribute("mustChangePassword") == true),
+                "createdAt" to httpRequest.getAttribute("createdAt")?.toString(),
+                "privacyNoticeDate" to httpRequest.getAttribute("privacyNoticeDate")?.toString()
             )
         )
     }

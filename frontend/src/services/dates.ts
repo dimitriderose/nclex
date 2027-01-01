@@ -26,6 +26,12 @@ export function examCaption(today: string, examDate: string) {
   return `Your exam is on ${date} (in ${away} ${away === 1 ? 'day' : 'days'})`
 }
 
+/** `date` as yyyy-mm-dd on the student's own calendar, unlike the rest of this file. */
+export function localDay(date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+}
+
 /**
  * The instant the admin's own `day` starts, or the one `daysAfter` days later. Their time zone,
  * unlike the rest of this file. Set field by field, as a day with a clock change isn't 24 hours.

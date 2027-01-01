@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { emailPrefix, errorMessage, newPasswordProblem } from '../services/form-helpers'
 import { formatDay } from '../services/dates'
+import { hasTakenEffect, isMentioned, longDate } from '../services/privacy-notice'
+import { PRIVACY_CHANGE } from '../data/privacy-change'
 import { REPORT_PROBLEM_URL, SUGGEST_FEATURE_URL } from '../services/feedback-links'
 import { isPasskeySupported } from '../services/passkeys'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
@@ -127,12 +129,15 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
 }
 
 function PrivacyRow() {
+  const change = PRIVACY_CHANGE && isMentioned(PRIVACY_CHANGE) ? PRIVACY_CHANGE : null
   return (
     <div className="set-item">
       <div className="set-row">
         <div className="set-value">
           <span>Privacy</span>
-          <strong>What we collect and why</strong>
+          <strong>
+            {change ? `${hasTakenEffect(change) ? 'Changed' : 'Changes'} on ${longDate(change.effectiveOn)}` : 'What we collect and why'}
+          </strong>
         </div>
         <Link className="acct-link" to="/privacy" state={{ from: 'settings' }}>Privacy policy</Link>
       </div>

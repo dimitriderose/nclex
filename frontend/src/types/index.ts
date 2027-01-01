@@ -15,6 +15,10 @@ export interface AuthUser {
   questionMode?: QuestionMode
   // True after an admin issued a temporary password, until the student chooses their own.
   mustChangePassword?: boolean
+  // These two are missing from logins saved by earlier versions.
+  createdAt?: string
+  // The effective date of the last privacy change notice the student closed.
+  privacyNoticeDate?: string | null
 }
 
 export interface EmailChange {

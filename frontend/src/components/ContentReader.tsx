@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { useFlipbook } from '../hooks/useFlipbook'
+import { useNoticeWait } from '../hooks/useNoticeWait'
 import { useReaderPreferences } from '../hooks/useReaderPreferences'
 import { useAudioReader } from '../hooks/useAudioReader'
 import { useHighlights, resolveXPath, type Highlight } from '../hooks/useHighlights'
@@ -41,6 +42,9 @@ export function ContentReader({
   onClose,
   initialChapter,
 }: ContentReaderProps) {
+  // The privacy notice would be under the reader, holding the focus.
+  useNoticeWait(true)
+
   // Sidebar toggles
   const [highlightsSidebarOpen, setHighlightsSidebarOpen] = useState(false)
   const [bookmarksSidebarOpen, setBookmarksSidebarOpen] = useState(false)

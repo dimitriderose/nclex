@@ -328,6 +328,8 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("displayName") } returns "Sam"
             every { httpRequest.getAttribute("questionMode") } returns "NGN"
             every { httpRequest.getAttribute("mustChangePassword") } returns true
+            every { httpRequest.getAttribute("createdAt") } returns java.time.Instant.parse("2026-01-02T03:04:05Z")
+            every { httpRequest.getAttribute("privacyNoticeDate") } returns java.time.LocalDate.parse("2027-02-01")
 
             val result = controller.me(httpRequest)
 
@@ -340,6 +342,8 @@ class AuthControllerTest {
             assertThat(body["displayName"]).isEqualTo("Sam")
             assertThat(body["questionMode"]).isEqualTo("NGN")
             assertThat(body["mustChangePassword"]).isEqualTo(true)
+            assertThat(body["createdAt"]).isEqualTo("2026-01-02T03:04:05Z")
+            assertThat(body["privacyNoticeDate"]).isEqualTo("2027-02-01")
         }
 
         @Test
@@ -391,6 +395,8 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("displayName") } returns null
             every { httpRequest.getAttribute("questionMode") } returns null
             every { httpRequest.getAttribute("mustChangePassword") } returns null
+            every { httpRequest.getAttribute("createdAt") } returns null
+            every { httpRequest.getAttribute("privacyNoticeDate") } returns null
 
             val result = controller.me(httpRequest)
 

@@ -17,6 +17,7 @@ import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class ChangePasswordRequest(
@@ -43,6 +44,10 @@ data class ProfileResponse(val displayName: String?)
 data class QuestionModeRequest(val questionMode: String? = null)
 
 data class QuestionModeResponse(val questionMode: QuestionMode)
+
+data class PrivacyNoticeRequest(val date: String? = null)
+
+data class PrivacyNoticeResponse(val privacyNoticeDate: LocalDate?)
 
 data class DeleteAccountRequest(
     val confirmEmail: String
@@ -129,6 +134,16 @@ class AccountController(
     ): ResponseEntity<QuestionModeResponse> {
         val user = accountService.updateQuestionMode(extractUserId(httpRequest), request.questionMode)
         return ResponseEntity.ok(QuestionModeResponse(user.questionMode))
+    }
+
+    // Closing a notice is not audited.
+    @PutMapping("/privacy-notice")
+    fun closePrivacyNotice(
+        @RequestBody request: PrivacyNoticeRequest,
+        httpRequest: HttpServletRequest
+    ): ResponseEntity<PrivacyNoticeResponse> {
+        val user = accountService.closePrivacyNotice(extractUserId(httpRequest), request.date)
+        return ResponseEntity.ok(PrivacyNoticeResponse(user.privacyNoticeDate))
     }
 
     @PostMapping("/delete")

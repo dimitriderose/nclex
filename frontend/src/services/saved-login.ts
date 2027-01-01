@@ -14,7 +14,7 @@ const QUESTION_MODES: QuestionMode[] = ['MC', 'MIXED', 'NGN']
 
 function read(): (AuthUser & { confirmedAt: string }) | null {
   try {
-    const { userId, email, role, confirmedAt, displayName, questionMode } =
+    const { userId, email, role, confirmedAt, displayName, questionMode, createdAt, privacyNoticeDate } =
       JSON.parse(localStorage.getItem(SAVED_LOGIN_KEY) ?? 'null') ?? {}
     if ([userId, email, role, confirmedAt].some((value) => typeof value !== 'string' || !value)) return null
     return {
@@ -26,15 +26,19 @@ function read(): (AuthUser & { confirmedAt: string }) | null {
       // Optional, so a missing or odd value is left out rather than spoiling the login.
       ...((typeof displayName === 'string' || displayName === null) && { displayName }),
       ...(QUESTION_MODES.includes(questionMode) && { questionMode }),
+      ...(typeof createdAt === 'string' && { createdAt }),
+      ...((typeof privacyNoticeDate === 'string' || privacyNoticeDate === null) && { privacyNoticeDate }),
     }
   } catch {
     return null
   }
 }
 
-export function saveLogin({ userId, email, role, displayName, questionMode }: AuthUser): void {
+export function saveLogin(user: AuthUser): void {
+  const { userId, email, role, displayName, questionMode, createdAt, privacyNoticeDate } = user
   try {
-    const login = { userId, email, role, displayName, questionMode, confirmedAt: new Date().toISOString() }
+    const confirmedAt = new Date().toISOString()
+    const login = { userId, email, role, displayName, questionMode, createdAt, privacyNoticeDate, confirmedAt }
     localStorage.setItem(SAVED_LOGIN_KEY, JSON.stringify(login))
   } catch (e) {
     console.warn('Could not save the login:', e)

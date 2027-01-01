@@ -1,0 +1,86 @@
+/* AskFirst's card. */
+.privacy-notice {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.privacy-notice-dialog {
+  width: 100%;
+  max-width: 480px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 26px 24px 22px;
+  border-radius: 26px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.33);
+  overflow-wrap: break-word;
+}
+
+.privacy-notice h2 {
+  margin-bottom: 8px;
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+/* Focused only so that reading starts here. */
+.privacy-notice h2:focus {
+  outline: none;
+}
+
+.privacy-notice p {
+  margin-bottom: 12px;
+  color: #475569;
+  font-size: 16px;
+}
+
+.privacy-notice-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.privacy-notice-links > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+}
+
+.privacy-notice a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #1d4ed8;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.privacy-notice a.privacy-notice-policy {
+  text-decoration: underline;
+}
+
+.privacy-notice button {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.privacy-notice a:focus-visible,
+.privacy-notice button:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}

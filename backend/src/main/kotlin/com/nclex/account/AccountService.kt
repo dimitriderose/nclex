@@ -20,6 +20,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -27,6 +28,7 @@ private const val INVALID_RESET_LINK = "This reset link is invalid or has expire
 private const val INVALID_CANCEL_LINK = "This cancellation link is invalid or has expired."
 private const val WRONG_PASSWORD = "Current password is incorrect"
 private const val MAX_DISPLAY_NAME_LENGTH = 50
+private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
 
 /** Registration's rule for an address, plus the size of the column. */
 private class NewEmail(
@@ -112,6 +114,16 @@ class AccountService(
         return saveProfile(user)
     }
 
+    /** [date] is when the change in the notice last closed takes effect, which may be before the one stored. */
+    @Transactional
+    fun closePrivacyNotice(userId: UUID, date: String?): User {
+        val closed = parseDay(date) ?: throw ValidationException("Date must be a day written as YYYY-MM-DD")
+        val user = lockSignedInUser(userId)
+        if (closed == user.privacyNoticeDate) return user
+        user.privacyNoticeDate = closed
+        return saveProfile(user)
+    }
+
     @Transactional
     fun resetPassword(token: String, newPassword: String): User {
         val claims = jwtUtil.validatePasswordResetToken(token) ?: throw ValidationException(INVALID_RESET_LINK)
@@ -186,6 +198,10 @@ class AccountService(
             throw ConflictException(EMAIL_TAKEN_MESSAGE, e)
         }
     }
+
+    // Four-digit years only: the database can't hold every year LocalDate can.
+    private fun parseDay(date: String?): LocalDate? =
+        date?.takeIf { it.matches(DAY) }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     private fun cleanDisplayName(displayName: String?): String? {
         val name = displayName?.trim().orEmpty()

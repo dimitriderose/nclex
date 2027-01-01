@@ -29,6 +29,8 @@ import { OfflineBanner } from './components/OfflineBanner'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { NavBar } from './components/NavBar'
 import { AskFirst } from './components/AskFirst'
+import { PrivacyNotice } from './components/PrivacyNotice'
+import { PRIVACY_CHANGE } from './data/privacy-change'
 import { useHeldPlace, type PlaceHold } from './hooks/usePlaceHold'
 import { useLeaveGuard } from './hooks/useLeaveGuard'
 import { CreatePasskeyPrompt } from './components/CreatePasskeyPrompt'
@@ -158,11 +160,12 @@ function App() {
       if (e.key !== SAVED_LOGIN_KEY) return
       const saved = loadSavedLogin()
       if (saved?.userId !== user.userId) return
-      const { email, displayName, questionMode } = saved
+      const { email, displayName, questionMode, privacyNoticeDate } = saved
       const changes: Partial<AuthUser> = {
         email,
         ...(displayName !== undefined && { displayName }),
         ...(questionMode && { questionMode }),
+        ...(privacyNoticeDate && { privacyNoticeDate }),
       }
       setUser((current) => {
         if (current?.userId !== saved.userId) return current
@@ -358,6 +361,7 @@ function App() {
                 ) : user ? (
                   <AuthenticatedApp
                     user={user}
+                    unconfirmed={unconfirmed}
                     onUserChanged={(changes) => updateUser(user.userId, changes)}
                     onLogout={logOut}
                     onAccountDeleted={(result) => {
@@ -384,6 +388,7 @@ function App() {
 
 function AuthenticatedApp({
   user,
+  unconfirmed,
   onUserChanged,
   onLogout,
   onAccountDeleted,
@@ -391,6 +396,7 @@ function AuthenticatedApp({
   setupDone,
 }: {
   user: AuthUser
+  unconfirmed: boolean
   onUserChanged: (changes: Partial<AuthUser>) => void
   onLogout: () => void
   onAccountDeleted: (deletion: AccountDeletion) => void
@@ -479,6 +485,18 @@ function AuthenticatedApp({
           {isAdmin && <Route path="/admin/view/:userId" element={<AdminViewPage />} />}
         </Routes>
       </main>
+
+      {/* After the pages, whose effects then run first. */}
+      {PRIVACY_CHANGE && (
+        <PrivacyNotice
+          change={PRIVACY_CHANGE}
+          user={user}
+          // Online, the server's answer may show that it was closed on another device.
+          wait={(!!setupProgress && !setupDone) || (unconfirmed && navigator.onLine)}
+          unconfirmed={unconfirmed}
+          onRecorded={(privacyNoticeDate) => onUserChanged({ privacyNoticeDate })}
+        />
+      )}
     </>
   )
 }
