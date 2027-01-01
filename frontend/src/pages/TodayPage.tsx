@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { useNoticeWait } from '../hooks/useNoticeWait'
+import { useOfflineSaved } from '../hooks/useOfflineSaved'
 import { useTodaySummary } from '../hooks/useTodaySummary'
 import { examHeadline } from '../services/dates'
 import { isViewingStudent } from '../services/session'
@@ -77,8 +78,40 @@ export function TodayPage({ greetingName }: { greetingName: string }) {
       )}
 
       {!unavailable && <Link to="/practice" className="today-link today-choose">Choose my own topic</Link>}
+
+      {/* The saved copy is not the viewed student's, and says nothing about their device. */}
+      {!isViewingStudent() && <OfflineLine />}
     </div>
   )
+}
+
+function watchConnection(onChange: () => void) {
+  window.addEventListener('online', onChange)
+  window.addEventListener('offline', onChange)
+  return () => {
+    window.removeEventListener('online', onChange)
+    window.removeEventListener('offline', onChange)
+  }
+}
+
+const count = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : '')
+
+/** "Can I study on the bus?" */
+function OfflineLine() {
+  const online = useSyncExternalStore(watchConnection, () => navigator.onLine)
+  const { saving, questions, cases } = useOfflineSaved()
+  const saved = [count(questions, 'question', 'questions'), count(cases, 'case study', 'case studies')].filter(Boolean)
+
+  let text: string
+  if (!online) {
+    text = saved.length ? `You can practice ${saved.join(' and ')} offline.` : 'Nothing saved. Connect to the internet to practice.'
+  } else if (!saved.length) {
+    text = 'Nothing saved for offline yet.'
+  } else {
+    text = saving ? `Saving for offline: ${saved.join(', ')} so far` : `Saved for offline: ${saved.join(', ')}`
+  }
+
+  return <p className="today-offline" role="status">{text}</p>
 }
 
 /** `today` counts answers not yet sent, which the plan does not know about. */

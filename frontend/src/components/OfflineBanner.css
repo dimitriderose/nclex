@@ -3,12 +3,6 @@
   font-size: 14px;
 }
 
-.offline-banner.offline {
-  background: #fef2f2;
-  border-bottom: 2px solid #fecaca;
-  color: #b91c1c;
-}
-
 .offline-banner.syncing {
   background: #fffbeb;
   border-bottom: 2px solid #fde68a;

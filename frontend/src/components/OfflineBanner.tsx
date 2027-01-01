@@ -1,42 +1,22 @@
 import { useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { useHeldPlace } from '../hooks/usePlaceHold';
 import { refreshReviewCopy } from '../services/review-store';
 import './OfflineBanner.css';
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
+/** What is waiting to be sent. Offline there is nothing to do about it, and the bar says "Offline". */
 export function OfflineBanner() {
-  const { isOnline, queueLength, lastSyncAt, offlineBankSize, offlineCaseCount, triggerSync } = useOnlineStatus();
+  const { isOnline, queueLength, lastSyncAt, triggerSync } = useOnlineStatus();
 
-  const held = useHeldPlace();
-
-  if (isOnline && queueLength === 0) return null;
-  // During an exam or case the bar already says "Offline".
-  if (!isOnline && held) return null;
+  if (!isOnline || queueLength === 0) return null;
 
   return (
-    <div className={`offline-banner ${isOnline ? 'syncing' : 'offline'}`}>
+    <div className="offline-banner syncing">
       <div className="banner-content">
-        {!isOnline && (
-          <>
-            <span className="banner-icon" aria-hidden="true">{'\u26A0\uFE0F'}</span>
-            <span className="banner-text">
-              You're offline. You can practice with {count(offlineBankSize, 'saved question', 'saved questions')} and{' '}
-              {count(offlineCaseCount, 'case study', 'case studies')}.
-            </span>
-          </>
-        )}
-
-        {isOnline && queueLength > 0 && (
-          <>
-            <span className="banner-icon" aria-hidden="true">{'\uD83D\uDD04'}</span>
-            <span className="banner-text">
-              {queueLength} pending sync {queueLength === 1 ? 'item' : 'items'}
-            </span>
-            <button className="sync-btn" onClick={triggerSync}>Sync Now</button>
-          </>
-        )}
+        <span className="banner-icon" aria-hidden="true">{'\uD83D\uDD04'}</span>
+        <span className="banner-text">
+          {queueLength} pending sync {queueLength === 1 ? 'item' : 'items'}
+        </span>
+        <button className="sync-btn" onClick={triggerSync}>Sync Now</button>
       </div>
 
       {lastSyncAt && (

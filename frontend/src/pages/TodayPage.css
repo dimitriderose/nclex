@@ -131,3 +131,19 @@
 .today-choose {
   align-self: center;
 }
+
+/* What is saved for offline: quieter than everything above it. */
+.today-offline {
+  max-width: 320px;
+  align-self: center;
+  text-align: center;
+  font-size: 14px;
+  color: #52607a;
+  text-wrap: balance;
+}
+
+@media (min-width: 640px) {
+  .today-offline {
+    max-width: none;
+  }
+}

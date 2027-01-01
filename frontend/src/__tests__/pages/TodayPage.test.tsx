@@ -1,8 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { TodayPage } from '../../pages/TodayPage'
+import { offlineBank } from '../../services/offline-bank'
+import { offlineSaved } from '../../services/offline-saved'
+import { startViewing, stopViewing } from '../../services/session'
 import type { FlaggedQuestion, StudyPlan } from '../../types'
+import type { GeneratedQuestion } from '../../types/content'
 
 vi.mock('../../services/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
@@ -117,7 +121,7 @@ describe('TodayPage', () => {
     mockGetPlan.mockReturnValue(new Promise(() => {}))
     await renderToday()
 
-    expect(screen.getByRole('status')).toHaveTextContent("Loading today's plan...")
+    expect(screen.getByText("Loading today's plan...")).toHaveAttribute('role', 'status')
     expect(screen.queryByRole('link', { name: /Start|Continue|exam/ })).not.toBeInTheDocument()
   })
 
@@ -136,5 +140,105 @@ describe('TodayPage', () => {
     await settle()
 
     expect(link('Continue')).toBeInTheDocument()
+  })
+})
+
+describe('TodayPage offline line', () => {
+  const question = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, type: 'mc', stem: 'Which?', options: [{ id: 'a' }, { id: 'b' }], topic: 't', ...extra }) as unknown as GeneratedQuestion
+  const questions = (n: number) => Array.from({ length: n }, (_, i) => question(`q${i}`))
+  const study = (id: string) => ({
+    id, questions: [{ type: 'trend', data: { timepoints: [{ time: '1', data: { HR: '1' } }], options: ['a', 'b'], correct: 'a' } }],
+  })
+  const saveCases = (n: number) =>
+    localStorage.setItem('nclex:offline_cases', JSON.stringify(Array.from({ length: n }, (_, i) => study(`c${i}`))))
+  const line = () => document.querySelector('.today-offline')
+  const connection = (online: boolean) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    act(() => { window.dispatchEvent(new Event(online ? 'online' : 'offline')) })
+  }
+
+  beforeEach(() => {
+    mockGetPlan.mockReset().mockResolvedValue(plan())
+    mockGetFlags.mockReset().mockResolvedValue([])
+    localStorage.clear()
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each([
+    [85, 12, 'Saved for offline: 85 questions, 12 case studies'],
+    [1, 1, 'Saved for offline: 1 question, 1 case study'],
+    [0, 2, 'Saved for offline: 2 case studies'],
+    [3, 0, 'Saved for offline: 3 questions'],
+    [0, 0, 'Nothing saved for offline yet.'],
+  ])('says what is saved (%i, %i)', async (q, c, text) => {
+    offlineBank.setBank(questions(q))
+    saveCases(c)
+    await renderToday()
+
+    expect(line()).toHaveTextContent(text)
+    expect(line()!.textContent).toBe(text)
+    expect(line()).toHaveAttribute('role', 'status')
+  })
+
+  it.each([
+    [85, 12, 'You can practice 85 questions and 12 case studies offline.'],
+    [1, 0, 'You can practice 1 question offline.'],
+    [0, 0, 'Nothing saved. Connect to the internet to practice.'],
+  ])('says what can be practiced offline (%i, %i)', async (q, c, text) => {
+    offlineBank.setBank(questions(q))
+    saveCases(c)
+    await renderToday()
+    connection(false)
+
+    expect(line()!.textContent).toBe(text)
+  })
+
+  it('counts only what can be used', async () => {
+    offlineBank.setBank([
+      question('a'), question('a'),
+      question('no-stem', { stem: ' ' }),
+      question('no-options', { options: [] }),
+      question('no-sum', { type: 'dosage', options: [] }),
+      question('sum', { type: 'dosage', options: [], calculation: { correctAnswer: 1 } }),
+    ])
+    localStorage.setItem('nclex:offline_cases', JSON.stringify([study('c'), { id: 'empty', questions: [] }]))
+    await renderToday()
+
+    expect(line()!.textContent).toBe('Saved for offline: 2 questions, 1 case study')
+  })
+
+  it('follows a save as it happens, without waiting', async () => {
+    await renderToday()
+    let done!: () => void
+    act(() => { done = offlineSaved.begin() })
+    // Nothing has arrived yet.
+    expect(line()!.textContent).toBe('Nothing saved for offline yet.')
+
+    act(() => offlineBank.setBank(questions(20)))
+    expect(line()!.textContent).toBe('Saving for offline: 20 questions so far')
+
+    act(() => done())
+    expect(line()!.textContent).toBe('Saved for offline: 20 questions')
+
+    act(() => offlineBank.clearBank())
+    expect(line()!.textContent).toBe('Nothing saved for offline yet.')
+  })
+
+  it("is still there when today's plan fails to load", async () => {
+    mockGetPlan.mockRejectedValue(new Error('down'))
+    offlineBank.setBank(questions(2))
+    await renderToday()
+
+    expect(screen.getByText("Today's plan couldn't be loaded.")).toBeInTheDocument()
+    expect(line()!.textContent).toBe('Saved for offline: 2 questions')
+  })
+
+  it('is hidden while an admin views a student', async () => {
+    startViewing('token', () => {})
+    await renderToday()
+    stopViewing()
+
+    expect(line()).not.toBeInTheDocument()
   })
 })
