@@ -51,13 +51,13 @@ const serve = (suggestions?: unknown) => fetchMock.mockResolvedValue({
 const sent = () => JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/voice/ask')![1].body)
 const send = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
 const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
-/** Turns hands-free on where there is no question, and closes the settings again. */
-const handsFreeOn = () => {
-  openSettings()
-  fireEvent.click(screen.getByRole('checkbox'))
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+/** Starts a conversation, with nothing heard yet, and puts a question in the box. */
+const talkAndType = () => {
+  speech.transcript = ''
+  fireEvent.click(screen.getByRole('button', { name: 'Start talking' }))
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'What am I weak on?' } })
 }
-const handsFree = () => screen.queryByText('Hands-free is on.')
+const talking = () => screen.queryByRole('button', { name: 'End conversation' })
 const links = () => screen.queryAllByRole('link')
 
 function Where() {
@@ -76,6 +76,7 @@ const inRouter = (ui: React.ReactElement) => (
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  speech.transcript = 'What am I weak on?'
   vi.stubGlobal('fetch', fetchMock)
   serve([])
 })
@@ -225,18 +226,19 @@ describe('Voice suggestions', () => {
   })
 
   it.each([['Practice Pharmacology', practice], ['Video: digoxin', video]])(
-    'stops speech, the mic and hands-free on opening %s',
+    'stops speech, the mic and the conversation on opening %s',
     async (title, suggestion) => {
       serve([suggestion])
       render(inRouter(<VoiceAssistant />))
-      handsFreeOn()
+      talkAndType()
       await send()
+      expect(talking()).toBeInTheDocument()
       stopSpeaking.mockClear()
       speech.cancelListening.mockClear()
       fireEvent.click(screen.getByRole('link', { name: new RegExp(title) }))
       expect(stopSpeaking).toHaveBeenCalled()
       expect(speech.cancelListening).toHaveBeenCalled()
-      if (suggestion.kind === 'VIDEO') expect(handsFree()).not.toBeInTheDocument()
+      if (suggestion.kind === 'VIDEO') expect(talking()).not.toBeInTheDocument()
       else expect(screen.getByTestId('where')).toHaveTextContent('/?topic=Pharmacology')
     },
   )
@@ -263,7 +265,7 @@ describe('Voice chapter suggestions', () => {
   it('opens the chapter beside the conversation, and keeps it on closing', async () => {
     serve([chapter])
     render(inRouter(<VoiceAssistant />))
-    handsFreeOn()
+    talkAndType()
     await send()
     stopSpeaking.mockClear()
     speech.cancelListening.mockClear()
@@ -271,7 +273,7 @@ describe('Voice chapter suggestions', () => {
     expect(drawer()).toHaveTextContent('Reading pharmacology/c.xhtml')
     expect(stopSpeaking).toHaveBeenCalled()
     expect(speech.cancelListening).toHaveBeenCalled()
-    expect(handsFree()).not.toBeInTheDocument()
+    expect(talking()).not.toBeInTheDocument()
     expect(screen.getByText('Here you go.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close textbook' }))
     expect(drawer()).not.toBeInTheDocument()
