@@ -13,6 +13,7 @@
  *  - Bow-tie: 0/1 for each condition and parameter linked to an indicated
  *    action, -1 for each action linked that is not indicated, never below zero.
  */
+import type { AnswerMarkKind } from '../components/AnswerMark';
 import { NCJMM_STEPS } from '../types/content';
 import type { NGNCaseQuestion } from '../types/content';
 
@@ -295,58 +296,105 @@ export function parseNGNQuestion(question: NGNCaseQuestion): ParsedNGNQuestion |
 
 // ── Scoring ─────────────────────────────────────────────────────────
 
-/** +1 per correct pick, -1 per incorrect pick. Can be negative. */
-function plusMinus(picks: string[], correct: string[]): number {
-  return picks.reduce((sum, pick) => sum + (correct.includes(pick) ? 1 : -1), 0);
+/** One choice as the results show it: an option, or a segment id for highlights. */
+export interface MarkedChoice {
+  value: string;
+  mark: AnswerMarkKind;
 }
 
-function scoreBowTie(question: BowTieQuestion, answers: NGNAnswers): NGNScore {
-  let score = 0;
-  for (const action of question.actions) {
-    const condition = answers[conditionSlot(action)]?.[0];
-    const parameter = answers[parameterSlot(action)]?.[0];
-    const link = question.links[action];
-    if (link) {
-      if (condition === link.condition) score++;
-      if (parameter === link.parameter) score++;
-    } else if (condition || parameter) {
-      score--;
+/** What happened in one slot of the answers: the picks, then the right choices left out. */
+export interface MarkedSlot {
+  answered: boolean;
+  choices: MarkedChoice[];
+}
+
+/** A bow-tie action the student linked that isn't indicated. It costs one point. */
+export interface UnneededLink {
+  action: string;
+  condition?: string;
+  parameter?: string;
+}
+
+export interface NGNMarking extends NGNScore {
+  /** By the same keys as the answers. */
+  slots: Record<string, MarkedSlot>;
+  unneeded: UnneededLink[];
+}
+
+/**
+ * Marks every choice and adds up the points from those marks, so that the results can never
+ * show one thing and score another.
+ */
+export function markNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswers): NGNMarking {
+  const slots: Record<string, MarkedSlot> = {};
+  const unneeded: UnneededLink[] = [];
+  let earned = 0;
+  let takenOff = 0;
+  let maxScore = 0;
+
+  /**
+   * A slot with one choice takes one pick and loses nothing for a wrong one. A slot open to
+   * any number of picks loses a point for each wrong one.
+   */
+  function mark(slot: string, correct: string[], open = false) {
+    const picks = (answers[slot] ?? []).slice(0, open ? undefined : 1);
+    const choices: MarkedChoice[] = picks.map((value) => ({
+      value,
+      mark: correct.includes(value) ? 'picked' : 'wrong',
+    }));
+    const right = choices.filter((c) => c.mark === 'picked').length;
+    earned += right;
+    if (open) takenOff += choices.length - right;
+    maxScore += correct.length;
+    for (const value of correct) {
+      if (!picks.includes(value)) choices.push({ value, mark: open ? 'missed' : 'right' });
     }
+    slots[slot] = { answered: picks.length > 0, choices };
   }
-  return { score: Math.max(0, score), maxScore: Object.keys(question.links).length * 2 };
-}
 
-export function scoreNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswers): NGNScore {
   switch (question.kind) {
-    case 'matrix': {
-      const { rows, correct, multiple } = question;
-      const score = rows.reduce((sum, row) => {
-        const points = plusMinus(answers[row] ?? [], correct[row] ?? []);
-        return sum + (multiple ? points : Math.max(0, points));
-      }, 0);
-      const maxScore = Object.values(correct).reduce((sum, picks) => sum + picks.length, 0);
-      return { score: Math.max(0, score), maxScore };
-    }
+    case 'matrix':
+      for (const row of question.rows) mark(row, question.correct[row] ?? [], question.multiple);
+      break;
     case 'cloze':
-      return {
-        score: question.blanks.filter((b) => answers[b.id]?.[0] === b.correct).length,
-        maxScore: question.blanks.length,
-      };
+      for (const blank of question.blanks) mark(blank.id, [blank.correct]);
+      break;
     case 'highlight_text':
     case 'highlight_table': {
       const segments =
         question.kind === 'highlight_text'
           ? question.segments
           : question.rows.flatMap((row) => row.cells);
-      const correct = segments.filter((s) => s.correct).map((s) => s.id);
-      const score = plusMinus(answers[HIGHLIGHT_SLOT] ?? [], correct);
-      return { score: Math.max(0, score), maxScore: correct.length };
+      mark(HIGHLIGHT_SLOT, segments.filter((s) => s.correct).map((s) => s.id), true);
+      break;
     }
     case 'bow_tie':
-      return scoreBowTie(question, answers);
+      for (const action of question.actions) {
+        const link = question.links[action];
+        if (link) {
+          mark(conditionSlot(action), [link.condition]);
+          mark(parameterSlot(action), [link.parameter]);
+          continue;
+        }
+        const condition = answers[conditionSlot(action)]?.[0];
+        const parameter = answers[parameterSlot(action)]?.[0];
+        if (condition || parameter) {
+          unneeded.push({ action, condition, parameter });
+          takenOff++;
+        }
+      }
+      break;
     case 'trend':
-      return { score: answers[TREND_SLOT]?.[0] === question.correct ? 1 : 0, maxScore: 1 };
+      mark(TREND_SLOT, [question.correct]);
+      break;
   }
+
+  return { slots, unneeded, score: Math.max(0, earned - takenOff), maxScore };
+}
+
+export function scoreNGNQuestion(question: ParsedNGNQuestion, answers: NGNAnswers): NGNScore {
+  const { score, maxScore } = markNGNQuestion(question, answers);
+  return { score, maxScore };
 }
 
 // ── Weakest step ────────────────────────────────────────────────────

@@ -338,38 +338,73 @@
   color: #475569;
 }
 
-/* Summary */
-.case-summary {
-  background: #f8fafc;
-  border-radius: 12px;
-  padding: 24px;
-}
-
+/* Results */
 .summary-score {
+  margin: 0 0 12px;
   font-size: 28px;
   font-weight: 700;
-  text-align: center;
-  margin-bottom: 20px;
   color: #1e293b;
 }
 
-.summary-row {
+.results-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.case-summary {
+  overflow-wrap: break-word;
+}
+
+.summary-question {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 2px solid #cbd5e1;
+}
+
+.result-heading {
+  font-size: 17px;
+}
+
+.result-fold {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  color: #1e293b;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
 }
 
-.summary-type {
+.result-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #1d4ed8;
   font-size: 14px;
-  color: #475569;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.summary-question.weakest {
-  border-left: 4px solid #b45309;
-  padding-left: 12px;
+.result-fold-toggle.open svg {
+  transform: rotate(180deg);
+}
+
+.result-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
 }
 
 .summary-weakest {
@@ -378,9 +413,164 @@
   color: #92400e;
 }
 
+.result-prompt {
+  margin: 8px 0 12px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.result-card {
+  margin-bottom: 8px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.result-card h4 {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.result-label {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #52607a;
+}
+
+.result-card > p.answer-mark {
+  margin-top: 4px;
+}
+
+.answer-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.answer-pick > span {
+  max-width: 100%;
+}
+
+.answer-none {
+  border: 2px dotted #64748b;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+}
+
+.result-note {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #52607a;
+}
+
+.result-passage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.result-passage .answer-pick {
+  max-width: 100%;
+  margin: 0;
+}
+
+.result-table td {
+  vertical-align: middle;
+  text-align: left;
+}
+
+.result-table .answer-pick {
+  margin: 0;
+}
+
+/* A cell with no mark is just a cell. */
+.result-table .answer-row:not([class*='answer-row-']) {
+  border-color: transparent;
+}
+
+/* Wraps in a narrow column rather than widening the table. */
+.result-table .answer-mark {
+  white-space: normal;
+}
+
+.result-sentence {
+  margin-bottom: 8px;
+  font-size: 15px;
+  line-height: 2.4;
+}
+
+.result-blank {
+  display: inline-block;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  /* A long answer wraps inside its one outline. */
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.result-blank-number {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #1e293b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  vertical-align: middle;
+}
+
+.result-question {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.result-why {
+  margin-top: 12px;
+}
+
+.result-why h4 {
+  font-size: 15px;
+}
+
+.summary-rationale {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #334155;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.result-actions .report-question {
+  margin: 0 0 0 auto;
+}
+
+.result-actions button {
+  min-height: 44px;
+}
+
 .weakest-steps {
-  margin-bottom: 20px;
-  padding: 12px 16px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
   background: #fffbeb;
   border: 1px solid #fde68a;
   border-radius: 8px;
@@ -401,24 +591,20 @@
 .weakest-steps li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 4px 0;
+  align-items: center;
+  gap: 0 12px;
+}
+
+.weakest-steps a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #1d4ed8;
+  font-weight: 600;
 }
 
 .weakest-name {
   font-weight: 600;
-}
-
-.summary-question {
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.summary-rationale {
-  margin: 0 0 12px;
-  font-size: 14px;
-  line-height: 1.6;
-  color: #475569;
 }
 
 .ngn-case-study .submit-btn {
@@ -445,7 +631,6 @@
 
 /* Clears the sticky nav when a new question or the results are scrolled to. */
 .question-counter,
-.case-summary,
 .ngn-case-study > h2 {
   scroll-margin-top: 72px;
 }
