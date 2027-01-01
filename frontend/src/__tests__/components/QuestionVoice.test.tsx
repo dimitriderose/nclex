@@ -97,9 +97,16 @@ const sayAndWait = async (transcript: string) => {
   await tick(2000)
 }
 
+/** The panel's Hands-free button: on, then off. */
+const toggleHandsFree = () => click('Hands-free')
+const handsFreeOn = () => screen.getByRole('button', { name: 'Hands-free' }).getAttribute('aria-pressed') === 'true'
+/** Starts a conversation, or turns the mic back on in one. */
+const talk = () => click(/^(Start talking|Turn mic on)$/)
+const endConversation = () => click('End conversation')
+
 function openHandsFree() {
   click('Voice')
-  fireEvent.click(screen.getByRole('checkbox'))
+  toggleHandsFree()
 }
 
 const reply = (body: unknown, status = 200) =>
@@ -159,8 +166,8 @@ describe('QuestionVoice', () => {
     click('Read question')
     expect(said()).toContain('First stem?')
     expect(said()).not.toContain('apical')
-    click('Stop speaking')
-    expect(screen.queryByRole('button', { name: 'Stop speaking' })).not.toBeInTheDocument()
+    endConversation()
+    expect(screen.queryByRole('button', { name: 'End conversation' })).not.toBeInTheDocument()
 
     fireEvent.click(onCard('Furosemide'))
     click('Submit Answer')
@@ -172,13 +179,14 @@ describe('QuestionVoice', () => {
   it('never has the mic and speech on together', async () => {
     render(<Harness />)
     click('Voice')
-    click('Tap to talk')
+    talk()
     click('Read question')
     expect(mic().abort).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Turn mic on' })).toBeInTheDocument()
     const cancels = vi.mocked(window.speechSynthesis.cancel).mock.calls.length
-    click('Tap to talk')
+    talk()
     expect(vi.mocked(window.speechSynthesis.cancel).mock.calls.length).toBeGreaterThan(cancels)
-    expect(screen.queryByRole('button', { name: 'Stop speaking' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn mic off' })).toBeInTheDocument()
   })
 
   it('runs a whole question hands-free', async () => {
@@ -236,7 +244,8 @@ describe('QuestionVoice', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(said()).toContain('Think about the pulse.')
     await finishSpeaking()
-    expect(mics).toHaveLength(2)
+    // The first, the one open while thinking, and the one after the reply.
+    expect(mics).toHaveLength(3)
   })
 
   it('sends nothing that gives the answer away before submission', async () => {
@@ -289,7 +298,7 @@ describe('QuestionVoice', () => {
     await finishSpeaking()
     await tick(60_000)
     expect(mics).toHaveLength(3)
-    expect(panel().getByRole('button', { name: 'Tap to talk' })).toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Turn mic on' })).toBeInTheDocument()
   })
 
   it('gives a minute when asked to wait', async () => {
@@ -480,14 +489,10 @@ describe('QuestionVoice', () => {
   it('drops words still waiting to be sent when reading starts', async () => {
     render(<Harness />)
     click('Voice')
-    click('Tap to talk')
+    talk()
     await hear('what is digoxin')
     click('Read question')
-    expect(screen.queryByText('what is digoxin')).not.toBeInTheDocument()
-
-    click('Tap to talk')
-    await hear('what is aspirin')
-    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByRole('textbox', { name: 'Type a question' })).toHaveValue('')
     await finishSpeaking()
     await tick(2000)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -527,11 +532,12 @@ describe('QuestionVoice', () => {
     await tick(1000)
     expect(mics).toHaveLength(1)
 
+    // The error goes with the next try, from the hands-free screen.
     click('Tap to talk')
     await tick(1000)
     expect(mics).toHaveLength(2)
     await act(async () => { mic().onstart() })
-    click('Stop listening')
+    click('Turn mic off')
     await act(async () => { mic().onend() })
     await tick(1000)
     expect(mics).toHaveLength(2)
@@ -542,7 +548,7 @@ describe('QuestionVoice', () => {
     openHandsFree()
     await finishSpeaking()
     await hear('what is digoxin')
-    fireEvent.click(screen.getByRole('checkbox'))
+    toggleHandsFree()
     expect(mic().abort).toHaveBeenCalled()
     await tick(60_000)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -553,7 +559,7 @@ describe('QuestionVoice', () => {
     openHandsFree()
     await finishSpeaking()
     rerender(<Harness active={false} />)
-    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(handsFreeOn()).toBe(false)
     expect(mic().abort).toHaveBeenCalled()
   })
 
@@ -567,26 +573,26 @@ describe('QuestionVoice', () => {
     expect(vi.mocked(window.speechSynthesis.cancel).mock.calls.length).toBeGreaterThan(cancels)
   })
 
-  it('listens again after Stop Speaking, hands-free only', async () => {
+  it('listens again after Stop Speaking, in a conversation only', async () => {
     const { rerender } = render(<Harness />)
     click('Voice')
     click('Read question')
-    click('Stop speaking')
+    endConversation()
     expect(mics).toHaveLength(0)
 
-    fireEvent.click(screen.getByRole('checkbox'))
+    toggleHandsFree()
     click('Stop speaking')
     expect(mics).toHaveLength(1)
     await sayAndWait('option b')
     expect(said()).toContain('B. Digoxin. Submit?')
 
-    fireEvent.click(screen.getByRole('checkbox'))
-    expect(screen.queryByRole('button', { name: 'Stop speaking' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('checkbox'))
+    toggleHandsFree()
+    expect(screen.queryByRole('button', { name: 'End conversation' })).not.toBeInTheDocument()
+    toggleHandsFree()
     rerender(<Harness active={false} />)
-    expect(screen.queryByRole('button', { name: 'Stop speaking' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'End conversation' })).not.toBeInTheDocument()
     click('Read question')
-    click('Stop speaking')
+    endConversation()
     expect(mics).toHaveLength(1)
   })
 
@@ -607,14 +613,15 @@ describe('QuestionVoice', () => {
     openHandsFree()
     await finishSpeaking()
     await sayAndWait('a hint please')
-    expect(panel().getByText('Thinking...')).toBeInTheDocument()
+    const status = 'Thinking. Keep talking to add more.'
+    expect(panel().getByText(status)).toBeInTheDocument()
 
     click('Advance')
-    expect(screen.getByRole('checkbox')).toBeChecked()
+    expect(handsFreeOn()).toBe(true)
     click('Advance')
     expect(said()).toContain('Second stem?')
     expect(screen.queryByText('a hint please')).not.toBeInTheDocument()
-    expect(screen.queryByText('Thinking...')).not.toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
 
     await act(async () => { resolve(await reply({ answer: 'Old reply' })) })
     expect(screen.queryByText('Old reply')).not.toBeInTheDocument()
@@ -652,7 +659,7 @@ describe('QuestionVoice', () => {
     click('Voice')
     fireEvent.click(onCard('Digoxin'))
     click('Submit Answer')
-    click('Tap to talk')
+    talk()
     await hear('next')
     await act(async () => { click('Send') })
     expect(panel().getByText('Grade yourself on the screen to move on.')).toBeInTheDocument()
@@ -660,7 +667,7 @@ describe('QuestionVoice', () => {
   })
 
   async function send(text: string) {
-    click('Tap to talk')
+    talk()
     await hear(text)
     await act(async () => { click('Send') })
   }
@@ -697,7 +704,7 @@ describe('QuestionVoice', () => {
     expect(said()).toContain('First stem?')
     await finishSpeaking()
     expect(screen.getByRole('button', { name: 'Read question' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tap to talk' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start talking|Turn mic/ })).not.toBeInTheDocument()
     expect(screen.getByText(/Web Speech API support/)).toBeInTheDocument()
   })
 

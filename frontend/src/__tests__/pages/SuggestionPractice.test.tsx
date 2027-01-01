@@ -47,9 +47,14 @@ describe('a practice suggestion tapped from Practice', () => {
     vi.mocked(questionService.recordAttempt).mockResolvedValue(undefined as never)
     vi.stubGlobal('speechSynthesis', { speak: vi.fn(), cancel: vi.fn() })
     vi.stubGlobal('SpeechSynthesisUtterance', class {})
+    // Heard once: the mic that opens while the reply is on its way hears nothing.
+    let heard = false
     vi.stubGlobal('SpeechRecognition', class {
       onresult: ((e: unknown) => void) | null = null
-      start() { this.onresult?.({ results: [[{ transcript: 'What next?' }]] }) }
+      start() {
+        if (!heard) this.onresult?.({ results: [[{ transcript: 'What next?' }]] })
+        heard = true
+      }
       stop() {}
       abort() {}
     })
@@ -69,7 +74,7 @@ describe('a practice suggestion tapped from Practice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voice' }))
     fireEvent.click(screen.getByText('Digoxin'))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' })) })
-    fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
     await act(async () => { fireEvent.click(screen.getByRole('link', { name: /Practice Management of Care/ })) })
 

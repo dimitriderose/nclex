@@ -8,6 +8,7 @@ import {
   englishVoices, isOnline, onSavedVoiceChange, saveVoiceURI, savedVoiceURI, voiceLabels,
 } from '../../services/speech-voices'
 import { Icon } from './icons'
+import type { Pause } from './send-rules'
 import { useModal } from './useModal'
 import './VoiceSettings.css'
 
@@ -16,6 +17,11 @@ const ANSWER_LENGTHS = [
   { value: 'full', label: 'Full', description: 'Step by step' },
 ] as const
 export type AnswerLength = (typeof ANSWER_LENGTHS)[number]['value']
+
+const PAUSES: { value: Pause; label: string; description: string }[] = [
+  { value: 'normal', label: 'Normal', description: '2 seconds' },
+  { value: 'longer', label: 'Longer', description: '6 seconds' },
+]
 
 function voiceMaker({ name }: SpeechSynthesisVoice): string {
   if (/google/i.test(name)) return 'Google'
@@ -57,16 +63,16 @@ interface Props {
   onClose: () => void
   answerLength: AnswerLength
   onAnswerLength: (value: AnswerLength) => void
+  pause: Pause
+  onPause: (value: Pause) => void
   /** Says a sample in that voice, without choosing it. */
   onTry: (voiceURI: string) => void
   /** Trying a voice would discard words not yet sent. */
   tryDisabled: boolean
-  /** Left out beside a question, where hands-free is turned on from the panel. */
-  handsFree?: { on: boolean; toggle: (on: boolean) => void }
 }
 
 /** Kept mounted while Voice is, so that a choice made in another tab takes effect at once. */
-export function VoiceSettings({ open, onClose, answerLength, onAnswerLength, onTry, tryDisabled, handsFree }: Props) {
+export function VoiceSettings({ open, onClose, answerLength, onAnswerLength, pause, onPause, onTry, tryDisabled }: Props) {
   const [voices, setVoices] = useState(englishVoices)
   const [voiceURI, setVoiceURI] = useState(savedVoiceURI)
   const natural = useSyncExternalStore(onNaturalVoices, naturalVoices)
@@ -76,6 +82,7 @@ export function VoiceSettings({ open, onClose, answerLength, onAnswerLength, onT
   const titleId = useId()
   const voiceGroup = useId()
   const lengthGroup = useId()
+  const pauseGroup = useId()
   const listId = useId()
   useModal(dialogRef, open, onClose)
 
@@ -198,18 +205,27 @@ export function VoiceSettings({ open, onClose, answerLength, onAnswerLength, onT
           ))}
         </div>
 
-        {handsFree && (
-          <>
-            <h3>Conversation</h3>
-            <label className="voice-option voice-hands-free">
-              <input type="checkbox" checked={handsFree.on} onChange={(e) => handsFree.toggle(e.target.checked)} />
-              <span>
-                <span className="voice-option-name">Hands-free</span>
-                <span className="voice-option-about">Sends what you say after a pause, then listens again</span>
-              </span>
-            </label>
-          </>
-        )}
+        <h3 id={`${pauseGroup}-title`}>Pause before sending</h3>
+        <div
+          className="voice-lengths"
+          role="radiogroup"
+          aria-labelledby={`${pauseGroup}-title`}
+          aria-describedby={`${pauseGroup}-note`}
+        >
+          {PAUSES.map(({ value, label, description }) => (
+            <Row
+              key={value}
+              group={pauseGroup}
+              label={label}
+              description={description}
+              checked={pause === value}
+              onChoose={() => onPause(value)}
+            />
+          ))}
+        </div>
+        <p id={`${pauseGroup}-note`} className="voice-notice">
+          For when Voice sends by itself. Short answers like "B" or "yes" always take 2 seconds.
+        </p>
       </div>
     </div>,
     document.body,

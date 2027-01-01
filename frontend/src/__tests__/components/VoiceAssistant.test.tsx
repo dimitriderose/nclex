@@ -40,22 +40,20 @@ describe('VoiceAssistant', () => {
 
   it('renders mic button', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    const btn = screen.getByRole('button', { name: 'Tap to talk' })
-    expect(btn).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start talking' })).toBeInTheDocument()
   })
 
-  it('renders hands-free toggle', () => {
-    render(<VoiceAssistant isQuestionActive={false} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
-    expect(screen.getByText('Hands-free')).toBeInTheDocument()
+  it('has Hands-free beside a question only, as a button', () => {
+    const view = render(<VoiceAssistant isQuestionActive={false} />)
+    expect(screen.queryByRole('button', { name: 'Hands-free' })).not.toBeInTheDocument()
+    view.unmount()
+    render(<VoiceAssistant question={null} />)
+    expect(screen.getByRole('button', { name: 'Hands-free' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('renders checkbox for hands-free', () => {
+  it('offers to send by itself, ticked to begin with', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
-    const checkbox = screen.getByRole('checkbox')
-    expect(checkbox).toBeInTheDocument()
-    expect(checkbox).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Send when I stop talking' })).toBeChecked()
   })
 })
 
@@ -103,7 +101,7 @@ describe('VoiceAssistant - with transcript', () => {
 })
 
 describe('VoiceAssistant - listening state', () => {
-  it('shows stop button when listening', async () => {
+  it('shows the mic as on once a conversation starts', () => {
     mockUseSpeechRecognition.mockReturnValue({
       isListening: true,
       transcript: '',
@@ -116,7 +114,8 @@ describe('VoiceAssistant - listening state', () => {
     })
 
     render(<VoiceAssistant isQuestionActive={false} />)
-    expect(screen.getByRole('button', { name: 'Stop listening' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Start talking' }))
+    expect(screen.getByRole('button', { name: 'Turn mic off' })).toBeInTheDocument()
   })
 })
 
@@ -240,22 +239,11 @@ describe('VoiceAssistant - handleSend flow', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
-  it('toggles hands-free checkbox', async () => {
-    mockUseSpeechRecognition.mockReturnValue({
-      isListening: false,
-      transcript: '',
-      error: null,
-      isSupported: true,
-      startListening: vi.fn(),
-      stopListening: vi.fn(),
-      cancelListening: vi.fn(),
-      resetTranscript: vi.fn(),
-    })
-
+  it('unticks sending by itself', () => {
     render(<VoiceAssistant isQuestionActive={false} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Voice settings' }))
     const checkbox = screen.getByRole('checkbox')
     fireEvent.click(checkbox)
-    expect(checkbox).toBeChecked()
+    expect(checkbox).not.toBeChecked()
+    localStorage.clear()
   })
 })

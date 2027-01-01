@@ -51,9 +51,9 @@ const chosen = () => within(voiceList()!).queryAllByRole('radio', { checked: tru
 const choose = (name: string) => fireEvent.click(radio(name))
 const tryIt = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Try it: ${name}` }))
 const finishSpeech = () => act(() => spoken[spoken.length - 1].onend())
-const stop = () => screen.queryByRole('button', { name: 'Stop speaking' })
-const talk = () => fireEvent.click(screen.getByRole('button', { name: 'Tap to talk' }))
-const handsFree = () => fireEvent.click(screen.getByRole('checkbox'))
+// Offered while something is being said, as well as in a conversation.
+const stop = () => screen.queryByRole('button', { name: 'End conversation' })
+const talk = () => fireEvent.click(screen.getByRole('button', { name: /^(Start talking|Turn mic on)$/ }))
 const BROWSER_NOTICE = "This browser's voice may send what Voice says to its maker."
 
 describe('Voice picker', () => {
@@ -161,26 +161,19 @@ describe('Voice picker', () => {
     expect(mics).toHaveLength(0)
   })
 
-  it('closes an open mic first, and reopens it in hands-free only', () => {
+  it('closes an open mic first, and reopens it in a conversation', () => {
     show()
-    talk()
-    tryIt('Zira (US)')
-    expect(mics[0].abort).toHaveBeenCalled()
-    finishSpeech()
-    expect(mics).toHaveLength(1)
-
-    handsFree()
     tryIt('Zira (US)')
     finishSpeech()
-    expect(mics).toHaveLength(1)
+    expect(mics).toHaveLength(0)
 
     talk()
     tryIt('Zira (US)')
     // A second try while the first is speaking still comes back to listening.
     tryIt('Zira (US)')
-    expect(mics[1].abort).toHaveBeenCalled()
-    expect(mics).toHaveLength(2)
+    expect(mics[0].abort).toHaveBeenCalled()
+    expect(mics).toHaveLength(1)
     finishSpeech()
-    expect(mics).toHaveLength(3)
+    expect(mics).toHaveLength(2)
   })
 })
