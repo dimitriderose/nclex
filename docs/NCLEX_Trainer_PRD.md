@@ -1,14 +1,14 @@
 # NCLEX Trainer: Product Requirements Document
 
-**Version:** 4.3
+**Version:** 4.4
 **Date:** January 2027
-**Status:** Matches the app on `main` at commit e36cc43 (pull request 101)
+**Status:** Matches the app on `main` at commit a8285a5 (pull request 120)
 
 ---
 
 ## About this document
 
-This says what NCLEX Trainer should do, for whom and why. How it works is in the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD).
+This says who NCLEX Trainer is for, what it should do and why, and how its success is judged. How it is built is in the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD), and how to set it up and use it is in the [README](../README.md).
 
 Versions 1.0 to 3.7 (March 2026) were written before the app was built. Some requirements were later changed on purpose and some were never built, so that text has been replaced. It is still in git history:
 
@@ -43,15 +43,15 @@ It runs in the browser on phones and laptops. Accounts keep a student's work in 
 
 Nothing in the app measures the first four of these yet. They are targets, not results.
 
-| Goal | Target | Today |
-|---|---|---|
-| A returning student starts quickly | First question under 1 second when one is saved | Built for (5.7), not timed |
-| A new device is ready quickly | First question under 5 seconds when one is saved | Built for (5.1), not timed |
-| Every question names a source | 100% | Asked of Claude, but not enforced by a check |
-| Voice names its source | Every answer on clinical content that has one | Sources are shown when Claude marks them |
-| Work carries over between sessions and devices | Always | Built |
-| Case study topics | 40 or more | 47, or type your own |
-| Clinical judgment steps tracked | All six | Built |
+| Goal | Target | How it is judged | Today |
+|---|---|---|---|
+| A returning student starts quickly | First question under 1 second when one is saved | Timed on a phone | Built for (5.7), not timed |
+| A new device is ready quickly | First question under 5 seconds when one is saved | Timed on a phone, from signing in | Built for (5.1), not timed |
+| Every question names a source | 100% | Share of saved questions with a source | Asked of Claude, but not enforced by a check |
+| Voice names its source | Every answer on clinical content that has one | A sample of answers, read by a person | Sources are shown when Claude marks them |
+| Work carries over between sessions and devices | Always | The same account used on two devices | Built |
+| Case study topics | 40 or more | Count of listed topics | 47, or type your own |
+| Clinical judgment steps tracked | All six | All six appear in Progress | Built |
 
 There is no goal for predicting a pass. See [section 7](#7-decisions-that-changed-the-plan).
 
@@ -135,7 +135,6 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 - After a password sign-in, the app offers a passkey if the device can hold one.
 - A passkey can be saved on this device, in a password manager, or on a phone or tablet by QR code. If a password manager's extension is cancelled or fails, the device's own prompt follows.
 - An account can have up to 10 passkeys. Each is named after where it was saved, and the student can rename or delete it. Creating one needs the password.
-- Passkeys need HTTPS, except on `localhost`.
 - A forgotten password can be reset by email, if the person running the app has set up email.
 
 ### 5.7 Finding your way around
@@ -228,7 +227,7 @@ This is required for any release. A wrong question can teach unsafe care.
 - **Review grades can be spoken.** After a right answer the student says "Guessed", "Hard" or "Knew it". Voice reads it back, and "change that" or a tap changes it until the next answer is submitted.
 - **Flashcards by ear.** "Hands-free" on the flashcards reads the question, waits while the student thinks, and reads the answer only when asked ("show answer", or a tap). The student grades it "Didn't know", "Hard" or "Knew it", and can change that until the next answer is shown. Nothing goes to Claude. With the mic off it still reads aloud and works by tap. It is off during an exam.
 - Answers are short or full, as the student chooses.
-- **It sounds natural for free.** An open source voice runs on the app's own server, with four voices to choose from. Without that server, the device's own voice is used. The app never picks a voice that sends text to another company when one on the device can be used.
+- **It sounds natural for free.** An open source voice runs on the app's own server, with four voices to choose from. Without it, the device's own voice is used. The app never picks a voice that sends text to another company when one on the device can be used.
 
 ### 5.9 Library and reader
 
@@ -247,9 +246,13 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built.**
 
-- `docker compose up --build` runs everything locally. [DEPLOY.md](../DEPLOY.md) covers Railway, and [deploy/aws](../deploy/aws/README.md) the maintainer's server on AWS.
-- A Claude API key, a secret for signing logins and a database password are required. The app does not start with the example secret. Email and the natural voice are optional.
-- The API key never reaches the browser.
+- Someone who isn't a programmer can set it up on their own computer by following the [README](../README.md#quick-start), alone or with an AI assistant.
+- It can also be put online for other people. There are guides for [AWS](../deploy/aws/README.md) and [Railway](../DEPLOY.md).
+- A copy on AWS backs up its data every night, updates itself, and goes back to the version before if a new one doesn't work.
+- Whoever runs a copy can decide who gets an account (5.6).
+- It needs a Claude API key. Email and the natural voice are optional.
+- It does not run with the example security settings, so that nobody puts an unsafe copy online by mistake.
+- Students can never see the API key.
 - Claude use is limited per student, so one person can't run up the cost.
 
 ### 5.11 Offline mode
@@ -271,7 +274,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built. Viewing as a student covers Practice, Study Plan and Progress only.**
 
-Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the database. Every admin action on an account is recorded.
+Two roles, student and admin. Whoever runs the app makes the first admin. Every admin action on an account is recorded.
 
 #### 5.12.1 Users
 
@@ -330,8 +333,8 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 - After 30 days all personal data is deleted, including audit log entries. Question reports are kept without the student's name. An admin's permanent deletion does the same at once.
 - Until then, "Download my data" in Settings gives the student a file of everything held about them, without secrets such as the password or passkey keys.
 - Audit log entries are deleted after 90 days.
-- The privacy policy is a page in the app at `/privacy`, open with or without an account, and linked from sign-up and Settings. It covers only the copy of the app that Dimitri DeRose runs.
-- A change to what the app stores, logs or sends to other companies must update the policy page, and its "Last updated" date, in the same change.
+- The privacy policy is a page in the app, open with or without an account, and linked from sign-up and Settings. It covers only the maintainer's own copy of the app.
+- The policy always matches what the app stores, logs and sends to other companies.
 - A significant change is also announced in the app, at least 30 days before it takes effect. A student who had an account before the announcement gets a pop-up once, on any device, with links to the policy, the data download and account deletion. It never interrupts an exam or case study. The policy page shows what changes until 30 days after. No change is announced today.
 
 ---
@@ -357,14 +360,16 @@ These replaced a March 2026 requirement. All were made in December 2026 or Janua
 | Pass prediction after an exam | Number right, overall, by topic and by step | Same reason |
 | Voice gives the full explanation when a student struggles | More direct hints until the question is answered or given up | An answer given away would then count as right |
 | Voice waits 3 seconds, then listens | Listens for 15 seconds, beeps, then 15 more in hands-free; 30 quiet seconds elsewhere | Three seconds is too short to think |
-| Tap to talk, then tap Send; sending by itself only in hands-free | One tap starts a conversation that sends when the student stops talking, with a checkbox to turn that off | The owner tried a Claude voice call and wanted Voice to work the same way (January 2027). A thinking pause can be read as the end, so the mic stays on while Voice thinks, and the pause can be made longer |
+| Tap to talk, then tap Send; sending by itself only in hands-free | One tap starts a conversation that sends when the student stops talking, with a checkbox to turn that off | Talking should work like a phone call (January 2027). A thinking pause can be read as the end, so the mic stays on while Voice thinks, and the pause can be made longer |
 | The mic and speech are never on together | On computers that can cancel the echo, talking interrupts Voice | Part of working like a call. Elsewhere the student taps the mic |
 | Voice speaks with the browser's voice | A free natural voice on the app's own server | Browser voices sound robotic, and the app is open source |
 | 100 saved questions, including case study questions | 85 questions, plus the built-in cases | Built-in cases need no AI and can all be saved |
 | Bow-tie and trend items left for a later version | Included | |
-| Three-part first-device setup with a textbook download | No setup | The server finds the textbook passage |
+| Three-part first-device setup with a textbook download | No setup | The app finds the textbook passage by itself |
 | Six-point grading in review | Three grades after a right answer, none after a miss | Simpler, and a miss needs no opinion |
 | One long menu | Five places | Easier to find things, above all on a phone |
+| A password or a passkey is enough to sign in | A password also needs a second step, unless an admin makes that optional | A stolen password alone should not open an account |
+| Anyone can create an account | Whoever runs a copy can require a private link and an admin's approval. Off by default | Each account can use paid Claude calls |
 | Removing the last passkey is blocked | Only when it is the student's only second step | Every account has a password |
 | Old audit log entries archived | Deleted after 90 days | Keeps less personal data |
 | Content reviewed by nursing faculty | Checked against published sources, and labeled as not nurse-reviewed | No nurse reviewer is available |
@@ -408,16 +413,17 @@ One name still differs: the app says "Safety and Infection Control", the plan's 
 - Talking to interrupt Voice has not been tried with a real microphone and speakers.
 - Listening to a textbook section has not been tried on a real phone, or with the real natural voice.
 - Whether 2 and 6 seconds suit students before sending has not been tested.
+- Setting up two-factor sign-in has not been tried with every common authenticator app and phone.
 - Whether the mic reopens after each reply on an iPhone, without going deaf, has not been tried.
 - Load, accessibility and end-to-end test suites have not been written.
 
 ## 9. Ready for a public launch
 
-The app is ready to open to students at large when:
+The maintainer's copy is online, for people the maintainer approves. It is ready to open to students at large when:
 
 - [x] A privacy policy exists and is linked from sign-up and Settings
 - [ ] Email is set up, so that password resets and deletion notices arrive, and the privacy policy names the email provider
-- [ ] The public address is final, because passkeys are tied to it
+- [x] The public address is final, because passkeys are tied to it
 - [ ] An admin has refreshed the source content once and opened a library book
 - [ ] Voice, passkeys and offline mode have been tried on a real iPhone, Android phone and laptop
 - [ ] Someone is responsible for reading question reports
@@ -430,4 +436,5 @@ The app is ready to open to students at large when:
 | 4.0 | December 2026 | Rewritten to match the app as built, with a status for each feature and the decisions made since |
 | 4.1 | January 2027 | Checked against pull request 101: even drug coverage, required settings and audit log retention |
 | 4.2 | January 2027 | Voice is a conversation: it sends when the student stops talking, and listens again |
-| 4.3 | January 2027 | Two-factor sign-in |
+| 4.3 | January 2027 | Private sign-up link with approval, and two-factor sign-in |
+| 4.4 | January 2027 | Checked against pull request 120: running on AWS, and the decisions on sign-in and sign-up. Technical details left to the TDD, and how each goal is judged added |

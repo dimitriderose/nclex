@@ -1,8 +1,8 @@
 # NCLEX Trainer: Error Handling Strategy
 
-**Version:** 2.0
+**Version:** 2.1
 **Date:** January 2027
-**Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
+**Status:** Describes the app as built, checked against `main` at commit a8285a5 (pull request 120)
 
 This says how errors are answered, shown to students, retried and recorded. It expands on section 12.7 of the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD). Version 1.1 (March 2026) was a plan written before the app was built. It is still in git history:
 
@@ -150,6 +150,7 @@ Library highlights and bookmarks have queues of their own (`annotation-sync.ts`)
 
 - **Admin > KPIs** counts today's server errors, browser errors, refused sign-ins and requests, failures of outside services and rate limit hits.
 - **Admin > Audit log** can be filtered by `ERROR`, `CLIENT_ERROR`, `EXTERNAL_SERVICE_ERROR`, `RATE_LIMIT_HIT` or `DELETION_JOB_FAILED`. Each server error there has the request id, which leads to its log lines.
+- On the AWS server, `sudo nclex update-log` shows updates and backups that failed. A version that doesn't become healthy is replaced by the one before it (TDD section 12.10.1).
 - Nothing sends an alert, except the email about a failed account deletion.
 
 ## 7. Version history
@@ -158,3 +159,4 @@ Library highlights and bookmarks have queues of their own (`annotation-sync.ts`)
 |---|---|---|
 | 1.0 and 1.1 | March 2026 | The plan written before the app was built. See git history |
 | 2.0 | January 2027 | Rewritten to describe the app as built |
+| 2.1 | January 2027 | Checked against pull request 120: connection messages, sign-up and second-step errors, and failed updates |

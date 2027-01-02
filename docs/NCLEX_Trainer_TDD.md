@@ -1,8 +1,8 @@
 # NCLEX Trainer: Technical Design Document
 
-**Version:** 5.7
+**Version:** 5.8
 **Date:** January 2027
-**Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
+**Status:** Describes the app as built, checked against `main` at commit a8285a5 (pull request 120)
 
 ---
 
@@ -14,9 +14,19 @@ This is the architecture and technical design of NCLEX Trainer as the code stand
 git show 4dde752:docs/NCLEX_Trainer_v5_TDD.md
 ```
 
+| To find out about | Read |
+|---|---|
+| The parts and how they connect | [2. Architecture](#2-architecture) |
+| How a question is made | [6. Question generation](#6-question-generation) |
+| What works without a connection | [9.8 Offline mode](#98-offline-mode) |
+| Voice and reading aloud | [10. Voice assistant](#10-voice-assistant), [11. Library and reader](#11-library-and-reader) |
+| Tables, sign-in, limits, jobs and the API | [12. Backend](#12-backend) |
+| Security | [12.4 Login and sessions](#124-login-and-sessions), [12.5 Rate limits](#125-rate-limits), [12.7 Errors and security headers](#127-errors-and-security-headers), [12.8 Audit logging](#128-audit-logging) |
+| Running it | [12.10 Deployment and settings](#1210-deployment-and-settings) |
+
 [Section 14](#14-original-design-compared-with-the-app) lists the main differences. Section numbers that the code and other documents refer to have been kept, so some numbers are skipped.
 
-Change this document in the same pull request as the code it describes. What the product should do, and why, is in the [PRD](NCLEX_Trainer_PRD.md).
+Change this document in the same pull request as the code it describes. What the product should do, and why, is in the [PRD](NCLEX_Trainer_PRD.md). How to set it up and use it is in the [README](../README.md).
 
 ---
 
@@ -35,6 +45,18 @@ Change this document in the same pull request as the code it describes. What the
 | Email | Optional: Resend or SMTP |
 
 The browser never talks to Claude or to the government APIs. API keys stay on the backend.
+
+### Main design choices and trade-offs
+
+| Choice | Why | What it costs |
+|---|---|---|
+| One backend instance, with limits and half-finished sign-ins in memory | No cache server to run, for a small number of students | It can't be scaled out, and a restart clears them (section 2) |
+| Questions shared in a bank | Most are served at once, without a Claude call | Everything that reaches a prompt must be free of what students type (section 4.3) |
+| Every new question solved a second time | Catches wrong marked answers | About three Claude calls for each, and it doesn't check the wording of the explanation (section 6.2) |
+| Session in `SameSite=Strict` cookies | Scripts can't read it, and other sites can't use it, so no CSRF tokens are needed | The app and API must share one origin, so nginx passes `/api/` on (section 12.4) |
+| Offline answers marked in the browser and sent later | Study goes on without a connection | The browser holds the answers, so this is for practice only, never exams (section 9.8) |
+| Speech in an optional container of its own | The app runs without it, and running the model in the browser was too slow | About 0.7 GB more memory, and it says one thing at a time (section 10) |
+| One server with Docker Compose | Cheap, and the same containers as on a developer's computer | A short outage at each update, and no second server if it fails (section 12.10.1) |
 
 ## 2. Architecture
 
@@ -66,17 +88,16 @@ flowchart LR
   SW --> NG
   NG -->|"/api"| API
   API --- BOOKS
-  API --> DB
   API --> TTS
-  API --> CL
-  API --> MAIL
-  JOBS -->|"refresh, delete what is due"| DB
-  JOBS --> CL
+  BE --> DB
+  BE --> CL
+  BE --> MAIL
   JOBS --> GOV
-  JOBS --> MAIL
 ```
 
-nginx and the backend are separate containers. nginx serves the built app and the books, and passes `/api/` to the backend, so the browser sees one origin. The speech service is a third, reached only by the backend, which starts and runs without it.
+The arrows from the backend container are used by both the API and the scheduled jobs. Only the jobs fetch government text.
+
+nginx and the backend are separate containers. nginx serves the built app and the books, and passes `/api/` to the backend, so the browser sees one origin. On the AWS server Caddy stands in front of nginx for HTTPS ([section 12.10.1](#12101-on-aws)). The speech service is a third, reached only by the backend, which starts and runs without it.
 
 | Container | Built from | Job |
 |---|---|---|
@@ -84,6 +105,7 @@ nginx and the backend are separate containers. nginx serves the built app and th
 | Backend | `backend/` (Spring Boot) | The API and scheduled jobs |
 | Speech | `speech/` (Node 20, Kokoro-82M on ONNX Runtime) | Says Voice's text as MP3 |
 | Database | `postgres:16-alpine` | Data |
+| Caddy, on the AWS server only | `caddy:2-alpine` | HTTPS certificates, and the only open ports |
 
 **One backend instance only.** Rate limits, passkey challenges and half-finished sign-ins are held in memory. Running two instances would give each student two sets of limits and make some passkey sign-ins fail.
 
@@ -631,7 +653,7 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 
 #### 12.4.1 Passkeys
 
-Built on Yubico's `webauthn-server-core`. An account can have up to 10. Creating one needs the password. Challenges work once; one for creating a passkey lasts 5 minutes, one for signing in 30. Passkeys belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
+Built on Yubico's `webauthn-server-core`. An account can have up to 10. Creating one needs the password. Challenges work once; one for creating a passkey lasts 5 minutes, one for signing in 30. Passkeys need HTTPS, except on `localhost`. They belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
 
 In the app:
 
@@ -661,6 +683,32 @@ Admin endpoints: `GET /api/admin/signup` (`approvalRequired` and the waiting acc
 #### 12.4.3 Two-factor sign-in
 
 Code: `com.nclex.twofactor`. Required for everyone unless an admin has made it optional (`app_settings.two_factor_required`; while that is null, `TWO_FACTOR_REQUIRED`, default true, applies).
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as Backend
+  alt Passkey
+    B->>A: Signed challenge
+    A-->>B: Signed in
+  else Email and password
+    B->>A: Email and password
+    alt Wrong
+      A-->>B: 401
+    else Waiting for approval
+      A-->>B: 403
+    else Two-factor sign-in is set up
+      A-->>B: 202 with a ticket, no cookies
+      B->>A: Ticket with an app code or a recovery code, or a passkey
+      A-->>B: Signed in
+    else Not set up
+      A-->>B: Signed in
+      Note over B,A: Where it is required, everything but<br/>setting it up answers 403 until that is done
+    end
+  end
+```
+
+"Signed in" means that both cookies are set. An account that is being deleted or is deactivated also gets a 403.
 
 - **Setup** is finished when `users.two_factor_at` is set. It takes a second step proved on that page (an authenticator app, or a passkey) and 10 recovery codes, which need the password. Finishing sends one of the codes on screen, so that codes replaced in another tab aren't the ones kept. Finishing ends the account's other sessions, which were made with only a password.
 - **Signing in with a password** then answers 202 with `secondStep` (a ticket and the possible methods) and no cookies. The ticket lasts 10 minutes and takes 5 wrong tries. `POST /api/auth/second-step` takes a code, `/api/auth/second-step/recovery` a recovery code. A passkey sign-in is complete by itself, because user verification is required, so the app uses the normal passkey endpoints there.
@@ -757,7 +805,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 
 ### 12.10 Deployment and settings
 
-Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech service and the frontend. Each restarts with Docker or after a crash, unless it was stopped by hand. For Railway and the full list of settings, see [DEPLOY.md](../DEPLOY.md). The maintainer's server on AWS is described in [deploy/aws](../deploy/aws/README.md). `.env.example` covers local settings.
+Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech service and the frontend. Each restarts with Docker or after a crash, unless it was stopped by hand. `.env.example` describes the settings, and [DEPLOY.md](../DEPLOY.md) covers Railway.
 
 | Setting | Where | Meaning |
 |---|---|---|
@@ -768,6 +816,41 @@ Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech se
 
 The frontend and backend must be deployed together.
 
+#### 12.10.1 On AWS
+
+`deploy/aws` runs the app on one Amazon Lightsail server, and Terraform in `infra/` makes that server, its address and firewall, a bucket for backups and a billing alert. The [AWS guide](../deploy/aws/README.md) has the steps.
+
+```mermaid
+flowchart TB
+  subgraph GH [GitHub]
+    M[Merge to main] --> T[Tests] --> P[Publish]
+    P --> R[("Images, and a<br/>'current' tag")]
+  end
+  subgraph S [Lightsail server]
+    U["Update timer, every 5 minutes"]
+    subgraph X [Docker Compose]
+      C["Caddy: HTTPS"] --> F["Frontend (nginx)"]
+      F -->|"/api"| A[Backend]
+      A --> D[(PostgreSQL)]
+      A --> V[Speech]
+    end
+    K["Backup, nightly<br/>and before updates"]
+  end
+  W[Browser] --> C
+  R -->|"new version"| U
+  U -->|"switches all"| X
+  D --> K
+  K --> B[("Private backup<br/>bucket")]
+```
+
+- **Publish** (`.github/workflows/publish.yml`) runs after **Tests** passes on a push to `main`. It builds the three images and, once all are pushed, moves the `current` tag. An older version never replaces a newer one.
+- **Updates** (`update.sh`) back up the database, switch every container, and wait until all are healthy. If they don't become healthy, the previous version is started again and that version is not tried again. A database change stays, so a migration must leave the version before it working.
+- **Backups** (`backup.sh`) are made nightly and before each update and restore. Each is read through before it is uploaded. Those over 30 days old are removed, but the last three are always kept.
+- **Restoring** (`restore.sh`) fills a new database and swaps it in, so a failed restore leaves the current data alone. It also replaces the sign-up link.
+- Only Caddy publishes ports. Images come without the textbooks, which the server downloads once and mounts.
+- Sign-up approval is on, and the backend runs with the `prod` profile. Secrets are in one file on the server, never in the repository or the Terraform state.
+- `sudo nclex` is the one command for status, logs, backups, restores, updates, the sign-up link, making an admin and resetting two-factor sign-in.
+
 ## 13. Development
 
 GitHub Actions (`.github/workflows/test.yml`) runs on pull requests and on `main`:
@@ -777,6 +860,8 @@ GitHub Actions (`.github/workflows/test.yml`) runs on pull requests and on `main
 | Backend | Tests against a real PostgreSQL (Testcontainers), 90% coverage |
 | Frontend | Lint, type check and build, tests, 90% coverage |
 | Speech service | Tests without the model, then builds the image with it and has it say a sentence |
+
+`publish.yml` then publishes the images from `main` (section 12.10.1). It checks nothing itself, and nothing in GitHub Actions runs the Terraform tests in `infra/`.
 
 A job is skipped when identical files have already passed. The frontend image does not type-check, so a deployment should wait for these checks.
 
@@ -791,6 +876,9 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) | How errors are answered, shown and retried |
 | [Logging Strategy](NCLEX_Trainer_Logging_Strategy.md) | Log formats, audit events and what must never be logged |
 | [Personas](NCLEX_Trainer_Personas.md) | Who the app is for |
+| [Drug list](NCLEX_Drug_List.md) | The drugs in scope, and the source of the drug guide |
+| [Launch guide](NCLEX_Trainer_Launch_Guide.md) | How to tell people about the project |
+| [DEPLOY.md](../DEPLOY.md), [AWS guide](../deploy/aws/README.md) | Running a copy |
 
 ## 14. Original design compared with the app
 
@@ -808,6 +896,8 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | Audit log archive and textbook reminder emails | Audit rows are deleted after 90 days, not archived. No reminder emails |
 | Unscored pilot questions, case studies and break reminders in exams | Not built |
 | Readiness score and bands shown to students | Plain counts and topics to work on |
+| Password or passkey sign-in, open to anyone who signs up | A second step with every password, and optional approval of new accounts |
+| Hosting on Railway | One server on AWS, updated from `main`. Railway still possible |
 
 ## 15. Version history
 
@@ -822,3 +912,4 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | 5.5 | January 2027 | Voice as a conversation: one bar, sending rules, and talking to interrupt |
 | 5.6 | January 2027 | Private sign-up link and admin approval |
 | 5.7 | January 2027 | Two-factor sign-in |
+| 5.8 | January 2027 | Checked against pull request 120. Diagrams of signing in and of the AWS server added, and how updates and backups work. Main trade-offs listed in one place |

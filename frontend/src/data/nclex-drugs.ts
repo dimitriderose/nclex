@@ -1801,6 +1801,12 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     subcategory: '',
     nclex_focus: 'TNF-alpha inhibitor; same class concerns as infliximab; injection site reactions; TB screening required; Same class as infliximab; self-injection; TB screening required; injection site reactions; REMS program',
   },
+  nirsevimab_beyfortus: {
+    name: 'nirsevimab (Beyfortus)',
+    category: 'Immunizations and Biologics',
+    subcategory: '',
+    nclex_focus: 'RSV prophylactic monoclonal antibody for infants; single IM injection before or during first RSV season; not a vaccine — passive immunization; replaces palivizumab for most infants',
+  },
   tamsulosin: {
     name: 'tamsulosin',
     category: 'Urologic and BPH',
@@ -1830,11 +1836,5 @@ export const nclexDrugsStatic: Record<string, Record<string, unknown>> = {
     category: 'Urologic and BPH',
     subcategory: '',
     nclex_focus: 'PDE5 inhibitor; erectile dysfunction AND pulmonary arterial hypertension; absolute contraindication with nitrates (profound hypotension); vision changes',
-  },
-  nirsevimab_beyfortus: {
-    name: 'nirsevimab (Beyfortus)',
-    category: 'Immunizations and Biologics',
-    subcategory: '',
-    nclex_focus: 'RSV prophylactic monoclonal antibody for infants; single IM injection before or during first RSV season; not a vaccine — passive immunization; replaces palivizumab for most infants',
   },
 }

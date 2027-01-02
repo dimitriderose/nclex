@@ -1,8 +1,8 @@
 # NCLEX Trainer: Logging Strategy
 
-**Version:** 2.0
+**Version:** 2.1
 **Date:** January 2027
-**Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
+**Status:** Describes the app as built, checked against `main` at commit a8285a5 (pull request 120)
 
 This says what the app logs, where, for how long, and what must never be logged. It expands on section 12.8 of the [Technical Design Document](NCLEX_Trainer_TDD.md) (TDD). Version 1.1 (March 2026) was a plan written before the app was built. It is still in git history:
 
@@ -19,9 +19,9 @@ git show e36cc43:docs/NCLEX_Trainer_Logging_Strategy.md
 | **What** | Everything the backend writes, stack traces included | Business events: sign-ins, study activity, admin actions, errors, Claude calls |
 | **Where** | Standard output, kept by whatever hosts the app | The `audit_log` table |
 | **Who reads it** | Whoever runs the server | Admins, in the app |
-| **Kept** | As the host decides. The AWS server (`deploy/aws/`) and Railway keep about 90 days | 90 days |
+| **Kept** | As the host decides. The AWS server (`deploy/aws/`) keeps 90 days | 90 days |
 
-Every audit event but one (`ADMIN_IMPERSONATE`, section 4.1) is also written to the application log. nginx, in the frontend container, writes its own access log, which has IP addresses.
+Every audit event but one (`ADMIN_IMPERSONATE`, section 4.1) is also written to the application log. nginx, in the frontend container, writes its own access log, which has IP addresses. On the AWS server all of these, and the messages of updates and backups, go to the system journal. `sudo nclex logs` and `sudo nclex update-log` show them.
 
 ## 2. Never log
 
@@ -30,7 +30,7 @@ Every audit event but one (`ADMIN_IMPERSONATE`, section 4.1) is also written to 
 | Email addresses, whole or in part | The user id says who |
 | Anything a student typed: Voice, a case study topic, notes, report comments | It may be personal |
 | Passwords, password hashes, tokens, passkey keys, authenticator keys, sign-in and recovery codes | They give access |
-| Links from emails, with their query or fragment | The token is there |
+| Links from emails and the sign-up link, with their query or fragment | The token or code is there |
 | API keys, `JWT_SECRET` and database or email passwords | They give access |
 | The message of a database constraint error or a failed email | It can quote an address. Log the type instead |
 | Prompts sent to Claude, and its replies | They can hold what a student typed |
@@ -141,3 +141,4 @@ It logs no text that it is asked to say, even when it fails. It turns off the te
 |---|---|---|
 | 1.0 and 1.1 | March 2026 | The plan written before the app was built. See git history |
 | 2.0 | January 2027 | Rewritten to describe the app as built |
+| 2.1 | January 2027 | Checked against pull request 120: events for sign-up approval and two-factor sign-in, and logs on the AWS server |
