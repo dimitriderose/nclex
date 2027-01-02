@@ -545,7 +545,7 @@ function PracticeRoute({ user }: { user: AuthUser }) {
       planned={planned}
       filter={filter}
       initialType={initialType}
-      handsFree={!!location.state?.handsFree}
+      handsFree={location.state?.handsFree}
     />
   )
 }

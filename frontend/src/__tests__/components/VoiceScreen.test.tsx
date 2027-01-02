@@ -332,12 +332,12 @@ describe('hands-free practice', () => {
     await handsFree()
     const status = () => inView().getByRole('status').textContent
     expect(status()).toBe('Speaking')
-    await click(inView().getByRole('button', { name: 'Stop speaking' }))
+    await click(inView().getByRole('button', { name: 'Stop' }))
     expect(status()).toBe('Listening')
     await act(async () => { mic().onerror({ error: 'network' }) })
     expect(status()).toBe('Your turn')
     expect(inView().getByRole('alert')).toHaveTextContent('network')
-    await click(inView().getByRole('button', { name: 'Tap to talk' }))
+    await click(inView().getByRole('button', { name: 'Mic is off' }))
     expect(status()).toBe('Listening')
 
     fetchMock.mockReturnValue(new Promise(() => {}))
@@ -520,7 +520,7 @@ describe('hands-free practice', () => {
     await handsFree()
     await finishSpeaking()
     expect(inView().getByText("This browser can't listen. Tap an answer instead.")).toBeInTheDocument()
-    expect(inView().queryByRole('button', { name: /Wait|Tap to talk/ })).not.toBeInTheDocument()
+    expect(inView().queryByRole('button', { name: /Wait|Mic is/ })).not.toBeInTheDocument()
   })
 
   it('shows that the next question is loading, or why it did not', async () => {
@@ -540,7 +540,7 @@ describe('hands-free practice', () => {
 describe('Practice hands-free from the Voice screen', () => {
   it('turns audio on at the tap, and goes to Practice to start it', () => {
     render(<VoicePage />, { wrapper: MemoryRouter })
-    const link = screen.getByRole('link', { name: /Practice hands-free/ })
+    const link = screen.getByRole('link', { name: 'Start practicing' })
     expect(link).toHaveAttribute('href', '/practice')
     resume.mockClear()
     fireEvent.click(link)
@@ -576,7 +576,21 @@ describe('Practice hands-free from the Voice screen', () => {
       ? reply({ authenticated: true, userId: 'u', email: 'a@b.c', role: 'USER' })
       : reply({ voices: [] }))
     render(<MemoryRouter initialEntries={['/voice']}><App /></MemoryRouter>)
-    await click(await screen.findByRole('link', { name: /Practice hands-free/ }))
+    await click(await screen.findByRole('link', { name: 'Start practicing' }))
+    expect(await screen.findByRole('dialog', { name: /Question 1/ })).toBeInTheDocument()
+  })
+
+  it('waits for a topic to be picked after "Choose a topic"', async () => {
+    fetchMock.mockImplementation((url: string) => String(url).includes('/api/auth/me')
+      ? reply({ authenticated: true, userId: 'u', email: 'a@b.c', role: 'USER' })
+      : reply({ voices: [] }))
+    render(<MemoryRouter initialEntries={['/voice']}><App /></MemoryRouter>)
+    await click(await screen.findByRole('link', { name: 'Choose a topic' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Management of Care' } })
+    await click(screen.getByRole('button', { name: 'Start hands-free' }))
     expect(await screen.findByRole('dialog', { name: /Question 1/ })).toBeInTheDocument()
   })
 })

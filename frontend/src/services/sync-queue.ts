@@ -21,6 +21,9 @@ const PENDING_MISS = 'missed:';
 export const pendingMissId = (questionId: string) => `${PENDING_MISS}${questionId}`;
 export const isPendingMiss = (flagId: string) => flagId.startsWith(PENDING_MISS);
 
+// The server's flag for a miss as it was before this tab first sent it a grade, for changing that grade.
+const beforeGrade = new Map<string, FlaggedQuestion>();
+
 const inFlight = new Map<string, Promise<{ success: number; failed: number }>>();
 
 /**
@@ -270,14 +273,17 @@ export const syncQueue = {
         break;
       }
       case 'flag_review': {
-        const { id, grades, ...data } = item.payload as
-          { id: string; grades?: StandInGrade[] } & ReturnType<typeof toColumns>;
+        const { id, grades, replaces, ...data } = item.payload as
+          { id: string; grades?: StandInGrade[]; replaces?: string[] } & ReturnType<typeof toColumns>;
         if (!isPendingMiss(id)) {
           await api.updateFlagReview(id, data);
           break;
         }
         const flag = await this.serverMissFlag(id, student);
-        const columns = regrade(flag, data, grades);
+        // A retry after a lost answer finds the flag already graded, which is not "before".
+        const held = Date.parse(flag.lastReviewedAt ?? '');
+        if (!replaces && !grades?.some(([, at]) => Date.parse(at) === held)) beforeGrade.set(flag.id, flag);
+        const columns = regrade(flag, data, grades, replaces, beforeGrade.get(flag.id));
         if (columns) await api.updateFlagReview(flag.id, columns);
         break;
       }

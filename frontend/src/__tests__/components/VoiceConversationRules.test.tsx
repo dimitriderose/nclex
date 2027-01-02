@@ -114,15 +114,26 @@ afterEach(() => {
 describe('starting and ending', () => {
   it('shows the first-time line until the first conversation on this device', async () => {
     const line = 'Tap Start talking once, then just talk.'
-    const first = render(<VoiceAssistant />)
+    const first = render(<VoiceAssistant question={null} />)
     expect(status()).toBe(line)
     expect(box()).toHaveAttribute('placeholder', 'Ask anything')
     expect(button('Send')).toBeDisabled()
     gone('Turn mic off')
     await click('Start talking')
     first.unmount()
-    render(<VoiceAssistant />)
+    render(<VoiceAssistant question={null} />)
     expect(status()).toBe('')
+  })
+
+  it('has the privacy note above the box until the mic has first been opened', async () => {
+    const note = () => screen.getByText(/Your browser may send your voice to its maker/)
+    const first = render(<VoiceAssistant />)
+    expect(note().closest('.voice-bar')).not.toBeNull()
+    expect(status()).toBe('')
+    await click('Start talking')
+    first.unmount()
+    render(<VoiceAssistant />)
+    expect(note().closest('.voice-bar')).toBeNull()
   })
 
   it('opens the mic and hides the starters, and the X ends it with the words kept', async () => {
@@ -1008,7 +1019,7 @@ describe('beside a question', () => {
       await tick(2000)
       await hear('about it')
       await act(async () => { mic().onerror({ error: 'network' }) })
-      expect(screen.getByRole('button', { name: 'Tap to talk' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Mic is off' })).toBeInTheDocument()
       await click('Repeat')
       // The added words are gone, so the reply to the question is wanted again.
       expect(view()).toHaveTextContent('Thinking')
@@ -1111,7 +1122,7 @@ describe('beside a question', () => {
       await act(async () => { mic().onerror({ error: 'network' }) })
       await tick(10_000)
       expect(asked()).toEqual([])
-      await click('Tap to talk')
+      await click('Mic is off')
       await tick(2000)
       expect(asked()).toEqual(['what is a pulse'])
     })

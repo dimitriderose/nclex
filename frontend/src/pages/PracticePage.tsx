@@ -12,12 +12,13 @@ import { addMissToReviewCopy, refreshReviewCopy } from '../services/review-store
 import { onSyncItemDone, syncQueue } from '../services/sync-queue'
 import { connectionLoss, getConnection } from '../services/connection'
 import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
-import { trackAnswerSave } from '../services/answer-saves'
+import { answersSaved, trackAnswerSave } from '../services/answer-saves'
 import { getStudyDataUser, plannedProgress, watchForStudyDataClear } from '../services/user-study-data'
 import { api } from '../services/api'
 import type { ApiError } from '../services/api'
 import { ANY_TOPIC, NCJMM_STEPS, PRACTICE_TOPICS } from '../types/content'
 import type { GeneratedQuestion, NCJMMStep, QuestionType } from '../types/content'
+import type { StudyPlanItem } from '../types'
 
 const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: 'mc', label: 'Multiple Choice' },
@@ -125,11 +126,16 @@ interface PracticePageProps {
   planned?: { topic: string; count: number }
   filter?: PracticeFilter
   initialType?: PracticeType
-  /** Set by "Practice hands-free" on the Voice screen. */
-  handsFree?: boolean
+  /**
+   * Set by "Practice hands-free" on the Voice screen. 'any': on any topic. 'choose': once the
+   * student has picked a topic.
+   */
+  handsFree?: boolean | 'any' | 'choose'
 }
 
-export function PracticePage({ planned, filter, initialType = 'mc', handsFree = false }: PracticePageProps) {
+export function PracticePage({ planned: linked, filter, initialType = 'mc', handsFree = false }: PracticePageProps) {
+  // Hands-free moves on to the plan's next topic without leaving the page.
+  const [planned, setPlanned] = useState(linked)
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null)
   const [loading, setLoading] = useState(false)
   // A new object for each failure, so that Voice says it again when a retry fails too.
@@ -137,7 +143,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   const [error, setError] = useState<{ message: string; cantWrite?: boolean; lost?: boolean } | null>(null)
   // "Practice saved questions" was chosen: they come from this device until the choice changes.
   const savedRef = useRef(false)
-  const [initial] = useState(() => initialChoice({ ...filter, topic: filter?.topic ?? planned?.topic }))
+  const [initial] = useState(() =>
+    initialChoice({ ...filter, topic: handsFree === 'any' ? ANY_TOPIC : filter?.topic ?? planned?.topic }))
   const [selectedTopic, setSelectedTopic] = useState(initial.topic)
   const [selectedSubtopic, setSelectedSubtopic] = useState(initial.subtopic)
   const [selectedStep, setSelectedStep] = useState(initial.ncjmmStep)
@@ -153,12 +160,19 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   // an earlier one changes nothing.
   const missRef = useRef<{ queued?: string }>({})
   const cardRef = useRef<QuestionCardHandle>(null)
+  // The answer on screen was the last the plan asked for in its topic.
+  const [reached, setReached] = useState(false)
   // location.key survives reload and browser Back, and is new for each click on the plan's link
   const location = useLocation()
-  const [progress] = useState(() => plannedProgress(`${location.key}:${planned?.topic}:${planned?.count}`))
-  const [plannedAnswered, setPlannedAnswered] = useState(progress.read)
-  // A save can finish after the student has left the page, when state updates no longer run
+  const [planKey] = useState<string>(() => location.state?.planKey ?? location.key)
+  const progressOf = (plan: typeof planned) => plannedProgress(`${planKey}:${plan?.topic}:${plan?.count}`)
+  const [firstStep] = useState(() => progressOf(planned))
+  // Where the count of the plan's present topic is kept.
+  const stepRef = useRef(firstStep)
+  const [plannedAnswered, setPlannedAnswered] = useState(firstStep.read)
+  // Counted as each answer is given, ahead of the count kept and shown once it is saved.
   const plannedRef = useRef(plannedAnswered)
+  const [plannedGiven, setPlannedGiven] = useState(plannedAnswered)
 
   // The prefetch queue lives in a ref (not state) — it's mutated by async fetches and
   // read synchronously when serving "Next Question", and queue contents alone shouldn't
@@ -203,6 +217,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     queueRef.current = queueRef.current.filter((q) => q.id !== next.id)
     setQuestion(next)
     setResult(null)
+    setReached(false)
     missRef.current = {}
     setMissState('saving')
     setMissingType(null)
@@ -441,6 +456,16 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
   // The request a change of filter has yet to make.
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
 
+  // "Choose a topic" on the Voice screen: hands-free waits for a tap, so that the list of topics
+  // can be moved through freely.
+  const [choosing, setChoosing] = useState(handsFree === 'choose')
+  const [startHandsFree, setStartHandsFree] = useState(handsFree === true || handsFree === 'any')
+  const chosen = () => {
+    if (!choosing) return
+    setChoosing(false)
+    setStartHandsFree(true)
+  }
+
   // On a new selection, discard what was queued for the previous one (it no longer matches)
   // and prefetch so the first "New Question" is quick. A student who had asked for a question
   // gets a matching one by itself.
@@ -474,6 +499,13 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
 
   const handleAnswer = useCallback(async (result: AnswerResult) => {
     setResult(result)
+    // Counted before anything is saved, so that Voice can say so with the result.
+    const step = stepRef.current
+    const nth = result.topic === planned?.topic ? ++plannedRef.current : 0
+    if (nth) {
+      setPlannedGiven(nth)
+      setReached(nth === planned?.count)
+    }
     setQuestionsAnswered((prev) => prev + 1)
     // Nothing was written ahead of a question that came by itself. Answering it starts that.
     if (quietRef.current && isNarrow(selection)) replenishIfLow(selection)
@@ -542,15 +574,15 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       // Tracked, so that Today can wait for it when the student leaves straight after answering.
       await trackAnswerSave(api.appendHistory(historyEntry).then(() => {}, queueHistory))
     }
-    // Counted once the answer is saved, so the plan already includes it when the student goes back.
-    if (result.topic === planned?.topic) {
-      plannedRef.current += 1
-      setPlannedAnswered(plannedRef.current)
-      progress.save(plannedRef.current)
+    // Kept once the answer is saved, so the plan already includes it when the student goes back.
+    // Saves may finish out of order, or after the plan has gone on to its next topic.
+    if (nth) {
+      step.save(Math.max(step.read(), nth))
+      if (stepRef.current === step) setPlannedAnswered((n) => Math.max(n, nth))
     }
     // selection is rebuilt on every render; replenishIfLow only needs what queueKey covers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planned?.topic, progress, queueKey, replenishIfLow, question])
+  }, [planned?.topic, planned?.count, queueKey, replenishIfLow, question])
 
   // A queued miss that a later sync sends, or gives up on, while its card is still open.
   useEffect(
@@ -566,22 +598,13 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
 
   // From the plan, the filters are folded away and the first question comes by itself.
   const [filtersOpen, setFiltersOpen] = useState(false)
-  useEffect(() => {
-    if (!planned || plannedRef.current >= planned.count) return
-    // Deferred, so that StrictMode's trial run of the effects neither asks twice nor drops the answer.
-    const timer = setTimeout(generateQuestion)
-    return () => clearTimeout(timer)
-    // Once, on arrival.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // From Voice: a question comes by itself, and Voice reads it.
-  const [startHandsFree] = useState(handsFree)
+  // From the plan, and from Voice, the first question comes by itself, asked for once.
   const navigate = useNavigate()
   useEffect(() => {
-    if (!startHandsFree) return
-    // Forgotten, so that a reload or Back does not start it without a tap.
-    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    // Forgotten, so that a reload or Back does not start hands-free without a tap.
+    if (handsFree) navigate(`${location.pathname}${location.search}`, { replace: true, state: { planKey } })
+    if (planned ? plannedRef.current >= planned.count : !startHandsFree) return
+    // Deferred, so that StrictMode's trial run of the effects neither asks twice nor drops the answer.
     const timer = setTimeout(generateQuestion)
     return () => clearTimeout(timer)
     // Once, on arrival.
@@ -628,6 +651,58 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
     setError(null)
     setMissingType(null)
     setClosed((n) => n + 1)
+  }
+
+  // Looked up one answer early, so that it is there to say with the last one.
+  const almostDone = !!planned && plannedGiven >= planned.count - 1
+  const [nextInPlan, setNextInPlan] = useState<StudyPlanItem | null>()
+  const planTopic = planned?.topic
+  const planCount = planned?.count ?? 0
+  useEffect(() => {
+    setNextInPlan(undefined)
+    if (!almostDone) return
+    let stale = false
+    answersSaved()
+      .then(async () => {
+        // The last answer, where it has yet to be given, is not in the server's figures.
+        const toCome = Math.max(0, planCount - plannedRef.current)
+        const plan = await api.getStudyPlan()
+        if (stale) return
+        const left = plan.dailyQuestionGoal - plan.answeredToday - toCome
+        const next = plan.items.find((item) => item.topic !== planTopic)
+        setNextInPlan(next && left > 0 ? { ...next, questionCount: Math.min(next.questionCount, left) } : null)
+      })
+      .catch((e) => console.warn('Could not look up what is next in the plan:', e))
+    return () => { stale = true }
+  }, [almostDone, planTopic, planCount])
+
+  const goOn = (next: StudyPlanItem) => {
+    const plan = { topic: next.topic, count: next.questionCount }
+    setPlanned(plan)
+    // From nothing: the server's count is what is left, even where the topic has come round again.
+    stepRef.current = progressOf(plan)
+    stepRef.current.save(0)
+    plannedRef.current = 0
+    setPlannedGiven(0)
+    setPlannedAnswered(0)
+    setReached(false)
+    // The change of topic brings the question.
+    setSelectedTopic(next.topic)
+    setSelectedSubtopic('')
+    setSelectedStep('')
+  }
+
+  const planSpoken = () => {
+    if (!reached || !planned) return undefined
+    const done = `That's ${planned.count}.`
+    if (nextInPlan === undefined) return { note: `${done} Say next to keep practicing.` }
+    if (nextInPlan === null) return { note: `${done} You've finished today's plan. Say next to keep practicing.` }
+    const { topic, questionCount } = nextInPlan
+    return {
+      note: `${done} Next in your plan is ${topic}, ${questionCount} question${questionCount === 1 ? '' : 's'}.`
+        + ' Say next to go on.',
+      onNext: () => goOn(nextInPlan),
+    }
   }
 
   const id = useId()
@@ -686,7 +761,10 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
           <select
             id={`${id}-topic`}
             value={selectedTopic}
-            onChange={(e) => { setSelectedTopic(e.target.value); setSelectedSubtopic('') }}
+            onChange={(e) => {
+              setSelectedTopic(e.target.value)
+              setSelectedSubtopic('')
+            }}
           >
             {[...PRACTICE_TOPICS, ANY_TOPIC].map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -720,8 +798,8 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
             {TYPE_CHOICES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
         </div>
-        <button ref={newQuestionRef} type="button" onClick={generateQuestion} disabled={loading}>
-          {loading ? 'Generating...' : 'New Question'}
+        <button ref={newQuestionRef} type="button" onClick={() => { chosen(); generateQuestion() }} disabled={loading}>
+          {loading ? 'Generating...' : choosing ? 'Start hands-free' : 'New Question'}
         </button>
         {questionsAnswered > 0 && <span className="questions-count">{questionsAnswered} answered this session</span>}
       </div>}
@@ -748,7 +826,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
       <div ref={questionTopRef} className="practice-question" tabIndex={-1}>
         {/* Always here, so that hands-free carries on between questions. */}
         <QuestionVoice
-          key={closed}
+          key={`${closed}:${startHandsFree}`}
           question={question}
           questionKey={String(showing)}
           questionNumber={showing}
@@ -758,6 +836,7 @@ export function PracticePage({ planned, filter, initialType = 'mc', handsFree = 
           loadError={error}
           // Not after "‹ Questions", which mounts it afresh.
           startHandsFree={startHandsFree && closed === 0}
+          plan={planSpoken()}
         />
 
         {question && (

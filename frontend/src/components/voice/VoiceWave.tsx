@@ -14,7 +14,7 @@ const mix = (from: number[], to: number[], k: number) =>
  * The bars at `t` seconds. Listening is uneven, like speech coming in. Speaking is wider and rolls
  * out from the middle. Thinking is a low ripple, left to right. Repeats every 2 seconds.
  */
-function bars(state: WaveState, t: number) {
+function bars(state: WaveState, t: number, dark: boolean) {
   const n = state === 'speaking' ? 31 : 19
   const w = Math.PI * t
   const S = Math.sin
@@ -26,7 +26,10 @@ function bars(state: WaveState, t: number) {
       : state === 'speaking' ? 6 + 38 * env ** 0.6 * (0.66 + 0.34 * S(3 * w - a * 5))
         : 6 + 37 * env ** 0.8 * Math.min(1, 0.5 + 0.32 * S(3 * w + i * 2.3) + 0.26 * S(4 * w - i * 1.25)
           + 0.12 * S(5 * w + i * 0.7))
-    const color = mix(state === 'thinking' ? [96, 140, 240] : [29, 78, 216], [147, 197, 253], a ** 1.3)
+    // On a dark screen the pale ones are in the middle.
+    const color = dark
+      ? mix([147, 197, 253], [59, 103, 190], a ** 1.3)
+      : mix(state === 'thinking' ? [96, 140, 240] : [29, 78, 216], [147, 197, 253], a ** 1.3)
     return { height: `${height.toFixed(1)}px`, background: color }
   })
 }
@@ -34,7 +37,7 @@ function bars(state: WaveState, t: number) {
 const stillWanted = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /** Decoration only: the status line and the mic button say the same in words and shape. */
-export function VoiceWave({ state }: { state: WaveState }) {
+export function VoiceWave({ state, dark = false }: { state: WaveState; dark?: boolean }) {
   const [t, setT] = useState<number | null>(null)
   useEffect(() => {
     setT(null)
@@ -46,7 +49,7 @@ export function VoiceWave({ state }: { state: WaveState }) {
 
   return (
     <div className="voice-wave" data-state={state} aria-hidden="true">
-      {bars(state, t ?? STILL[state]).map((style, i) => <i key={i} style={style} />)}
+      {bars(state, t ?? STILL[state], dark).map((style, i) => <i key={i} style={style} />)}
     </div>
   )
 }

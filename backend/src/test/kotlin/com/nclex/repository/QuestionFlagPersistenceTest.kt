@@ -3,6 +3,7 @@ package com.nclex.repository
 import com.nclex.audit.AuditLogger
 import com.nclex.flags.FlaggedQuestionsController
 import com.nclex.flags.SetQuestionFlagRequest
+import com.nclex.flags.UpdateFlagReviewRequest
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
 import com.nclex.model.GeneratedQuestion
@@ -29,6 +30,8 @@ import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -124,5 +127,30 @@ class QuestionFlagPersistenceTest {
 
         transaction.execute { controller.deleteQuestionFlag(questionId, request) }
         assertThat(repository.findByUserId(userId).map { it.id }).containsExactly(wrong.id)
+    }
+
+    @Test
+    fun `an older grade sent while its change is being saved does not overwrite it`() {
+        val controller = FlaggedQuestionsController(repository, questions, mockk<AuditLogger>(relaxed = true))
+        val request = mockk<HttpServletRequest> { every { getAttribute("userId") } returns userId }
+        val transaction = TransactionTemplate(transactionManager)
+        val id = flag(FlagCategory.WRONG).id
+        fun review(repetitions: Int, at: String) {
+            controller.updateFlagReview(id, UpdateFlagReviewRequest(2.5, repetitions, 1, null, at), request)
+        }
+
+        val saved = CountDownLatch(1)
+        val change = thread {
+            transaction.execute {
+                review(0, "2026-03-01T10:01:00Z")
+                saved.countDown()
+                Thread.sleep(500) // The older one arrives before this commits.
+            }
+        }
+        saved.await()
+        transaction.execute { review(2, "2026-03-01T10:00:00Z") }
+        change.join()
+
+        assertThat(repository.findById(id).get().repetitionCount).isZero()
     }
 }
