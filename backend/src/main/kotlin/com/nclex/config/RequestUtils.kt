@@ -43,3 +43,10 @@ fun extractUserId(request: HttpServletRequest): UUID {
  */
 fun parseZone(value: String): ZoneId =
     runCatching { ZoneId.of(value) }.getOrDefault(ZoneOffset.UTC)
+
+/** At most [limit] characters, never half of a surrogate pair. */
+fun String.cappedAt(limit: Int): String = when {
+    length <= limit -> this
+    this[limit - 1].isHighSurrogate() -> take(limit - 1)
+    else -> take(limit)
+}

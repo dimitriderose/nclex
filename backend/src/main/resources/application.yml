@@ -101,6 +101,12 @@ nclex:
       capacity: 10
       per-user-capacity: 30  # wrong app codes per user, from all addresses
       refill-minutes: 60
+    client-error:  # error reports from the app, per IP
+      capacity: 30
+      refill-minutes: 60
+    error-audit:  # audit rows for failed requests, per student or IP, kind of failure and endpoint
+      capacity: 120
+      refill-minutes: 60
   two-factor:
     # The starting choice, until an admin switches it in Admin. false: each person decides whether
     # to set it up; whoever has is still asked for a code

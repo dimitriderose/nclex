@@ -3,6 +3,7 @@ package com.nclex.voice
 import com.nclex.config.RateLimitService
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
+import com.nclex.exception.ValidationException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.nclex.model.ContentCache
@@ -118,6 +119,47 @@ class VoiceAssistantControllerTest {
             assertThatThrownBy { controller.ask(body, httpRequest) }
                 .isInstanceOf(IllegalStateException::class.java)
                 .hasMessageContaining("Missing userId")
+        }
+    }
+
+    // ── Input limits ───────────────────────────────────────────────
+
+    @Nested
+    inner class InputLimits {
+
+        @Test
+        fun `a question over 4000 characters is refused before the limit is used`() {
+            mockAuth()
+
+            assertThatThrownBy { controller.ask(VoiceRequest(question = "a".repeat(4001)), httpRequest) }
+                .isInstanceOf(ValidationException::class.java)
+                .hasMessage("Question is too long")
+            verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+        }
+
+        @Test
+        fun `history keeps the last 10 text turns of the user and assistant, each cut to 8000`() {
+            mockAuth()
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns true
+            mockClaudeCall("Sure.")
+            val sent = slot<Any>()
+            every { requestBodySpec.bodyValue(capture(sent)) } returns requestHeadersSpec
+            val dropped = listOf<Map<String, Any>>(
+                mapOf("role" to "system", "content" to "system text"),
+                mapOf("role" to "user", "content" to listOf(mapOf("type" to "text", "text" to "block"))),
+                mapOf("role" to "user")
+            )
+            val turns = (1..11).map { mapOf("role" to "assistant", "content" to "turn $it") }
+            val long = mapOf("role" to "user", "content" to "a".repeat(8001))
+
+            controller.ask(
+                VoiceRequest(question = "And then?", conversationHistory = turns + long + dropped), httpRequest
+            )
+
+            val messages = (sent.captured as Map<*, *>)["messages"] as List<*>
+            assertThat(messages.map { (it as Map<*, *>)["content"] }).isEqualTo(
+                (3..11).map { "turn $it" } + "a".repeat(8000) + "And then?"
+            )
         }
     }
 
@@ -727,6 +769,14 @@ class VoiceAssistantControllerTest {
             ).forEach {
                 assertThat(ask(it, question).withheld).describedAs(it).isFalse()
             }
+        }
+
+        @Test
+        fun `only as much of the question as Claude sees is searched for doses`() {
+            mockClaudeCall("Give 5 mL.")
+            val long = question.copy(unit = "mL", stem = "x ".repeat(2000) + "5 mL")
+
+            assertThat(ask("can you give me a hint", long).withheld).isTrue()
         }
 
         @Test

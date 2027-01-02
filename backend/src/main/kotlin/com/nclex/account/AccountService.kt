@@ -180,7 +180,7 @@ class AccountService(
     fun cancelDeletion(email: String, password: String): User {
         val user = userRepository.findIdByEmail(authService.normalizeEmail(email))
             ?.let { userRepository.findByIdForUpdate(it) }
-        if (user == null || !authService.passwordMatches(password, user)) {
+        if (!authService.passwordMatches(password, user) || user == null) {
             throw ValidationException("Invalid email or password")
         }
         return restore(user, pendingDeletionDate(user))

@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.nclex.audit.AuditLogger
+import com.nclex.config.RateLimitService
 import com.nclex.model.AuditLog
 import io.mockk.*
 import io.mockk.impl.annotations.MockK
@@ -22,6 +23,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.validation.BindingResult
 import org.springframework.validation.FieldError
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.servlet.HandlerMapping
 import java.sql.SQLException
 import java.util.UUID
 
@@ -32,6 +34,9 @@ class GlobalExceptionHandlerTest {
     private lateinit var auditLogger: AuditLogger
 
     @MockK
+    private lateinit var rateLimitService: RateLimitService
+
+    @MockK
     private lateinit var request: HttpServletRequest
 
     private lateinit var handler: GlobalExceptionHandler
@@ -40,7 +45,9 @@ class GlobalExceptionHandlerTest {
 
     @BeforeEach
     fun setUp() {
-        handler = GlobalExceptionHandler(auditLogger, request)
+        handler = GlobalExceptionHandler(auditLogger, rateLimitService, request)
+        every { rateLimitService.takeErrorAudit(any()) } returns 5
+        every { request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) } returns "/api/test/{id}"
 
         every { request.getAttribute("userId") } returns null
         every { request.getAttribute("viewAsAdminId") } returns null
@@ -56,6 +63,48 @@ class GlobalExceptionHandlerTest {
     @AfterEach
     fun tearDown() {
         MDC.clear()
+    }
+
+    @Test
+    fun `over the audit limit the answer is the same and no row is written`() {
+        every { rateLimitService.takeErrorAudit(any()) } returns null
+
+        val refused = handler.handleNclexException(ValidationException("invalid field"))
+        val failed = handler.handleGeneral(RuntimeException("boom"))
+
+        assertThat(refused.statusCode).isEqualTo(HttpStatus.BAD_REQUEST)
+        assertThat(refused.body!!.message).isEqualTo("invalid field")
+        assertThat(failed.statusCode).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
+        verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `audit limits are apart for each caller, kind of failure and endpoint`() {
+        val userId = UUID.randomUUID()
+        handler.handleNclexException(ValidationException("no"))
+        handler.handleGeneral(RuntimeException("boom"))
+        every { request.getAttribute("userId") } returns userId
+        handler.handleNclexException(ValidationException("no"))
+
+        verifyOrder {
+            rateLimitService.takeErrorAudit("127.0.0.1 VALIDATION_ERROR /api/test/{id}")
+            rateLimitService.takeErrorAudit("127.0.0.1 ERROR /api/test/{id}")
+            rateLimitService.takeErrorAudit("$userId VALIDATION_ERROR /api/test/{id}")
+        }
+    }
+
+    @Test
+    fun `the last row before the limit says so, and quoted text is cut`() {
+        every { rateLimitService.takeErrorAudit(any()) } returns 0
+
+        handler.handleNclexException(ValidationException("a".repeat(5000)))
+
+        verify {
+            auditLogger.log(
+                any(), any(), any(), any(),
+                match { it["limitReached"] == true && it["message"] == "a".repeat(2000) }
+            )
+        }
     }
 
     // -- handleNclexException --

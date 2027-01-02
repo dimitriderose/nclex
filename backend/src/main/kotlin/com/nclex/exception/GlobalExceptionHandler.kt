@@ -2,7 +2,10 @@ package com.nclex.exception
 
 import com.nclex.auth.AGE_REQUIRED
 import com.nclex.audit.AuditLogger
+import com.nclex.audit.MAX_ERROR_TEXT_LENGTH
 import com.nclex.auth.VIEW_AS_ADMIN_ATTRIBUTE
+import com.nclex.config.RateLimitService
+import com.nclex.config.cappedAt
 import com.nclex.config.resolveClientIp
 import jakarta.servlet.http.HttpServletRequest
 import org.hibernate.exception.ConstraintViolationException
@@ -15,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.servlet.HandlerMapping
 import java.util.UUID
 
 data class ErrorResponse(
@@ -26,6 +30,7 @@ data class ErrorResponse(
 @RestControllerAdvice
 class GlobalExceptionHandler(
     private val auditLogger: AuditLogger,
+    private val rateLimitService: RateLimitService,
     private val request: HttpServletRequest
 ) {
 
@@ -34,7 +39,7 @@ class GlobalExceptionHandler(
     @ExceptionHandler(NclexException::class)
     fun handleNclexException(ex: NclexException): ResponseEntity<ErrorResponse> {
         val requestId = MDC.get("requestId") ?: UUID.randomUUID().toString()
-        logger.warn("[{}] {} - {}", requestId, ex::class.simpleName, ex.message)
+        logger.warn("[{}] {} - {}", requestId, ex::class.simpleName, ex.message.cappedAt(MAX_ERROR_TEXT_LENGTH))
 
         val eventType = when (ex) {
             is ValidationException -> "VALIDATION_ERROR"
@@ -54,14 +59,11 @@ class GlobalExceptionHandler(
             is ExternalServiceException -> "EXTERNAL_SERVICE_ERROR"
         }
 
-        auditLogger.log(
-            eventType = eventType,
-            userId = request.getAttribute("userId") as? UUID,
-            actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
-            ipAddress = resolveClientIp(request),
-            metadata = mapOf(
+        audit(
+            eventType,
+            mapOf(
                 "errorType" to (ex::class.simpleName ?: "Unknown"),
-                "message" to ex.message,
+                "message" to ex.message.cappedAt(MAX_ERROR_TEXT_LENGTH),
                 "requestPath" to request.requestURI,
                 "requestMethod" to request.method,
                 "httpStatus" to ex.status.value(),
@@ -128,15 +130,12 @@ class GlobalExceptionHandler(
             constraint?.let { mapOf("constraint" to it) } ?: emptyMap()
         } else {
             logger.error("[{}] Unhandled exception", requestId, ex)
-            mapOf("message" to (ex.message ?: "No message"))
+            mapOf("message" to (ex.message ?: "No message").cappedAt(MAX_ERROR_TEXT_LENGTH))
         }
 
-        auditLogger.log(
-            eventType = "ERROR",
-            userId = request.getAttribute("userId") as? UUID,
-            actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
-            ipAddress = resolveClientIp(request),
-            metadata = mapOf(
+        audit(
+            "ERROR",
+            mapOf(
                 "errorType" to errorType,
                 "requestPath" to request.requestURI,
                 "requestMethod" to request.method,
@@ -152,6 +151,23 @@ class GlobalExceptionHandler(
                 message = "An unexpected error occurred",
                 requestId = requestId
             )
+        )
+    }
+
+    /** A failed request's audit row, up to a limit for each student or address, kind of failure and endpoint. */
+    private fun audit(eventType: String, metadata: Map<String, Any>) {
+        val userId = request.getAttribute("userId") as? UUID
+        val ip = resolveClientIp(request)
+        // The pattern, not the path: a path can be anything, which would make the limits endless.
+        val endpoint = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)
+        val left = rateLimitService.takeErrorAudit("${userId ?: ip} $eventType $endpoint") ?: return
+        auditLogger.log(
+            eventType = eventType,
+            userId = userId,
+            actorId = request.getAttribute(VIEW_AS_ADMIN_ATTRIBUTE) as? UUID,
+            ipAddress = ip,
+            // So that the log shows that there may have been more than it holds.
+            metadata = if (left == 0L) metadata + ("limitReached" to true) else metadata
         )
     }
 }

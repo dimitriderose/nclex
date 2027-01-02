@@ -40,6 +40,9 @@ class AuthService(
 ) {
     private val passwordEncoder = BCryptPasswordEncoder(12)
 
+    // Compared when there is no account, so that both cases do the same work.
+    private val absentUserHash = passwordEncoder.encode(UUID.randomUUID().toString())
+
     // A refused link is thrown before anything is written, apart from a missing code being made.
     @Transactional(noRollbackFor = [SignUpLinkException::class])
     fun register(email: String, password: String, signUpCode: String? = null): User {
@@ -73,9 +76,8 @@ class AuthService(
 
     fun login(email: String, password: String): User {
         val user = userRepository.findByEmail(normalizeEmail(email))
-            ?: throw UnauthorizedException("Invalid email or password")
 
-        if (!passwordMatches(password, user)) {
+        if (!passwordMatches(password, user) || user == null) {
             throw UnauthorizedException("Invalid email or password")
         }
 
@@ -107,8 +109,11 @@ class AuthService(
 
     fun encodePassword(password: String): String = passwordEncoder.encode(password)
 
-    fun passwordMatches(password: String, user: User): Boolean =
-        passwordEncoder.matches(password, user.passwordHash)
+    /** False without a [user], after the same comparison. */
+    fun passwordMatches(password: String, user: User?): Boolean {
+        val matches = passwordEncoder.matches(password, user?.passwordHash ?: absentUserHash)
+        return matches && user != null
+    }
 
     /** [user] is the one whose credentials were checked: a change since then refuses the session. */
     @Transactional

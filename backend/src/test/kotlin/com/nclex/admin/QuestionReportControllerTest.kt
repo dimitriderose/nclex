@@ -127,7 +127,7 @@ class QuestionReportControllerTest {
         private fun post(body: Map<String, Any?>): ResultActions {
             every { questionReportRepository.save(any()) } answers { firstArg() }
             val mockMvc = MockMvcBuilders.standaloneSetup(controller)
-                .setControllerAdvice(GlobalExceptionHandler(mockk(), mockk()))
+                .setControllerAdvice(GlobalExceptionHandler(mockk(), mockk(), mockk()))
                 .build()
             return mockMvc.perform(
                 MockMvcRequestBuilders.post("/api/reports")

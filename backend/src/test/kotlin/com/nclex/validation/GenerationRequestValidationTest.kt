@@ -32,7 +32,7 @@ class GenerationRequestValidationTest {
             QuestionGenerationController(questionBankService, mockk(), mockk(), mockk(), mockk()),
             NGNCaseStudyController(ngnService)
         )
-        .setControllerAdvice(GlobalExceptionHandler(mockk<AuditLogger>(relaxed = true), MockHttpServletRequest()))
+        .setControllerAdvice(GlobalExceptionHandler(mockk<AuditLogger>(relaxed = true), mockk(relaxed = true), MockHttpServletRequest()))
         .build()
 
     private fun send(path: String, json: String) = mockMvc.post(path) {

@@ -3,10 +3,12 @@ package com.nclex.voice
 import com.nclex.claude.claudeReplyText
 import com.nclex.claude.claudeRequestBody
 import com.nclex.config.RateLimitService
+import com.nclex.config.cappedAt
 import com.nclex.config.parseZone
 import com.nclex.content.ContentCatalogue
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
+import com.nclex.exception.ValidationException
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.findUnexpiredBySubject
@@ -139,6 +141,11 @@ class VoiceAssistantController(
         private val UNIT_SEPARATOR = Regex("""\s*/\s*|(?:^|\s+)(?:per|an?)\s+""")
         private val NUMBER = Regex("""\d[\d,]*(\.\d+)?|\.\d+""")
 
+        private const val MAX_QUESTION = 4000
+        // The app sends the last 6 entries
+        private const val MAX_HISTORY = 10
+        private const val MAX_HISTORY_TEXT = 8000
+
         private const val MAX_OPTIONS = 10
         private const val MAX_STEM = 4000
         private const val MAX_RATIONALE = 4000
@@ -161,16 +168,21 @@ class VoiceAssistantController(
 
     @PostMapping("/ask")
     fun ask(
-        @RequestBody body: VoiceRequest,
+        @RequestBody received: VoiceRequest,
         request: HttpServletRequest
     ): ResponseEntity<VoiceResponse> {
         val userId = request.getAttribute("userId")?.toString()
             ?: throw IllegalStateException("Missing userId")
 
+        // Cleaned once, so that every later use sees the same history
+        val body = received.copy(conversationHistory = cleanHistory(received.conversationHistory))
+
         // Checked first so a failed speech capture doesn't use up the rate limit
         if (body.question.isBlank()) {
             return ResponseEntity.ok(VoiceResponse(answer = BLANK_QUESTION_REPLY, source = null, withheld = false))
         }
+
+        if (body.question.length > MAX_QUESTION) throw ValidationException("Question is too long")
 
         // Also covers a second tab opened beside the exam
         if (examSessionRepository.hasExamInProgress(UUID.fromString(userId))) {
@@ -198,10 +210,7 @@ class VoiceAssistantController(
         val chapters = if (questionActive) emptyMap() else context.passages + candidates.associate { it.id to it.chapter }
         val systemPrompt = systemPrompt(body, questionActive, context, candidates, profile)
 
-        // The API also accepts role "system" here, which would let a caller override the rules above
-        val conversationMessages = body.conversationHistory.filter { it["role"] in listOf("user", "assistant") }.map {
-            mapOf("role" to it["role"], "content" to it["content"])
-        }.toMutableList()
+        val conversationMessages = body.conversationHistory.toMutableList<Map<String, Any?>>()
         conversationMessages.add(mapOf("role" to "user", "content" to body.question))
 
         return try {
@@ -336,7 +345,7 @@ class VoiceAssistantController(
         )
 
         val said = body.conversationHistory.filter { it["role"] == "user" }.map { it["content"].toString() }
-        val seen = numbersIn((said + body.question + question.stem.orEmpty()).joinToString(" "))
+        val seen = numbersIn((said + body.question + question.stem.orEmpty().take(MAX_STEM)).joinToString(" "))
         return dose.findAll(reply).any { match ->
             numbersIn(match.groupValues[1]).any { it !in seen } && !isConversion(reply, match, unit)
         }
@@ -515,6 +524,15 @@ class VoiceAssistantController(
         logger.warn("Textbook lookup failed", e)
         emptyList()
     }
+
+    /** The latest text turns of the user and the assistant, each cut short. */
+    private fun cleanHistory(history: List<Map<String, Any>>): List<Map<String, Any>> =
+        history.mapNotNull {
+            // Only these two roles: "system" is kept for the app's own prompt
+            val role = it["role"]?.takeIf { role -> role == "user" || role == "assistant" }
+            val content = it["content"] as? String
+            if (role == null || content == null) null else mapOf("role" to role, "content" to content)
+        }.takeLast(MAX_HISTORY).map { it + ("content" to (it["content"] as String).cappedAt(MAX_HISTORY_TEXT)) }
 
     private fun callClaude(systemPrompt: String, messages: List<Map<String, Any?>>): String {
         if (apiKey.isBlank()) throw ExternalServiceException("Claude API key not configured")
