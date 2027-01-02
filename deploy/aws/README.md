@@ -75,7 +75,7 @@ copy terraform.tfvars.example terraform.tfvars
 notepad terraform.tfvars
 ```
 
-Put in your account number and profile, and save. Git ignores this file. Then:
+Put in your account number and profile, and save. Git ignores this file. To use another Region than `us-east-1`, also add a line `region = "..."`. Then:
 
 ```powershell
 terraform init
@@ -95,7 +95,7 @@ copy terraform.tfvars.example terraform.tfvars
 notepad terraform.tfvars
 ```
 
-Put in the account number, the profile, and the email address for billing alerts. To use another Region than `us-east-1`, add a line `region = "..."` here and in step 3. Then connect Terraform to the state bucket, putting your account number in place of `ACCOUNT`:
+Put in the account number, the profile, and the email address for billing alerts. If you chose another Region in step 3, add the same `region = "..."` line here, and use it in place of `us-east-1` in the first command below. Then connect Terraform to the state bucket, putting your account number in place of `ACCOUNT`:
 
 ```powershell
 terraform init "-backend-config=bucket=nclex-tfstate-ACCOUNT" "-backend-config=region=us-east-1" "-backend-config=profile=resume-screener"
@@ -223,7 +223,7 @@ Once a month, check that `sudo nclex restore` shows a backup from last night.
 The database is on the server's disk, so a new server starts empty. Terraform refuses to replace it by accident: a change that would need a new server makes the plan fail, and a different `blueprint_id` (operating system) only prints a warning. To replace it on purpose:
 
 1. If the old server still works, `sudo nclex backup`.
-2. In `infra\envs\production\main.tf`, under `aws_lightsail_instance`, change `prevent_destroy = true` to `false`.
+2. In `infra\envs\production\main.tf`, under `aws_lightsail_instance`, change `prevent_destroy = true` to `false`. To get a different operating system too, also take `blueprint_id` out of `ignore_changes`.
 3. In `infra\envs\production`:
 
    ```powershell
@@ -232,7 +232,7 @@ The database is on the server's disk, so a new server starts empty. Terraform re
    terraform apply tfplan
    ```
 
-   The plan replaces the server, its firewall and its attachments. **It must not replace or destroy `aws_lightsail_bucket.backups` or `aws_lightsail_static_ip.server`.** If the server is already gone, leave out `-replace`.
+   The plan replaces the server, its firewall and its attachments. Check that it shows the `blueprint_id` you want. **It must not replace or destroy `aws_lightsail_bucket.backups` or `aws_lightsail_static_ip.server`.** If the server is already gone, leave out `-replace`.
 4. Undo the edit to `main.tf` (`git checkout main.tf`).
 5. Do steps 5 and 7 again, then restore the newest backup from before the change. The address and DNS record stay the same.
 
@@ -257,9 +257,13 @@ A version that changed the database keeps the change after going back. If someth
 
 ## Changing a setting
 
-To turn on email, add the provider's settings (`RESEND_API_KEY` and `EMAIL_FROM`, or `SMTP_HOST` and the rest; see `.env.example`) to the same file, and first add the provider to "Who receives it" in the privacy policy.
-
 To change the Claude key or domain: `sudo nano /etc/nclex/nclex.env`, change the value between the quotes, save with Ctrl+O, Enter, Ctrl+X, then `sudo nclex update`. For a new domain, change the DNS record first; existing passkeys stop working.
+
+To turn on email, first add the provider to "Who receives it" in the privacy policy. Then add its settings to the same file (`RESEND_API_KEY` and `EMAIL_FROM`, or `SMTP_HOST` and the rest; see `.env.example`) and run `sudo nclex update`. **Put every value between single quotes**, or backups and updates stop working:
+
+```
+EMAIL_FROM='NCLEX Trainer <no-reply@example.com>'
+```
 
 ## If the site is down
 

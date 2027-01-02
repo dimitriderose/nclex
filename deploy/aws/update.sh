@@ -68,7 +68,8 @@ fetch_books() {
     chmod 755 "$NCLEX_DATA" "$books" "$books/sets" "$set" "$set/epubs" "$set/pdfs"
     while read -r sum path <&3; do
         [ -n "$path" ] || continue
-        if [ ! -e "$store/$sum" ]; then
+        # Checked every time, as a power cut can leave a damaged file
+        if ! sha256sum -c --status 2>/dev/null <<<"$sum  $store/$sum"; then
             log "Downloading $path"
             rm -rf "$staging"
             mkdir -p "$staging"
@@ -79,9 +80,10 @@ fetch_books() {
                 die "a textbook could not be downloaded. The books already here are kept. Trying again in an hour."
             fi
             chmod 644 "$staging/$path"
-            mv "$staging/$path" "$store/$sum"
+            sync "$staging/$path"
+            mv -f "$staging/$path" "$store/$sum"
         fi
-        [ -e "$set/$path" ] || ln "$store/$sum" "$set/$path"
+        [ "$set/$path" -ef "$store/$sum" ] || ln -f "$store/$sum" "$set/$path"
     done 3< <(tr -d '\r' <"$releases/$sha/frontend/books.sha256")
     rm -rf "$staging" "$state/books-failed"
 }

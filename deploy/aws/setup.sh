@@ -111,9 +111,6 @@ ask() {
     save "$1" "$answer"
 }
 
-# A bucket name that has worked before is never forgotten, whatever goes wrong today
-new_bucket=false
-has BACKUP_BUCKET || new_bucket=true
 ask DOMAIN "Your domain, such as example.org (no https://)" '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
 ask BACKUP_BUCKET "The name of your Lightsail bucket" '^[a-z0-9][a-z0-9-]{1,52}[a-z0-9]$'
 ask CLAUDE_API_KEY "Your Claude API key" '^sk-ant-[A-Za-z0-9_-]+$' hidden
@@ -145,10 +142,12 @@ bucket=$(value_of BACKUP_BUCKET)
 region=$(value_of AWS_REGION)
 if ! echo ok | aws s3 cp --region "$region" --only-show-errors - "s3://$bucket/setup-check" ||
     ! aws s3api delete-object --region "$region" --bucket "$bucket" --key setup-check >/dev/null; then
-    [ "$new_bucket" = false ] || sed -i '/^BACKUP_BUCKET=/d' "$NCLEX_ENV"
+    # A name that has worked before is never forgotten, whatever goes wrong today
+    has BUCKET_CHECKED || sed -i '/^BACKUP_BUCKET=/d' "$NCLEX_ENV"
     die "this server cannot write to the bucket '$bucket'. Check the name (BACKUP_BUCKET in $NCLEX_ENV),
 and that the server is attached to the bucket (see deploy/aws/README.md). Then run setup again."
 fi
+save BUCKET_CHECKED yes
 
 say "Starting the app"
 bash "$NCLEX_HOME/repo/deploy/aws/update.sh" --apply

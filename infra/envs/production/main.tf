@@ -19,8 +19,8 @@ provider "aws" {
 
 locals {
   name = "${var.project}-production"
-  # Bucket names are shared by all AWS customers. The ending is derived from the account id
-  # without showing it.
+  # Bucket names are shared by all AWS customers. The ending is a short hash of the
+  # account id, which only keeps it out of plain sight.
   bucket_name = "${var.project}-backups-${substr(sha256(var.aws_account_id), 0, 10)}"
 }
 
