@@ -21,11 +21,12 @@ git show 4dde752:docs/NCLEX_Trainer_v5_TDD.md
 | What works without a connection | [9.8 Offline mode](#98-offline-mode) |
 | Voice and reading aloud | [10. Voice assistant](#10-voice-assistant), [11. Library and reader](#11-library-and-reader) |
 | Tables, sign-in, limits, jobs and the API | [12. Backend](#12-backend) |
+| Security | [12.4 Login and sessions](#124-login-and-sessions), [12.5 Rate limits](#125-rate-limits), [12.7 Errors and security headers](#127-errors-and-security-headers), [12.8 Audit logging](#128-audit-logging) |
 | Running it | [12.10 Deployment and settings](#1210-deployment-and-settings) |
 
 [Section 14](#14-original-design-compared-with-the-app) lists the main differences. Section numbers that the code and other documents refer to have been kept, so some numbers are skipped.
 
-Change this document in the same pull request as the code it describes. What the product should do, and why, is in the [PRD](NCLEX_Trainer_PRD.md).
+Change this document in the same pull request as the code it describes. What the product should do, and why, is in the [PRD](NCLEX_Trainer_PRD.md). How to set it up and use it is in the [README](../README.md).
 
 ---
 
@@ -44,6 +45,18 @@ Change this document in the same pull request as the code it describes. What the
 | Email | Optional: Resend or SMTP |
 
 The browser never talks to Claude or to the government APIs. API keys stay on the backend.
+
+### Main design choices and trade-offs
+
+| Choice | Why | What it costs |
+|---|---|---|
+| One backend instance, with limits and half-finished sign-ins in memory | No cache server to run, for a small number of students | It can't be scaled out, and a restart clears them (section 2) |
+| Questions shared in a bank | Most are served at once, without a Claude call | Everything that reaches a prompt must be free of what students type (section 4.3) |
+| Every new question solved a second time | Catches wrong marked answers | About three Claude calls for each, and it doesn't check the wording of the explanation (section 6.2) |
+| Session in `SameSite=Strict` cookies | Scripts can't read it, and other sites can't use it, so no CSRF tokens are needed | The app and API must share one origin, so nginx passes `/api/` on (section 12.4) |
+| Offline answers marked in the browser and sent later | Study goes on without a connection | The browser holds the answers, so this is for practice only, never exams (section 9.8) |
+| Speech in an optional container of its own | The app runs without it, and running the model in the browser was too slow | About 0.7 GB more memory, and it says one thing at a time (section 10) |
+| One server with Docker Compose | Cheap, and the same containers as on a developer's computer | A short outage at each update, and no second server if it fails (section 12.10.1) |
 
 ## 2. Architecture
 
@@ -640,7 +653,7 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 
 #### 12.4.1 Passkeys
 
-Built on Yubico's `webauthn-server-core`. An account can have up to 10. Creating one needs the password. Challenges work once; one for creating a passkey lasts 5 minutes, one for signing in 30. Passkeys belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
+Built on Yubico's `webauthn-server-core`. An account can have up to 10. Creating one needs the password. Challenges work once; one for creating a passkey lasts 5 minutes, one for signing in 30. Passkeys need HTTPS, except on `localhost`. They belong to the domain in `APP_BASE_URL`: a wrong value stops them working, and moving to another domain leaves existing ones unusable.
 
 In the app:
 
@@ -899,4 +912,4 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | 5.5 | January 2027 | Voice as a conversation: one bar, sending rules, and talking to interrupt |
 | 5.6 | January 2027 | Private sign-up link and admin approval |
 | 5.7 | January 2027 | Two-factor sign-in |
-| 5.8 | January 2027 | Checked against pull request 120. Diagrams of signing in and of the AWS server added, and how updates and backups work |
+| 5.8 | January 2027 | Checked against pull request 120. Diagrams of signing in and of the AWS server added, and how updates and backups work. Main trade-offs listed in one place |

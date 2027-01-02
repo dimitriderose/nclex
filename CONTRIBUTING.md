@@ -35,7 +35,7 @@ Use the **Feature Request** issue template. Describe the problem you're trying t
 git clone https://github.com/YOUR_USERNAME/nclex.git
 cd nclex
 
-# Start the dev environment
+# Start the dev environment (the README's Quick start explains each step)
 cp .env.example .env
 # In .env, add your CLAUDE_API_KEY, choose a POSTGRES_PASSWORD, and set JWT_SECRET
 # to the output of: openssl rand -base64 48

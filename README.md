@@ -18,6 +18,7 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 
 - [Features](#features)
 - [Quick start](#quick-start)
+  - [Set it up with an AI assistant](#set-it-up-with-an-ai-assistant)
 - [Using the app](#using-the-app)
 - [Configuration](#configuration)
 - [How it works](#how-it-works)
@@ -58,11 +59,17 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 
 ## Quick start
 
-You need:
+This sets the app up on your own computer, on Windows, macOS or Linux. You don't need to know how to program. You can also [have an AI assistant do it with you](#set-it-up-with-an-ai-assistant).
 
-- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
-- [Git LFS](https://git-lfs.com), which holds the textbooks (a large download)
-- A Claude API key from [console.anthropic.com](https://console.anthropic.com). Anthropic charges for its use.
+### 1. Install what it needs
+
+- [Docker Desktop](https://docs.docker.com/get-docker/), which includes Docker Compose. Open it and wait until it says it is running.
+- [Git](https://git-scm.com/downloads) and [Git LFS](https://git-lfs.com). Git for Windows includes both.
+- A Claude API key from [console.anthropic.com](https://console.anthropic.com). Anthropic charges for its use. Keep the key private.
+
+### 2. Download the app
+
+Open a terminal (PowerShell on Windows, Terminal on macOS) and run these one at a time. The textbooks make this a download of about 1 GB.
 
 ```bash
 git lfs install
@@ -71,19 +78,111 @@ cd nclex
 cp .env.example .env
 ```
 
-In `.env`, set `CLAUDE_API_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD`. Then start the app:
+### 3. Fill in your settings
+
+Open the new `.env` file in a text editor: `notepad .env` on Windows, `open -e .env` on macOS. Change these three lines and save:
+
+| Line | Put after the `=` |
+|---|---|
+| `CLAUDE_API_KEY` | Your Claude API key |
+| `POSTGRES_PASSWORD` | A password you make up, of letters and numbers only. You won't have to type it again |
+| `JWT_SECRET` | A long random text. This command makes one: |
 
 ```bash
-docker compose up --build
+docker run --rm postgres:16-alpine sh -c "head -c 48 /dev/urandom | base64 -w 0"
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and create an account. The app then asks you to set up two-factor sign-in.
+Git ignores `.env`, so your key stays on your computer.
+
+### 4. Start it
+
+```bash
+docker compose up --build -d
+```
+
+The first time takes several minutes. It is ready when the command finishes and `docker compose ps` shows `healthy` for the backend.
+
+### 5. Create your account
+
+1. Open [http://localhost:3000](http://localhost:3000) and choose **Create an account**.
+2. Set up two-factor sign-in when asked, with a passkey or an authenticator app, and save the recovery codes.
+3. [Make yourself an admin](#make-yourself-an-admin) and fetch the source text, so that questions have drug and health information to draw on.
+
+You can use the app before step 3 is done. The ready-made case studies open at once, and new questions take longer at first.
 
 Before you put the app on the internet, see [Choosing who can sign up](#choosing-who-can-sign-up).
 
-The first build takes a while. The natural voice adds a download of about 120 MB and uses about 0.7 GB of memory. To go without it, set `SPEECH_URL=` (empty) in `.env`, and Voice uses your device's own voices.
+### Stopping, starting and updating
 
-To stop the app, run `docker compose down`. Your data is kept. Until you stop it, the app starts again by itself whenever Docker restarts, such as after an update.
+| To | Run in the `nclex` folder |
+|---|---|
+| Stop it. Your data is kept | `docker compose down` |
+| Start it again | `docker compose up -d` |
+| Get the latest version | `git pull`, then `docker compose up --build -d` |
+
+Until you stop it, the app starts again by itself whenever Docker does.
+
+### If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| "Cannot connect to the Docker daemon", or a similar message | Open Docker Desktop and wait until it is running |
+| "port is already allocated" or "address already in use" | Another program uses port 3000, 8080 or 5432. Close it. For 5432, often another PostgreSQL, you can [move the app's database](#use-another-database-port) instead |
+| The backend doesn't start | Run `docker compose logs backend`. Most often `JWT_SECRET` still has its example value |
+| The backend can't sign in to the database | `POSTGRES_PASSWORD` was changed after the first start. Put the old one back |
+| New questions can't be written | Check `CLAUDE_API_KEY` in `.env` and your credit at [console.anthropic.com](https://console.anthropic.com), then run `docker compose up -d` |
+| The textbooks don't open | Run `git lfs pull`, then `docker compose restart frontend` |
+| Not enough memory, or you don't want the natural voice | It uses about 0.7 GB. Set `SPEECH_URL=` (empty) in `.env` and start with `docker compose up --build -d frontend`. Voice then uses your device's own voices |
+
+#### Use another database port
+
+Create a file named `docker-compose.override.yml` beside `docker-compose.yml`, then start the app again. This needs Docker Compose 2.24.4 or later.
+
+```yaml
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:5433:5432"
+```
+
+### Set it up with an AI assistant
+
+Paste this into an assistant that can run commands on your computer, such as Claude Code. One that can only chat can use it to guide you through each step.
+
+```text
+Help me set up NCLEX Trainer on this computer. It is an open source study app:
+https://github.com/dimitriderose/nclex
+
+Read the "Quick start" section of its README first and follow it. I may not be a programmer, so
+explain each step in a sentence and do one step at a time. If you can't run commands here, give
+me each command and wait for me to tell you what it showed.
+
+Rules:
+- Never ask me to paste my Claude API key, a password or a sign-in code into this chat. I type
+  those myself, into the .env file or the browser.
+- Once my key is in .env, don't open, print or copy that file, and don't run
+  "docker compose config", which shows it.
+- Ask before you install anything, and before you delete, overwrite or stop anything that was
+  already on this computer. If .env or an nclex folder already exists, ask me what to do with it.
+- Don't run "docker compose down -v". It deletes the app's data.
+- Keep the app on this computer only. Don't put it online.
+
+Steps:
+1. Find out which system I have. Check that Docker is running and that Docker Compose, Git and
+   Git LFS are installed. Help me install what is missing.
+2. Download the app and make .env from .env.example.
+3. Put a random POSTGRES_PASSWORD (letters and numbers only) and a random JWT_SECRET (at least
+   48 characters) straight into .env, without showing them.
+4. Stop. Tell me how to get a key at console.anthropic.com, that Anthropic charges for its use,
+   and how to open .env and put it after CLAUDE_API_KEY=. Wait until I say that I have saved it.
+5. Start the app with "docker compose up --build -d". Tell me that the first time takes several
+   minutes. If it fails, read the logs, tell me the cause, and use the README's table of problems.
+6. Check that http://localhost:3000 opens and that http://localhost:3000/api/health answers 200.
+7. Ask me to create my account in the browser and set up two-factor sign-in there. Wait for me.
+8. Ask which email I used, then run the README's command that makes that account an admin. Tell me
+   to sign in again, open Admin > Content and press Refresh All Sources.
+9. Finish by telling me how to stop, start and update the app.
+```
 
 ## Using the app
 
@@ -96,11 +195,10 @@ The question bank starts empty, so the first questions take longer: Claude write
 
 ### Make yourself an admin
 
-Create an account in the app, then run this with your email and sign in again:
+Create an account in the app, then run this in the `nclex` folder, with your email in place of `you@example.com`. It should answer `UPDATE 1`. Then sign in again:
 
 ```bash
-docker compose exec postgres psql -U nclex -d nclex \
-  -c "UPDATE users SET role = 'ADMIN', approved_at = COALESCE(approved_at, now()), token_version = token_version + 1 WHERE email = 'you@example.com';"
+docker compose exec postgres psql -U nclex -d nclex -c "UPDATE users SET role = 'ADMIN', approved_at = COALESCE(approved_at, now()), token_version = token_version + 1 WHERE email = 'you@example.com';"
 ```
 
 Next, open **Admin > Content** and refresh the sources. This fetches the drug and health text that questions are written from, and takes about 10 minutes. After that it refreshes nightly.
