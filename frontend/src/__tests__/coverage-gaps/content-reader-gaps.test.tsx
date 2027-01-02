@@ -6,7 +6,7 @@
  * and TTS onListen handler.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ContentReader } from '../../components/ContentReader'
 
 vi.mock('../../reader/readerLogger', () => ({
@@ -38,6 +38,7 @@ vi.mock('../../styles/ReaderHighlights.css', () => ({}))
 vi.mock('../../styles/ReaderAudio.css', () => ({}))
 
 import { api } from '../../services/api'
+import { parseEpub } from '../../reader/epubParser'
 import { readerLog } from '../../reader/readerLogger'
 
 describe('ContentReader — keyboard navigation gaps', () => {
@@ -360,5 +361,138 @@ describe('ContentReader — bookmark and highlight sidebar toggles', () => {
 
     const bookmarkBtn = screen.getByLabelText('Bookmark this page')
     fireEvent.click(bookmarkBtn)
+  })
+})
+
+describe('ContentReader — Listen', () => {
+  const said: string[] = []
+  const speech = {
+    speak: (u: { text: string }) => said.push(u.text),
+    cancel: vi.fn(),
+    getVoices: () => [{ name: 'English', lang: 'en-US', voiceURI: 'en', default: true, localService: true }],
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }
+
+  beforeEach(() => {
+    said.length = 0
+    localStorage.clear()
+    vi.mocked(api.getReadingPosition).mockResolvedValue(null)
+    vi.stubGlobal('speechSynthesis', speech)
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
+    // jsdom lays nothing out: everything is at the start of the first page.
+    Range.prototype.getClientRects = () => [{ left: 0 }] as unknown as DOMRectList
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-length': '8' }),
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
+    } as Response)
+  })
+
+  afterEach(() => {
+    cleanup() // Closing the reader uses the stubbed voices.
+    vi.unstubAllGlobals()
+    delete (Range.prototype as Partial<Range>).getClientRects
+    vi.mocked(globalThis.fetch).mockRestore?.()
+  })
+
+  const open = () => {
+    const view = render(<ContentReader epubUrl="/books/test.epub" bookTitle="Test Book" contentKey="test-key" onClose={vi.fn()} />)
+    return waitFor(() => expect(screen.getByRole('button', { name: /listen/i })).toBeInTheDocument()).then(() => view)
+  }
+
+  it('reads the page only when asked, and stops when the reader closes', async () => {
+    const { unmount } = await open()
+    await waitFor(() => expect(document.querySelector('.book-cover')).toBeNull())
+    expect(said).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: /listen/i }))
+    expect(said).toEqual(['Test content here'])
+    speech.cancel.mockClear()
+    unmount()
+    expect(speech.cancel).toHaveBeenCalled()
+  })
+
+  it('reads the same from the audio bar', async () => {
+    await open()
+    await waitFor(() => expect(document.querySelector('.book-cover')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }))
+    expect(said).toEqual(['Test content here'])
+  })
+})
+
+describe('ContentReader — Listen before the saved place is back', () => {
+  const said: string[] = []
+  const speech = {
+    speaking: false,
+    speak: (u: { text: string }) => { said.push(u.text); speech.speaking = true },
+    cancel: vi.fn(() => { speech.speaking = false }),
+    getVoices: () => [{ name: 'English', lang: 'en-US', voiceURI: 'en', default: true, localService: true }],
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }
+
+  beforeEach(() => {
+    said.length = 0
+    localStorage.clear()
+    vi.stubGlobal('speechSynthesis', speech)
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
+    vi.mocked(parseEpub).mockResolvedValue({
+      title: 'Test Book', html: '<p data-page="0">Front page.</p><p data-page="3">Saved page.</p>', release: () => {},
+    })
+    // Five pages, each paragraph on the page it names.
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(5000)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 880, height: 600 } as DOMRect)
+    Range.prototype.getClientRects = function (this: Range) {
+      const content = document.querySelector<HTMLElement>('.flipbook-content')!
+      const page = Number(this.startContainer.parentElement!.dataset.page)
+      return [{ left: page * (parseFloat(content.style.columnWidth) + 120) + 1 }] as unknown as DOMRectList
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-length': '8' }),
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
+    } as Response)
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    delete (Range.prototype as Partial<Range>).getClientRects
+    vi.restoreAllMocks()
+  })
+
+  const listenWhileWaiting = async () => {
+    let answer!: (position: unknown) => void
+    let fail!: (error: Error) => void
+    vi.mocked(api.getReadingPosition).mockReturnValue(new Promise((resolve, reject) => {
+      answer = resolve as (position: unknown) => void
+      fail = reject
+    }))
+    render(<ContentReader epubUrl="/books/test.epub" bookTitle="Test Book" contentKey="test-key" onClose={vi.fn()} />)
+    await waitFor(() => expect(document.querySelector('.book-cover')).toBeNull())
+    fireEvent.click(await screen.findByRole('button', { name: /listen/i }))
+    expect(said).toEqual(['Front page.'])
+    return { answer, fail }
+  }
+
+  it('moves the reading to the saved page when it arrives', async () => {
+    const { answer } = await listenWhileWaiting()
+    await act(async () => answer({ position: { page: 3 } }))
+    expect(said).toEqual(['Front page.', 'Saved page.'])
+  })
+
+  it('stops a paused reading, so that Play starts from the saved page', async () => {
+    const { answer } = await listenWhileWaiting()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause audio' }))
+    await act(async () => answer({ position: { page: 3 } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }))
+    expect(said).toEqual(['Front page.', 'Saved page.'])
+  })
+
+  it('reads on where it is when the saved page cannot be had', async () => {
+    const { fail } = await listenWhileWaiting()
+    await act(async () => fail(new Error('offline')))
+    expect(said).toEqual(['Front page.'])
+    expect(screen.getByRole('button', { name: 'Pause audio' })).toBeInTheDocument()
   })
 })

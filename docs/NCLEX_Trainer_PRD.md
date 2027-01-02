@@ -231,7 +231,7 @@ This is required for any release. A wrong question can teach unsafe care.
 - One search box covers all eight, forgives typos and opens the section found.
 - After an answer, **Read** opens the matching textbook section beside the question, or over it on a phone. Review, case results, Voice and the study plan link to sections too.
 - When the books don't cover a subject, no link is shown. A few subjects, such as burns, shock and heat stroke, have no section to link to.
-- The reader has text size, spacing, margin and color settings, highlights, bookmarks and read-aloud. The reading position, highlights and bookmarks follow the student between devices.
+- The reader has text size, spacing, margin and color settings, highlights, bookmarks and read-aloud. **Listen** reads from the page on screen through the rest of the book, turning the pages as it goes, with pause, skip, speed and voice controls. The reading position, highlights and bookmarks follow the student between devices.
 - Videos open on YouTube, not in the app.
 
 ### 5.10 Running your own copy

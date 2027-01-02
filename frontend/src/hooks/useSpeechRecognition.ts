@@ -5,6 +5,7 @@ import {
   retryNaturalVoices, sayNaturally, wakeNaturalVoice,
 } from '../services/natural-voice';
 import { bestLocalVoice, englishVoices, isOnline, voiceForSpeech } from '../services/speech-voices';
+import { SENTENCE } from '../reader/sentences';
 
 // Web Speech API type declarations (not in all TS libs)
 interface SpeechRecognitionEvent extends Event {
@@ -170,8 +171,7 @@ const MAX_NATURAL_CHUNK = 130;
 const SHORT_PIECE = 40;
 
 function splitSpeech(text: string, max = MAX_CHUNK): string[] {
-  // A stop counts only before a space, so "2.5 mg" stays whole.
-  const sentences = text.match(/\S[\s\S]*?(?:[.!?](?=\s)|$)/g) ?? [];
+  const sentences = text.match(SENTENCE) ?? [];
   return sentences.flatMap((sentence) => {
     const pieces: string[] = [];
     let rest = sentence.trim();
