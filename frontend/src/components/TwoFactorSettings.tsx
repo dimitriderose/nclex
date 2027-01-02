@@ -4,11 +4,15 @@ import { useReloadOnReconnect } from '../hooks/useReloadOnReconnect'
 import { api } from '../services/api'
 import { SHORT_DATE } from '../services/dates'
 import { errorMessage } from '../services/form-helpers'
+import { hasNoAnswer } from '../services/unreachable'
 import { AuthenticatorSteps } from './AuthenticatorSteps'
 import { ConfirmSecondStep } from './ConfirmSecondStep'
 import { RecoveryCodes } from './RecoveryCodes'
 import { FormActions, orElse, SavedNote, SettingsRow, useSave, type SettingsRows } from './SettingsRow'
 import type { AuthenticatorSetup, TwoFactorStatus } from '../types'
+
+const CODES_UNSURE =
+  "We couldn't tell whether your new codes were made. Your old codes may have stopped working, so get new ones."
 
 interface FormProps {
   rows: SettingsRows
@@ -91,6 +95,7 @@ export function TwoFactorSettings({ email, rows, onTurnOn }: {
                   cancel={cancel}
                   passkeyOnly={!status.appSetUpAt && status.passkeyReady}
                   onReplaced={(recoveryCodesLeft) => setStatus({ ...status, recoveryCodesLeft })}
+                  reload={load}
                 />
               )}
             </SettingsRow>
@@ -199,13 +204,17 @@ function AuthenticatorForm({ rows, email, done, cancel, onConfirmed }: FormProps
   )
 }
 
-function RecoveryCodesForm({ rows, email, done, cancel, passkeyOnly, onReplaced }: FormProps & {
+function RecoveryCodesForm({ rows, email, done, cancel, passkeyOnly, onReplaced, reload }: FormProps & {
   passkeyOnly: boolean
   onReplaced: (left: number) => void
+  reload: () => void
 }) {
   const [password, setPassword] = useState('')
   const [codes, setCodes] = useState<string[] | null>(null)
   const { saving, error, save } = useSave(rows, orElse('Could not make new codes.'))
+  // The request got no answer. Kept apart from `error`, which is dropped while disconnected.
+  const [unsure, setUnsure] = useState(false)
+  useReloadOnReconnect(unsure, reload)
 
   // While the codes are on screen no other row opens, which would lose them.
   const { busy, setBusy } = rows
@@ -219,9 +228,15 @@ function RecoveryCodesForm({ rows, email, done, cancel, passkeyOnly, onReplaced 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    setUnsure(false)
     save(async () => {
-      const made = await api.createRecoveryCodes(password)
-      setCodes(made.codes)
+      try {
+        setCodes((await api.createRecoveryCodes(password)).codes)
+      } catch (err) {
+        if (!hasNoAnswer(err)) throw err
+        setUnsure(true)
+        reload()
+      }
     })
   }
 
@@ -243,6 +258,7 @@ function RecoveryCodesForm({ rows, email, done, cancel, passkeyOnly, onReplaced 
     <form className="set-form" onSubmit={handleSubmit}>
       <PasswordField email={email} value={password} onChange={setPassword} />
       <p className="acct-help">Your old codes stop working.</p>
+      {unsure && <p className="acct-error" role="alert">{CODES_UNSURE}</p>}
       {error && <p className="acct-error" role="alert">{error}</p>}
       <FormActions submit={saving ? 'Checking...' : 'Continue'} saving={saving} onCancel={cancel} />
     </form>

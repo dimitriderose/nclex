@@ -96,7 +96,7 @@ export function UserPanel({
             <button type="button" className="adm-btn user-wide" onClick={onResetTwoFactor}>Reset two-factor sign-in</button>
           )}
         </div>
-        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} onRevokeFailed={onRevokeFailed} onRevoked={onRevoked} /></div>}
+        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} twoFactorSetUp={user.twoFactorSetUp} onRevokeFailed={onRevokeFailed} onRevoked={onRevoked} /></div>}
       </div>
       <div className="user-group" role="group" aria-label="Account">
         <h3>Account</h3>

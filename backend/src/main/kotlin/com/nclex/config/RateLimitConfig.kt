@@ -38,6 +38,7 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.export.refill-minutes}") private val exportRefillMinutes: Long,
     @Value("\${nclex.rate-limit.second-step.capacity}") private val secondStepCapacity: Long,
     @Value("\${nclex.rate-limit.second-step.refill-minutes}") private val secondStepRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.second-step.per-user-capacity}") private val secondStepUserCapacity: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -54,19 +55,44 @@ class RateLimitService(
     internal val passkeyOptionsBuckets = bucketCache(passkeyOptionsRefillMinutes)
     internal val speechBuckets = bucketCache(speechRefillMinutes)
     internal val exportBuckets = bucketCache(exportRefillMinutes)
-    internal val secondStepBuckets = bucketCache(secondStepRefillMinutes)
+    internal val appCodeFromIpBuckets = bucketCache(secondStepRefillMinutes)
+    internal val appCodeBuckets = bucketCache(secondStepRefillMinutes)
+    internal val recoveryCodeBuckets = bucketCache(secondStepRefillMinutes)
     internal val secondStepIpBuckets = bucketCache(loginRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
 
-    /** Codes tried at sign-in, which only someone with the password can do. */
-    fun tryConsumeSecondStep(userId: String): Boolean =
-        tryConsume(secondStepBuckets, userId, secondStepCapacity, secondStepRefillMinutes)
+    /*
+     * Second step limits count wrong tries only: one is taken before a code is checked, and given
+     * back if it was right.
+     */
+
+    /** App codes: a limit for the student from one address, and a higher one from all of them. */
+    fun tryConsumeAppCode(userId: String, ip: String): Boolean {
+        val fromIp = "$userId $ip"
+        if (!tryConsume(appCodeFromIpBuckets, fromIp, secondStepCapacity, secondStepRefillMinutes)) return false
+        if (tryConsume(appCodeBuckets, userId, secondStepUserCapacity, secondStepRefillMinutes)) return true
+        giveBack(appCodeFromIpBuckets, fromIp)
+        return false
+    }
+
+    fun refundAppCode(userId: String, ip: String) {
+        giveBack(appCodeFromIpBuckets, "$userId $ip")
+        giveBack(appCodeBuckets, userId)
+    }
+
+    // Only per address, so that nobody who has just the password can block the owner's codes.
+    fun tryConsumeRecoveryCode(userId: String, ip: String): Boolean =
+        tryConsume(recoveryCodeBuckets, "$userId $ip", secondStepCapacity, secondStepRefillMinutes)
+
+    fun refundRecoveryCode(userId: String, ip: String) = giveBack(recoveryCodeBuckets, "$userId $ip")
 
     // The login limit, counted apart so that the password and the code don't share one allowance.
     fun tryConsumeSecondStepIp(ip: String): Boolean =
         tryConsume(secondStepIpBuckets, ip, loginCapacity, loginRefillMinutes)
+
+    fun refundSecondStepIp(ip: String) = giveBack(secondStepIpBuckets, ip)
 
     fun tryConsumeRegister(ip: String): Boolean =
         tryConsume(registerBuckets, ip, registerCapacity, registerRefillMinutes)
@@ -112,6 +138,11 @@ class RateLimitService(
 
     fun tryConsumeExport(userId: String): Boolean =
         tryConsume(exportBuckets, userId, exportCapacity, exportRefillMinutes)
+
+    // A bucket that has been dropped is full anyway, and none goes above its capacity.
+    private fun giveBack(buckets: Cache<String, Bucket>, key: String) {
+        buckets.getIfPresent(key)?.addTokens(1)
+    }
 
     // A bucket idle for a whole refill window is full again, so dropping it changes nothing.
     // The size cap bounds memory when callers send endless new keys.

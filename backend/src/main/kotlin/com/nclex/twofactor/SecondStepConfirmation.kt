@@ -31,25 +31,35 @@ class SecondStepConfirmation(
     private val rateLimitService: RateLimitService
 ) {
     /** Call within a transaction, with the [user]'s row locked. */
-    fun require(user: User, proof: SecondStepProof?) {
+    fun require(user: User, proof: SecondStepProof?, clientIp: String) {
         val passkey = proof?.ceremonyId != null || proof?.credential != null
         if (proof == null || listOf(proof.code != null, proof.recoveryCode != null, passkey).count { it } != 1) {
             throw ValidationException(ONE_WAY)
         }
-        if (!rateLimitService.tryConsumeSecondStep(user.id.toString())) {
-            throw RateLimitException("Too many attempts. Try again later.")
-        }
         when {
-            proof.code != null -> {
-                if (!app.accept(user, proof.code)) throw WrongCodeException(userId = user.id)
-                users.save(user)
-            }
-            proof.recoveryCode != null -> if (!recoveryCodes.use(user.id, proof.recoveryCode)) {
-                throw WrongCodeException(WRONG_RECOVERY_CODE, user.id)
-            }
+            proof.code != null -> appCode(user, proof.code, clientIp)
+            proof.recoveryCode != null -> recoveryCode(user, proof.recoveryCode, clientIp)
+            // A signature can't be guessed, so there is nothing to limit.
             else -> if (!passkeys.proves(user.id, proof.ceremonyId, proof.credential)) {
                 throw WrongCodeException(WRONG_PASSKEY, user.id)
             }
         }
     }
+
+    private fun appCode(user: User, code: String, clientIp: String) {
+        val id = user.id.toString()
+        if (!rateLimitService.tryConsumeAppCode(id, clientIp)) throw tooMany()
+        if (!app.accept(user, code)) throw WrongCodeException(userId = user.id)
+        rateLimitService.refundAppCode(id, clientIp)
+        users.save(user)
+    }
+
+    private fun recoveryCode(user: User, code: String, clientIp: String) {
+        val id = user.id.toString()
+        if (!rateLimitService.tryConsumeRecoveryCode(id, clientIp)) throw tooMany()
+        if (!recoveryCodes.use(user.id, code)) throw WrongCodeException(WRONG_RECOVERY_CODE, user.id)
+        rateLimitService.refundRecoveryCode(id, clientIp)
+    }
+
+    private fun tooMany() = RateLimitException("Too many attempts. Try again later.")
 }

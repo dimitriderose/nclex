@@ -19,6 +19,8 @@ enum class SecondStepMethod { APP, PASSKEY }
 /** [methods] is empty when only the recovery codes are left. */
 data class SecondStep(val ticket: String, val methods: List<SecondStepMethod>)
 
+private class Limit(val take: (String) -> Boolean, val giveBack: (String) -> Unit)
+
 /** What follows a right password for a student who has set up two-factor sign-in. */
 @Service
 class TwoFactorSignIn(
@@ -42,31 +44,45 @@ class TwoFactorSignIn(
     }
 
     @Transactional
-    fun withCode(ticket: String?, code: String?): User =
-        finish(ticket, { WrongCodeException(userId = it.id) }) { useAppCode(it, code.orEmpty()) }
+    fun withCode(ticket: String?, code: String?, clientIp: String): User {
+        val limit = Limit(
+            { rateLimitService.tryConsumeAppCode(it, clientIp) },
+            { rateLimitService.refundAppCode(it, clientIp) }
+        )
+        return finish(ticket, limit, { WrongCodeException(userId = it.id) }) { useAppCode(it, code.orEmpty()) }
+    }
 
     @Transactional
-    fun withRecoveryCode(ticket: String?, code: String?): User =
-        finish(ticket, { WrongCodeException(WRONG_RECOVERY_CODE, it.id) }) { user ->
+    fun withRecoveryCode(ticket: String?, code: String?, clientIp: String): User {
+        val limit = Limit(
+            { rateLimitService.tryConsumeRecoveryCode(it, clientIp) },
+            { rateLimitService.refundRecoveryCode(it, clientIp) }
+        )
+        return finish(ticket, limit, { WrongCodeException(WRONG_RECOVERY_CODE, it.id) }) { user ->
             recoveryCodes.use(user.id, code.orEmpty()).also { used -> if (used) askForSetupIfNothingLeft(user) }
         }
+    }
 
-    private fun finish(id: String?, refusal: (User) -> WrongCodeException, accept: (User) -> Boolean): User {
+    private fun finish(
+        id: String?,
+        limit: Limit,
+        refusal: (User) -> WrongCodeException,
+        accept: (User) -> Boolean
+    ): User {
         val ticket = pending.tickets.get(id) ?: throw SecondStepExpiredException()
-        if (!rateLimitService.tryConsumeSecondStep(ticket.userId.toString())) {
-            throw RateLimitException("Too many attempts. Try again later.")
-        }
         val user = users.findByIdForUpdate(ticket.userId) ?: throw SecondStepExpiredException()
         // Looked up again under the lock: another request may have used it up.
         if (pending.tickets.get(id) == null || user.tokenVersion != ticket.tokenVersion || user.twoFactorAt == null) {
             throw SecondStepExpiredException()
         }
         authService.requireMaySignIn(user)
+        if (!limit.take(user.id.toString())) throw RateLimitException("Too many attempts. Try again later.")
 
         if (!accept(user)) {
             if (ticket.wrongTries.incrementAndGet() >= MAX_WRONG_TRIES) pending.tickets.remove(id!!)
             throw refusal(user)
         }
+        limit.giveBack(user.id.toString())
         pending.tickets.remove(id!!)
         return user
     }

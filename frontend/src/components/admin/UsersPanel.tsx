@@ -47,7 +47,7 @@ const ACTIONS: Record<Action, {
   resetTwoFactor: {
     title: 'Reset two-factor sign-in?',
     confirm: () => 'Reset',
-    ask: ({ email }) => `For ${email}, if they lost their phone and their recovery codes. They are signed out, and only their password is needed until they set it up again.`,
+    ask: ({ email }) => `For ${email}, if they lost their phone and their recovery codes. They are signed out and their passkeys are deleted. Only their password is needed until they set it up again.`,
     run: ({ id }) => adminApi.resetTwoFactor(id),
   },
   delete: {

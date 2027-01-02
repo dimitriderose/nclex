@@ -117,6 +117,19 @@ describe('two-factor settings', () => {
     expect(button('Change phone')).toBeEnabled()
   })
 
+  it('says the old codes may be gone when making new ones gets no answer, and reads the status again', async () => {
+    open(http.post('/api/account/two-factor/recovery-codes', () => HttpResponse.error()))
+    fireEvent.click(await findButton('Get new codes'))
+    server.use(twoFactorStatus({ setUp: true, appSetUpAt: '2027-01-02T12:00:00Z', recoveryCodesLeft: 10 }))
+    type(PASSWORD, 'password123')
+    fireEvent.click(button('Continue'))
+    expect(await screen.findByText(/We couldn't tell whether your new codes were made\./)).toHaveTextContent(
+      'Your old codes may have stopped working, so get new ones.')
+    server.use(http.post('/api/account/two-factor/recovery-codes', () => refusal('Broken', 'Not now.', 409)))
+    fireEvent.click(button('Cancel'))
+    expect(await screen.findByText('10 of 10 left')).toBeInTheDocument()
+  })
+
   it('says when it could not be loaded', async () => {
     open(http.get('/api/account/two-factor', () => refusal('Broken', 'Something broke.', 409)))
     expect(await screen.findByText('Something broke.')).toBeInTheDocument()

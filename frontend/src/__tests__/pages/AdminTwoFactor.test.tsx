@@ -56,7 +56,9 @@ describe('admin two-factor', () => {
     expect(screen.getByText('Set up')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: RESET }))
     const dialog = screen.getByRole('dialog', { name: 'Reset two-factor sign-in?' })
-    expect(dialog).toHaveTextContent('For maria@example.com, if they lost their phone and their recovery codes.')
+    expect(dialog).toHaveTextContent(
+      'For maria@example.com, if they lost their phone and their recovery codes. They are signed out and their ' +
+      'passkeys are deleted. Only their password is needed until they set it up again.')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }))
     expect(await screen.findByText('Not set up')).toBeInTheDocument()
   })
@@ -65,6 +67,20 @@ describe('admin two-factor', () => {
     open()
     await select('admin@example.com')
     expect(screen.queryByRole('button', { name: RESET })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['maria@example.com', true],
+    ['new@example.com', false],
+  ])('warns when deleting the passkeys of %s can leave only a password: %s', async (email, setUp) => {
+    server.use(http.get('/api/admin/users/:id/passkeys', () => HttpResponse.json(
+      [{ id: 'p1', label: 'Phone', createdAt: '2027-01-02T00:00:00Z', lastUsedAt: null }])))
+    open(http.get('/api/admin/users', () => HttpResponse.json({ users: [account('u1', email, setUp)], totalPages: 1 })))
+    await select(email)
+    fireEvent.click(screen.getByRole('button', { name: 'Passkeys' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all' }))
+    const warning = 'If they have no authenticator app, only their password is needed until they set up two-factor sign-in again.'
+    expect(screen.getByRole('dialog').textContent!.includes(warning)).toBe(setUp)
   })
 
   it('reloads after deleting the passkeys, which can reset it', async () => {

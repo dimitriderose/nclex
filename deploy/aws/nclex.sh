@@ -64,7 +64,8 @@ SQL
         ;;
     reset-two-factor)
         # For someone who has lost their phone and recovery codes, as an administrator with nobody
-        # else to ask. The same as the reset in Admin: signed out, and it can be set up again.
+        # else to ask. The same as the reset in Admin: signed out, passkeys deleted (they may be on
+        # the lost phone), and it can be set up again.
         [ $# -eq 1 ] || die "usage: sudo nclex reset-two-factor you@example.com"
         load_env
         found=$(compose exec -T postgres psql -v ON_ERROR_STOP=1 -v "email=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq <<'SQL'
@@ -77,7 +78,7 @@ WITH person AS (
 ), sessions AS (
     DELETE FROM refresh_tokens WHERE user_id IN (SELECT id FROM person)
 ), passkeys AS (
-    UPDATE webauthn_credentials SET factor_rp_id = NULL WHERE user_id IN (SELECT id FROM person)
+    DELETE FROM webauthn_credentials WHERE user_id IN (SELECT id FROM person)
 )
 SELECT email FROM person;
 SQL

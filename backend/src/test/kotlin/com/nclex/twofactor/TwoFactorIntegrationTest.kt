@@ -169,8 +169,8 @@ class TwoFactorIntegrationTest {
     private fun secondStep(ticket: String, code: String, ip: String? = null) =
         call(HttpMethod.POST, "/api/auth/second-step", body = mapOf("ticket" to ticket, "code" to code), ip = ip)
 
-    private fun recovery(ticket: String, code: String) =
-        call(HttpMethod.POST, "/api/auth/second-step/recovery", body = mapOf("ticket" to ticket, "code" to code))
+    private fun recovery(ticket: String, code: String, ip: String? = null) =
+        call(HttpMethod.POST, "/api/auth/second-step/recovery", body = mapOf("ticket" to ticket, "code" to code), ip = ip)
 
     /** A code the server has not seen: each is from a later step than the last. */
     private fun freshCode(person: Person): String {
@@ -433,22 +433,72 @@ class TwoFactorIntegrationTest {
     }
 
     @Test
-    fun `a ticket is void after five wrong codes, and codes are limited per student and address`() {
+    fun `a ticket is void after five wrong codes, and wrong codes are limited per student and address`() {
         val person = setUpWithApp()
+        val home = "10.50.0.1"
         val first = ticket(person)
-        repeat(5) { secondStep(first, wrongCode(person)).refused(400, "WrongCodeException") }
+        repeat(5) { secondStep(first, wrongCode(person), home).refused(400, "WrongCodeException") }
         secondStep(first, freshCode(person)).refused(400, "SecondStepExpiredException")
 
+        // Another address, as the per-address limit of the endpoint is also five here.
+        val work = "10.50.0.2"
         val second = ticket(person)
-        repeat(5) { secondStep(second, wrongCode(person)).refused(400, "WrongCodeException") }
-        // Ten tries this hour.
-        secondStep(ticket(person), freshCode(person)).refused(429, "RateLimitException")
+        repeat(5) { secondStep(second, wrongCode(person), work).refused(400, "WrongCodeException") }
 
+        // Right codes are not counted, however many there are.
+        val phone = "10.50.0.3"
+        repeat(12) { secondStep(ticket(person), freshCode(person), phone).ok() }
+    }
+
+    @Test
+    fun `wrong app codes are limited from one address and from all, without blocking recovery codes`() {
+        val person = setUpWithApp()
+        makeOptional()
+        // Confirmations have no limit of their own per address, so the code limits show alone.
+        fun wrongFrom(ip: String, times: Int) =
+            repeat(times) { turnOff(person, mapOf("code" to wrongCode(person)), ip).refused(400, "WrongCodeException") }
+
+        wrongFrom("10.60.0.1", 10)
+        turnOff(person, mapOf("code" to freshCode(person)), "10.60.0.1").refused(429, "RateLimitException")
+        secondStep(ticket(person), freshCode(person), "10.60.0.1").refused(429, "RateLimitException")
+        // The owner, elsewhere, is not affected until the student's own limit is reached.
+        secondStep(ticket(person), freshCode(person), "10.60.0.9").ok()
+
+        wrongFrom("10.60.0.2", 10)
+        wrongFrom("10.60.0.3", 10)
+        secondStep(ticket(person), freshCode(person), "10.60.0.9").refused(429, "RateLimitException")
+        recovery(ticket(person), person.codes.first(), "10.60.0.1").ok()
+    }
+
+    @Test
+    fun `wrong recovery codes are limited per address only`() {
+        val person = setUpWithApp()
+        makeOptional()
+        val stranger = "10.61.0.1"
+        repeat(10) {
+            turnOff(person, mapOf("recoveryCode" to "AAAA-AAAA"), stranger).refused(400, "WrongCodeException")
+        }
+
+        recovery(ticket(person), person.codes[0], stranger).refused(429, "RateLimitException")
+        recovery(ticket(person), person.codes[0]).ok()
+        // The app's codes have a count of their own.
+        secondStep(ticket(person), freshCode(person), stranger).ok()
+    }
+
+    @Test
+    fun `the address limit of the second step counts wrong tries only`() {
+        val person = setUpWithApp()
         val ip = "10.99.0.1"
+        repeat(6) { secondStep(ticket(person), freshCode(person), ip).ok() }
         repeat(5) { secondStep("unknown", "000000", ip).refused(400, "SecondStepExpiredException") }
         secondStep("unknown", "000000", ip).refused(429, "RateLimitException")
         call(HttpMethod.POST, "/api/auth/second-step", body = emptyMap<String, String>())
             .refused(400, "SecondStepExpiredException")
+
+        // A right password on an account that may no longer sign in is no wrong try either.
+        val ticket = ticket(person)
+        jdbc.update("UPDATE users SET deletion_requested_at = now() WHERE email = ?", person.email)
+        repeat(6) { secondStep(ticket, freshCode(person), "10.99.0.2").refused(403, "AccountDeactivatedException") }
     }
 
     @Test
@@ -636,6 +686,18 @@ class TwoFactorIntegrationTest {
     }
 
     @Test
+    fun `an emailed password reset removes the passkeys when the app remains`() {
+        val person = setUpWithApp()
+        val key = addPasskey(person)
+
+        val reply = resetPassword(person)
+
+        assertThat(reply.message).contains("passkeys were deleted")
+        assertThat(passkeySignIn(key).status).isEqualTo(401)
+        assertThat(methods(person)).containsExactly("APP")
+    }
+
+    @Test
     fun `a passkey from another domain does not count until it is used here`() {
         val person = register()
         val key = addPasskey(person)
@@ -725,9 +787,8 @@ class TwoFactorIntegrationTest {
         assertThat(column(person, "two_factor_at")).isNull()
         assertThat(column(person, "totp_secret")).isNull()
         assertThat(codeCount(person)).isZero()
-        assertThat(countingPasskeys(person)).isZero()
         person.cookies = login(person).ok().cookies
-        assertThat(passkeyIds(person)).hasSize(1)
+        assertThat(passkeyIds(person)).isEmpty()
     }
 
     @Test
@@ -751,8 +812,9 @@ class TwoFactorIntegrationTest {
             assertThat(column(student, name)).`as`(name).isNull()
         }
         assertThat(codeCount(student)).isZero()
-        assertThat(countingPasskeys(student)).isZero()
-        assertThat(passkeyIds(admin)).isEmpty()
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM webauthn_credentials WHERE user_id = ?", Int::class.java, userId(student)
+        )).isZero()
         assertThat(call(HttpMethod.GET, "/api/stats", student.cookies).status).isEqualTo(401)
         assertThat(call(HttpMethod.POST, "/api/auth/refresh", student.cookies).status).isEqualTo(401)
         secondStep(ticket, freshCode(student)).refused(400, "SecondStepExpiredException")
@@ -760,9 +822,8 @@ class TwoFactorIntegrationTest {
 
         val signedIn = login(student).ok()
         assertThat(me(signedIn.cookies)["twoFactorSetupRequired"].asBoolean()).isTrue()
-        // Using the passkey shows it was not on the lost phone.
-        passkeySignIn(key).ok()
-        assertThat(countingPasskeys(student)).isEqualTo(1)
+        // It may have been on the lost phone.
+        assertThat(passkeySignIn(key).status).isEqualTo(401)
     }
 
     @Test
@@ -808,8 +869,8 @@ class TwoFactorIntegrationTest {
 
     private fun makeOptional() = jdbc.update("UPDATE app_settings SET two_factor_required = false")
 
-    private fun turnOff(person: Person, proof: Any) =
-        call(HttpMethod.POST, "/api/account/two-factor/turn-off", person.cookies, proof)
+    private fun turnOff(person: Person, proof: Any, ip: String? = null) =
+        call(HttpMethod.POST, "/api/account/two-factor/turn-off", person.cookies, proof, ip)
 
     private fun passkeyProof(key: SoftwareAuthenticator): Map<String, Any> {
         val options = call(HttpMethod.POST, "/api/auth/passkey/options").ok().body
@@ -930,14 +991,59 @@ class TwoFactorIntegrationTest {
         assertThat(passkeyIds(person)).hasSize(1)
     }
 
-    @Test
-    fun `confirmations share the limit on codes`() {
-        val person = setUpWithApp()
-        makeOptional()
-        repeat(10) { turnOff(person, mapOf("code" to wrongCode(person))).refused(400, "WrongCodeException") }
+    private fun assertNoApp(person: Person) {
+        for (name in listOf("totp_secret", "totp_enabled_at", "totp_last_step")) {
+            assertThat(column(person, name)).`as`(name).isNull()
+        }
+    }
 
-        turnOff(person, mapOf("code" to freshCode(person))).refused(429, "RateLimitException")
-        secondStep(ticket(person), freshCode(person)).refused(429, "RateLimitException")
+    @Test
+    fun `an app from a setup never finished is dropped when a passkey is made`() {
+        val person = register()
+        addApp(person)
+
+        addPasskey(person)
+
+        assertNoApp(person)
+    }
+
+    @Test
+    fun `an app from a setup never finished is dropped when a passkey signs in`() {
+        val person = register()
+        val key = addPasskey(person)
+        addApp(person)
+
+        person.cookies = passkeySignIn(key).ok().cookies
+
+        assertNoApp(person)
+    }
+
+    @Test
+    fun `a set up app stays when a passkey is made or used`() {
+        val person = setUpWithApp()
+
+        passkeySignIn(addPasskey(person)).ok()
+
+        assertThat(column(person, "totp_secret")).isNotNull()
+    }
+
+    @Test
+    fun `the owner is told of changes after setup`() {
+        val person = register()
+        makeOptional()
+        addApp(person)
+        finishSetup(person)
+        addApp(person)
+        person.codes = newCodes(person)
+        turnOff(person, mapOf("recoveryCode" to person.codes.first())).ok()
+
+        // Sent on other threads. Only the notice of setup covers what came before it.
+        Thread.sleep(1_000)
+        assertThat(outbox.sent.filter { it.first == person.email }.map { it.second }).containsExactlyInAnyOrder(
+            "Two-factor sign-in was set up for your NCLEX Trainer account",
+            "The authenticator app for your NCLEX Trainer account was changed",
+            "New recovery codes were made for your NCLEX Trainer account",
+            "Two-factor sign-in was turned off for your NCLEX Trainer account"
+        )
     }
 }
-

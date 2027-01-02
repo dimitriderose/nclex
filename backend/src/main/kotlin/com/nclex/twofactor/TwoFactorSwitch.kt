@@ -19,7 +19,7 @@ class TwoFactorSwitch(
 
     /** Returns whether this changed anything. */
     @Transactional
-    fun choose(adminId: UUID, required: Boolean, proof: SecondStepProof?): Boolean {
+    fun choose(adminId: UUID, required: Boolean, proof: SecondStepProof?, clientIp: String): Boolean {
         val changed = policy.required != required
         // Asking less of everyone needs more than a session: a stolen one must not be enough.
         if (changed && !required) {
@@ -27,7 +27,7 @@ class TwoFactorSwitch(
             if (admin.twoFactorAt == null) {
                 throw ValidationException("Set up two-factor sign-in for your own account first.")
             }
-            confirmation.require(admin, proof)
+            confirmation.require(admin, proof, clientIp)
         }
         policy.choose(required)
         return changed

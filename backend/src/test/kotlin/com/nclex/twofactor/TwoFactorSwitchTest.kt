@@ -23,7 +23,7 @@ class TwoFactorSwitchTest {
         every { policy.required } returns true
         every { users.findByIdForUpdate(admin.id) } returns admin
 
-        assertThatThrownBy { switch.choose(admin.id, false, SecondStepProof(code = "123456")) }
+        assertThatThrownBy { switch.choose(admin.id, false, SecondStepProof(code = "123456"), "10.0.0.1") }
             .isInstanceOf(ValidationException::class.java)
             .hasMessage("Set up two-factor sign-in for your own account first.")
 

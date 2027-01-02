@@ -627,7 +627,7 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 - Viewing as a student uses a separate 15-minute token in the `X-View-As` header, beside the admin's own cookie. It allows GET requests only, and none under `/api/admin`, `/api/auth` or `/api/account`.
 - Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries. If the login is over, the student goes to the sign-in page with a note.
 - If the server can't be reached, signing in says so and the student can try again (`unreachable.ts`). A student already signed in on that browser keeps studying offline.
-- A reset link works once, for one hour, and also deletes the account's passkeys unless two-factor sign-in is set up. New email addresses are not verified.
+- A reset link works once, for one hour, and also deletes the account's passkeys, unless they are its only second step. New email addresses are not verified.
 
 #### 12.4.1 Passkeys
 
@@ -666,7 +666,7 @@ Code: `com.nclex.twofactor`. Required for everyone unless an admin has made it o
 - **Signing in with a password** then answers 202 with `secondStep` (a ticket and the possible methods) and no cookies. The ticket lasts 10 minutes and takes 5 wrong tries. `POST /api/auth/second-step` takes a code, `/api/auth/second-step/recovery` a recovery code. A passkey sign-in is complete by itself, because user verification is required, so the app uses the normal passkey endpoints there.
 - **A passkey counts** while the address it was created at or last used at (`factor_rp_id`) is the app's current one. Passkeys from before V41, and all passkeys after a change of domain, don't count until they are used: counting one that can't work would lock its owner out.
 - **Authenticator codes** follow RFC 6238 (SHA-1, 6 digits, 30 seconds), one step either side, and no code works twice. The key is stored with AES-GCM under a key derived from `JWT_SECRET`. If that secret changes, the codes stop working and the app no longer counts as set up. Recovery codes still work.
-- **Losing everything.** An admin can reset another person in **Admin** > **Users**. For the only admin, the AWS server has `sudo nclex reset-two-factor`. Both also clear `factor_rp_id`, so the account's passkeys don't count until they are used again, as they may be on the lost phone. Where it is required, signing in with a recovery code when no second step is left takes the setup away, so that it is made again.
+- **Losing everything.** An admin can reset another person in **Admin** > **Users**. For the only admin, the AWS server has `sudo nclex reset-two-factor`. Both also delete the account's passkeys, as they may be on the lost phone. Where it is required, signing in with a recovery code when no second step is left takes the setup away, so that it is made again.
 - **Changing it.** A new authenticator app or new recovery codes need the password. Turning two-factor sign-in off, for oneself or as a requirement for everyone, needs the second step. Switching between required and optional never changes what a person has set up.
 - The QR code is drawn in the browser (`uqr`), so the key goes to nobody else.
 
@@ -680,7 +680,7 @@ Bucket4j, in memory.
 | Registration | 3 per hour per address |
 | Forgotten password | 3 per hour per address, and per email |
 | Password checks while signed in | 5 per 15 minutes per student |
-| Second step of a sign-in, or confirming with it | 10 per hour per student, and at sign-in also 5 per 15 minutes per address |
+| Second step of a sign-in, or confirming with it | Wrong tries only: 10 per hour per student and address, 30 per hour per student for app codes, and at sign-in 5 per 15 minutes per address. Recovery codes have no limit per student alone, so that someone who has only the password can't block them |
 | Passkey sign-in | 5 per 15 minutes per address (60 for starting one, which opening the sign-in page does) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |

@@ -56,8 +56,10 @@ class TwoFactorController(
         httpRequest: HttpServletRequest
     ): ResponseEntity<TwoFactorStatus> {
         val userId = extractUserId(httpRequest)
-        val status = twoFactorService.confirmApp(userId, request.setupId, request.code)
+        val (status, email) = twoFactorService.confirmApp(userId, request.setupId, request.code)
         auditLogger.log("AUTH_AUTHENTICATOR_SET_UP", userId, ipAddress = resolveClientIp(httpRequest))
+        // During setup, the notice sent when it finishes covers this.
+        if (status.setUp) accountEmails.sendAuthenticatorChanged(userId, email)
         return ResponseEntity.ok(status)
     }
 
@@ -68,9 +70,10 @@ class TwoFactorController(
     ): ResponseEntity<RecoveryCodesResponse> {
         val userId = extractUserId(httpRequest)
         limitPasswordChecks(userId)
-        val codes = twoFactorService.newRecoveryCodes(userId, request.currentPassword.orEmpty())
+        val made = twoFactorService.newRecoveryCodes(userId, request.currentPassword.orEmpty())
         auditLogger.log("AUTH_RECOVERY_CODES_CREATED", userId, ipAddress = resolveClientIp(httpRequest))
-        return secret(RecoveryCodesResponse(codes))
+        if (made.afterSetup) accountEmails.sendRecoveryCodesReplaced(userId, made.email)
+        return secret(RecoveryCodesResponse(made.codes))
     }
 
     @PostMapping("/turn-off")
@@ -79,8 +82,10 @@ class TwoFactorController(
         httpRequest: HttpServletRequest
     ): ResponseEntity<TwoFactorStatus> {
         val userId = extractUserId(httpRequest)
-        val status = twoFactorService.turnOff(userId, request)
-        auditLogger.log("AUTH_TWO_FACTOR_TURNED_OFF", userId, ipAddress = resolveClientIp(httpRequest))
+        val clientIp = resolveClientIp(httpRequest)
+        val (status, email) = twoFactorService.turnOff(userId, request, clientIp)
+        auditLogger.log("AUTH_TWO_FACTOR_TURNED_OFF", userId, ipAddress = clientIp)
+        accountEmails.sendTwoFactorTurnedOff(userId, email)
         return ResponseEntity.ok(status)
     }
 

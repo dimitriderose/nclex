@@ -97,8 +97,9 @@ nclex:
     export:  # downloads of a student's own data, per user
       capacity: 5
       refill-minutes: 60
-    second-step:  # codes and recovery codes tried at sign-in, per user
+    second-step:  # wrong codes and recovery codes, per user and address
       capacity: 10
+      per-user-capacity: 30  # wrong app codes per user, from all addresses
       refill-minutes: 60
   two-factor:
     # The starting choice, until an admin switches it in Admin. false: each person decides whether

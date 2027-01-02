@@ -160,6 +160,7 @@ class PasskeyService(
         )
         factorPasskeys.mark(made)
         val saved = save(made)
+        forgetUnfinishedApp(user)
         return AddedPasskey(OwnPasskeyDto.from(saved), user.email)
     }
 
@@ -236,6 +237,7 @@ class PasskeyService(
         }
         authService.requireMaySignIn(user)
         recordUse(result)
+        forgetUnfinishedApp(user)
         return user
     }
 
@@ -256,6 +258,16 @@ class PasskeyService(
         } catch (e: UnauthorizedException) {
             false
         }
+    }
+
+    // An app confirmed in a setup that was never finished must not turn into a second step later,
+    // when its owner may no longer have it.
+    private fun forgetUnfinishedApp(user: User) {
+        if (user.twoFactorAt != null || user.totpSecret == null) return
+        user.totpSecret = null
+        user.totpEnabledAt = null
+        user.totpLastStep = null
+        users.save(user)
     }
 
     private fun verifyRegistration(pending: PendingRegistration, credential: JsonNode?): RegistrationResult {

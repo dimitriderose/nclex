@@ -28,7 +28,8 @@ class RateLimitConfigTest {
         exportCapacity = 5,
         exportRefillMinutes = 60,
         secondStepCapacity = 10,
-        secondStepRefillMinutes = 60
+        secondStepRefillMinutes = 60,
+        secondStepUserCapacity = 30
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────

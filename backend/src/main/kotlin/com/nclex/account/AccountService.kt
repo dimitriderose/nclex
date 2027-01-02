@@ -12,6 +12,7 @@ import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
 import com.nclex.repository.WebAuthnCredentialRepository
+import com.nclex.twofactor.AuthenticatorApp
 import jakarta.validation.Validator
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
@@ -53,7 +54,8 @@ class AccountService(
     private val authService: AuthService,
     private val jwtUtil: JwtUtil,
     private val validator: Validator,
-    private val passkeys: WebAuthnCredentialRepository
+    private val passkeys: WebAuthnCredentialRepository,
+    private val app: AuthenticatorApp
 ) {
 
     @Transactional
@@ -137,8 +139,9 @@ class AccountService(
         authService.validatePasswordLength(newPassword)
         user.passwordHash = authService.encodePassword(newPassword)
         // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
-        // With two-factor sign-in they are kept: adding one needed the second step, and they may be it.
-        val deleted = if (user.twoFactorAt == null) passkeys.deleteByUserId(user.id) else 0
+        // They are kept only when they are the one second step, which the account can't do without.
+        val onlySecondStep = user.twoFactorAt != null && !app.worksFor(user)
+        val deleted = if (onlySecondStep) 0 else passkeys.deleteByUserId(user.id)
         user.mustChangePassword = false
         return PasswordReset(revokeSessions(user), passkeysDeleted = deleted > 0)
     }

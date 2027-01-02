@@ -32,6 +32,12 @@ data class TwoFactorStatus(
 
 data class AppSetupDetails(val setupId: String, val secret: String, val uri: String)
 
+/** [email] is where a notice of the change goes. */
+data class AccountChange(val status: TwoFactorStatus, val email: String)
+
+/** [codes] can be read only now. */
+data class NewRecoveryCodes(val codes: List<String>, val email: String, val afterSetup: Boolean)
+
 /** [changed] is false when setup had been finished before. */
 data class CompletedSetup(val user: User, val status: TwoFactorStatus, val changed: Boolean)
 
@@ -66,7 +72,7 @@ class TwoFactorService(
 
     /** A code from the app shows that it holds the key, and only then does it replace an older one. */
     @Transactional
-    fun confirmApp(userId: UUID, setupId: String?, code: String?): TwoFactorStatus {
+    fun confirmApp(userId: UUID, setupId: String?, code: String?): AccountChange {
         val setup = pending.appSetups.get(setupId)?.takeIf { it.userId == userId }
             ?: throw ValidationException(SETUP_EXPIRED)
         val user = lock(userId)
@@ -83,16 +89,16 @@ class TwoFactorService(
         user.totpEnabledAt = Instant.now()
         user.totpLastStep = step
         user.updatedAt = Instant.now()
-        return statusOf(users.save(user))
+        return AccountChange(statusOf(users.save(user)), user.email)
     }
 
     /** Needs the password: codes made with a stolen session could lock the owner out. */
     @Transactional
-    fun newRecoveryCodes(userId: UUID, currentPassword: String): List<String> {
+    fun newRecoveryCodes(userId: UUID, currentPassword: String): NewRecoveryCodes {
         val user = lock(userId)
         requirePassword(user, currentPassword)
         if (!hasFactor(user)) throw ConflictException("Set up an authenticator app or a passkey first.")
-        return recoveryCodes.replace(user.id)
+        return NewRecoveryCodes(recoveryCodes.replace(user.id), user.email, afterSetup = user.twoFactorAt != null)
     }
 
     /**
@@ -118,15 +124,15 @@ class TwoFactorService(
 
     /** For a student who may choose. Their other sessions and their passkeys stay. */
     @Transactional
-    fun turnOff(userId: UUID, proof: SecondStepProof): TwoFactorStatus {
+    fun turnOff(userId: UUID, proof: SecondStepProof, clientIp: String): AccountChange {
         val user = lock(userId)
         if (policy.required) {
             throw ConflictException("Two-factor sign-in is required here, so it can't be turned off.")
         }
         if (user.twoFactorAt == null) throw ConflictException("Two-factor sign-in isn't set up.")
-        confirmation.require(user, proof)
+        confirmation.require(user, proof, clientIp)
         reset.turnOff(user)
-        return statusOf(users.save(user))
+        return AccountChange(statusOf(users.save(user)), user.email)
     }
 
     private fun statusOf(user: User) = TwoFactorStatus(

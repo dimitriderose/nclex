@@ -6,7 +6,9 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.resolveClientIp
 import com.nclex.email.AccountEmails
+import com.nclex.exception.NclexException
 import com.nclex.exception.RateLimitException
+import com.nclex.exception.SecondStepExpiredException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.WrongCodeException
 import com.nclex.model.User
@@ -161,7 +163,7 @@ class AuthController(
         httpRequest: HttpServletRequest,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> =
-        finishSignIn("app", httpRequest, response) { twoFactorSignIn.withCode(request.ticket, request.code) }
+        finishSignIn("app", httpRequest, response) { twoFactorSignIn.withCode(request.ticket, request.code, it) }
 
     @PostMapping("/second-step/recovery")
     fun secondStepRecovery(
@@ -170,14 +172,14 @@ class AuthController(
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> =
         finishSignIn("recovery_code", httpRequest, response) {
-            twoFactorSignIn.withRecoveryCode(request.ticket, request.code)
+            twoFactorSignIn.withRecoveryCode(request.ticket, request.code, it)
         }
 
     private fun finishSignIn(
         method: String,
         httpRequest: HttpServletRequest,
         response: HttpServletResponse,
-        check: () -> User
+        check: (clientIp: String) -> User
     ): ResponseEntity<AuthResponse> {
         val clientIp = resolveClientIp(httpRequest)
         if (!rateLimitService.tryConsumeSecondStepIp(clientIp)) {
@@ -185,12 +187,19 @@ class AuthController(
         }
 
         val user = try {
-            check()
+            check(clientIp)
         } catch (e: WrongCodeException) {
             // Here, as the check's transaction has been rolled back.
             auditLogger.log("AUTH_SECOND_STEP_FAILED", e.userId, metadata = mapOf("method" to method), ipAddress = clientIp)
             throw e
+        } catch (e: SecondStepExpiredException) {
+            throw e
+        } catch (e: NclexException) {
+            // The address's limit counts wrong tries only.
+            rateLimitService.refundSecondStepIp(clientIp)
+            throw e
         }
+        rateLimitService.refundSecondStepIp(clientIp)
         sessions.start(user, httpRequest, response)
 
         auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("method" to method), ipAddress = clientIp)

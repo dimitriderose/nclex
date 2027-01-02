@@ -7,12 +7,13 @@ import type { Passkey } from '../../types'
 interface Props {
   userId: string
   email: string
+  twoFactorSetUp?: boolean
   /** Said by the page, as this may be gone by the time a deletion fails. */
   onRevokeFailed: (message: string) => void
   onRevoked: () => void
 }
 
-export function UserPasskeys({ userId, email, onRevokeFailed, onRevoked }: Props) {
+export function UserPasskeys({ userId, email, twoFactorSetUp, onRevokeFailed, onRevoked }: Props) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [error, setError] = useState('')
   const [revoking, setRevoking] = useState(false)
@@ -59,6 +60,7 @@ export function UserPasskeys({ userId, email, onRevokeFailed, onRevoked }: Props
       {asking && (
         <ConfirmDialog title="Delete all passkeys?" confirmLabel="Delete all" onConfirm={handleRevoke} onClose={() => setAsking(false)}>
           Delete all passkeys for {email}? This also signs them out on every device.
+          {twoFactorSetUp && ' If they have no authenticator app, only their password is needed until they set up two-factor sign-in again.'}
         </ConfirmDialog>
       )}
     </div>

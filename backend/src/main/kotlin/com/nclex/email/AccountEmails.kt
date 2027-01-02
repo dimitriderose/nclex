@@ -65,7 +65,7 @@ class AccountEmails(
             """
             |A passkey was created for your NCLEX Trainer account. It can be used to sign in without your password.
             |
-            |If you didn't create it, reset your password with "Forgot password?" on the sign-in page, which signs out every device. Then check the passkeys in Settings and delete any you don't recognise.
+            |If you didn't create it, reset your password with "Forgot password?" on the sign-in page. That signs out every device and deletes all passkeys, unless they are your only second step for two-factor sign-in. If the new one is still in Settings, delete it there.
             """.trimMargin()
         )
     }
@@ -80,6 +80,45 @@ class AccountEmails(
             |Two-factor sign-in was set up for your NCLEX Trainer account. Signing in with your password now needs a second step.
             |
             |If this wasn't you, ask whoever runs the app to reset it.
+            """.trimMargin()
+        )
+    }
+
+    @Async
+    fun sendTwoFactorTurnedOff(userId: UUID, email: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, email, "Two-factor sign-in was turned off for your NCLEX Trainer account",
+            """
+            |Two-factor sign-in was turned off for your NCLEX Trainer account. Signing in now needs only your password.
+            |
+            |If this wasn't you, reset your password with "Forgot password?" on the sign-in page, then set up two-factor sign-in again.
+            """.trimMargin()
+        )
+    }
+
+    @Async
+    fun sendAuthenticatorChanged(userId: UUID, email: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, email, "The authenticator app for your NCLEX Trainer account was changed",
+            """
+            |An authenticator app was set up for your NCLEX Trainer account. Codes from any earlier app no longer work.
+            |
+            |If this wasn't you, ask whoever runs the app to reset two-factor sign-in.
+            """.trimMargin()
+        )
+    }
+
+    @Async
+    fun sendRecoveryCodesReplaced(userId: UUID, email: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, email, "New recovery codes were made for your NCLEX Trainer account",
+            """
+            |New recovery codes were made for your NCLEX Trainer account. Any older codes no longer work.
+            |
+            |If this wasn't you, ask whoever runs the app to reset two-factor sign-in.
             """.trimMargin()
         )
     }

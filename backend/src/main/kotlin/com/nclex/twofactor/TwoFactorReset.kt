@@ -29,7 +29,7 @@ class TwoFactorReset(
     /** For an admin helping someone who has lost their second step. The caller also ends the sessions. */
     fun clear(user: User) {
         turnOff(user)
-        // They may be on the lost phone. Signing in with one makes it count again.
-        passkeys.findByUserIdOrderByCreatedAt(user.id).forEach { it.factorRpId = null }
+        // They may be on the lost phone, and would sign in by themselves.
+        passkeys.deleteByUserId(user.id)
     }
 }
