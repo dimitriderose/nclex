@@ -1,8 +1,8 @@
 # NCLEX Trainer: Test Strategy
 
-**Version:** 2.0
+**Version:** 2.1
 **Date:** January 2027
-**Status:** Describes the tests as they are, checked against `main` at commit e36cc43 (pull request 101)
+**Status:** Describes the tests as they are, checked against `main` at commit a8285a5 (pull request 120)
 
 This says what is tested, how, and what isn't. Version 1.2 (March 2026) was a plan written before the app was built, and it listed suites that were never written. It is still in git history:
 
@@ -20,6 +20,7 @@ git show e36cc43:docs/NCLEX_Trainer_Test_Strategy.md
 | Frontend | Vitest, React Testing Library, jsdom, MSW | `frontend/src/__tests__` | 90% of lines, branches, functions and statements |
 | Frontend code | ESLint, TypeScript | `frontend/` | No errors |
 | Speech service | Node's own test runner | `speech/test` | All pass, and the built image says a sentence |
+| Terraform for the AWS server | `terraform test`, without an AWS account | `infra/*/tests`, `infra/envs/*/tests` | None: run by hand |
 
 No test calls Claude, a government service or an email provider. They are replaced by mocks or a small local server.
 
@@ -32,6 +33,7 @@ No test calls Claude, a government service or an email provider. They are replac
 | Frontend | `cd frontend && npm ci && npm run lint && npm run build && npm run test:coverage` |
 | One frontend file | `cd frontend && npx vitest run src/__tests__/services/sync-queue.test.ts` |
 | Speech | `cd speech && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci && npm test` |
+| Terraform | `terraform init -backend=false && terraform test`, in `infra/bootstrap` and in `infra/envs/production` |
 
 The backend needs Java 17 and a running Docker, for PostgreSQL. The others need Node 20, the version CI uses. If backend tests fail to compile on test names with unusual characters, set `LC_ALL=C.UTF-8` before Gradle starts.
 
@@ -42,8 +44,8 @@ The backend needs Java 17 and a running Docker, for PostgreSQL. The others need 
 `.github/workflows/test.yml` runs three jobs, **Backend**, **Frontend** and **Speech service**, on every pull request and on `main`.
 
 - A job is skipped when the same files have already passed in the last 30 days (`.github/scripts/already-passed.sh`). Running it again by hand always runs it.
-- If a test starts to read files outside its own folder, add that path to the job's `already-passed.sh` line. Otherwise a change there can be skipped. The frontend job already lists the built-in case studies.
-- The frontend image does not type-check, so a deployment should wait for these checks.
+- If a test starts to read files outside its own folder, add that path to the job's `already-passed.sh` line. Otherwise a change there can be skipped. The frontend job already lists the built-in case studies, and the backend job `deploy/aws/nclex.sh`.
+- The frontend image does not type-check, so a deployment should wait for these checks. `publish.yml` does: it publishes only what passed on `main`.
 
 ## 4. Backend tests
 
@@ -83,6 +85,8 @@ A mistake in these could teach unsafe care, lose work or expose someone's data.
 | Voice | The answer is never given before the student answers | `VoiceAssistantControllerTest`, `VoiceReplyTest` |
 | Textbook links | Every sub-topic and health topic has an entry, and nothing is offered for what the books lack | `TextbookServiceTest` |
 | Topic weights | They match the 2026 test plan and add up to 1 | `ReadinessScoreServiceTest` |
+| Two-factor sign-in | A password alone opens nothing, no code works twice, and the server's reset command does what Admin's does | `TwoFactorIntegrationTest`, `TotpTest`, `TwoFactorSwitchTest`, `SecondStep.test.tsx` |
+| Sign-up approval | No account without the link, and none usable before approval | `SignUpApprovalIntegrationTest`, `SignUpLinkPage.test.tsx` |
 | Sessions | Renewal, sign-out and two students on one browser | `SessionRenewalIntegrationTest`, `session.test.ts`, `user-study-data.test.ts` |
 | Offline work | It is sent once, in order, to the right account | `sync-queue.test.ts` |
 | Privacy | Deletion, expiry and the data download. No addresses in logs | `PrivacyIntegrationTest`, `PrivacyCleanupMigrationTest` |
@@ -117,6 +121,7 @@ These need a person, before a release that touches them:
 | Passkeys on a phone, a laptop and in a password manager | Each behaves differently |
 | Offline mode on a phone | The service worker is tested only in imitation |
 | Opening a library book in the built image | Tests check the list and checksums, not the image |
+| Updating, backing up and restoring the AWS server | No test runs these scripts, apart from the SQL of the two-factor reset |
 
 No test can show that a question is clinically right. Claude's check and the report button are the safeguards, and no nurse has reviewed the content.
 
@@ -126,3 +131,4 @@ No test can show that a question is clinically right. Claude's check and the rep
 |---|---|---|
 | 1.0 to 1.2 | March 2026 | The plan written before the app was built. See git history |
 | 2.0 | January 2027 | Rewritten to describe the tests that exist |
+| 2.1 | January 2027 | Checked against pull request 120: two-factor sign-in, sign-up approval and the AWS server |

@@ -1,9 +1,10 @@
-# NCLEX Trainer — Open Source Personas
+# NCLEX Trainer: Personas
 
-**Author:** Product Manager  
-**Version:** 1.0  
-**Date:** March 2026  
-**Purpose:** Defines the expanded user personas for the open source release of NCLEX Trainer. Extends the original three playtester personas (Destiny, Prof. Linda, Marcus) to cover the full spectrum of users who will engage with this project once open sourced. **All of them are invented. None is a real person, and none has reviewed or endorsed this project.**
+**Version:** 1.1
+**Date:** January 2027
+**Status:** Who the app is for. What the app does for each today is checked against `main` at commit a8285a5 (pull request 120)
+
+This describes the people NCLEX Trainer is made for, so that features can be judged by who they help. **All of them are invented. None is a real person, and none has reviewed or endorsed this project.** Their goals, frustrations and quotes were written in March 2026, before the app was built, so they can ask for things it does differently or doesn't do. [What the app does for them today](#what-the-app-does-for-them-today) says which. What the app should do is in the [PRD](NCLEX_Trainer_PRD.md).
 
 ---
 
@@ -53,7 +54,7 @@ Recent nursing grad preparing to retake the NCLEX-RN. Works part-time as a patie
 **Location:** Houston, TX  
 
 **Background:**  
-Associate Professor of Nursing at a community college. Has been teaching pre-licensure nursing for 22 years. Recommends study tools to her students and holds herself responsible if she points them toward something clinically inaccurate. Has reviewed the OpenRN pharmacology textbook and contributed to its national peer review. Evaluates every tool through the lens of NCLEX test plan fidelity and clinical accuracy.
+Associate Professor of Nursing at a community college. Has been teaching pre-licensure nursing for 22 years. Recommends study tools to her students and holds herself responsible if she points them toward something clinically inaccurate. Has peer reviewed nursing textbooks. Evaluates every tool through the lens of NCLEX test plan fidelity and clinical accuracy.
 
 **Goals:**  
 - Recommend a free, credible tool to students who can't afford UWorld
@@ -159,7 +160,7 @@ Registered nurse in Nigeria with 6 years of clinical experience. Preparing for t
 **Location:** Seattle, WA  
 
 **Background:**  
-Associate Professor of Nursing Informatics at a large state university. Teaches a graduate-level course on technology in nursing education. Has been following the OpenRN project since its DoE grant announcement. Discovered this project through the OpenRN project team's mention of it. Wants to use it as a teaching case study and potentially integrate it into his curriculum. Has a team of graduate students who could contribute to the codebase.
+Associate Professor of Nursing Informatics at a large state university. Teaches a graduate-level course on technology in nursing education. Uses open textbooks in class. Found this project on GitHub. Wants to use it as a teaching case study and potentially integrate it into his curriculum. Has a team of graduate students who could contribute to the codebase.
 
 **Goals:**  
 - Adapt the drug list and static content modules for his university's specific curriculum
@@ -222,7 +223,7 @@ Software engineer working in NHS digital health. Not a nurse but has a sister wh
 **Location:** San Antonio, TX  
 
 **Background:**  
-Director of Nursing Education at a mid-size community college with 180 pre-licensure nursing students per cohort. Her NCLEX first-attempt pass rate dropped from 88% to 74% after the 2023 NGN format change. The college can't afford institutional UWorld licenses for all students. Found this project through the OpenRN project mailing list. Wants to deploy a college-branded instance for all her students and integrate it with the college's student success tracking system.
+Director of Nursing Education at a mid-size community college with 180 pre-licensure nursing students per cohort. Her NCLEX first-attempt pass rate dropped from 88% to 74% after the 2023 NGN format change. The college can't afford institutional UWorld licenses for all students. Found this project online. Wants to deploy a college-branded instance for all her students and integrate it with the college's student success tracking system.
 
 **Goals:**  
 - Deploy a college-branded instance for 180 students at no per-student cost
@@ -241,8 +242,8 @@ Director of Nursing Education at a mid-size community college with 180 pre-licen
 **What she needs from the project:**  
 - A clear "deploy for your institution" guide in plain language (not developer docs)
 - FERPA compliance documentation (student data stored on college's own server)
-- The admin dashboard to support multiple faculty accounts, not just one admin (current limitation — candidate for a later version)
-- An institutional citation for procurement conversations ("it's built on OpenRN, which is DoE-funded")
+- The admin dashboard to support multiple faculty accounts, not just one admin
+- A way to cite the app in procurement conversations
 
 **Quote:** *"I don't need the fanciest tool. I need a tool I can deploy for free, that my faculty can monitor, and that actually prepares students for the NGN format."*
 
@@ -292,27 +293,34 @@ BSN student in their second year. Has never contributed to an open source projec
 
 ---
 
-## Implications for Open Source Roadmap
+## What the app does for them today
 
-**Immediate (before public launch):**
-- `CONTRIBUTING.md` with non-developer section for drug list edits and question reports
-- `DEPLOY.md` for Sofia's IT team — plain-language Railway deployment guide
-- `FERPA.md` — brief data handling summary for institutional procurement conversations
-- `good first issue` labels on GitHub for markdown-only contributions (Jordan)
+| Need | Who | Today |
+|---|---|---|
+| Free, with reasons and sources | Destiny, Taiwo | Yes. Each new copy needs a Claude API key, which whoever runs it pays for |
+| Study offline | Destiny, Taiwo | Saved questions, built-in cases, Review and the study guides. Textbooks only if already open |
+| Hands-free study | Destiny | Practice questions and flashcards |
+| Content reviewed by nursing faculty | Prof. Linda | No. Claude checks each answer, and anyone can report a mistake |
+| Progress by topic, clinical judgment step and time | Marcus | Plain counts. No readiness score, except for admins |
+| Download one's own data | Marcus | Yes, in Settings |
+| Run a copy | Marcus, Taiwo, Dr. Rajesh, Amara, Sofia | Docker, with guides for AWS and Railway. There is no plain-language guide for an institution |
+| `bundled-content.json` as a separate download | Taiwo | No. The app doesn't need it |
+| Another AI provider | Dr. Rajesh, Amara | Not built. [A guide](../CONTRIBUTING_LLM_PROVIDER.md) says how to add one |
+| Choose who can have an account | Sofia | Yes, with a private link and approval |
+| Several faculty accounts | Sofia | Any number of admins, all with full access. There is no faculty role |
+| Student records rules (FERPA) | Sofia | No document. An institution has to make its own assessment |
+| Connect to a school's systems | Dr. Rajesh, Sofia | No |
+| A way to cite the app | Dr. Rajesh, Sofia | No |
+| Other nursing exams | Taiwo, Amara | No. NCLEX-RN only |
+| Contribute without coding | Jordan | [CONTRIBUTING.md](../CONTRIBUTING.md#for-everyone-no-coding-required), and GitHub's `good first issue` label. There is no forum |
 
-**Candidates for a later version, driven by new personas:**
-- Multi-admin roles (Sofia — faculty need dashboard access without full admin)
-- LMS integration / grade passback (Sofia — FERPA and student success tracking)
-- International nursing board adaptation guide (Amara)
-- Low-bandwidth mode: serve `bundled-content.json` in chunks (Taiwo)
-- DOI / academic citation via Zenodo (Dr. Rajesh — needed for paper citations)
-
-*Personas 1-3 remain the primary design constraint. Personas 4-8 inform open source community decisions and later prioritization but should not pull current scope.*
+Personas 1 to 3 come first when needs compete. Personas 4 to 8 help decide community work and later priorities.
 
 ---
 
-## Version History
+## Version history
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.0 | March 2026 | Initial document: 3 original playtester personas + 5 new open source personas (international student, faculty contributor, self-hosting developer, institutional deployer, first-time contributor). Persona summary table. Open source roadmap implications. |
+| 1.0 | March 2026 | Three original personas and five for the open source release |
+| 1.1 | January 2027 | The roadmap of March 2026 replaced by what the app does today. Mentions that implied a link with Open RN removed |

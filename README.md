@@ -35,14 +35,14 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 - **Questions**: multiple choice, select all that apply, dosage calculation and pharmacology, across all eight Client Needs categories. Narrow them to a sub-topic or a clinical judgment step.
 - **Next Generation NCLEX case studies**: 12 ready-made cases, and new ones on 47 listed topics or your own.
 - **Exam simulation**: a timed, adaptive exam of 85 to 150 questions that you can leave and resume.
-- **Voice**: talk it through like a call, or type, and practice hands-free.
+- **Voice**: talk it through like a call, or type. Practice questions and go through flashcards hands-free.
 
 **Study and review**
 
 - **Study plan**: what to work on today, based on your answers, exam date and daily study time.
 - **Review Queue**: missed questions, flagged questions and flashcards come back on a schedule.
 - **Progress**: plain counts of what you got right, and which topics to work on.
-- **Textbooks**: eight OpenRN nursing books to read, search or download. After you answer a question, one tap opens the matching section.
+- **Textbooks**: eight OpenRN nursing books to read, listen to, search or download. After you answer a question, one tap opens the matching section.
 - **Study guides**: 14 guides, including drugs, lab values, formulas and test strategies.
 
 **Everywhere**
@@ -51,6 +51,7 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 - **Passkeys**: sign in with a fingerprint, face or device PIN.
 - **Two-factor sign-in**: a passkey, or a code from an authenticator app. Required, unless an admin makes it optional.
 - **Your data**: download everything the app holds about you, or delete your account, in Settings. The privacy policy is at `/privacy`.
+- **Sign-up approval**: if you choose, new accounts need your private link and then your approval.
 - **Admin dashboard**: accounts, reported questions, source content, usage and estimated Claude cost.
 
 ![The study plan on a laptop, with today's topics, question counts and a textbook section to read for each](docs/images/study-plan.png)
@@ -76,7 +77,7 @@ In `.env`, set `CLAUDE_API_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD`. Then star
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and create an account.
+Open [http://localhost:3000](http://localhost:3000) and create an account. The app then asks you to set up two-factor sign-in.
 
 Before you put the app on the internet, see [Choosing who can sign up](#choosing-who-can-sign-up).
 
@@ -86,7 +87,7 @@ To stop the app, run `docker compose down`. Your data is kept. Until you stop it
 
 ## Using the app
 
-1. **Sign up.** The app is for people aged 18 and over. Give your exam date, if you have one, and how long you can study each day. Your first questions follow.
+1. **Sign up.** The app is for people aged 18 and over. Set up two-factor sign-in with a passkey or an authenticator app, and keep the recovery codes. Give your exam date, if you have one, and how long you can study each day. Your first questions follow.
 2. **Open Today.** It shows how far you are through the day's questions, what is due for review and what to read first.
 3. **Answer and read why.** Missed questions go to **Review** by themselves.
 4. **Report anything that looks wrong.** An admin can then correct it or take it out.
@@ -106,9 +107,7 @@ Next, open **Admin > Content** and refresh the sources. This fetches the drug an
 
 ### Choosing who can sign up
 
-By default anyone who can open the app can create an account. To decide who gets one, set `SIGNUP_APPROVAL_REQUIRED=true` in `.env` and start the app again:
-
-Nobody can create an account without the sign-up link, the first account included. To get yours:
+By default anyone who can open the app can create an account. To decide who gets one, set `SIGNUP_APPROVAL_REQUIRED=true` in `.env` and start the app again. From then on nobody can create an account without the sign-up link, the first account included.
 
 1. Read the code from the database, then open your app's address with `/login#signup=` and the code on the end, such as `http://localhost:3000/login#signup=CODE`, and create your account:
 
@@ -117,7 +116,7 @@ Nobody can create an account without the sign-up link, the first account include
    ```
 
 2. Approve it and make yourself an admin with the command under [Make yourself an admin](#make-yourself-an-admin), then sign in.
-3. In **Admin > Users**, use **Copy link** under **Sign-up link** and send it to the person. Without it nobody can create an account.
+3. In **Admin > Users**, use **Copy link** under **Sign-up link** and send it to the person.
 4. When they have signed up, they appear at the top of the same page. **Approve** lets them sign in. **Decline** deletes the account.
 
 The app sends them nothing, so tell them yourself when you have approved them. If the link gets to someone it shouldn't, **Make a new link** stops the old one. Set `APP_BASE_URL` to the address people open, as the link starts with it.
@@ -129,9 +128,10 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | Variable | Required | What it does |
 |---|---|---|
 | `CLAUDE_API_KEY` | Yes | Writes questions and cases, and answers in Voice |
-| `JWT_SECRET` | Yes | Signs logins. The app does not start without your own value. Make one with `openssl rand -base64 48` |
+| `JWT_SECRET` | Yes | Signs logins and encrypts authenticator keys. The app does not start without your own value. Make one with `openssl rand -base64 48`, and keep it: changing it stops authenticator codes |
 | `POSTGRES_PASSWORD` | Yes | Database password |
 | `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys, emailed links and the sign-up link depend on it |
+| `CORS_ORIGINS` | When not on `localhost:3000` | The same address. The backend refuses requests sent from a page at any other |
 | `SIGNUP_APPROVAL_REQUIRED` | No | `true`: new accounts need your [sign-up link and approval](#choosing-who-can-sign-up) |
 | `TWO_FACTOR_REQUIRED` | No | `false`: two-factor sign-in starts out optional. An admin's choice in **Admin** > **Users** replaces it |
 | `RESEND_API_KEY`, or `SMTP_HOST` and the other `SMTP_` settings | No | Sends password reset and account deletion emails |
@@ -150,15 +150,27 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | AI | Claude Sonnet 5.6, and Haiku 5.5 for flashcards |
 | Voice | Kokoro-82M on ONNX Runtime, Node 20 |
 
+```mermaid
+flowchart LR
+  B[Browser] --> F["nginx: the app and textbooks"]
+  F -->|"/api"| A[Spring Boot backend]
+  A --> D[(PostgreSQL)]
+  A --> S[Speech service]
+  A --> C[Claude]
+  A --> G[openFDA, RxNorm, MedlinePlus]
+```
+
 The browser talks only to nginx, which serves the app and passes API calls to the backend. The backend holds the Claude key and gives Claude passages from the textbooks, FDA labels, RxNorm and MedlinePlus to write from. Before a practice question is used, Claude solves it without seeing the marked answer, and the question is dropped if the two disagree.
 
-The [Technical Design Document](docs/NCLEX_Trainer_TDD.md) has the architecture diagram and the details.
+The [Technical Design Document](docs/NCLEX_Trainer_TDD.md) has the full diagrams and the details.
 
 ```
 nclex/
 ├── backend/     Kotlin and Spring Boot API, database migrations, built-in cases
 ├── frontend/    React app and its nginx configuration
 ├── speech/      Natural voice service
+├── deploy/      Running it on an AWS server: setup, updates, backups
+├── infra/       Terraform for that server
 ├── docs/        Requirements, technical design, textbooks
 └── scripts/     Content preparation
 ```
@@ -178,11 +190,11 @@ cd frontend && npm ci && npm run lint && npm run build && npm run test:coverage
 cd speech && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci && npm test
 ```
 
-Run each from the top folder. The backend and frontend must keep at least 90% test coverage. CI also builds the speech image and has it say a sentence.
+Run each from the top folder. The backend and frontend must keep at least 90% test coverage. CI also builds the speech image and has it say a sentence. After a merge to `main`, GitHub Actions publishes new images, which a server set up with `deploy/aws` installs by itself.
 
 ## Deployment
 
-[DEPLOY.md](DEPLOY.md) has step-by-step instructions for Railway, and [deploy/aws](deploy/aws/README.md) for one server on Amazon Web Services. The containers run anywhere that runs Docker. Run only one copy of the backend, because rate limits and passkey sign-ins are held in memory.
+[deploy/aws](deploy/aws/README.md) has step-by-step instructions for one server on Amazon Web Services, and [DEPLOY.md](DEPLOY.md) for Railway. The containers run anywhere that runs Docker. Run only one copy of the backend, because rate limits and half-finished sign-ins are held in memory.
 
 ## Documentation
 
@@ -191,10 +203,13 @@ Run each from the top folder. The backend and frontend must keep at least 90% te
 | [Product requirements](docs/NCLEX_Trainer_PRD.md) | What the app should do, what is built and what isn't |
 | [Technical design and architecture](docs/NCLEX_Trainer_TDD.md) | How the app works |
 | [Deployment](DEPLOY.md) | Running it for other people |
+| [AWS server](deploy/aws/README.md) | Setting up, backing up and updating one Amazon Lightsail server |
 | [Testing](docs/NCLEX_Trainer_Test_Strategy.md) | What is tested, how, and what isn't |
 | [Error handling](docs/NCLEX_Trainer_Error_Handling_Strategy.md) | How errors are answered, shown and retried |
 | [Logging](docs/NCLEX_Trainer_Logging_Strategy.md) | Log formats, audit events and what is never logged |
 | [Personas](docs/NCLEX_Trainer_Personas.md) | Who it is for |
+| [Drug list](docs/NCLEX_Drug_List.md) | The drugs in scope, and how the list is used |
+| [Launch guide](docs/NCLEX_Trainer_Launch_Guide.md) | Telling people about the project |
 
 ## Contributing
 

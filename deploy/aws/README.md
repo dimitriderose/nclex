@@ -2,7 +2,9 @@
 
 This sets the app up on one Amazon Lightsail server with your own domain. Terraform, run on your Windows computer, makes the server and everything around it; the rest is done in a web browser. You need an AWS account already. Allow about an hour, plus waiting.
 
-**Keep secrets out of chat and GitHub.** Your Claude API key, your AWS password and database dumps go only where this guide says. Don't paste them into a chat, an issue, a pull request or a file in the repository.
+**Keep secrets out of chat and GitHub.** Your Claude API key, your AWS password and database dumps go only where this guide says. Don't paste them into a chat, an issue, a pull request or a file in the repository. Keep your AWS account number, server address and bucket name out of public places too.
+
+**If this is not the maintainer's server,** work from your own fork. In `setup.sh`, `update.sh`, `lib.sh` and `compose.yml` in this folder, change `dimitriderose` to your GitHub name, and do the same in step 7's command. Otherwise your server installs whatever the maintainer publishes. Also replace the privacy policy (`frontend/src/pages/PrivacyPage.tsx`), which covers only the maintainer's copy.
 
 ## What you get and what it costs
 
@@ -15,20 +17,20 @@ This sets the app up on one Amazon Lightsail server with your own domain. Terraf
 
 Prices are from AWS's [pricing page](https://aws.amazon.com/lightsail/pricing/) in January 2027; check it. Claude use is billed separately by Anthropic, and your domain by its registrar.
 
-The server looks for a new version every 5 minutes, backs up the database every night, and installs Ubuntu's security updates by itself (restarting at about 09:30 UTC when one needs it).
+The server looks for a new version every 5 minutes, backs up the database every night, and installs Ubuntu's security updates by itself (restarting at about 09:30 UTC when one needs it). The [technical design](../../docs/NCLEX_Trainer_TDD.md#12101-on-aws) has a diagram of how it fits together.
 
 ## Before you start
 
-- This folder is merged into `main` on GitHub, and under the repository's **Actions** tab the **Publish** run for it has a green tick. It runs after **Tests** passes on `main`.
+- Under the repository's **Actions** tab on GitHub, the latest **Publish** run has a green tick. It runs after **Tests** passes on `main`.
 - You have your domain in Cloudflare.
 - You have a Claude API key from [console.anthropic.com](https://console.anthropic.com).
 - Your AWS account is on the **paid** plan. An account on the free plan [closes by itself](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) after six months or when its credits run out, and the app and its data go with it.
 
-### Make the three images public (once)
+### Check that the three images are public (once)
 
-The server downloads the app without signing in to GitHub. GitHub makes a new package **private** even when the repository is public ([GitHub's explanation](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)), so after the first **Publish** run, do this for each of `nclex-backend`, `nclex-frontend` and `nclex-speech`:
+The server downloads the app without signing in to GitHub, so `nclex-backend`, `nclex-frontend` and `nclex-speech` must be public. The maintainer's were public after the first **Publish** run, but [GitHub says](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) that a new package can start private. Open the **Packages** tab of your GitHub profile. For each of the three that is marked **Private**:
 
-1. Open your GitHub profile, choose the **Packages** tab, and click the package's name.
+1. Click the package's name.
 2. On the right, click **Package settings**.
 3. At the bottom, under **Danger Zone**, click **Change visibility**.
 4. Choose **Public**, type the package name to confirm, and click **I understand the consequences, change package visibility**.
@@ -54,13 +56,13 @@ cd nclex
 
 ## 2. Sign in to AWS
 
-The commands here use a CLI profile called `resume-screener`, the maintainer's sign-in for the right account. It is only a name: **if you run your own copy, use your own profile's name everywhere it appears** (`aws configure sso --profile yourname` makes one).
+The AWS tools keep each sign-in under a name, called a profile. **Wherever this guide says `your-profile`, use the name of yours.** If you have none, `aws configure sso --profile your-profile` makes one.
 
 Always name the profile. Without it, the AWS tools use the default one, which may be another account.
 
 ```powershell
-aws sso login --profile resume-screener
-aws sts get-caller-identity --profile resume-screener
+aws sso login --profile your-profile
+aws sts get-caller-identity --profile your-profile
 ```
 
 The second command shows the account's 12-digit number. Check it is the account you mean, and note it. It is not committed anywhere: this repository is public.
@@ -98,7 +100,7 @@ notepad terraform.tfvars
 Put in the account number, the profile, and the email address for billing alerts. If you chose another Region in step 3, add the same `region = "..."` line here, and use it in place of `us-east-1` in the first command below. Then connect Terraform to the state bucket, putting your account number in place of `ACCOUNT`:
 
 ```powershell
-terraform init "-backend-config=bucket=nclex-tfstate-ACCOUNT" "-backend-config=region=us-east-1" "-backend-config=profile=resume-screener"
+terraform init "-backend-config=bucket=nclex-tfstate-ACCOUNT" "-backend-config=region=us-east-1" "-backend-config=profile=your-profile"
 terraform plan "-out=tfplan"
 ```
 
@@ -237,7 +239,7 @@ The database is on the server's disk, so a new server starts empty. Terraform re
 3. In `infra\envs\production`:
 
    ```powershell
-   aws sso login --profile resume-screener
+   aws sso login --profile your-profile
    terraform plan "-replace=aws_lightsail_instance.server" "-out=tfplan"
    terraform apply tfplan
    ```
@@ -298,7 +300,7 @@ To delete everything and stop paying:
 3. In `infra\envs\production`:
 
    ```powershell
-   aws sso login --profile resume-screener
+   aws sso login --profile your-profile
    terraform apply
    terraform destroy
    ```
@@ -310,8 +312,7 @@ To delete everything and stop paying:
 
 ## For developers
 
-- `infra/bootstrap` and `infra/envs/production` are the Terraform. Their tests need no AWS account: `terraform init -backend=false`, then `terraform test`, in each.
-
+- `infra/bootstrap` and `infra/envs/production` are the Terraform. Their tests need no AWS account: `terraform init -backend=false`, then `terraform test`, in each. GitHub Actions does not run them.
 - `compose.yml` and `Caddyfile` run the server. Only Caddy publishes ports. nginx takes a visitor's address from Caddy alone (`TRUSTED_PROXIES`).
 - `.github/workflows/publish.yml` pushes `ghcr.io/dimitriderose/nclex-{backend,frontend,speech}:<commit>` and moves `nclex-backend:current` last. `update.sh` reads the commit from that image, and takes the scripts, compose file and book list from the same commit.
 - The textbooks are not in the images. The server keeps them in `/var/lib/nclex/books`, downloads each only once, which uses the repository owner's Git LFS bandwidth (about 1 GB for all of them).

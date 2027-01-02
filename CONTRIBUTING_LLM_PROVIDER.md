@@ -52,6 +52,7 @@ Create a new file, e.g., `backend/src/main/kotlin/com/nclex/llm/OpenAiProvider.k
 ```kotlin
 package com.nclex.llm
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
 
@@ -85,7 +86,7 @@ Add your provider's env vars to `.env.example`:
 ```bash
 # OpenAI (optional)
 OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o
+OPENAI_MODEL=your-model
 ```
 
 ### 4. Register the Provider
@@ -128,4 +129,4 @@ Make sure your provider handles:
 
 ### 7. Submit a PR
 
-Include a note about which provider you added, any new dependencies, and how to configure it.
+Include a note about which provider you added, any new dependencies, and how to configure it. Update the [technical design](docs/NCLEX_Trainer_TDD.md#123-claude) and the [requirements](docs/NCLEX_Trainer_PRD.md#6-out-of-scope), which say that Claude is the only provider. Never commit an API key.

@@ -1,5 +1,9 @@
 # Security Policy
 
+## Supported Versions
+
+Only the latest version on `main` gets security fixes. There are no separate releases, so if you run your own copy, keep it up to date with `main`.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability in NCLEX Trainer, please report it responsibly.
@@ -45,11 +49,14 @@ The following are out of scope:
 
 NCLEX Trainer implements:
 
-- JWT authentication with HTTP-only cookies
-- Bcrypt password hashing
-- Rate limiting on all API endpoints
-- Input validation on all user inputs
-- CSRF protection
-- SQL injection prevention via JPA parameterized queries
-- Audit logging of security-relevant events
-- Role-based access control (USER, ADMIN)
+- Two-factor sign-in with a passkey or an authenticator app, required unless an admin makes it optional
+- Short-lived JWT sessions in HttpOnly, Secure cookies. `SameSite=Strict` keeps other sites from using them (CSRF)
+- BCrypt hashing of passwords and recovery codes, and encryption of authenticator keys
+- Rate limits on signing in, signing up, password and code checks, and everything that calls Claude
+- Optional sign-up approval: a private link, then an admin's yes
+- Validation of what users send, and parameterized database queries
+- A Content Security Policy and other security headers
+- An audit log of security-relevant events
+- Two roles, `USER` and `ADMIN`
+
+The [technical design](docs/NCLEX_Trainer_TDD.md#124-login-and-sessions) has the details.

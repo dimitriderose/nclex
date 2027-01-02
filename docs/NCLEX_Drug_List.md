@@ -1,12 +1,20 @@
 # NCLEX-RN High-Yield Drug List
 
 > **No nurse has reviewed this list.** It was compiled for this project, not by a nursing educator.
-> Organized by NCLEX Client Needs category and drug class.
-> Total: 231 drugs across 14 categories.
+
+304 drugs in 21 categories, grouped by body system or use and then by drug class. Five of them are in two categories, so the category counts add up to 309.
+
+**How the app uses it**
+
+- `scripts/parse_drug_list.py` turns the tables into `frontend/src/data/nclex-drugs.ts`, the app's drug guide. Run it after changing a table, and commit both files. It reads every table in this file, so put anything that is not a drug in a list. A drug listed twice becomes one entry with both notes.
+- Practice questions are not written from these notes. They use FDA labels and RxNorm classes, fetched for the 273 drugs in `backend/src/main/resources/content-drugs.json`, and the textbooks. Add a new drug there too if it has an FDA label.
+- Herbal supplements, IV fluids and vaccines have no entries in `content-drugs.json`. They have study guides of their own.
+
+To suggest a change, see [CONTRIBUTING.md](../CONTRIBUTING.md#suggest-drug-list-edits).
 
 ---
 
-## 1. Cardiovascular (47 drugs)
+## 1. Cardiovascular (43 drugs)
 
 ### Beta-Blockers
 | Drug | Key NCLEX Focus |
@@ -135,7 +143,7 @@
 
 ---
 
-## 4. Psychiatric and CNS (35 drugs)
+## 4. Psychiatric and CNS (36 drugs)
 
 ### SSRIs
 | Drug | Key NCLEX Focus |
@@ -207,7 +215,7 @@
 
 ---
 
-## 5. Neurological (15 drugs)
+## 5. Neurological (14 drugs)
 
 ### Antiepileptics
 | Drug | Key NCLEX Focus |
@@ -275,7 +283,7 @@
 
 ---
 
-## 7. Anti-Infectives (38 drugs)
+## 7. Anti-Infectives (46 drugs)
 
 ### Penicillins
 | Drug | Key NCLEX Focus |
@@ -373,7 +381,7 @@
 
 ---
 
-## 8. Endocrine (22 drugs)
+## 8. Endocrine (24 drugs)
 
 ### Insulin
 | Drug | Key NCLEX Focus |
@@ -397,7 +405,6 @@
 | canagliflozin | SGLT2; amputation risk |
 | liraglutide | GLP-1; pancreatitis; thyroid C-cell tumors; first generic approved August 2025 |
 | semaglutide | GLP-1; weekly injection (Ozempic/Wegovy) AND oral form (Wegovy pill, approved 2025); weight loss; gastroparesis; 2025: expanded to CKD risk reduction and MASH; pancreatitis; thyroid C-cell contraindication |
-
 | tirzepatide | Dual GLP-1/GIP agonist (Mounjaro/Zepbound); T2DM and obesity; 2024 approved for sleep apnea; weekly injection; GI side effects; pancreatitis; do not use in MEN2 or medullary thyroid cancer history |
 
 ### Thyroid
@@ -550,45 +557,41 @@
 | Drug | Key NCLEX Focus |
 |---|---|
 | dopamine | Dose-dependent: below 5 mcg/kg/min dilates renal and mesenteric vessels, but low doses are not recommended to protect the kidneys; 5-10 raises heart rate and contractility; above 10 vasoconstricts; tachyarrhythmia risk; extravasation causes tissue necrosis |
-| norepinephrine | First-line vasopressor for septic shock; profound vasoconstriction; monitor BP continuously; extravasation causes tissue necrosis |
-| dobutamine | Positive inotrope; cardiogenic shock; increases HR and contractility; does NOT reliably raise BP |
-| vasopressin | Second vasopressor in sepsis protocol; also treats diabetes insipidus; water retention; monitor sodium |
-| phenylephrine | Pure alpha-1 agonist; vasopressor in OR; causes reflex bradycardia; no cardiac stimulation |
-| milrinone | PDE3 inhibitor; cardiogenic shock; vasodilation + inotropy; thrombocytopenia; hypotension risk |
-| epinephrine | Also listed under Respiratory — cardiac arrest (1 mg IV q3-5min); vasopressor in anaphylaxis and shock |
+| norepinephrine | First-line vasopressor for septic shock; profound vasoconstriction; monitor BP continuously; extravasation causes tissue necrosis; First-line vasopressor for septic shock; potent vasoconstriction; monitor BP continuously; extravasation risk |
+| dobutamine | Positive inotrope; cardiogenic shock; increases HR and contractility; does NOT reliably raise BP; Positive inotrope; cardiogenic shock; tachycardia; does not reliably increase BP; distinct from dopamine |
+| vasopressin | Second vasopressor in sepsis protocol; also treats diabetes insipidus; water retention; monitor sodium; Second vasopressor in sepsis; diabetes insipidus; water retention; no tachycardia |
+| phenylephrine | Pure alpha-1 agonist; vasopressor in OR; causes reflex bradycardia; no cardiac stimulation; Pure alpha-1 agonist; reflex bradycardia; used in OR hypotension; no inotropic effect |
+| milrinone | PDE3 inhibitor; cardiogenic shock; vasodilation + inotropy; thrombocytopenia; hypotension risk; PDE3 inhibitor; cardiogenic shock; hypotension risk; thrombocytopenia; requires load dose |
+| epinephrine | Also listed under Respiratory — cardiac arrest (1 mg IV q3-5min); vasopressor in anaphylaxis and shock; Vasopressor dose in cardiac arrest and anaphylaxis; also listed under respiratory — cross-category high yield |
 
 ---
 
 ## 16. Herbal Supplements (8 drugs)
 
-> Note for developers: Herbal supplements are NOT FDA-regulated drugs. openFDA will return no results for these. Use static curated content in content_cache — no API lookup needed. The NCSBN 2023 test plan explicitly includes herbal supplements as testable content.
-
 | Supplement | Key NCLEX Interaction Concern |
 |---|---|
-| St. John's Wort | CYP3A4 inducer — reduces effectiveness of warfarin, oral contraceptives, HIV antiretrovirals, digoxin, cyclosporine; serotonin syndrome risk with SSRIs |
-| ginkgo biloba | Antiplatelet effect; bleeding risk with anticoagulants and NSAIDs; hold 2 weeks before surgery |
-| garlic | Antiplatelet; bleeding risk with warfarin; hold before surgery |
-| ginseng | Hypoglycemia risk in diabetic patients; warfarin interaction; stimulant — may raise BP |
-| echinacea | Immunostimulant; avoid with immunosuppressants (cyclosporine, tacrolimus) and hepatotoxic drugs |
-| valerian | CNS sedation; additive effects with benzodiazepines, opioids, alcohol; do not combine |
+| St. John's Wort | CYP3A4 inducer — reduces effectiveness of warfarin, oral contraceptives, HIV antiretrovirals, digoxin, cyclosporine; serotonin syndrome risk with SSRIs; CYP3A4 inducer; reduces warfarin, OCP, HIV antiretrovirals, digoxin effectiveness; serotonin syndrome with SSRIs |
+| ginkgo biloba | Antiplatelet effect; bleeding risk with anticoagulants and NSAIDs; hold 2 weeks before surgery; Antiplatelet effect; bleeding risk with warfarin and NSAIDs; avoid pre-surgery |
+| garlic | Antiplatelet; bleeding risk with warfarin; hold before surgery; Antiplatelet; bleeding risk with anticoagulants; hypoglycemia potentiation |
+| ginseng | Hypoglycemia risk in diabetic patients; warfarin interaction; stimulant — may raise BP; Hypoglycemia risk; warfarin interaction; stimulant effects — avoid with MAOIs |
+| echinacea | Immunostimulant; avoid with immunosuppressants (cyclosporine, tacrolimus) and hepatotoxic drugs; Immunostimulant; contraindicated with immunosuppressants and cyclosporine |
+| valerian | CNS sedation; additive effects with benzodiazepines, opioids, alcohol; do not combine; Sedation; additive CNS depression with benzodiazepines and opioids |
 | saw palmetto | Used for BPH; antiplatelet effect; hold 2 weeks before surgery |
-| kava | Hepatotoxicity; additive CNS depression; contraindicated with liver-metabolized drugs |
+| kava | Hepatotoxicity; additive CNS depression; contraindicated with liver-metabolized drugs; Hepatotoxicity; additive CNS depression; monitor liver function |
 
 ---
 
 ## 17. IV Fluids and Solutions (7 drugs)
 
-> Note for developers: IV fluids are not prescription drugs and have no openFDA labels. Use static curated content in content_cache. These are tested on NCLEX for tonicity classification, indications, and safety considerations — not mechanism of action.
-
 | IV Fluid | Key NCLEX Focus |
 |---|---|
-| normal saline 0.9% NaCl | Isotonic; fluid resuscitation; compatible with blood products; hyperchloremic acidosis with large volumes |
+| normal saline 0.9% NaCl | Isotonic; fluid resuscitation; compatible with blood products; hyperchloremic acidosis with large volumes; Isotonic; fluid resuscitation; large volumes cause hyperchloremic metabolic acidosis |
 | lactated Ringer's | Isotonic; preferred for trauma and burns; contains K+ — avoid in hyperkalemia; most physiologic |
-| dextrose 5% in water D5W | Isotonic in bag but hypotonic once dextrose metabolized; free water delivery; not for resuscitation; cerebral edema risk |
-| 0.45% NaCl half normal saline | Hypotonic; maintenance fluid; cerebral edema risk if given too fast to head injury patients |
-| dextrose 5% in 0.9% NaCl D5NS | Hypertonic; maintenance with calories; not for resuscitation |
+| dextrose 5% in water D5W | Isotonic in bag but hypotonic once dextrose metabolized; free water delivery; not for resuscitation; cerebral edema risk; Hypotonic after dextrose metabolizes; free water replacement; not for resuscitation; cerebral edema risk |
+| 0.45% NaCl half normal saline | Hypotonic; maintenance fluid; cerebral edema risk if given too fast to head injury patients; Hypotonic; maintenance fluid; cerebral edema risk if given too rapidly |
+| dextrose 5% in 0.9% NaCl D5NS | Hypertonic; maintenance with calories; not for resuscitation; Hypertonic; used in specific replacement scenarios; not routine maintenance |
 | albumin 5% and 25% | Colloid; hypovolemia; burns; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into the vasculature |
-| total parenteral nutrition TPN | Requires central line (hyperosmolar); glucose monitoring q4-6h; primary source of CLABSI; never abruptly discontinue |
+| total parenteral nutrition TPN | Requires central line (hyperosmolar); glucose monitoring q4-6h; primary source of CLABSI; never abruptly discontinue; Central line required; hyperosmolar; hyperglycemia monitoring; highest CLABSI infection risk |
 
 ---
 
@@ -596,11 +599,11 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| glucagon | Beta-blocker and calcium channel blocker overdose antidote; raises HR and contractility; also for severe hypoglycemia when IV access unavailable |
-| digoxin immune Fab | Digoxin toxicity reversal; dose based on serum digoxin level or amount ingested; monitor K+ after administration |
-| N-acetylcysteine | Acetaminophen toxicity antidote; IV or oral; most effective within 8-10 hours; replenishes glutathione |
-| activated charcoal | Drug overdose/poisoning; adsorbs toxins in GI tract; NOT for corrosives, alcohols, iron, lithium; airway protection required |
-| deferoxamine | Iron toxicity antidote; chelating agent; used in iron overdose especially in children; urine turns red-orange |
+| glucagon | Beta-blocker and calcium channel blocker overdose antidote; raises HR and contractility; also for severe hypoglycemia when IV access unavailable; Beta-blocker and calcium channel blocker overdose antidote; also treats hypoglycemia when IV access unavailable |
+| digoxin immune Fab | Digoxin toxicity reversal; dose based on serum digoxin level or amount ingested; monitor K+ after administration; Digoxin toxicity reversal; monitor K+ (falls after administration); give based on toxicity not level alone |
+| N-acetylcysteine | Acetaminophen toxicity antidote; IV or oral; most effective within 8-10 hours; replenishes glutathione; Acetaminophen overdose antidote; IV or oral; effectiveness time-dependent (best within 8-10 hours); also used for contrast nephropathy prevention |
+| activated charcoal | Drug overdose/poisoning; adsorbs toxins in GI tract; NOT for corrosives, alcohols, iron, lithium; airway protection required; Adsorbs toxins in GI tract; not for corrosives, alcohols, or hydrocarbons; only if airway protected; single dose for most poisonings |
+| deferoxamine | Iron toxicity antidote; chelating agent; used in iron overdose especially in children; urine turns red-orange; Iron toxicity antidote; chelates free iron; turns urine orange-red (vin rosé sign); used in pediatric iron overdose |
 
 ---
 
@@ -608,14 +611,12 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| acetazolamide | Carbonic anhydrase inhibitor; oral or IV; acute angle-closure glaucoma; also altitude sickness and ICP; metabolic acidosis; sulfa allergy cross-reactivity |
-| brimonidine | Alpha-2 agonist eye drop; glaucoma; systemic absorption causes bradycardia and hypotension; apnea risk in infants under 2 |
+| acetazolamide | Carbonic anhydrase inhibitor; oral or IV; acute angle-closure glaucoma; also altitude sickness and ICP; metabolic acidosis; sulfa allergy cross-reactivity; Carbonic anhydrase inhibitor; acute angle-closure glaucoma emergency; also altitude sickness; metabolic acidosis; sulfa allergy cross-reactivity |
+| brimonidine | Alpha-2 agonist eye drop; glaucoma; systemic absorption causes bradycardia and hypotension; apnea risk in infants under 2; Alpha-2 agonist eye drop; glaucoma; systemic absorption causes bradycardia and hypotension; apnea in infants — do not use under age 2 |
 
 ---
 
-## 20. Immunizations and Biologics (7 drugs)
-
-> Note for developers: Vaccines have no openFDA drug labels in the same format as prescription drugs. Use static curated content. These are tested for contraindications, scheduling, and live vs. inactivated distinctions — not pharmacokinetics.
+## 20. Immunizations and Biologics (8 drugs)
 
 | Drug/Vaccine | Key NCLEX Focus |
 |---|---|
@@ -623,110 +624,10 @@
 | influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
 | varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
 | hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement; US policy on the newborn dose is in dispute (a December 2025 vote to end the universal dose was put on hold by a court in March 2026), so check current guidance |
-| Td/Tdap | Tdap in every pregnancy (27-36 weeks); tetanus booster every 10 years; wound management decisions |
-| infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection and malignancy risk; infusion reactions |
-| adalimumab | TNF-alpha inhibitor; same class concerns as infliximab; injection site reactions; TB screening required |
-
----
-
-## 21. Urologic and BPH (5 drugs)
-
-| Drug | Key NCLEX Focus |
-|---|---|
-| tamsulosin | Alpha-1 blocker; BPH; first-dose orthostatic hypotension; intraoperative floppy iris syndrome (tell ophthalmologist before eye surgery) |
-| finasteride | 5-alpha reductase inhibitor; BPH and male pattern baldness; teratogenic — pregnant women must not handle crushed tablets; PSA monitoring |
-| oxybutynin | Anticholinergic; overactive bladder; Beers Criteria — avoid in elderly (confusion, falls, urinary retention); dry mouth, constipation |
-| tolterodine | Anticholinergic; same class as oxybutynin; fewer CNS side effects; Beers Criteria caution |
-| sildenafil | PDE5 inhibitor; erectile dysfunction AND pulmonary arterial hypertension; absolute contraindication with nitrates (profound hypotension); vision changes |
-
----
-
-## 15. Vasopressors and ICU Drugs (7 drugs)
-
-*Added after gap analysis — high-yield in NGN critical care case studies and shock scenarios.*
-
-| Drug | Key NCLEX Focus |
-|---|---|
-| dopamine | Dose-dependent: below 5 mcg/kg/min dilates renal and mesenteric vessels, but low doses are not recommended to protect the kidneys; 5-10 raises heart rate and contractility; above 10 vasoconstricts; tachyarrhythmia risk; extravasation causes tissue necrosis |
-| norepinephrine | First-line vasopressor for septic shock; potent vasoconstriction; monitor BP continuously; extravasation risk |
-| dobutamine | Positive inotrope; cardiogenic shock; tachycardia; does not reliably increase BP; distinct from dopamine |
-| vasopressin | Second vasopressor in sepsis; diabetes insipidus; water retention; no tachycardia |
-| phenylephrine | Pure alpha-1 agonist; reflex bradycardia; used in OR hypotension; no inotropic effect |
-| milrinone | PDE3 inhibitor; cardiogenic shock; hypotension risk; thrombocytopenia; requires load dose |
-| epinephrine | Vasopressor dose in cardiac arrest and anaphylaxis; also listed under respiratory — cross-category high yield |
-
----
-
-## 16. Herbal Supplements (8 drugs)
-
-*NCSBN explicitly includes herbal supplements in the 2023 NCLEX-RN test plan. No openFDA data available — handled as static entries in content_cache.*
-
-| Supplement | Key NCLEX Interaction Concern |
-|---|---|
-| St. John's Wort | CYP3A4 inducer; reduces warfarin, OCP, HIV antiretrovirals, digoxin effectiveness; serotonin syndrome with SSRIs |
-| ginkgo biloba | Antiplatelet effect; bleeding risk with warfarin and NSAIDs; avoid pre-surgery |
-| garlic | Antiplatelet; bleeding risk with anticoagulants; hypoglycemia potentiation |
-| ginseng | Hypoglycemia risk; warfarin interaction; stimulant effects — avoid with MAOIs |
-| echinacea | Immunostimulant; contraindicated with immunosuppressants and cyclosporine |
-| valerian | Sedation; additive CNS depression with benzodiazepines and opioids |
-| saw palmetto | BPH; antiplatelet effect; hold 2 weeks before surgery |
-| kava | Hepatotoxicity; additive CNS depression; monitor liver function |
-
----
-
-## 17. IV Fluids and Solutions (7 drugs)
-
-*IV fluid tonicity and selection is tested consistently on NCLEX. No openFDA data — handled as static entries in content_cache.*
-
-| IV Fluid | Key NCLEX Focus |
-|---|---|
-| normal saline (0.9% NaCl) | Isotonic; fluid resuscitation; large volumes cause hyperchloremic metabolic acidosis |
-| lactated Ringer's | Isotonic; preferred for trauma and burns; contains K+ — avoid in hyperkalemia |
-| dextrose 5% in water (D5W) | Hypotonic after dextrose metabolizes; free water replacement; not for resuscitation; cerebral edema risk |
-| 0.45% NaCl (half normal saline) | Hypotonic; maintenance fluid; cerebral edema risk if given too rapidly |
-| dextrose 5% in 0.9% NaCl (D5NS) | Hypertonic; used in specific replacement scenarios; not routine maintenance |
-| albumin 5% and 25% | Colloid; hypovolemia; burns; spontaneous bacterial peritonitis in cirrhosis; 25% pulls fluid into the vasculature |
-| total parenteral nutrition (TPN) | Central line required; hyperosmolar; hyperglycemia monitoring; highest CLABSI infection risk |
-
----
-
-## 18. Additional Antidotes (5 drugs)
-
-*Missed from original list — all high-yield antidote pairs.*
-
-| Drug | Key NCLEX Focus |
-|---|---|
-| glucagon | Beta-blocker and calcium channel blocker overdose antidote; also treats hypoglycemia when IV access unavailable |
-| digoxin immune Fab | Digoxin toxicity reversal; monitor K+ (falls after administration); give based on toxicity not level alone |
-| N-acetylcysteine | Acetaminophen overdose antidote; IV or oral; effectiveness time-dependent (best within 8-10 hours); also used for contrast nephropathy prevention |
-| activated charcoal | Adsorbs toxins in GI tract; not for corrosives, alcohols, or hydrocarbons; only if airway protected; single dose for most poisonings |
-| deferoxamine | Iron toxicity antidote; chelates free iron; turns urine orange-red (vin rosé sign); used in pediatric iron overdose |
-
----
-
-## 19. Ophthalmic Additions (2 drugs)
-
-| Drug | Key NCLEX Focus |
-|---|---|
-| acetazolamide | Carbonic anhydrase inhibitor; acute angle-closure glaucoma emergency; also altitude sickness; metabolic acidosis; sulfa allergy cross-reactivity |
-| brimonidine | Alpha-2 agonist eye drop; glaucoma; systemic absorption causes bradycardia and hypotension; apnea in infants — do not use under age 2 |
-
----
-
-## 20. Immunizations and Biologics (7 drugs)
-
-*Vaccine contraindications and biologic safety are tested in community health and safety NCLEX questions.*
-
-| Drug | Key NCLEX Focus |
-|---|---|
-| MMR vaccine | Live attenuated; contraindicated in pregnancy and severe immunosuppression; egg allergy is not a contraindication; give on the same day as varicella or at least 28 days apart |
-| influenza vaccine | Live nasal spray (FluMist): avoid in pregnancy, in immunocompromised patients and in children 2-4 with asthma or wheezing; asthma from age 5 is a precaution. Inactivated injection: used in pregnancy and older adults. Egg allergy is not a contraindication to either |
-| varicella vaccine | Live; contraindicated in pregnancy and severe immunodeficiency; 2-dose series; give on the same day as MMR or at least 28 days apart |
-| hepatitis B vaccine | 3-dose series; first dose within 24 hours of birth for stable newborns of 2,000 g or more; within 12 hours if the mother is HBsAg-positive (with immune globulin) or her status is unknown; healthcare worker requirement; US policy on the newborn dose is in dispute (a December 2025 vote to end the universal dose was put on hold by a court in March 2026), so check current guidance |
+| Td/Tdap | Tdap in every pregnancy (27-36 weeks); tetanus booster every 10 years; wound management decisions; Tdap in 3rd trimester every pregnancy; wound management protocol; Td booster every 10 years |
+| infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection and malignancy risk; infusion reactions; TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection risk; infusion reactions |
+| adalimumab | TNF-alpha inhibitor; same class concerns as infliximab; injection site reactions; TB screening required; Same class as infliximab; self-injection; TB screening required; injection site reactions; REMS program |
 | nirsevimab (Beyfortus) | RSV prophylactic monoclonal antibody for infants; single IM injection before or during first RSV season; not a vaccine — passive immunization; replaces palivizumab for most infants |
-| Td/Tdap | Tdap in 3rd trimester every pregnancy; wound management protocol; Td booster every 10 years |
-| infliximab | TNF-alpha inhibitor; TB screening (TST or IGRA) required before starting; infection risk; infusion reactions |
-| adalimumab | Same class as infliximab; self-injection; TB screening required; injection site reactions; REMS program |
 
 ---
 
@@ -734,68 +635,18 @@
 
 | Drug | Key NCLEX Focus |
 |---|---|
-| tamsulosin | Alpha-1 blocker; BPH; first-dose orthostatic hypotension; intraoperative floppy iris syndrome — notify surgeon before cataract surgery |
-| finasteride | 5-alpha reductase inhibitor; BPH; teratogenic — pregnant women must not handle crushed tablets; PSA monitoring |
-| oxybutynin | Anticholinergic; overactive bladder; avoid in elderly (Beers Criteria — confusion, falls, urinary retention); dry mouth |
-| tolterodine | Anticholinergic; overactive bladder; fewer CNS side effects than oxybutynin; urinary retention risk |
+| tamsulosin | Alpha-1 blocker; BPH; first-dose orthostatic hypotension; intraoperative floppy iris syndrome (tell ophthalmologist before eye surgery); Alpha-1 blocker; BPH; first-dose orthostatic hypotension; intraoperative floppy iris syndrome — notify surgeon before cataract surgery |
+| finasteride | 5-alpha reductase inhibitor; BPH and male pattern baldness; teratogenic — pregnant women must not handle crushed tablets; PSA monitoring; 5-alpha reductase inhibitor; BPH; teratogenic — pregnant women must not handle crushed tablets; PSA monitoring |
+| oxybutynin | Anticholinergic; overactive bladder; Beers Criteria — avoid in elderly (confusion, falls, urinary retention); dry mouth, constipation; Anticholinergic; overactive bladder; avoid in elderly (Beers Criteria — confusion, falls, urinary retention); dry mouth |
+| tolterodine | Anticholinergic; same class as oxybutynin; fewer CNS side effects; Beers Criteria caution; Anticholinergic; overactive bladder; fewer CNS side effects than oxybutynin; urinary retention risk |
 | sildenafil | PDE5 inhibitor; erectile dysfunction AND pulmonary arterial hypertension; absolute contraindication with nitrates (profound hypotension); vision changes |
 
 ---
 
-## Revised Summary Statistics
+## Notes on the selection
 
-| Category | Drug Count |
-|---|---|
-| Cardiovascular | 47 |
-| Anticoagulation Reversal and Hemostatics | 5 |
-| Respiratory | 14 |
-| Psychiatric and CNS | 35 |
-| Neurological | 16 |
-| Pain Management and Opioids | 18 |
-| Anti-Infectives | 38 |
-| Endocrine | 24 |
-| GI and Antiemetics | 16 |
-| Renal and Electrolytes | 8 |
-| Obstetric and Gynecologic | 12 |
-| Oncology and Immunosuppressants | 10 |
-| Hematologic | 6 |
-| Miscellaneous High-Yield | 15 |
-| Vasopressors and ICU Drugs | 7 |
-| Herbal Supplements | 8 |
-| IV Fluids and Solutions | 7 |
-| Additional Antidotes | 5 |
-| Ophthalmic Additions | 2 |
-| Immunizations and Biologics | 8 |
-| Urologic and BPH | 5 |
-| **Total** | **~324** |
+**Antidotes to know**
 
----
-
-## Important Notes for Development Team
-
-**openFDA coverage:** Categories 15 (vasopressors) and 19–21 (ophthalmic, immunizations/biologics, urologic) have openFDA data available.
-
-**No openFDA data — static content_cache entries required:**
-- Category 16: Herbal supplements (dietary supplements, not FDA-regulated drugs)
-- Category 17: IV fluids (not prescription drugs with drug labels)
-For these 15 entries, pre-populate `content_cache` with static curated content at app initialization rather than making live API calls.
-
-**Antidote question type:** Consider building a dedicated antidote question mode that specifically pairs drugs with their antidotes. All high-yield antidote pairs are now documented across the list.
-
----
-
-## Notes for the Development Team
-
-**On drug class understanding vs. individual drugs:**
-The NCLEX increasingly tests drug class mechanisms rather than individual drug facts. A student who understands that beta-blockers work by blocking catecholamine binding at beta-adrenergic receptors can answer questions about any beta-blocker. Build questions that test mechanisms, not just isolated facts.
-
-**On the prototype drug approach:**
-For each drug class there is typically one prototype drug that NCLEX uses most frequently. Questions about other class members usually compare them to the prototype. The list above includes prototypes and important exceptions — that is intentional.
-
-**On black box warnings:**
-Every drug with a black box warning is high-yield. NCLEX tests whether students know the most serious risk. The openFDA API returns black box warning text — the question generators should specifically use that field.
-
-**On antidotes — extremely high-yield pairs:**
 - Opioids: naloxone
 - Benzodiazepines: flumazenil
 - Warfarin: vitamin K and FFP
@@ -806,29 +657,8 @@ Every drug with a black box warning is high-yield. NCLEX tests whether students 
 - Digoxin: digoxin immune Fab
 - Beta-blocker overdose: glucagon
 
-Build dedicated antidote questions into the pharmacology mode.
+**Left out on purpose:** combination chemotherapy regimens such as CHOP and FOLFOX, most topical and eye antibiotics, over-the-counter antihistamines other than diphenhydramine and cetirizine, and drugs used only in dermatology. Suzetrigine, approved in January 2025, was left out as too new.
 
-**On what is intentionally excluded:**
-Highly specialized oncology chemotherapy regimens (CHOP, FOLFOX, etc.) are rarely tested at the RN level. Most topical and ophthalmic antibiotics, OTC antihistamines beyond diphenhydramine and cetirizine, and dermatology-specific agents appear rarely and are lower yield than the drugs listed here.
+**Added in March 2026**, after a check against the FDA's approvals of 2024 and 2025: tirzepatide, lecanemab and nirsevimab, and the newer uses of semaglutide.
 
----
-
-*This list reflects the 2023 NCLEX-RN Test Plan emphasis areas and current nursing pharmacology curricula. It should be reviewed annually as the NCSBN updates its test plans and as new high-yield drugs enter clinical practice.*
-
----
-
-## 2025–2026 Clinical Updates
-
-*Added March 2026 after cross-reference against FDA novel drug approvals 2024–2025 and current NCLEX 2026 test plan.*
-
-**On tirzepatide (Mounjaro/Zepbound):** Add it. It's everywhere in clinical practice now. Students are seeing patients on it in clinicals and it will appear on NCLEX within the next 1-2 exam cycles. The dual GLP-1/GIP mechanism is worth knowing, but the nursing focus for NCLEX is the same as semaglutide: GI side effects, pancreatitis risk, contraindication in personal/family history of medullary thyroid cancer or MEN2, and the sleep apnea indication is genuinely new and testable.
-
-**On semaglutide updates:** The CKD indication is clinically significant and aligns with the 2026 test plan's increased emphasis on renal nursing. Update the NCLEX focus note. The oral formulation (Wegovy pill) is also worth noting — students need to know both forms exist.
-
-**On lecanemab:** Lower yield for 2026 NCLEX specifically — exam content lags approvals by 1-2 years typically. But include it as awareness content for the voice assistant and reader. MRI monitoring and ARIA risk are the nursing-specific concerns. Good NGN scenario material.
-
-**On nirsevimab (Beyfortus):** Absolutely add this. It replaced palivizumab as the standard RSV prophylaxis for infants for most institutions in 2023-2024. Students going into pediatric and neonatal nursing need to know the distinction between this (monoclonal antibody, passive immunization, single dose) and traditional vaccines. It's already in NCLEX test bank content from major prep companies.
-
-**On suzetrigine:** Too new for 2026 NCLEX. Approved January 2025 — watch for it in 2027-2028 test plans. Leave off the list for now.
-
-**On the rest of the list:** The core drug classes are stable and correct. NCLEX pharmacology content does not change as quickly as clinical practice — the exam tests principles and established drugs, not cutting-edge approvals. The 319+ drugs already on this list represent comprehensive coverage for the 2026 exam.
+Check the list each year against new approvals, and against NCSBN's test plan when it changes. The [PRD](NCLEX_Trainer_PRD.md#8-not-built-and-not-yet-proven) says which plan is in force.

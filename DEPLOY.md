@@ -1,8 +1,12 @@
 # Deploying NCLEX Trainer
 
-**Amazon Web Services:** the maintainer's own copy runs on one Amazon Lightsail server. [deploy/aws/README.md](deploy/aws/README.md) has the steps, including nightly backups and automatic updates.
+| Where | Guide |
+|---|---|
+| One server on Amazon Web Services, with nightly backups and automatic updates. The maintainer's own copy runs this way | [deploy/aws/README.md](deploy/aws/README.md) |
+| Railway | Below. No copy is known to run there, so expect to adjust some steps |
+| Your own computer | [Local Development](#local-development-docker-compose) |
 
-The rest of this guide covers deploying to [Railway](https://railway.app), but the Docker setup works anywhere that runs containers.
+The Docker setup works anywhere that runs containers. Whichever you choose, run only one copy of the backend, and decide [who can sign up](README.md#choosing-who-can-sign-up) before other people can reach it.
 
 ## Quick Start (Railway)
 
@@ -28,12 +32,17 @@ Add these environment variables in the Railway dashboard:
 
 | Variable | Value | Notes |
 |----------|-------|-------|
-| `JWT_SECRET` | (random 48+ char string) | Generate with `openssl rand -base64 48`. The backend does not start without it, or with the example value |
+| `JWT_SECRET` | (random 48+ char string) | Generate with `openssl rand -base64 48`. The backend does not start without it, or with the example value. Changing it later stops codes from authenticator apps |
 | `CLAUDE_API_KEY` | `sk-ant-...` | From [console.anthropic.com](https://console.anthropic.com) |
-| `SPRING_DATASOURCE_URL` | (auto from Railway PostgreSQL) | Railway injects this as `DATABASE_URL` |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` | Spring needs this `jdbc:` form, not Railway's own `DATABASE_URL` |
+| `SPRING_DATASOURCE_USERNAME` | `${{Postgres.PGUSER}}` | |
+| `SPRING_DATASOURCE_PASSWORD` | `${{Postgres.PGPASSWORD}}` | |
 | `SPRING_PROFILES_ACTIVE` | `prod` | |
 | `PORT` | `8080` | Railway uses this |
-| `APP_BASE_URL` | `https://your-frontend-domain` | The exact public address of the frontend, used for links in emails and for passkeys (see below) |
+| `APP_BASE_URL` | `https://your-frontend-domain` | The exact public address of the frontend, used for links in emails, the sign-up link and passkeys (see below) |
+| `CORS_ORIGINS` | `https://your-frontend-domain` | The same address. The backend refuses requests sent from a page at any other |
+| `SIGNUP_APPROVAL_REQUIRED` | `true` | (optional) New accounts need your private link, then your approval. See [Choosing who can sign up](README.md#choosing-who-can-sign-up) |
+| `TWO_FACTOR_REQUIRED` | `false` | (optional) Two-factor sign-in starts out optional. Without this it is required. An admin can switch it later |
 | `RESEND_API_KEY` | `re_...` | Sends email through [Resend](https://resend.com); wins over SMTP |
 | `EMAIL_FROM` | `no-reply@your-domain` | Sender address. Required with Resend; with SMTP it defaults to `SMTP_USER` if that is an email address |
 | `SMTP_HOST` | `smtp.example.com` | Used when `RESEND_API_KEY` is not set |
@@ -64,8 +73,6 @@ Any `CLAUDE_MODEL*` value already set on Railway overrides these defaults. `clau
 
 **Source content:** the backend fetches drug labels, drug classes and health topics nightly at 02:30 from `api.fda.gov`, `rxnav.nlm.nih.gov` and `wsearch.nlm.nih.gov` (free, no key). Set `CACHE_REFRESH_CRON` to change when, or to `-` to stop it. After the first deploy, an admin should press **Refresh All Sources** on the Admin page's Content tab, to fill it straight away and replace anything stored before. A full refresh covers 273 drugs, takes roughly 10 minutes and uses about 300 of openFDA's 1,000 free requests a day.
 
-Railway auto-injects `DATABASE_URL` from the PostgreSQL plugin. If you need to map it to Spring's format, add a start command or use the Railway variable reference: `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
-
 ### 4. Deploy the frontend
 
 Add another service from the same GitHub repo:
@@ -73,13 +80,7 @@ Add another service from the same GitHub repo:
 - **Root Directory:** `frontend`
 - **Dockerfile Path:** `frontend/Dockerfile`
 
-The frontend's nginx config proxies `/api/` requests to the backend. In Railway, set the backend's internal hostname:
-
-| Variable | Value |
-|----------|-------|
-| `BACKEND_URL` | `http://backend.railway.internal:8080` |
-
-Update `nginx.conf`'s `proxy_pass` to use `$BACKEND_URL` if needed, or use Railway's service networking.
+The frontend's nginx passes `/api/` requests to `http://backend:8080`, the address Docker Compose gives the backend. On Railway, change `proxy_pass` in your fork's `frontend/nginx.conf` to the backend's private address, such as `http://backend.railway.internal:8080`.
 
 **Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 1 GB of the repository owner's GitHub LFS bandwidth. It also unpacks the books' sections, which makes the image about 500 MB larger. Set these as service variables if needed:
 
@@ -107,6 +108,10 @@ It needs about 0.7 GB of memory (up to about 0.9 GB while busy), and makes speec
 ### 6. Set up a custom domain (optional)
 
 In Railway, go to your frontend service > **Settings > Networking > Custom Domain** and add your domain.
+
+### 7. Make yourself an admin
+
+Create your account in the app, then run the SQL under [Make yourself an admin](README.md#make-yourself-an-admin) against the Railway database. With `SIGNUP_APPROVAL_REQUIRED` on, read the sign-up code from the `signup_code` table first.
 
 ## Client IP Addresses
 
