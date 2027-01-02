@@ -399,6 +399,75 @@ describe('the textbook link', () => {
     expect(screen.getByRole('dialog', { name: /^Question/ })).toBeInTheDocument()
   })
 
+  /** The book's section, for Listen; the device voice reads it. */
+  const servesSection = () => {
+    vi.stubGlobal('Audio', class { play = () => Promise.resolve(); pause = () => {} })
+    URL.createObjectURL = vi.fn(() => 'blob:silence')
+    URL.revokeObjectURL = vi.fn()
+    fetchMock.mockImplementation(async (url: string) => {
+    if (url.startsWith('/books/')) {
+      return new Response('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Check the pulse.</p><p>Hold the dose.</p></body></html>',
+        { headers: { 'content-type': 'application/xhtml+xml' } })
+    }
+    return new Response(JSON.stringify(url === '/api/voice/voices' ? { voices: [] } : { exam: null }))
+    })
+  }
+  const book = () => within(screen.getByRole('dialog', { name: /^Textbook/ }))
+  const listen = async () => {
+    await tick(10)
+    spoken = []
+    fireEvent.click(book().getByRole('button', { name: 'Listen' }))
+    await tick(10)
+  }
+  const reading = () => screen.queryByRole('group', { name: 'Reading aloud' })
+
+  it.each([['on'], ['off']])('reads the section with hands-free still paused, then resumes with the mic %s', async (mic) => {
+    servesSection()
+    await start()
+    await answerRight()
+    if (mic === 'off') await click('Mic is on')
+    await click(/6\.7 Cardiac Glycosides/)
+    const before = mics.length
+    await listen()
+
+    expect(said()).toBe('Check the pulse.')
+    expect(screen.queryByRole('dialog', { name: /^Question/ })).not.toBeInTheDocument()
+    await finishSpeaking()
+    expect(said()).toBe('Hold the dose.')
+    await tick(40_000)
+    expect(mics).toHaveLength(before)
+
+    spoken = []
+    fireEvent.click(book().getByRole('button', { name: 'Close textbook' }))
+    await tick()
+    expect(reading()).not.toBeInTheDocument()
+    expect(said()).toBe(ask)
+    await finishSpeaking()
+    expect(mics).toHaveLength(mic === 'on' ? before + 1 : before)
+    expect(view().getByRole('button', { name: `Mic is ${mic}` })).toBeInTheDocument()
+  })
+
+  it('stops reading and says the new question when it changes while listening', async () => {
+    servesSection()
+    const question = (n: number) => flag(n).question as never
+    const result = { correct: true, selectedIds: ['B'], topic: 'Pharmacological Therapies', credit: 1, timeTaken: 1 } as never
+    const voice = (n: number, answered: boolean) => (
+      <VoiceAssistant startHandsFree questionNumber={n} question={question(n)} questionKey={`q${n}`} result={answered ? result : null} />
+    )
+    const { rerender } = render(voice(1, true), { wrapper: MemoryRouter })
+    await tick(10)
+    await click(/6\.7 Cardiac Glycosides/)
+    await listen()
+    expect(reading()).toBeInTheDocument()
+    spoken = []
+    rerender(voice(2, false))
+    await tick()
+
+    expect(reading()).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /^Textbook/ })).not.toBeInTheDocument()
+    expect(said()).toContain('Stem 2?')
+  })
+
   it('does not leave hands-free hidden when the question changes with the book open', async () => {
     const question = (n: number) => flag(n).question as never
     const result = {

@@ -93,7 +93,7 @@ describe('ChapterReader', () => {
     fetchSpy.mockImplementation(async () => respond(section.replace('<div id="footnote-1">', '<div id="part">')))
     show('other.xhtml')
     await screen.findByText('Source', { selector: '#part' })
-    expect(fetchSpy).toHaveBeenLastCalledWith('/books/chapters/pharmacology/other.xhtml')
+    expect(fetchSpy).toHaveBeenCalledWith('/books/chapters/pharmacology/other.xhtml')
     rect.mockRestore()
   })
 

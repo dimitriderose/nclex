@@ -394,7 +394,7 @@ It stays at 0, meaning "no score yet", until the student has answered 50 questio
 - The estimate ignores question difficulty on purpose, because the easy, medium and hard labels have not been measured against real answers.
 - An exam can be resumed; its clock keeps running meanwhile. Starting another ends the first.
 - Results show how many were right out of the number asked, a count for each of the eight topics (including any the exam did not reach), a count for each clinical judgment step, and the time taken. No pass prediction is shown, stored or logged; the confidence interval only decides when an adaptive exam ends.
-- Missed questions go into the Review Queue when the exam ends, however it ends, so that the Review count doesn't show during the exam which answers were wrong. One that ran out of time ends when it is next opened or another is started. Voice is off during an exam.
+- Missed questions go into the Review Queue when the exam ends, however it ends, so that the Review count doesn't show during the exam which answers were wrong. One that ran out of time ends when it is next opened or another is started. Voice is off during an exam, and so is Listen on a textbook section (section 11).
 
 ### 9.8 Offline mode
 
@@ -514,6 +514,7 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - On iOS 16.4 or later, the page declares playback while the natural voice speaks, so that the silent switch does not mute it, and play-and-record while the mic is open.
 - The first tap on Voice also unlocks the device voice, which some phones otherwise refuse later.
 - The service rewrites units, symbols and abbreviations into words (`normalize.mjs`). A spaced dash between numbers is "minus" in a calculation and "to" in a range, and a symbol with no words is dropped. It then turns them into phonemes with misaki-js, corrects some drug names, runs the model and encodes 48 kbps mono MP3 with `lame`. It makes one piece of speech at a time, turns requests away when 8 are waiting, drops those whose caller has gone or whose deadline (`X-Deadline-Ms`, the milliseconds the caller will wait) has passed before they could start, and logs no text.
+- A request with `reading: true`, which marks textbook text (section 11), is refused with a 409 while an exam is in progress, and doesn't count towards the hourly limit. Voice's own speech and voice previews are sent without it. The endpoint can't tell the two kinds of text apart, so the mark is the app's word.
 - The backend allows 500 characters in a request, waits 6 seconds (sending the service a deadline of 5) and answers with `Cache-Control: no-store`. `GET /api/voice/voices` lists the voices, each with a short description, or none when the service is off (`SPEECH_URL` blank) or not answering.
 
 **Device voices.** The browser's English voices are ranked by name. Where a device voice is wanted, the app uses the best one that runs on the device. Some voices run online and send the text they read to the browser's maker (such as Google or Microsoft). Voice's replies can include the student's own progress, so the app names an online voice only when the student has picked it, and then says where the text goes. When the browser lists English voices but none runs on the device, Voice still speaks, with the browser's default voice (so hands-free keeps working), and lists the voices in settings, even a single one, with the notice "This browser's voice may send what Voice says to its maker." While the browser lists no voices, it speaks with its default and shows nothing. The choice is remembered in the browser for each student, and the book reader, which uses only the browser's voices, starts with the same voice if it is one of them. If an online voice fails, the rest is read by one on the device, where there is one.
@@ -525,6 +526,13 @@ Claude ends a reply with tags such as `[[source:S1]]`, `[[read:C1]]` or `[[video
 - `unpack-books.sh` unpacks each section to `/books/chapters/<book>/`, at build time, or when the container starts if the books are mounted. This adds about 500 MB.
 - The search box at the top of the Library (section 4.4) keeps the query in `?q=`, so going back from a section returns to the results. It needs a connection.
 - `ChapterReader` shows one section. `ReadChapterButton` opens it in `ChapterDrawer`, beside the question, on answered questions, Review Queue cards and case study results. The study plan links to the same section in the Library (`/library?book=…&chapter=…`). Opening a section needs a connection.
+- **Listen to one section** (`SectionListen`, `reader/sectionPlayer.ts`) is on every `ChapterReader`, above the text, with an estimate at 160 words a minute.
+  - It reads in the student's chosen voice. The natural voice gets a sentence at a time (parts of at most 130 characters) and two ahead, keeps what it has until the section is closed, and plays it through an `<audio>` element, so that 0.75 to 1.5 times speed keeps its pitch. A device voice takes over as it does for Voice: 4 seconds without a sentence, or any failure.
+  - Sentences come from `sentencesIn`. A table is said as "There's a table here. It's on your screen." References, footnote marks, picture captions and boxes that only link to interactive content are left out.
+  - The sentence is coloured with the CSS Custom Highlight API, which leaves the text unchanged. Browsers without it mark its paragraph. The text scrolls to keep it in view until the student scrolls or follows a link in it; Play or a skip starts that again.
+  - It stops when the section closes or changes. Only one thing speaks at a time (`services/one-voice.ts`): starting it ends a Voice conversation, and Voice speaking or opening the mic stops it. In the textbook opened from hands-free, hands-free stays paused with its mic off while the section is read, and closing the book stops the reading and takes hands-free up again.
+  - It is off during an exam. The app asks `/api/exam/current` when the section opens, on each tap of Listen or to carry on after a pause, and, while Listen is off, when the student comes back to the page. A tap waits 3 seconds for the answer and then reads. The server refuses the natural voice (section 10). A device voice is stopped only by the app.
+  - A section takes about 14 speech requests a minute of listening: 74 for the median section, under 450 for all but 24, and 954 for the longest, which alone can pass the hourly limit of 900 (section 12.5). The rest is then read by a device voice.
 - `epubParser.ts` unpacks an EPUB in the browser and sanitizes its HTML with DOMPurify. `ContentReader` shows it as pages. Each picture gets a `blob:` URL, which keeps the HTML small. The sanitizer lets through only the `blob:` URLs made for that book, and only on `<img>`. `useEPUBLoader` revokes them when the book leaves the screen. `ContentReader` waits for the pictures to load before it paginates. `useEPUBLoader` streams the file to report progress, stops when the student cancels, and tells an offline start, a dropped download and a bad file apart. Sizes are `epubBytes` in `books.ts`, in units of 1,000,000 bytes; a test compares them with the files.
 - At 640px and narrower `PhoneToolbar` replaces the reader's bar, with the settings in a sheet and bookmarks and highlights in a menu.
 - The reader has font, spacing, margin and theme settings, highlights, bookmarks and read-aloud (below). Highlights, bookmarks and the reading position sync through the backend. Highlights and bookmarks wait in their own queues on the device until the server has them, however long it fails (Error Handling Strategy, section 4.4). A deleted bookmark or highlight keeps its row, so that other devices learn of the deletion, but its label, text and note are blanked.
@@ -632,7 +640,7 @@ Bucket4j, in memory.
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
 | Data download | 5 per hour per student |
-| Natural speech | 900 sentences per hour per student, apart from the Claude limit. A 20-question hands-free session is about 150 |
+| Natural speech | 900 sentences per hour per student, apart from the Claude limit. A 20-question hands-free session is about 150, and listening to a textbook section about 14 a minute |
 | Viewing as a student | 3 per UTC day per admin and student (counted in the audit log) |
 
 The client address comes from `X-Real-IP`, which nginx sets. The backend must not be reachable directly, or callers could fake it.
@@ -663,7 +671,7 @@ Every 60 seconds, up to 20 unchecked questions, at most five tries each (`ANSWER
 
 `NclexException` subclasses map to 400, 401, 403, 404, 409, 410, 429 and 502. Errors have the shape `{error, message, requestId}`, and the same id is in the `X-Request-ID` header and the logs. The [Error Handling Strategy](NCLEX_Trainer_Error_Handling_Strategy.md) has the details, and what students see.
 
-nginx sends the Content-Security-Policy (`blob:` is allowed for images only), HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy headers.
+nginx sends the Content-Security-Policy (`blob:` is allowed for images and audio only), HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy headers.
 
 ### 12.8 Audit logging
 

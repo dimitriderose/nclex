@@ -11,6 +11,7 @@ import {
 } from '../services/question-speech';
 import type { VoiceCommand } from '../services/question-speech';
 import { beep, unlockBeep } from '../services/beep';
+import { onReadingStarted } from '../services/one-voice';
 import { naturalSpeaking, onNaturalSpeaking, wakeNaturalVoice } from '../services/natural-voice';
 import { canInterrupt, listenForInterrupt } from '../services/talk-to-interrupt';
 import type { TextbookChapter } from '../services/textbook';
@@ -195,9 +196,9 @@ export function VoiceAssistant({
   const currentKey = question ? questionKey ?? question.id : null;
 
   // Speech, timer and fetch callbacks outlive the render that made them.
-  const latest = useRef({ question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan });
+  const latest = useRef({ question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan, paused });
   useLayoutEffect(() => {
-    latest.current = { question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan };
+    latest.current = { question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan, paused };
   });
   /** Hands-free is waiting to hear how well the answer was known. */
   const isGrading = () => {
@@ -861,6 +862,12 @@ export function VoiceAssistant({
     setReading(null);
     setSettingsOpen(false);
   }, [active, endConversation]);
+
+  // Only one thing speaks at a time: a textbook section being read ends the conversation. Not
+  // hands-free paused for that section, which has its mic off already and takes up again after.
+  useEffect(() => onReadingStarted(() => {
+    if (!latest.current.paused) endConversation();
+  }), [endConversation]);
 
   // The words a reply was held for are gone: noise that was revised away, or cleared.
   useEffect(() => {

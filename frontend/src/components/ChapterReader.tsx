@@ -6,6 +6,7 @@ import { useReaderPreferences } from '../hooks/useReaderPreferences'
 import { sanitizeBookHtml } from '../reader/epubParser'
 import { readerLog } from '../reader/readerLogger'
 import { CHAPTER_HREF, chapterUrl } from '../services/textbook'
+import { SectionListen } from './SectionListen'
 import '../styles/ReaderTheme.css'
 import './ChapterReader.css'
 
@@ -139,41 +140,43 @@ export function ChapterReader({ bookKey, href, title, onOpen, action, search }: 
         </p>
         {action}
       </div>
-      <div className="chapter-scroll" ref={scrollRef} tabIndex={0}>
-        {!status && <p className="chapter-status" role="status">Loading&hellip;</p>}
-        {status === 'unavailable' && <p className="chapter-status" role="alert">{UNAVAILABLE}</p>}
-        {status === 'offline' && (
-          <div className="chapter-status">
-            <p role="alert">{OFFLINE}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setLoaded(null)
-                setAttempt((n) => n + 1)
-              }}
-            >
-              Retry
-            </button>
-          </div>
-        )}
-        {current?.status === 'ready' && (
-          <article
-            className="chapter-content"
-            style={{ fontSize: prefs.fontSize, lineHeight: prefs.lineHeight, fontFamily: prefs.fontFamily }}
-            onClick={handleClick}
-            dangerouslySetInnerHTML={{ __html: current.html }}
-          />
-        )}
-        {url && book && (
-          <footer className="chapter-footer">
-            <span>
-              OpenRN, <a href={book.licence.url} target="_blank" rel="noopener noreferrer">{book.licence.name}</a>
-              {book.licence.noncommercial && ', not for commercial use'}
-            </span>
-            <Link to={`${chapterUrl({ bookKey, href, search })}&whole=1`}>Open the whole book here</Link>
-          </footer>
-        )}
-      </div>
+      <SectionListen html={current?.status === 'ready' ? current.html : null} scrollRef={scrollRef}>
+        <div className="chapter-scroll" ref={scrollRef} tabIndex={0}>
+          {!status && <p className="chapter-status" role="status">Loading&hellip;</p>}
+          {status === 'unavailable' && <p className="chapter-status" role="alert">{UNAVAILABLE}</p>}
+          {status === 'offline' && (
+            <div className="chapter-status">
+              <p role="alert">{OFFLINE}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoaded(null)
+                  setAttempt((n) => n + 1)
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {current?.status === 'ready' && (
+            <article
+              className="chapter-content"
+              style={{ fontSize: prefs.fontSize, lineHeight: prefs.lineHeight, fontFamily: prefs.fontFamily }}
+              onClick={handleClick}
+              dangerouslySetInnerHTML={{ __html: current.html }}
+            />
+          )}
+          {url && book && (
+            <footer className="chapter-footer">
+              <span>
+                OpenRN, <a href={book.licence.url} target="_blank" rel="noopener noreferrer">{book.licence.name}</a>
+                {book.licence.noncommercial && ', not for commercial use'}
+              </span>
+              <Link to={`${chapterUrl({ bookKey, href, search })}&whole=1`}>Open the whole book here</Link>
+            </footer>
+          )}
+        </div>
+      </SectionListen>
     </div>
   )
 }

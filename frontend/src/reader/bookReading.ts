@@ -9,7 +9,7 @@ import { SENTENCE } from './sentences'
 const SKIP = 'script, style, noscript, svg, .footnote, .footnotes, .return-footnote'
 const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|CAPTION|DD|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TBODY|TD|TFOOT|TH|THEAD|TR|UL)$/
 
-interface Sentence {
+export interface Sentence {
   text: string
   /** Where the sentence is now: highlighting splits and joins the text nodes it is in. */
   range: () => Range
@@ -54,8 +54,15 @@ function characterFinder(root: Element) {
   }
 }
 
+export interface SentenceOptions {
+  /** More elements that are not read. */
+  skip?: string
+  /** Elements that are not read either, and what is said in place of each. */
+  instead?: { selector: string; text: string }
+}
+
 /** The sentences under `root`. None runs from one block into the next. */
-export function sentencesIn(root: Element): Sentence[] {
+export function sentencesIn(root: Element, { skip, instead }: SentenceOptions = {}): Sentence[] {
   const found: Sentence[] = []
   const find = characterFinder(root)
   let parts: { text: string; start: number }[] = []
@@ -94,7 +101,19 @@ export function sentencesIn(root: Element): Sentence[] {
         if (child.length > 0) parts.push({ text: child.data, start: length })
         length += child.length
       } else if (child instanceof Element) {
-        if (child.matches(SKIP)) {
+        const replaced = !!instead && child.matches(instead.selector)
+        if (replaced || child.matches(SKIP) || (!!skip && child.matches(skip))) {
+          if (replaced) {
+            endBlock()
+            found.push({
+              text: instead.text,
+              range: () => {
+                const range = document.createRange()
+                range.selectNode(child)
+                return range
+              },
+            })
+          }
           length += child.textContent!.length
           return
         }

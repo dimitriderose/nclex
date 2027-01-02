@@ -16,7 +16,7 @@ const PREFIX = 'natural:'
 const RETRY_AFTER_MS = 60_000
 const LIST_TIMEOUT_MS = 5000
 /** Longer than this wait for a piece, and the device voice says it instead. */
-const PIECE_WAIT_MS = 4000
+export const PIECE_WAIT_MS = 4000
 const RESUME_TIMEOUT_MS = 500
 const END_GRACE_MS = 3000
 
@@ -122,23 +122,32 @@ export function naturalVoiceForSpeech(): string | undefined {
   return selectedNaturalVoice()
 }
 
-function within<T>(ms: number, work: Promise<T>): Promise<T> {
+export function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Timed out')), ms)
     work.then(resolve, reject).finally(() => clearTimeout(timer))
   })
 }
 
-async function fetchPiece(text: string, voice: string, signal: AbortSignal): Promise<AudioBuffer> {
+/** The server refuses to read a textbook aloud while an exam is in progress. */
+export class ReadingOffError extends Error {}
+
+/** The MP3 of a piece of text. `reading` says that it is from a textbook. */
+export async function fetchSpeech(text: string, voice: string, signal: AbortSignal, reading?: boolean): Promise<ArrayBuffer> {
   const res = await apiFetch('/api/voice/speak', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, voice }),
+    body: JSON.stringify({ text, voice, reading }),
     signal,
   })
+  if (reading && res.status === 409) throw new ReadingOffError()
   if (!res.ok) throw new Error(`Speech failed: ${res.status}`)
-  const data = await res.arrayBuffer()
+  return res.arrayBuffer()
+}
+
+async function fetchPiece(text: string, voice: string, signal: AbortSignal): Promise<AudioBuffer> {
+  const data = await fetchSpeech(text, voice, signal)
   // Older Safari takes callbacks rather than returning a promise.
   return new Promise((resolve, reject) => {
     void audioContext().decodeAudioData(data, resolve, reject)

@@ -6,6 +6,7 @@ import {
 } from '../services/natural-voice';
 import { bestLocalVoice, englishVoices, isOnline, voiceForSpeech } from '../services/speech-voices';
 import { SENTENCE } from '../reader/sentences';
+import { isReading, voiceStarted } from '../services/one-voice';
 
 // Web Speech API type declarations (not in all TS libs)
 interface SpeechRecognitionEvent extends Event {
@@ -87,6 +88,7 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
       return false;
     }
 
+    voiceStarted();
     discard();
     setError(null);
     setIsListening(false);
@@ -167,10 +169,10 @@ export function useSpeechRecognition(): SpeechRecognitionHook {
 // Chrome stops an utterance after about 15 seconds, so text is queued in short pieces.
 const MAX_CHUNK = 200;
 // Shorter for the natural voice, which takes longer to make the longer the piece is.
-const MAX_NATURAL_CHUNK = 130;
+export const MAX_NATURAL_CHUNK = 130;
 const SHORT_PIECE = 40;
 
-function splitSpeech(text: string, max = MAX_CHUNK): string[] {
+export function splitSpeech(text: string, max = MAX_CHUNK): string[] {
   const sentences = text.match(SENTENCE) ?? [];
   return sentences.flatMap((sentence) => {
     const pieces: string[] = [];
@@ -222,7 +224,7 @@ export function applyVoiceChange(): void {
 }
 
 /** Ends whatever is being said, and returns the token for what comes next. */
-function cancelSpeech(): number {
+function cancelSpeech(device = true): number {
   // First, as cancelling may report the old speech as ended at once.
   const token = ++speechToken;
   speechQueue = [];
@@ -233,7 +235,7 @@ function cancelSpeech(): number {
     natural = null;
     setAudioSession('auto');
   }
-  window.speechSynthesis?.cancel();
+  if (device) window.speechSynthesis?.cancel();
   return token;
 }
 
@@ -247,6 +249,7 @@ type SpeechEnd = (unsaid?: boolean) => void;
 
 /** `trying` says it in that voice (a voiceURI) rather than the chosen one. */
 export function speak(text: string, onEnd?: SpeechEnd, trying?: string): void {
+  voiceStarted();
   retryNaturalVoices();
   const loading = naturalVoicesLoading();
   // With no device voice to use meanwhile, wait to hear whether there is a natural one.
@@ -358,5 +361,6 @@ function queueSpeech(chunks: string[], voice: SpeechSynthesisVoice | undefined, 
 }
 
 export function stopSpeaking(): void {
-  cancelSpeech();
+  // While a textbook section is read, the device voice is its own: Voice speaking would have ended it.
+  cancelSpeech(!isReading());
 }
