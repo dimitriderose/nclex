@@ -153,6 +153,32 @@ describe('signing up with a private link', () => {
     expect(isLogoutPending()).toBe(true)
   })
 
+  it('forgets the code once an existing account signs in with its password', async () => {
+    replies['/api/auth/login'] = () => reply({ message: 'ok' })
+    replies['/api/auth/me'] = () => reply({ authenticated: true, userId: 'u1', email: 'a@b.com', role: 'USER' })
+    open('#signup=abc')
+    await heading('Create your account')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    signIn()
+    await waitFor(() => expect(onLogin).toHaveBeenCalled())
+    expect(sessionStorage.getItem('nclex:signup_code')).toBeNull()
+  })
+
+  it('and with a passkey', async () => {
+    const browser = fakePasskeySupport()
+    browser.get.mockResolvedValue(assertion)
+    replies['/api/auth/passkey/options'] = () => reply({ ceremonyId: 'c1', publicKey: { challenge: 'AQID', rpId: 'localhost' } })
+    replies['/api/auth/passkey/login'] = () => reply({ message: 'ok' })
+    replies['/api/auth/me'] = () => reply({ authenticated: true, userId: 'u1', email: 'a@b.com', role: 'USER' })
+    open('#signup=abc')
+    await heading('Create your account')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }))
+    await waitFor(() => expect(onLogin).toHaveBeenCalled())
+    expect(sessionStorage.getItem('nclex:signup_code')).toBeNull()
+    browser.remove()
+  })
+
   it('shows the waiting screen to a waiting account that signs in', async () => {
     replies['/api/auth/login'] = refused('AccountAwaitingApprovalException', 'Your account is waiting for approval.')
     open()

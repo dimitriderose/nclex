@@ -107,8 +107,15 @@ Next, open **Admin > Content** and refresh the sources. This fetches the drug an
 
 By default anyone who can open the app can create an account. To decide who gets one, set `SIGNUP_APPROVAL_REQUIRED=true` in `.env` and start the app again:
 
-1. Create your own account first, as soon as the app is up. While there are no accounts at all, the first one needs no link and no approval, whoever makes it.
-2. Make yourself an admin, as above.
+Nobody can create an account without the sign-up link, the first account included. To get yours:
+
+1. Read the code from the database, then open your app's address with `/login#signup=` and the code on the end, such as `http://localhost:3000/login#signup=CODE`, and create your account:
+
+   ```bash
+   docker compose exec postgres psql -U nclex -d nclex -tAc "SELECT code FROM signup_code;"
+   ```
+
+2. Approve it and make yourself an admin with the command under [Make yourself an admin](#make-yourself-an-admin), then sign in.
 3. In **Admin > Users**, use **Copy link** under **Sign-up link** and send it to the person. Without it nobody can create an account.
 4. When they have signed up, they appear at the top of the same page. **Approve** lets them sign in. **Decline** deletes the account.
 

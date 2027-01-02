@@ -9,7 +9,7 @@ UPDATE users SET approved_at = created_at;
 ALTER TABLE users ALTER COLUMN approved_at SET DEFAULT now();
 
 -- The one current sign-up code. The row is there from the start, so that it can be locked.
--- The code is made the first time an admin asks for the link.
+-- The backend makes a code whenever it needs one and finds none, so it is safe to clear.
 CREATE TABLE signup_code (
     id   SMALLINT    PRIMARY KEY CHECK (id = 1),
     code VARCHAR(64)

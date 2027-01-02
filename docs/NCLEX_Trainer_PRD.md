@@ -125,7 +125,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 **Status: Built. New email addresses are not verified.**
 
 - Sign up with email and password. Passkeys are optional and are added afterwards.
-- Whoever runs the app can require approval (off by default). A new account then needs a private sign-up link, which only admins can get, and can't be used until an admin approves it. Until then, signing in shows "Your account is waiting for approval". No email is sent. The first account of a fresh install needs neither.
+- Whoever runs the app can require approval (off by default). A new account then needs a private sign-up link, which only admins can get, and can't be used until an admin approves it. Until then, signing in shows "Your account is waiting for approval". No email is sent. The first account needs both too: whoever runs the server reads the link there and approves the account there.
 - The app is for people aged 18 and over. Sign-up has a box, "I'm 18 or older", that starts unticked, and no account is made without it. The answer is not stored.
 - Below the box, sign-up links to the privacy policy, which opens in a new tab. It is there to read, not something to agree to.
 - The sign-in screen is always the same: email and password, then "Sign in with a passkey". Where the browser can, the email box also suggests the passkey.

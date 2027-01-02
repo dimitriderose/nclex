@@ -10,11 +10,14 @@ import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.boot.SpringApplication
+import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -26,12 +29,9 @@ import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.net.URI
-import java.sql.DriverManager
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 private const val PASSWORD = "password123"
 private const val BASE_URL = "https://study.example.com"
@@ -70,6 +70,7 @@ class SignUpApprovalIntegrationTest {
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var jwtUtil: JwtUtil
     @Autowired private lateinit var refreshTokens: RefreshTokenRepository
+    @Autowired private lateinit var context: ConfigurableApplicationContext
 
     private class Reply(val status: Int, val body: JsonNode, val cookies: Array<Cookie>)
 
@@ -120,13 +121,21 @@ class SignUpApprovalIntegrationTest {
 
     private fun userCount(): Int = jdbc.queryForObject("SELECT count(*) FROM users", Int::class.java)!!
 
-    /** The first account of the install, made an admin as the README says. */
+    private fun storedCode(): String? =
+        jdbc.queryForObject("SELECT code FROM signup_code", String::class.java)
+
+    /** As the server's `link` and `admin` commands do it, with the database alone. */
     private fun admin(): Person {
+        if (storedCode() == null) startUp()
         val email = newEmail()
-        assertThat(register(email).status).isEqualTo(200)
-        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", email)
+        assertThat(register(email, storedCode()).status).isEqualTo(202)
+        jdbc.update("UPDATE users SET role = 'ADMIN', approved_at = now() WHERE email = ?", email)
         return Person(userId(email), email, login(email).cookies)
     }
+
+    private fun startUp() = context.publishEvent(
+        ApplicationReadyEvent(SpringApplication(), emptyArray(), context, Duration.ZERO)
+    )
 
     private fun code(admin: Person, method: HttpMethod = HttpMethod.GET): String {
         val link = call(method, "/api/admin/signup/link", admin.cookies).body["link"].asText()
@@ -146,16 +155,33 @@ class SignUpApprovalIntegrationTest {
     }
 
     @Test
-    fun `the first account needs no link and is approved at once`() {
-        assertThat(linkRequired()).isFalse()
-        val email = newEmail()
-
-        val reply = register(email)
-
-        assertThat(reply.status).isEqualTo(200)
-        assertThat(reply.cookies).isNotEmpty()
-        assertThat(login(email).status).isEqualTo(200)
+    fun `the first account needs the link and approval like any other`() {
         assertThat(linkRequired()).isTrue()
+        startUp()
+        val code = storedCode()!!
+        assertThat(code).matches("[A-Za-z0-9_-]{43}")
+        // A restart keeps it.
+        startUp()
+        assertThat(storedCode()).isEqualTo(code)
+
+        assertRefused(register(newEmail()), "SignUpLinkException")
+        assertThat(userCount()).isZero()
+
+        val email = newEmail()
+        assertThat(register(email, code).status).isEqualTo(202)
+        assertRefused(login(email), "AccountAwaitingApprovalException")
+    }
+
+    @Test
+    fun `a cleared code is replaced where it is next read, even by a refused sign-up`() {
+        startUp()
+        val old = storedCode()!!
+        jdbc.update("UPDATE signup_code SET code = NULL")
+
+        assertRefused(register(newEmail(), old), "SignUpLinkException")
+
+        assertThat(storedCode()).isNotNull().isNotEqualTo(old)
+        assertThat(userCount()).isZero()
     }
 
     @Test
@@ -239,16 +265,30 @@ class SignUpApprovalIntegrationTest {
     }
 
     @Test
-    fun `declining deletes the account`() {
+    fun `declining deletes an account only while it still waits`() {
         val admin = admin()
+        val code = code(admin)
         val email = newEmail()
-        register(email, code(admin))
+        register(email, code)
+        val id = userId(email)
+        val other = newEmail()
+        register(other, code)
+        fun decline(id: UUID) = call(HttpMethod.POST, "/api/admin/users/$id/decline", admin.cookies)
 
-        val declined = call(HttpMethod.DELETE, "/api/admin/users/${userId(email)}?confirm=true", admin.cookies)
+        // Approved after the list that still shows it was loaded.
+        approve(admin, userId(other))
+        assertThat(decline(userId(other)).status).isEqualTo(409)
+        assertThat(login(other).status).isEqualTo(200)
 
-        assertThat(declined.status).isEqualTo(200)
+        assertThat(decline(id).status).isEqualTo(200)
         assertThat(waiting(admin)).isEmpty()
         assertThat(login(email).status).isEqualTo(401)
+        assertThat(decline(id).status).isEqualTo(404)
+        val audit = jdbc.queryForList(
+            "SELECT actor_id, metadata::text AS metadata FROM audit_log WHERE event_type = 'ADMIN_DECLINE_USER'"
+        )
+        assertThat(audit).singleElement()
+            .matches { it["actor_id"] == admin.id && id.toString() in it["metadata"] as String }
     }
 
     @Test
@@ -265,7 +305,8 @@ class SignUpApprovalIntegrationTest {
             HttpMethod.GET to "/api/admin/signup",
             HttpMethod.GET to "/api/admin/signup/link",
             HttpMethod.POST to "/api/admin/signup/link",
-            HttpMethod.POST to "/api/admin/users/${userId(email)}/approve"
+            HttpMethod.POST to "/api/admin/users/${userId(email)}/approve",
+            HttpMethod.POST to "/api/admin/users/${userId(email)}/decline"
         )
 
         for ((method, url) in endpoints) {
@@ -274,37 +315,6 @@ class SignUpApprovalIntegrationTest {
         }
         assertThat(code(admin)).isEqualTo(code)
         assertThat(waiting(admin)).containsExactly(email)
-    }
-
-    @Test
-    fun `of two first sign-ups at once only one goes without the link`() {
-        val pool = Executors.newFixedThreadPool(2)
-        try {
-            // Holds the row that the first sign-up locks, so that both are under way together.
-            DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { holder ->
-                holder.autoCommit = false
-                holder.createStatement().executeQuery("SELECT * FROM signup_code FOR UPDATE").close()
-                val replies = List(2) { pool.submit(Callable { register(newEmail()) }) }
-                awaitLockWaits(2)
-                holder.rollback()
-                assertThat(replies.map { it.get(30, TimeUnit.SECONDS).status }).containsExactlyInAnyOrder(200, 403)
-            }
-            assertThat(userCount()).isEqualTo(1)
-        } finally {
-            pool.shutdownNow()
-        }
-    }
-
-    private fun awaitLockWaits(count: Int) {
-        val deadline = System.currentTimeMillis() + 20_000
-        while (System.currentTimeMillis() < deadline) {
-            val waiting = jdbc.queryForObject(
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Int::class.java
-            )!!
-            if (waiting >= count) return
-            Thread.sleep(50)
-        }
-        error("The sign-ups never waited for the lock")
     }
 
     @Test

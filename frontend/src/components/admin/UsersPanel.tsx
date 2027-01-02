@@ -72,13 +72,19 @@ export function UsersPanel({ userId }: { userId?: string }) {
   const [signUps, setSignUps] = useState<SignUps | null>(null)
   const [signUpsFailed, setSignUpsFailed] = useState(false)
 
+  const latestSignUps = useRef(0)
+
   const loadSignUps = useCallback(async () => {
+    const load = ++latestSignUps.current
     try {
       const data = await adminApi.getSignUps()
+      // Asked again since, as after an approval: this answer may predate it.
+      if (load !== latestSignUps.current) return
       setSignUps(data)
       setSignUpsFailed(false)
       announceWaiting(data.waiting.length)
     } catch (err) {
+      if (load !== latestSignUps.current) return
       logger.error('Failed to load sign-ups', { error: String(err) })
       setSignUpsFailed(true)
     }

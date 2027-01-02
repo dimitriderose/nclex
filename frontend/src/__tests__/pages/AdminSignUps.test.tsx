@@ -9,7 +9,7 @@ const adminApi = vi.hoisted(() => ({
   getSignUpLink: vi.fn(),
   replaceSignUpLink: vi.fn(),
   approveUser: vi.fn(),
-  hardDeleteUser: vi.fn(),
+  declineUser: vi.fn(),
 }))
 vi.mock('../../services/admin-api', () => ({ adminApi }))
 vi.mock('../../services/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
@@ -48,7 +48,7 @@ beforeEach(() => {
   adminApi.getSignUps.mockResolvedValue(signUps(true, 'ann', 'bob'))
   adminApi.getSignUpLink.mockResolvedValue({ link: 'https://app.test/login#signup=one' })
   adminApi.approveUser.mockResolvedValue({})
-  adminApi.hardDeleteUser.mockResolvedValue({})
+  adminApi.declineUser.mockResolvedValue({})
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 })
 
@@ -69,18 +69,18 @@ describe('waiting accounts', () => {
     expect(adminApi.listUsers.mock.calls.length).toBeGreaterThan(loads)
   })
 
-  it('declines only after a confirm, by deleting the account', async () => {
+  it('declines only after a confirm', async () => {
     await show()
     await click('Decline ann@test.com')
     expect(screen.getByRole('dialog')).toHaveTextContent('Delete the account for ann@test.com?')
     await confirm('Cancel')
-    expect(adminApi.hardDeleteUser).not.toHaveBeenCalled()
+    expect(adminApi.declineUser).not.toHaveBeenCalled()
 
     await click('Decline ann@test.com')
     adminApi.getSignUps.mockResolvedValue(signUps(true))
     await confirm('Decline')
 
-    expect(adminApi.hardDeleteUser).toHaveBeenCalledWith('ann')
+    expect(adminApi.declineUser).toHaveBeenCalledWith('ann')
     expect(screen.getByText('No accounts are waiting.')).toBeInTheDocument()
   })
 
@@ -90,6 +90,35 @@ describe('waiting accounts', () => {
     await click('Approve ann@test.com')
     expect(screen.getByRole('alert')).toHaveTextContent(
       failure instanceof Error ? failure.message : 'Action failed')
+  })
+
+  it('says when a decline comes too late', async () => {
+    adminApi.declineUser.mockRejectedValue(new Error('This account has already been approved'))
+    await show()
+    adminApi.getSignUps.mockResolvedValue(signUps(true, 'bob'))
+    await click('Decline ann@test.com')
+    await confirm('Decline')
+    expect(screen.getByRole('alert')).toHaveTextContent('This account has already been approved')
+    expect(screen.queryByRole('button', { name: 'Decline ann@test.com' })).not.toBeInTheDocument()
+  })
+
+  it.each(['answer', 'failure'])('ignores an older %s that arrives after a newer one', async (late) => {
+    await show()
+    let answer = (_: unknown) => {}
+    let fail = (_: Error) => {}
+    adminApi.getSignUps.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; fail = reject }))
+    await click('Approve ann@test.com')
+    adminApi.getSignUps.mockResolvedValue(signUps(true))
+    await click('Approve bob@test.com')
+    expect(screen.getByText('No accounts are waiting.')).toBeInTheDocument()
+
+    await act(async () => {
+      if (late === 'answer') answer(signUps(true, 'bob'))
+      else fail(new Error('down'))
+    })
+
+    expect(screen.getByText('No accounts are waiting.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('stays listed with approval off, without the link card', async () => {
@@ -155,6 +184,28 @@ describe('the sign-up link', () => {
     await click('Make a new link')
     await confirm('Make a new link')
     expect(field()).toHaveValue('https://app.test/login#signup=two')
+  })
+
+  it('shows what the server has after a new link fails', async () => {
+    adminApi.replaceSignUpLink.mockRejectedValue(new Error('Request failed'))
+    await show()
+    // The server replaced it, and only the answer was lost.
+    adminApi.getSignUpLink.mockResolvedValue({ link: 'https://app.test/login#signup=two' })
+    await click('Make a new link')
+    await confirm('Make a new link')
+    expect(field()).toHaveValue('https://app.test/login#signup=two')
+    expect(screen.getByRole('alert')).toHaveTextContent('Request failed')
+  })
+
+  it('leaves no old link to copy when the current one cannot be loaded either', async () => {
+    adminApi.replaceSignUpLink.mockRejectedValue(new Error('Request failed'))
+    await show()
+    adminApi.getSignUpLink.mockRejectedValue(new Error('down'))
+    await click('Make a new link')
+    await confirm('Make a new link')
+    expect(field()).toHaveValue('')
+    expect(button('Copy link')).toBeDisabled()
+    expect(button('Try again')).toBeInTheDocument()
   })
 
   it('says when it could not be replaced or loaded', async () => {

@@ -97,7 +97,7 @@ class AuthControllerTest {
 
         @Test
         fun `says whether a sign-up link is needed`() {
-            every { signUpService.linkRequired() } returns true
+            every { signUpService.approvalRequired } returns true
             assertThat(controller.signUpInfo().body!!.linkRequired).isTrue()
         }
 

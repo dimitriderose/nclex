@@ -18,7 +18,7 @@ data class AdminSignUpDto(val approvalRequired: Boolean, val waiting: List<Waiti
 
 data class SignUpLinkDto(val link: String)
 
-/** The waiting accounts and the sign-up link. Approving is in [AdminAccountController]. */
+/** The waiting accounts and the sign-up link. Approving and declining are in [AdminAccountController]. */
 @RestController
 @RequestMapping("/api/admin/signup")
 @PreAuthorize("hasRole('ADMIN')")

@@ -122,6 +122,8 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
         }
       } else {
         await api.login(email, password)
+        // Someone with an account has no use for a link, which this tab would otherwise keep.
+        forgetSignUpCode()
       }
       const me = await api.getMe().catch((err) => {
         if (!isRegister || !hasNoAnswer(err)) throw err
@@ -152,6 +154,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     try {
       await prove()
       proved = true
+      forgetSignUpCode()
       const me = await api.getMe()
       // Even if the student has left this page: the cookies are set, and the app outlives it.
       if (me.authenticated) onLogin(me as unknown as AuthUser)

@@ -63,6 +63,18 @@ class AdminAccountController(
         return ResponseEntity.ok(user)
     }
 
+    @PostMapping("/decline")
+    fun decline(@PathVariable userId: UUID, principal: Principal): ResponseEntity<Map<String, String>> {
+        adminAccountService.decline(userId)
+        // The user row is gone, so the id can only go in the metadata.
+        auditLogger.log(
+            eventType = "ADMIN_DECLINE_USER",
+            actorId = UUID.fromString(principal.name),
+            metadata = mapOf("targetUserId" to userId.toString())
+        )
+        return ResponseEntity.ok(mapOf("status" to "declined"))
+    }
+
     @PostMapping("/temporary-password")
     fun setTemporaryPassword(
         @PathVariable userId: UUID,

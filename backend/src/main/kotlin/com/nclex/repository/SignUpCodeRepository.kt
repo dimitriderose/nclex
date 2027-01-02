@@ -10,4 +10,8 @@ interface SignUpCodeRepository : JpaRepository<SignUpCode, Short> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM SignUpCode c WHERE c.id = 1")
     fun lock(): SignUpCode
+
+    /** Read as a value, so that a later [lock] in the same transaction loads the row afresh. */
+    @Query("SELECT c.code FROM SignUpCode c WHERE c.id = 1")
+    fun currentCode(): String?
 }

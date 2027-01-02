@@ -4,6 +4,7 @@ import com.nclex.exception.AccountAwaitingApprovalException
 import com.nclex.exception.AccountDeactivatedException
 import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
+import com.nclex.exception.SignUpLinkException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
 import com.nclex.model.RefreshToken
@@ -39,7 +40,8 @@ class AuthService(
 ) {
     private val passwordEncoder = BCryptPasswordEncoder(12)
 
-    @Transactional
+    // A refused link is thrown before anything is written, apart from a missing code being made.
+    @Transactional(noRollbackFor = [SignUpLinkException::class])
     fun register(email: String, password: String, signUpCode: String? = null): User {
         // Before the email is looked at, so that only someone with the link can test addresses.
         val approved = signUpService.admit(signUpCode)

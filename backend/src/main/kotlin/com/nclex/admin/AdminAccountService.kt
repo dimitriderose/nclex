@@ -135,6 +135,16 @@ class AdminAccountService(
         return adminService.getUserDetail(userId)
     }
 
+    /** Deletes the account, unless it has been approved since the admin's list was loaded. */
+    @Transactional
+    fun decline(userId: UUID) {
+        // Locked, as by approve, so that the two can't both go through.
+        if (!lock(userId).waitingForApproval) {
+            throw ConflictException("This account has already been approved")
+        }
+        adminService.hardDeleteUser(userId)
+    }
+
     /** Returns the password, which is stored only as its hash. Passkeys are kept. */
     @Transactional
     fun setTemporaryPassword(userId: UUID): String {

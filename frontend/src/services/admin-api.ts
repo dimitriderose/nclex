@@ -133,6 +133,12 @@ export const adminApi = {
     return res.json()
   },
 
+  // Refused once the account is approved, unlike hardDeleteUser.
+  async declineUser(userId: string) {
+    const res = await adminFetch(`/admin/users/${userId}/decline`, { method: 'POST' })
+    return res.json()
+  },
+
   async listPasskeys(userId: string): Promise<Passkey[]> {
     const res = await adminFetch(`/admin/users/${userId}/passkeys`)
     return res.json()

@@ -646,14 +646,15 @@ Off unless `SIGNUP_APPROVAL_REQUIRED` is `true` (`nclex.signup.approval-required
 
 - `users.approved_at` is null while an account waits. Migration V40 set it for every account that already existed.
 - The link is `APP_BASE_URL` + `/login#signup=` + the code: 32 random bytes, url-safe. It is in the fragment, which browsers don't send, so it stays out of server logs. The code is never logged or audited. It is stored as it is, because admins copy the link again later.
-- `GET /api/auth/signup` returns `linkRequired`: approval is on and there is at least one account.
+- `GET /api/auth/signup` returns `linkRequired`: whether approval is on.
+- The backend makes a code at startup when approval is on, and wherever it reads the code and finds none. Clearing `signup_code.code`, as after a restore, therefore retires the old link.
 - `POST /api/auth/register` takes `signUpCode`. It is checked, in constant time, before the email is looked at, so that only someone with the link can learn whether an address is taken. A missing or wrong code is 403 `SignUpLinkException`. A new account that waits gets 202 with `waitingForApproval`, and no cookies.
-- With no accounts at all, the first needs no link and is approved at once. The `signup_code` row is locked meanwhile, so that only one of two first sign-ups gets this.
+- The first account is not exempt, as anyone could take it on a public server. Whoever runs the server reads the code from `signup_code`, signs up with it, and approves and promotes the account there (see the [README](../README.md#choosing-who-can-sign-up)).
 - A waiting account is refused with 403 `AccountAwaitingApprovalException` at password and passkey sign-in and at refresh, only after the credential has proved who is asking. Its access tokens don't sign requests in. A password reset changes the password and nothing else.
 - Turning approval off does not approve the accounts that are waiting: an admin still has to. An admin can view a waiting account as any other.
 - The page keeps the code in `sessionStorage` and takes it out of the address bar, so that a reload doesn't lose it.
 
-Admin endpoints: `GET /api/admin/signup` (`approvalRequired` and the waiting accounts), `GET` and `POST /api/admin/signup/link` (read the link, or replace it), and `POST /api/admin/users/{userId}/approve` (409 if already approved). Declining is the permanent delete. Approving is audited as `ADMIN_APPROVE_USER` and a new link as `ADMIN_SIGNUP_LINK_CHANGE`.
+Admin endpoints: `GET /api/admin/signup` (`approvalRequired` and the waiting accounts), `GET` and `POST /api/admin/signup/link` (read the link, or replace it), and `POST /api/admin/users/{userId}/approve` (409 if already approved). `POST /api/admin/users/{userId}/decline` permanently deletes an account that is still waiting, and answers 409 once it is approved; it locks the user row, as approving does, because the admin's list may be out of date. Approving is audited as `ADMIN_APPROVE_USER`, declining as `ADMIN_DECLINE_USER` and a new link as `ADMIN_SIGNUP_LINK_CHANGE`.
 
 ### 12.5 Rate limits
 

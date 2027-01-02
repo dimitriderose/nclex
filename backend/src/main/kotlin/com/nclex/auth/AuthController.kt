@@ -90,7 +90,7 @@ class AuthController(
     /** For the sign-in page: whether creating an account needs the private link. */
     @GetMapping("/signup")
     fun signUpInfo(): ResponseEntity<SignUpInfo> =
-        ResponseEntity.ok(SignUpInfo(signUpService.linkRequired()))
+        ResponseEntity.ok(SignUpInfo(signUpService.approvalRequired))
 
     @PostMapping("/register")
     fun register(

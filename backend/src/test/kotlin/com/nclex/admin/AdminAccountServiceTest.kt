@@ -61,6 +61,18 @@ class AdminAccountServiceTest {
     }
 
     @Test
+    fun `only a waiting account can be declined`() {
+        every { adminService.hardDeleteUser(user.id) } just Runs
+
+        assertThatThrownBy { service.decline(user.id) }.isInstanceOf(ConflictException::class.java)
+        verify(exactly = 0) { adminService.hardDeleteUser(any()) }
+
+        user.approvedAt = null
+        service.decline(user.id)
+        verify { adminService.hardDeleteUser(user.id) }
+    }
+
+    @Test
     fun `an unchanged email and date change nothing`() {
         val edit = service.editUser(user.id, " OLD@test.com ", ExamDateChange(null))
 

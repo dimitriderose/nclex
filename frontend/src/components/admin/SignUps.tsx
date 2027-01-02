@@ -77,7 +77,7 @@ export function WaitingAccounts({ signUps, onChanged }: {
         <ConfirmDialog
           title="Decline this account?"
           confirmLabel="Decline"
-          onConfirm={() => run(() => adminApi.hardDeleteUser(declining.id), `Deleted ${declining.email}.`)}
+          onConfirm={() => run(() => adminApi.declineUser(declining.id), `Deleted ${declining.email}.`)}
           onClose={() => setDeclining(null)}
         >
           Delete the account for {declining.email}? This cannot be undone.
@@ -127,6 +127,9 @@ export function SignUpLink() {
       setLink((await adminApi.replaceSignUpLink()).link)
       setDone('New link made. The old one no longer works.')
     } catch (err) {
+      // The server may have replaced it before the answer was lost: show what it has now.
+      setLink('')
+      await load()
       setError(messageOf(err))
     }
   }
