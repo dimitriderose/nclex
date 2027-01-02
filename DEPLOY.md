@@ -129,7 +129,7 @@ docker compose up --build
 # The speech service is reachable only from the backend
 ```
 
-To stop: `docker compose down`
+To stop: `docker compose down`. Until then, every service starts again when Docker does (`restart: unless-stopped`).
 
 To reset the database: `docker compose down -v` (removes the volume)
 
