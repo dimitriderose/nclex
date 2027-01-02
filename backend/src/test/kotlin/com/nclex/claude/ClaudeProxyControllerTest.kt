@@ -88,6 +88,36 @@ class ClaudeProxyControllerTest {
         }
     }
 
+    // ── total length ────────────────────────────────────────────────
+
+    @Nested
+    inner class TotalLength {
+
+        @Test
+        fun `messages over 40000 characters together are refused before the limit is used`() {
+            every { httpRequest.getAttribute("userId") } returns userId
+
+            val request = ClaudeRequest(listOf(
+                ClaudeMessage("user", "a".repeat(20_000)),
+                ClaudeMessage("user", "a".repeat(20_001))
+            ))
+            assertThatThrownBy { controller.chat(request, httpRequest) }
+                .isInstanceOf(ValidationException::class.java)
+                .hasMessage("Messages are too long")
+            verify(exactly = 0) { rateLimitService.tryConsumeClaude(any()) }
+        }
+
+        @Test
+        fun `exactly 40000 characters pass the length check`() {
+            every { httpRequest.getAttribute("userId") } returns userId
+            every { rateLimitService.tryConsumeClaude(userId.toString()) } returns false
+
+            val request = ClaudeRequest(listOf(ClaudeMessage("user", "a".repeat(40_000))))
+            assertThatThrownBy { controller.chat(request, httpRequest) }
+                .isInstanceOf(RateLimitException::class.java)
+        }
+    }
+
     // ── invalid role ────────────────────────────────────────────────
 
     @Nested
@@ -101,7 +131,7 @@ class ClaudeProxyControllerTest {
             val request = ClaudeRequest(listOf(ClaudeMessage("system", "prompt")))
             assertThatThrownBy { controller.chat(request, httpRequest) }
                 .isInstanceOf(ValidationException::class.java)
-                .hasMessageContaining("Invalid message role: system")
+                .hasMessageContaining("Invalid message role")
         }
 
         @Test
@@ -112,7 +142,7 @@ class ClaudeProxyControllerTest {
             val request = ClaudeRequest(listOf(ClaudeMessage("tool", "content")))
             assertThatThrownBy { controller.chat(request, httpRequest) }
                 .isInstanceOf(ValidationException::class.java)
-                .hasMessageContaining("Invalid message role: tool")
+                .hasMessageContaining("Invalid message role")
         }
     }
 

@@ -39,6 +39,10 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.second-step.capacity}") private val secondStepCapacity: Long,
     @Value("\${nclex.rate-limit.second-step.refill-minutes}") private val secondStepRefillMinutes: Long,
     @Value("\${nclex.rate-limit.second-step.per-user-capacity}") private val secondStepUserCapacity: Long,
+    @Value("\${nclex.rate-limit.client-error.capacity}") private val clientErrorCapacity: Long,
+    @Value("\${nclex.rate-limit.client-error.refill-minutes}") private val clientErrorRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.error-audit.capacity}") private val errorAuditCapacity: Long,
+    @Value("\${nclex.rate-limit.error-audit.refill-minutes}") private val errorAuditRefillMinutes: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -59,6 +63,8 @@ class RateLimitService(
     internal val appCodeBuckets = bucketCache(secondStepRefillMinutes)
     internal val recoveryCodeBuckets = bucketCache(secondStepRefillMinutes)
     internal val secondStepIpBuckets = bucketCache(loginRefillMinutes)
+    internal val clientErrorBuckets = bucketCache(clientErrorRefillMinutes)
+    internal val errorAuditBuckets = bucketCache(errorAuditRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
@@ -138,6 +144,15 @@ class RateLimitService(
 
     fun tryConsumeExport(userId: String): Boolean =
         tryConsume(exportBuckets, userId, exportCapacity, exportRefillMinutes)
+
+    fun tryConsumeClientError(ip: String): Boolean =
+        tryConsume(clientErrorBuckets, ip, clientErrorCapacity, clientErrorRefillMinutes)
+
+    /** For an audit row about a failed request: how many more [key] may have now, or null if none, this one included. */
+    fun takeErrorAudit(key: String): Long? =
+        if (tryConsume(errorAuditBuckets, key, errorAuditCapacity, errorAuditRefillMinutes)) {
+            errorAuditBuckets.getIfPresent(key)?.availableTokens ?: 0
+        } else null
 
     // A bucket that has been dropped is full anyway, and none goes above its capacity.
     private fun giveBack(buckets: Cache<String, Bucket>, key: String) {

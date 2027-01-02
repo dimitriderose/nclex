@@ -21,6 +21,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.security.crypto.bcrypt.BCrypt
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import java.time.Instant
 import java.util.UUID
@@ -262,6 +263,21 @@ class AuthServiceTest {
             authService.login("wrong@test.com", "anyPass123")
         }.isInstanceOf(UnauthorizedException::class.java)
             .hasMessageContaining("Invalid email or password")
+    }
+
+    @Test
+    fun `login - an unknown email still gets one comparison at the same cost`() {
+        every { userRepository.findByEmail("wrong@test.com") } returns null
+        // The library call that does the comparison; it still runs.
+        mockkStatic(BCrypt::class)
+        try {
+            assertThatThrownBy { authService.login("wrong@test.com", "password123") }
+                .isInstanceOf(UnauthorizedException::class.java)
+
+            verify(exactly = 1) { BCrypt.checkpw("password123", match<String> { it.startsWith("\$2a\$12\$") }) }
+        } finally {
+            unmockkStatic(BCrypt::class)
+        }
     }
 
     @Test

@@ -21,6 +21,9 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.reactive.function.client.bodyToMono
 import java.util.UUID
 
+// All messages together.
+private const val MAX_TOTAL_CONTENT = 40_000
+
 data class ClaudeMessage(
     val role: String,
     @field:Size(max = 100000, message = "Message content too long")
@@ -66,6 +69,10 @@ class ClaudeProxyController(
         val userId = httpRequest.getAttribute("userId") as? UUID
             ?: throw UnauthorizedException()
 
+        if (request.messages.sumOf { it.content.length } > MAX_TOTAL_CONTENT) {
+            throw ValidationException("Messages are too long")
+        }
+
         if (!rateLimitService.tryConsumeClaude(userId.toString())) {
             throw RateLimitException("Claude API rate limit exceeded. Try again later.")
         }
@@ -73,7 +80,7 @@ class ClaudeProxyController(
         // Validate message roles
         request.messages.forEach { msg ->
             if (msg.role !in listOf("user", "assistant")) {
-                throw ValidationException("Invalid message role: ${msg.role}")
+                throw ValidationException("Invalid message role")
             }
         }
 

@@ -29,7 +29,11 @@ class RateLimitConfigTest {
         exportRefillMinutes = 60,
         secondStepCapacity = 10,
         secondStepRefillMinutes = 60,
-        secondStepUserCapacity = 30
+        secondStepUserCapacity = 30,
+        clientErrorCapacity = 30,
+        clientErrorRefillMinutes = 60,
+        errorAuditCapacity = 120,
+        errorAuditRefillMinutes = 60
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────
@@ -109,5 +113,20 @@ class RateLimitConfigTest {
         repeat(5) { rateLimitService.tryConsumeClaude(user1) }
         assertThat(rateLimitService.tryConsumeClaude(user1)).isFalse()
         assertThat(rateLimitService.tryConsumeClaude(user2)).isTrue()
+    }
+
+    // ── error reports and error audit rows ──────────────────────
+
+    @Test
+    fun `client error reports and error audit rows have separate limits`() {
+        repeat(30) { assertThat(rateLimitService.tryConsumeClientError("10.0.2.1")).isTrue() }
+        assertThat(rateLimitService.tryConsumeClientError("10.0.2.1")).isFalse()
+        assertThat(rateLimitService.tryConsumeClientError("10.0.2.2")).isTrue()
+
+        val left = List(120) { rateLimitService.takeErrorAudit("one") }
+        assertThat(left.first()).isEqualTo(119)
+        assertThat(left.last()).isEqualTo(0)
+        assertThat(rateLimitService.takeErrorAudit("one")).isNull()
+        assertThat(rateLimitService.takeErrorAudit("two")).isEqualTo(119)
     }
 }

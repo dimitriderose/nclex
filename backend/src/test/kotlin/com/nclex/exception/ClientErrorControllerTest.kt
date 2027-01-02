@@ -1,6 +1,7 @@
 package com.nclex.exception
 
 import com.nclex.audit.AuditLogger
+import com.nclex.config.RateLimitService
 import com.nclex.model.AuditLog
 import io.mockk.*
 import jakarta.servlet.http.HttpServletRequest
@@ -13,13 +14,15 @@ import java.util.UUID
 class ClientErrorControllerTest {
 
     private val auditLogger: AuditLogger = mockk()
+    private val rateLimitService: RateLimitService = mockk()
     private val httpRequest: HttpServletRequest = mockk()
 
     private lateinit var controller: ClientErrorController
 
     @BeforeEach
     fun setUp() {
-        controller = ClientErrorController(auditLogger)
+        controller = ClientErrorController(auditLogger, rateLimitService)
+        every { rateLimitService.tryConsumeClientError(any()) } returns true
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { httpRequest.getHeader("X-Real-IP") } returns null
     }
@@ -62,6 +65,23 @@ class ClientErrorControllerTest {
         }
 
         @Test
+        fun `long text is cut before it is saved`() {
+            every { httpRequest.getAttribute("userId") } returns null
+            every { httpRequest.remoteAddr } returns "127.0.0.1"
+            val long = "a".repeat(5000)
+            every { httpRequest.getHeader("User-Agent") } returns long
+
+            controller.reportClientError(ClientErrorReport(message = long, componentStack = long, url = long), httpRequest)
+
+            val cut = "a".repeat(2000)
+            verify {
+                auditLogger.log(any(), any(), any(), any(), match {
+                    it["errorMessage"] == cut && it["componentStack"] == cut && it["url"] == cut && it["userAgent"] == cut
+                })
+            }
+        }
+
+        @Test
         fun `null userId logged correctly`() {
             every { httpRequest.getAttribute("userId") } returns null
             every { httpRequest.remoteAddr } returns "127.0.0.1"
@@ -94,6 +114,18 @@ class ClientErrorControllerTest {
                     }
                 )
             }
+        }
+
+        @Test
+        fun `over the limit returns 429 and writes nothing`() {
+            every { httpRequest.remoteAddr } returns "10.0.0.1"
+            every { rateLimitService.tryConsumeClientError("10.0.0.1") } returns false
+
+            val result = controller.reportClientError(ClientErrorReport(message = "Error", url = "/page"), httpRequest)
+
+            assertThat(result.statusCode.value()).isEqualTo(429)
+            assertThat(result.body!!["status"]).isEqualTo("ignored")
+            verify(exactly = 0) { auditLogger.log(any(), any(), any(), any(), any()) }
         }
 
         @Test

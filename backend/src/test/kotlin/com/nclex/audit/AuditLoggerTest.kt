@@ -185,4 +185,29 @@ class AuditLoggerTest {
 
         assertThat(result.metadata).isEmpty()
     }
+
+    @Test
+    fun `long text is cut, also inside maps and lists, and other values are kept`() {
+        every { auditLogRepository.save(any()) } answers { firstArg() }
+        val long = "a".repeat(20_001)
+        val cut = "a".repeat(20_000)
+
+        val result = auditLogger.log(
+            eventType = "TEST",
+            metadata = mapOf("text" to long, "nested" to mapOf("list" to listOf(long, 7)), "count" to 42)
+        )
+
+        assertThat(result.metadata).isEqualTo(
+            mapOf("text" to cut, "nested" to mapOf("list" to listOf(cut, 7)), "count" to 42)
+        )
+    }
+
+    @Test
+    fun `a surrogate pair is never cut in half`() {
+        every { auditLogRepository.save(any()) } answers { firstArg() }
+
+        val result = auditLogger.log(eventType = "TEST", metadata = mapOf("text" to "a".repeat(19_999) + "\uD83D\uDE00"))
+
+        assertThat(result.metadata["text"]).isEqualTo("a".repeat(19_999))
+    }
 }

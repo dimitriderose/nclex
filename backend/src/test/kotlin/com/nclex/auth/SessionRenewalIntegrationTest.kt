@@ -377,4 +377,27 @@ class SessionRenewalIntegrationTest {
             .hasCauseInstanceOf(UnauthorizedException::class.java)
         assertThat(tokens(session.email)).isEmpty()
     }
+
+    @Test
+    fun `error reports from one address are limited and stored with capped text`() {
+        fun report() = mvc.post("/api/errors/report") {
+            header("X-Real-IP", "10.9.9.9")
+            contentType = MediaType.APPLICATION_JSON
+            content = json.writeValueAsString(mapOf("message" to "a".repeat(5000), "url" to "/page"))
+        }
+
+        repeat(30) { report().andExpect { status { isOk() } } }
+        report().andExpect {
+            status { isTooManyRequests() }
+            jsonPath("$.status") { value("ignored") }
+        }
+
+        val lengths = jdbc.queryForList(
+            "SELECT length(metadata->>'errorMessage') FROM audit_log WHERE ip_address = '10.9.9.9'", Int::class.java
+        )
+        assertThat(lengths).hasSize(30).containsOnly(2000)
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM audit_log WHERE ip_address = '10.9.9.9' AND event_type = 'CLIENT_ERROR'", Int::class.java
+        )).isEqualTo(30)
+    }
 }

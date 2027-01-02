@@ -212,6 +212,17 @@ class AccountServiceTest {
     }
 
     @Test
+    fun `cancelDeletion with an unknown email still compares a password`() {
+        val spy = spyk(authService)
+        val service = AccountService(userRepository, spy, jwtUtil, validator, passkeys, app)
+
+        assertThatThrownBy { service.cancelDeletion("nobody@test.com", password) }
+            .isInstanceOf(ValidationException::class.java)
+
+        verify(exactly = 1) { spy.passwordMatches(password, null) }
+    }
+
+    @Test
     fun `login reveals a pending deletion only after the right password`() {
         schedule(Instant.parse("2027-01-21T23:59:00Z"))
         every { userRepository.findByEmail(user.email) } returns user

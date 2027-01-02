@@ -1,10 +1,17 @@
 package com.nclex.audit
 
+import com.nclex.config.cappedAt
 import com.nclex.model.AuditLog
 import com.nclex.repository.AuditLogRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.util.UUID
+
+// As long as the longest text an admin can correct, whose old wording is kept here alone.
+private const val MAX_TEXT_LENGTH = 20_000
+
+/** The limit for text quoted from a failed request or an error report. */
+const val MAX_ERROR_TEXT_LENGTH = 2000
 
 /**
  * Centralized audit logging utility.
@@ -23,14 +30,15 @@ class AuditLogger(
         ipAddress: String? = null,
         metadata: Map<String, Any> = emptyMap()
     ): AuditLog {
-        logger.info("event={} userId={} metadata={}", eventType, userId, metadata)
+        val capped = metadata.mapValues { (_, value) -> capText(value) as Any }
+        logger.info("event={} userId={} metadata={}", eventType, userId, capped)
 
         val auditLog = AuditLog(
             eventType = eventType,
             userId = userId,
             actorId = actorId,
             ipAddress = ipAddress,
-            metadata = metadata
+            metadata = capped
         )
         return runCatching {
             auditLogRepository.save(auditLog)
@@ -38,6 +46,13 @@ class AuditLogger(
             // Never let audit logging failures break the main flow
             logger.error("Failed to write audit log [{}]: {}", eventType, ex.message)
         }.getOrDefault(auditLog)
+    }
+
+    private fun capText(value: Any?): Any? = when (value) {
+        is String -> value.cappedAt(MAX_TEXT_LENGTH)
+        is Map<*, *> -> value.mapValues { capText(it.value) }
+        is Collection<*> -> value.map(::capText)
+        else -> value
     }
 
     fun logUserAction(
