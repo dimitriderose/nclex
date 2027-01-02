@@ -68,6 +68,11 @@ psql -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}_restore WITH (FORCE);" \
 compose exec -T postgres pg_restore --no-owner --no-privileges --exit-on-error \
     -U "$POSTGRES_USER" -d "${POSTGRES_DB}_restore" <"$file" ||
     die "the restore failed. The current data is unchanged."
+# An old backup must not bring back a sign-up link that has since been replaced. The app makes
+# a new code when it starts. (psql takes the last -d.)
+psql -d "${POSTGRES_DB}_restore" -c "DO \$\$ BEGIN
+    IF to_regclass('public.signup_code') IS NOT NULL THEN UPDATE signup_code SET code = NULL; END IF;
+END \$\$;" || die "could not clear the old sign-up link. The current data is unchanged."
 psql -c "ALTER DATABASE $POSTGRES_DB RENAME TO ${POSTGRES_DB}_previous;" \
     -c "ALTER DATABASE ${POSTGRES_DB}_restore RENAME TO $POSTGRES_DB;"
 
@@ -82,6 +87,7 @@ fi
 backend_stopped=false
 psql -c "DROP DATABASE ${POSTGRES_DB}_previous WITH (FORCE);"
 log "Restored $source_name."
+log "The sign-up link has changed. Send the new one to anyone who still needs it: sudo nclex link"
 
 # An uploaded dump holds everyone's data and is not removed with the old backups
 if [ -n "$key" ] && [[ $key != backups/* ]]; then

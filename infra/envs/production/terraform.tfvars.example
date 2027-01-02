@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (which git ignores) and fill in.
+aws_account_id = "123456789012"
+aws_profile    = "resume-screener"
+budget_email   = "you@example.com"

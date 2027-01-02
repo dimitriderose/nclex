@@ -26,6 +26,14 @@ case $what in
         bash "$here/update.sh" --apply
         ;;
     update-log) journalctl -u nclex-update -u nclex-backup -n "${TAIL:-100}" --no-pager ;;
+    link)
+        # The private link for creating an account. The app makes the code when it starts.
+        load_env
+        code=$(compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq \
+            -c 'SELECT code FROM signup_code WHERE id = 1' </dev/null) || die "could not read the link. See: sudo nclex status"
+        [ -n "$code" ] || die "there is no sign-up code yet. Run: sudo nclex stop, then sudo nclex start."
+        echo "https://$DOMAIN/login#signup=$code"
+        ;;
     stop)
         load_env
         take_lock 1800 || die "a backup or update is still running."
@@ -42,11 +50,13 @@ case $what in
         systemctl enable -q --now nclex-update.timer nclex-backup.timer
         ;;
     admin)
-        # Makes an account an administrator. It is signed out, and signs in again as one.
+        # Makes an account an administrator, and approves it if it was waiting. It is signed out,
+        # and signs in again as one.
         [ $# -eq 1 ] || die "usage: sudo nclex admin you@example.com"
         load_env
         found=$(compose exec -T postgres psql -v ON_ERROR_STOP=1 -v "email=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq <<'SQL'
-UPDATE users SET role = 'ADMIN', token_version = token_version + 1 WHERE lower(email) = lower(:'email') RETURNING email;
+UPDATE users SET role = 'ADMIN', approved_at = COALESCE(approved_at, now()),
+    token_version = token_version + 1 WHERE lower(email) = lower(:'email') RETURNING email;
 SQL
         )
         [ -n "$found" ] || die "there is no account with the email $1."
@@ -60,7 +70,8 @@ sudo nclex update-log        what updates and backups did
 sudo nclex update            look for a new version now
 sudo nclex backup            back up the database now
 sudo nclex restore           list backups; add a name to restore one
-sudo nclex admin <email>     make an account an administrator
+sudo nclex link              the private link for creating an account
+sudo nclex admin <email>     approve an account and make it an administrator
 sudo nclex stop | start      stop or start the app
 USAGE
         ;;

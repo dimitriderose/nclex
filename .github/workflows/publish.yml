@@ -10,12 +10,6 @@ on:
 
 permissions: {}
 
-# One at a time, so that an older version cannot overtake a newer one. A run in progress
-# is not cancelled.
-concurrency:
-  group: publish
-  cancel-in-progress: false
-
 env:
   # The commit that was tested, which may no longer be the tip of main
   SHA: ${{ github.event.workflow_run.head_sha }}
@@ -68,6 +62,11 @@ jobs:
     needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One at a time, so that an older version cannot overtake a newer one. Only runs that
+    # publish get this far, and all of them wait their turn: none cancels another.
+    concurrency:
+      group: publish-release
+      queue: max
     permissions:
       contents: read
       packages: write

@@ -23,8 +23,7 @@ load_env() {
     . "$NCLEX_ENV"
     set +a
     IMAGE_PREFIX=${IMAGE_PREFIX:-ghcr.io/dimitriderose}
-    BOOKS_DIR=$NCLEX_DATA/books
-    export IMAGE_PREFIX BOOKS_DIR
+    export IMAGE_PREFIX
 }
 
 # Only one of update, backup and restore at a time. Usage: take_lock <seconds to wait>
@@ -46,7 +45,8 @@ current_release() {
 compose_for() {
     local dir=$1
     shift
-    RELEASE=${dir##*/} docker compose -p "$NCLEX_PROJECT" -f "$dir/deploy/aws/compose.yml" "$@"
+    # Each release has a folder holding exactly its own textbooks
+    RELEASE=${dir##*/} BOOKS_DIR=$NCLEX_DATA/books/sets/${dir##*/} docker compose -p "$NCLEX_PROJECT" -f "$dir/deploy/aws/compose.yml" "$@"
 }
 
 # docker compose for the running release
