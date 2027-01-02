@@ -55,9 +55,12 @@ describe('the privacy page', () => {
       'Changes to this policy',
     ])
     const text = screen.getByRole('main').textContent
-    expect(text).toContain('Last updated: January 1, 2027')
+    expect(text).toContain('Last updated: January 2, 2027')
     expect(text).toContain('This policy covers only the copy of the app that Dimitri DeRose runs.')
-    expect(text).toContain('are kept on Railway’s servers. See')
+    expect(text).toContain('are kept on Amazon Web Services’ servers. See')
+    expect(text).toContain('Backup copies of the database30 days.')
+    expect(text).toContain('still hold them, until those copies are 30 days old.')
+    expect(text).not.toContain('Railway')
     expect(text).toContain('Anything you post there is public, and GitHub’s own policy applies.')
     expect(text).not.toMatch(/[[\]]/)
     expect(document.title).toBe('NCLEX Trainer privacy policy')
@@ -69,7 +72,7 @@ describe('the privacy page', () => {
     expect(within(use).getAllByRole('columnheader')).toHaveLength(3)
     expect(within(use).getAllByRole('row')).toHaveLength(6)
     expect(within(kept).getAllByRole('columnheader')).toHaveLength(2)
-    expect(within(kept).getAllByRole('row')).toHaveLength(7)
+    expect(within(kept).getAllByRole('row')).toHaveLength(8)
     for (const header of screen.getAllByRole('columnheader')) expect(header).toHaveAttribute('scope', 'col')
   })
 
@@ -80,8 +83,8 @@ describe('the privacy page', () => {
     for (const link of mail) expect(link).toHaveAttribute('href', 'mailto:dimitri.derose@gmail.com')
     expect(screen.getByRole('link', { name: 'Anthropic’s retention policy' })).toHaveAttribute(
       'href', 'https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-commercial-api-data')
-    expect(screen.getByRole('link', { name: 'Railway’s privacy policy' }))
-      .toHaveAttribute('href', 'https://railway.com/legal/privacy')
+    expect(screen.getByRole('link', { name: 'AWS privacy notice' }))
+      .toHaveAttribute('href', 'https://aws.amazon.com/privacy/')
     expect(screen.getByRole('link', { name: 'Back to NCLEX Trainer' })).toHaveAttribute('href', '/')
   })
 
