@@ -79,7 +79,7 @@ Open [http://localhost:3000](http://localhost:3000) and create an account.
 
 The first build takes a while. The natural voice adds a download of about 120 MB and uses about 0.7 GB of memory. To go without it, set `SPEECH_URL=` (empty) in `.env`, and Voice uses your device's own voices.
 
-To stop the app, run `docker compose down`. Your data is kept.
+To stop the app, run `docker compose down`. Your data is kept. Until you stop it, the app starts again by itself whenever Docker restarts, such as after an update.
 
 ## Using the app
 
