@@ -199,7 +199,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 - Up to 5 hours. The student chooses an adaptive exam, which ends by itself after 85 to 150 questions, or a fixed length of 85, 100, 125 or 150.
 - Multiple choice, select all that apply (with partial credit, as in practice) and dosage questions. Totals can include a part, such as "62.5 of 120 right".
-- No going back, no explanations until the end, and no Voice.
+- No going back, no explanations until the end, no Voice and no listening to textbook sections.
 - An exam can be left and resumed. Its clock keeps running.
 - Results show how many were right overall, for all eight topics (including any not reached) and for each clinical judgment step, then every question with explanations for the misses. **They do not predict a pass.**
 
@@ -234,6 +234,7 @@ This is required for any release. A wrong question can teach unsafe care.
 - After an answer, **Read** opens the matching textbook section beside the question, or over it on a phone. Review, case results, Voice and the study plan link to sections too.
 - When the books don't cover a subject, no link is shown. A few subjects, such as burns, shock and heat stroke, have no section to link to.
 - The reader has text size, spacing, margin and color settings, highlights, bookmarks and read-aloud. **Listen** reads from the page on screen through the rest of the book, turning the pages as it goes, with pause, skip, speed and voice controls. The reading position, highlights and bookmarks follow the student between devices.
+- **A textbook section can be listened to**, in the natural voice or the device's. The sentence being read is highlighted and kept in view, with pause, back and forward a sentence, and four speeds. Tables are announced and skipped; references and picture captions are left out. It is off during an exam, and stops when the section is closed.
 - Videos open on YouTube, not in the app.
 
 ### 5.10 Running your own copy
@@ -396,6 +397,7 @@ One name still differs: the app says "Safety and Infection Control", the plan's 
 - Question difficulty labels have not been measured against real answers.
 - Voice has not been tested with a wide range of accents, microphones or background noise.
 - Talking to interrupt Voice has not been tried with a real microphone and speakers.
+- Listening to a textbook section has not been tried on a real phone, or with the real natural voice.
 - Whether 2 and 6 seconds suit students before sending has not been tested.
 - Whether the mic reopens after each reply on an iPhone, without going deaf, has not been tried.
 - Load, accessibility and end-to-end test suites have not been written.

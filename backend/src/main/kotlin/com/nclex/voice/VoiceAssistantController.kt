@@ -7,7 +7,6 @@ import com.nclex.config.parseZone
 import com.nclex.content.ContentCatalogue
 import com.nclex.exception.ExternalServiceException
 import com.nclex.exception.RateLimitException
-import com.nclex.model.ExamStatus
 import com.nclex.repository.ContentCacheRepository
 import com.nclex.repository.ExamSessionRepository
 import com.nclex.repository.findUnexpiredBySubject
@@ -22,8 +21,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.reactive.function.client.WebClient
 import java.math.BigDecimal
-import java.time.Duration
-import java.time.Instant
 import java.util.UUID
 
 @RestController
@@ -176,7 +173,7 @@ class VoiceAssistantController(
         }
 
         // Also covers a second tab opened beside the exam
-        if (hasExamInProgress(UUID.fromString(userId))) {
+        if (examSessionRepository.hasExamInProgress(UUID.fromString(userId))) {
             return ResponseEntity.ok(VoiceResponse(answer = EXAM_IN_PROGRESS_REPLY, source = null, withheld = true))
         }
 
@@ -370,12 +367,6 @@ class VoiceAssistantController(
 
     private fun numbersIn(text: String): Set<BigDecimal> =
         NUMBER.findAll(text).map { BigDecimal(it.value.replace(",", "")).stripTrailingZeros() }.toSet()
-
-    private fun hasExamInProgress(userId: UUID): Boolean {
-        val exam = examSessionRepository
-            .findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, ExamStatus.IN_PROGRESS) ?: return false
-        return exam.startedAt.plus(Duration.ofMinutes(exam.timeLimitMinutes.toLong())).isAfter(Instant.now())
-    }
 
     // Struggling only changes how much help is given, never what is held back
     private fun questionRules(active: Boolean, onScreen: Boolean, struggling: Boolean): String = if (active) {
