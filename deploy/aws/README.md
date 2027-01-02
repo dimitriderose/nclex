@@ -1,6 +1,6 @@
 # Running NCLEX Trainer on Amazon Web Services
 
-This sets the app up on one Amazon Lightsail server with your own domain. You only need a web browser, plus your own computer if you are moving your data from it. Allow about an hour, plus waiting.
+This sets the app up on one Amazon Lightsail server with your own domain. Terraform, run on your Windows computer, makes the server and everything around it; the rest is done in a web browser. You need an AWS account already. Allow about an hour, plus waiting.
 
 **Keep secrets out of chat and GitHub.** Your Claude API key, your AWS password and database dumps go only where this guide says. Don't paste them into a chat, an issue, a pull request or a file in the repository.
 
@@ -11,6 +11,7 @@ This sets the app up on one Amazon Lightsail server with your own domain. You on
 | Server: Linux, 4 GB memory, 2 vCPUs, 80 GB disk, with a public IPv4 address | $24 |
 | Backup bucket: 5 GB | $1 |
 | Static IP, while attached to the server | free |
+| Terraform's state bucket | a few cents |
 
 Prices are from AWS's [pricing page](https://aws.amazon.com/lightsail/pricing/) in January 2027; check it. Claude use is billed separately by Anthropic, and your domain by its registrar.
 
@@ -21,6 +22,7 @@ The server looks for a new version every 5 minutes, backs up the database every 
 - This folder is merged into `main` on GitHub, and under the repository's **Actions** tab the **Publish** run for it has a green tick. It runs after **Tests** passes on `main`.
 - You have your domain in Cloudflare.
 - You have a Claude API key from [console.anthropic.com](https://console.anthropic.com).
+- Your AWS account is on the **paid** plan. An account on the free plan [closes by itself](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) after six months or when its credits run out, and the app and its data go with it.
 
 ### Make the three images public (once)
 
@@ -33,73 +35,109 @@ The server downloads the app without signing in to GitHub. GitHub makes a new pa
 
 A public package cannot be made private again. The images hold only what is already public in the repository, and none of your keys.
 
-## 1. Create the AWS account
+## 1. Install the tools (once)
 
-1. Open [the AWS sign-up page](https://signin.aws.amazon.com/signup?request_type=register). Enter your email address and an account name, and choose **Verify email address**.
-2. Enter the code from the email, then set a strong password.
-3. **When asked for an account plan, choose the paid plan.** An account on the free plan [closes by itself](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) after six months or when its credits run out, and the app and its data go with it. If you already chose free, use **Upgrade plan** in the AWS console.
-4. Enter your contact and payment details, confirm your phone number, choose the free basic support plan, and choose **Complete sign up**.
-5. Turn on two-step sign-in (MFA) for the account: click your account name at the top right, then **Security credentials**, then **Assign MFA device**. (I could not check these three button names against AWS's documentation.)
+Open PowerShell and install Terraform, the AWS command line tool and Git, skipping any you have:
 
-## 2. Set a billing alert at $30
+```powershell
+winget install Hashicorp.Terraform
+winget install Amazon.AWSCLI
+winget install Git.Git
+```
 
-1. Open [Billing and Cost Management](https://console.aws.amazon.com/cost-management/) and choose **Budgets** on the left.
-2. Choose **Create budget**, then **Use a template (simplified)**, then **Monthly cost budget**.
-3. Enter `30` as the amount and your email address, and choose **Create budget**.
+Close PowerShell and open it again. `terraform version` must show 1.10 or later. Get a copy of this repository, or update the one you have (`git pull`). The textbooks are not needed for this:
 
-You are emailed if the month's cost passes, or looks likely to pass, $30. It is a warning only: nothing is stopped.
+```powershell
+git clone https://github.com/dimitriderose/nclex.git
+cd nclex
+```
 
-## 3. Create the server
+## 2. Sign in to AWS
 
-1. Open the [Lightsail console](https://lightsail.aws.amazon.com/) and choose **Create instance**.
-2. Choose the Region nearest your students with **Change AWS Region and Availability Zone**. Remember it: the bucket must be in the same one.
-3. Choose the **Linux/Unix** platform, then **OS Only**, then **Ubuntu 24.04 LTS**.
-4. Choose dual-stack networking and the **$24 plan with 4 GB memory, 2 vCPUs and 80 GB SSD**.
-5. Name it `nclex` and choose **Create instance**.
+The commands here use a CLI profile called `resume-screener`, the maintainer's sign-in for the right account. It is only a name: **if you run your own copy, use your own profile's name everywhere it appears** (`aws configure sso --profile yourname` makes one).
 
-(AWS's documentation does not spell out the labels for Ubuntu's version or the plans, so expect small differences.)
+Always name the profile. Without it, the AWS tools use the default one, which may be another account.
 
-## 4. Give it a static IP
+```powershell
+aws sso login --profile resume-screener
+aws sts get-caller-identity --profile resume-screener
+```
 
-Without one, the address changes if the server is stopped and started.
+The second command shows the account's 12-digit number. Check it is the account you mean, and note it. It is not committed anywhere: this repository is public.
 
-1. In the Lightsail console choose **Networking** on the left, then **Create static IP**.
-2. Choose the same Region, attach it to `nclex`, give it a name and choose **Create**.
-3. **Write down the address.**
+## 3. Make the state bucket (once)
 
-## 5. Open the firewall
+Terraform keeps a record of what it made, called the state. This first step makes a private, encrypted S3 bucket for it.
 
-Click the server's name, then the **Networking** tab, and look at **IPv4 Firewall**.
+```powershell
+cd infra\bootstrap
+copy terraform.tfvars.example terraform.tfvars
+notepad terraform.tfvars
+```
 
-1. **HTTP** (port 80) should be there, open to everyone. If not, use **Add rule**.
-2. Use **Add rule** to add **HTTPS** (port 443), open to everyone.
-3. Optional, for faster connections: **Add rule**, **Custom**, **UDP**, port `443`.
-4. Edit the **SSH** rule (port 22): choose **Restrict to IP address** and tick **Allow Lightsail browser SSH/RDP**, without adding any address. Then only the terminal inside the Lightsail console can reach it. If the console insists on an address, enter your own home address.
-5. Under **IPv6 Firewall**, delete the **SSH** rule. (I could not check the delete button's name.)
+Put in your account number and profile, and save. Git ignores this file. Then:
 
-## 6. Create the backup bucket
+```powershell
+terraform init
+terraform plan "-out=tfplan"
+terraform apply tfplan
+```
 
-1. In the Lightsail console choose **Storage** on the left, then **Create bucket**.
-2. Choose **Change AWS Region** if needed, to match the server.
-3. Choose the 5 GB plan and enter a name. Names are shared by all AWS customers, so use something like `nclex-backups-` followed by a few random letters. Choose **Create bucket**.
-4. Open the bucket, choose the **Permissions** tab, and under **Resource access** choose **Attach instance**. Pick `nclex` and choose **Attach**.
+The plan must say `7 to add, 0 to change, 0 to destroy`. The last line of the apply shows `state_bucket`.
 
-Leave the bucket's objects private and versioning off. Attaching is what lets the server write to it without any keys.
+This step's own record is the file `terraform.tfstate` in `infra\bootstrap`. Keep a copy somewhere safe.
 
-## 7. Point your domain at the server
+## 4. Make the server
+
+```powershell
+cd ..\envs\production
+copy terraform.tfvars.example terraform.tfvars
+notepad terraform.tfvars
+```
+
+Put in the account number, the profile, and the email address for billing alerts. To use another Region than `us-east-1`, add a line `region = "..."` here and in step 3. Then connect Terraform to the state bucket, putting your account number in place of `ACCOUNT`:
+
+```powershell
+terraform init "-backend-config=bucket=nclex-tfstate-ACCOUNT" "-backend-config=region=us-east-1" "-backend-config=profile=resume-screener"
+terraform plan "-out=tfplan"
+```
+
+Read the plan before going on. The first time it must say `7 to add, 0 to change, 0 to destroy`, and every name starts with `nclex`. Then:
+
+```powershell
+terraform apply tfplan
+```
+
+It makes:
+
+- `nclex-production`: Ubuntu 24.04, 4 GB memory, 2 vCPUs, 80 GB disk, with an IPv4 address only;
+- a static IP, so the address never changes;
+- the firewall: ports 80 and 443 for everyone (and UDP 443, for faster connections), and SSH only from the terminal inside the Lightsail console;
+- a private 5 GB bucket for backups, attached to the server so that it needs no keys;
+- a **billing alert**: an email if the month's Lightsail cost passes, or looks likely to pass, $30. It counts everything on Lightsail in the account, and nothing else, so Claude, your domain and other AWS services are not in it. It is a warning only: nothing is stopped.
+
+The apply ends with `static_ip`, `bucket_name` and the next steps. `terraform output` shows them again.
+
+## 5. Check the firewall (once)
+
+In the [Lightsail console](https://lightsail.aws.amazon.com/), open `nclex-production`, then the **Networking** tab. **SSH** must be restricted to Lightsail's browser terminal, not open to all addresses, and there should be no IPv6 firewall. If SSH is open to all, choose to edit it, **Restrict to IP address**, **Allow Lightsail browser SSH/RDP**, with no address.
+
+Don't add firewall rules in the console: the next `terraform apply` removes them. Change `infra/envs/production/main.tf` instead.
+
+## 6. Point your domain at the server
 
 In the [Cloudflare dashboard](https://dash.cloudflare.com/), choose your domain, then **DNS** > **Records**.
 
 1. Delete any existing `A`, `AAAA` or `CNAME` record for the name you are using.
-2. Choose **Add record**. **Type**: `A`. **Name**: `@` (the domain itself). **IPv4 address**: the static IP. **Proxy status**: **DNS only** (a grey cloud). Choose **Save**.
+2. Choose **Add record**. **Type**: `A`. **Name**: `@` (the domain itself). **IPv4 address**: the `static_ip` from step 4. **Proxy status**: **DNS only** (a grey cloud). Choose **Save**.
 
 **Don't turn the proxy on (orange cloud).** Through Cloudflare's proxy every student would appear to come from Cloudflare's addresses, so sign-in limits would be shared and the activity log would be wrong. Cloudflare would also read all the traffic, which the privacy policy does not say, and it cuts off requests that take longer than some of Claude's.
 
-Don't add an `AAAA` record: over IPv6 the server cannot see a visitor's real address.
+Don't add an `AAAA` record: the server has no IPv6 address, as over IPv6 it could not see a visitor's real one.
 
-## 8. Run the setup
+## 7. Run the setup
 
-On the server's page in Lightsail, choose **Connect using SSH**. A terminal opens in your browser. Paste this one line and press Enter:
+In the Lightsail console, open `nclex-production` and choose **Connect using SSH**. A terminal opens in your browser. Paste this one line and press Enter:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dimitriderose/nclex/main/deploy/aws/setup.sh -o setup.sh && sudo bash setup.sh
@@ -108,24 +146,30 @@ curl -fsSL https://raw.githubusercontent.com/dimitriderose/nclex/main/deploy/aws
 It asks three things:
 
 - **Your domain**, such as `example.org`, without `https://`.
-- **The bucket's name** from step 6.
+- **The bucket's name**: `bucket_name` from step 4.
 - **Your Claude API key.** Nothing shows as you paste it. That is on purpose.
 
 It makes the database password and sign-in secret itself, and keeps everything in `/etc/nclex/nclex.env`, which only the server's administrator can read. The first run takes 10 to 20 minutes. It ends with **Done**.
 
 If it stops with an error, fix what it names and run `sudo bash setup.sh` again. It is safe to repeat and keeps your existing secrets.
 
-## 9. Check it
+## 8. Check it
 
 1. Open `https://` followed by your domain. The first certificate can take a minute or two after the DNS record is set.
-2. **Create your account straight away**: on a new, empty app the first account needs no approval.
-3. In the server's terminal, make yourself the administrator (skip this if you are about to move your data, which brings your account with it):
+2. In the server's terminal, get the private link for creating an account:
+
+   ```bash
+   sudo nclex link
+   ```
+
+   Open it and create your account. (Skip this and the next step if you are about to move your data, which brings your account with it.)
+3. Approve your account and make it the administrator:
 
    ```bash
    sudo nclex admin you@example.com
    ```
 
-4. Sign in again. Under **Admin** > **Content**, refresh the sources (about 10 minutes).
+4. Sign in. Under **Admin** > **Content**, refresh the sources (about 10 minutes).
 5. Under **Admin** > **Users**, copy the sign-up link and send it to the person who should join, then approve their account there.
 6. `sudo nclex status` should show five services, all `healthy`.
 
@@ -166,13 +210,35 @@ sudo nclex restore                # list the backups
 sudo nclex restore nclex-20270110T083000Z-nightly.dump
 ```
 
-A restore asks first, backs up the current data, and stops the app for a minute or two. If the app does not start on the restored data, the current data is put back.
+A restore asks first, backs up the current data, and stops the app for a minute or two. It also replaces the sign-up link, so that an old link cannot come back: **send the new one** (`sudo nclex link`) to anyone who has not signed up yet. If the app does not start on the restored data, the current data is put back.
 
 Restoring an old backup also brings back accounts that were deleted after it was made. Delete those again.
 
-**If the server is lost**, do steps 3 to 8 again with the same bucket (attach it to the new server, and move the static IP and DNS record), then run `sudo nclex restore` and choose the newest backup from before the loss. Do it within a few days, while nightly backups of the empty app are few.
+**If the server is lost** (deleted, or broken beyond repair), make a new one as under "Rebuilding the server" below, then run `sudo nclex restore` and choose the newest backup from before the loss. Do it within a few days, while nightly backups of the empty app are few.
 
 Once a month, check that `sudo nclex restore` shows a backup from last night.
+
+## Rebuilding the server
+
+The database is on the server's disk, so a new server starts empty. Terraform refuses to replace it by accident: a change that would need a new server makes the plan fail, and a different `blueprint_id` (operating system) only prints a warning. To replace it on purpose:
+
+1. If the old server still works, `sudo nclex backup`.
+2. In `infra\envs\production\main.tf`, under `aws_lightsail_instance`, change `prevent_destroy = true` to `false`.
+3. In `infra\envs\production`:
+
+   ```powershell
+   aws sso login --profile resume-screener
+   terraform plan "-replace=aws_lightsail_instance.server" "-out=tfplan"
+   terraform apply tfplan
+   ```
+
+   The plan replaces the server, its firewall and its attachments. **It must not replace or destroy `aws_lightsail_bucket.backups` or `aws_lightsail_static_ip.server`.** If the server is already gone, leave out `-replace`.
+4. Undo the edit to `main.tf` (`git checkout main.tf`).
+5. Do steps 5 and 7 again, then restore the newest backup from before the change. The address and DNS record stay the same.
+
+## Changing what Terraform made
+
+Sign in, then in `infra\envs\production` run `terraform plan "-out=tfplan"`, read it, and `terraform apply tfplan`. On a new computer, run step 4's `terraform init` first and make `terraform.tfvars` again.
 
 ## Updates
 
@@ -191,15 +257,17 @@ A version that changed the database keeps the change after going back. If someth
 
 ## Changing a setting
 
+To turn on email, add the provider's settings (`RESEND_API_KEY` and `EMAIL_FROM`, or `SMTP_HOST` and the rest; see `.env.example`) to the same file, and first add the provider to "Who receives it" in the privacy policy.
+
 To change the Claude key or domain: `sudo nano /etc/nclex/nclex.env`, change the value between the quotes, save with Ctrl+O, Enter, Ctrl+X, then `sudo nclex update`. For a new domain, change the DNS record first; existing passkeys stop working.
 
 ## If the site is down
 
 1. Wait a few minutes: it may be updating or restarting after a security update.
-2. In Lightsail, check the server shows **Running**. If you can't connect to it, restart it from the server's page (**Reboot**).
+2. In Lightsail, check `nclex-production` shows **Running**. If you can't connect to it, restart it from the server's page (**Reboot**).
 3. Connect and run `sudo nclex status`. A service that is not `healthy` is the place to look: `sudo nclex logs backend` (or `caddy`, `frontend`, `postgres`, `speech`).
 4. Check `sudo nclex update-log`.
-5. Certificate or "can't reach this site" errors: check the DNS record still shows the static IP and **DNS only**, and that ports 80 and 443 are open.
+5. Certificate or "can't reach this site" errors: check the DNS record still shows the static IP and **DNS only**, and that `terraform plan` shows no changes (the firewall is as it should be).
 6. Only Claude features failing: check the key and your credit at [console.anthropic.com](https://console.anthropic.com).
 7. Try `sudo nclex stop` then `sudo nclex start`.
 
@@ -211,18 +279,27 @@ To take the app offline for a while: `sudo nclex stop`, and `sudo nclex start` t
 
 To delete everything and stop paying:
 
-1. If you want to keep the data: `sudo nclex backup`, then download that file from the bucket's **Objects** tab.
-2. **Instances**: the ⋮ menu on `nclex`, **Delete**, then confirm.
-3. **Networking**: delete the static IP. An unattached one is charged.
-4. **Storage**: your bucket, the ⋮ menu, **Delete**, **Delete bucket**, then **Force delete**. This removes every backup.
-5. Delete any snapshots you made under **Snapshots**.
-6. In Cloudflare, delete the `A` record.
-7. Check the bill next month. To close the AWS account too, use **Close account** on its account page. (I could not check that button's name.)
+1. If you want to keep the data: `sudo nclex backup`, then download that file from the bucket's **Objects** tab (Lightsail console, **Storage**).
+2. Terraform protects the server and the backups. In `infra\envs\production\main.tf`, change both `prevent_destroy = true` to `false`, and under `aws_lightsail_bucket` add the line `force_delete = true` (this deletes every backup).
+3. In `infra\envs\production`:
+
+   ```powershell
+   aws sso login --profile resume-screener
+   terraform apply
+   terraform destroy
+   ```
+
+   `terraform apply` only records `force_delete`. Read each plan before typing `yes`: everything in it should be named `nclex`.
+4. Delete any snapshots you made in the Lightsail console, and the `A` record in Cloudflare.
+5. The state bucket costs almost nothing. To delete it too: in the S3 console, **Empty** `nclex-tfstate-...`; in `infra\bootstrap\main.tf` change `prevent_destroy` to `false`; then `terraform destroy` there.
+6. Undo the edits (`git checkout .` in the `infra` folder), and check next month's bill.
 
 ## For developers
 
+- `infra/bootstrap` and `infra/envs/production` are the Terraform. Their tests need no AWS account: `terraform init -backend=false`, then `terraform test`, in each.
+
 - `compose.yml` and `Caddyfile` run the server. Only Caddy publishes ports. nginx takes a visitor's address from Caddy alone (`TRUSTED_PROXIES`).
 - `.github/workflows/publish.yml` pushes `ghcr.io/dimitriderose/nclex-{backend,frontend,speech}:<commit>` and moves `nclex-backend:current` last. `update.sh` reads the commit from that image, and takes the scripts, compose file and book list from the same commit.
-- The textbooks are not in the images. The server downloads them into `/var/lib/nclex/books`, only when they change, which uses the repository owner's Git LFS bandwidth (about 1 GB for all of them).
+- The textbooks are not in the images. The server keeps them in `/var/lib/nclex/books`, downloads each only once, which uses the repository owner's Git LFS bandwidth (about 1 GB for all of them).
 - Logs go to the systemd journal and are kept for 90 days, which the privacy policy states.
 - The scripts can be tried elsewhere by setting `NCLEX_ENV`, `NCLEX_HOME`, `NCLEX_DATA`, `NCLEX_PROJECT`, `REPO_URL` and `BOOKS_BASE_URL`, with `IMAGE_PREFIX`, `SUBNET_PREFIX` and `LOG_DRIVER=json-file` in the settings file.

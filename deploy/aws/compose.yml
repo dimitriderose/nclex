@@ -41,6 +41,14 @@ services:
       APP_BASE_URL: https://${DOMAIN}
       SIGNUP_APPROVAL_REQUIRED: "true"
       SPEECH_URL: http://speech:8090
+      # Email is off unless the settings file names a provider
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       # No values: set them in the server's settings file only to override application.yml
       CLAUDE_MODEL:
       CLAUDE_MODEL_SONNET:
@@ -82,8 +90,8 @@ services:
       # Only Caddy may say what a visitor's address is
       TRUSTED_PROXIES: ${SUBNET_PREFIX:-172.30.99}.2
     volumes:
-      - ${BOOKS_DIR:-/var/lib/nclex/books}/epubs:/usr/share/nginx/html/books/epubs:ro
-      - ${BOOKS_DIR:-/var/lib/nclex/books}/pdfs:/usr/share/nginx/html/books/pdfs:ro
+      - ${BOOKS_DIR:?}/epubs:/usr/share/nginx/html/books/epubs:ro
+      - ${BOOKS_DIR:?}/pdfs:/usr/share/nginx/html/books/pdfs:ro
     depends_on:
       backend:
         condition: service_healthy

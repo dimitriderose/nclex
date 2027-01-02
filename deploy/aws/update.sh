@@ -55,30 +55,41 @@ fetch_files() {
     mv "$dir.part" "$dir"
 }
 
-# Downloads only the textbooks that are missing or differ, as each download costs the
-# repository owner Git LFS bandwidth.
+# Gives a release a folder holding exactly the textbooks its books.sha256 lists. Each book is
+# kept by its checksum as soon as it is verified, so it is downloaded once: every download
+# costs the repository owner Git LFS bandwidth.
 fetch_books() {
     local sha=$1 sum path
     local books=$NCLEX_DATA/books staging=$NCLEX_DATA/books.part
+    local store=$NCLEX_DATA/books/store set=$NCLEX_DATA/books/sets/$1
     local base=${BOOKS_BASE_URL:-https://media.githubusercontent.com/media/$REPO/$sha/docs/books}
-    mkdir -p "$books/epubs" "$books/pdfs"
-    rm -rf "$staging"
-    mkdir -p "$staging"
-    while read -r sum path; do
-        [ -n "$path" ] || continue
-        echo "$sum  $books/$path" | sha256sum -c --status 2>/dev/null || echo "$sum  $path" >>"$staging/wanted"
-    done < <(tr -d '\r' <"$releases/$sha/frontend/books.sha256")
-    if [ -s "$staging/wanted" ]; then
-        log "Downloading textbooks. The first time takes a while."
-        sh "$releases/$sha/frontend/download-books.sh" "$staging/wanted" "$staging" "$base"
-        while read -r sum path; do
-            mv "$staging/$path" "$books/$path"
-        done <"$staging/wanted"
-    fi
-    rm -rf "$staging"
+    mkdir -p "$store" "$set/epubs" "$set/pdfs"
     # nginx, which is not root, reads them
-    chmod 755 "$NCLEX_DATA" "$books" "$books/epubs" "$books/pdfs"
-    find "$books" -type f -exec chmod 644 {} +
+    chmod 755 "$NCLEX_DATA" "$books" "$books/sets" "$set" "$set/epubs" "$set/pdfs"
+    while read -r sum path <&3; do
+        [ -n "$path" ] || continue
+        if [ ! -e "$store/$sum" ]; then
+            log "Downloading $path"
+            rm -rf "$staging"
+            mkdir -p "$staging"
+            echo "$sum  $path" >"$staging/wanted"
+            if ! sh "$releases/$sha/frontend/download-books.sh" "$staging/wanted" "$staging" "$base" >/dev/null; then
+                rm -rf "$staging"
+                echo "$sha" >"$state/books-failed"
+                die "a textbook could not be downloaded. The books already here are kept. Trying again in an hour."
+            fi
+            chmod 644 "$staging/$path"
+            mv "$staging/$path" "$store/$sum"
+        fi
+        [ -e "$set/$path" ] || ln "$store/$sum" "$set/$path"
+    done 3< <(tr -d '\r' <"$releases/$sha/frontend/books.sha256")
+    rm -rf "$staging" "$state/books-failed"
+}
+
+# Whether this version's textbooks failed to download in the last hour
+recently_failed() {
+    [ -e "$state/books-failed" ] && [ "$(cat "$state/books-failed")" = "$1" ] &&
+        [ -n "$(find "$state/books-failed" -mmin -60)" ]
 }
 
 # Timers and the nclex command, once a release is known to work
@@ -92,7 +103,13 @@ install_tools() {
     [ -e "$state/stopped" ] || systemctl enable -q --now nclex-update.timer nclex-backup.timer
 }
 
+# The app is healthy again after a run by hand or by setup.sh, which ends "nclex stop"
+started() {
+    [ "$apply" != true ] || rm -f "$state/stopped"
+}
+
 # Keeps the running release and the one before it; an 80 GB disk fills up otherwise.
+# Only the running release's textbooks are kept, so removed editions are gone.
 prune() {
     local keep_a=$1 keep_b=$2 image dir
     for dir in "$releases"/*; do
@@ -108,6 +125,11 @@ prune() {
             done
     done
     docker image prune -f >/dev/null
+    for dir in "$NCLEX_DATA/books/sets"/*; do
+        [ "${dir##*/}" = "$keep_a" ] || rm -rf "$dir"
+    done
+    # A stored book that no set links to any more
+    find "$NCLEX_DATA/books/store" -type f -links 1 -delete
 }
 
 old=$(current_release)
@@ -132,12 +154,17 @@ if [ "$sha" = "$old_sha" ] || grep -qx "$sha" "$state/failed"; then
         [ -n "$old" ] || die "version $sha failed to start before. Delete $state/failed to try it again."
         fetch_books "$old_sha"
         start_release "$old" || die "the app is not healthy. See: sudo nclex logs"
+        started
         install_tools "$old"
         log "Running version $old_sha."
     fi
     exit 0
 fi
 
+# After a textbook failed to download, the timer waits an hour before trying this version again
+if [ "$apply" != true ] && recently_failed "$sha"; then
+    exit 0
+fi
 log "Installing version $sha."
 fetch_files "$sha"
 new=$releases/$sha
@@ -145,6 +172,8 @@ fetch_books "$sha"
 compose_for "$new" pull -q || die "could not download version $sha. Trying again later."
 
 if [ -n "$old" ]; then
+    # After "nclex stop" the database is not running, and the backup needs it
+    [ ! -e "$state/stopped" ] || compose_for "$old" up -d --wait postgres || die "the database did not start."
     BACKUP_TAG=update bash "$old/deploy/aws/backup.sh" || die "the backup failed, so the update was not started."
 fi
 
@@ -153,6 +182,7 @@ if switch_to "$new"; then
     ln -sfn "$new" "$NCLEX_HOME/current.new"
     mv -T "$NCLEX_HOME/current.new" "$NCLEX_HOME/current"
     rm "$state/pending"
+    started
     install_tools "$new"
     prune "$sha" "${old_sha:-$sha}"
     log "Running version $sha."
@@ -167,6 +197,8 @@ if [ -n "$old" ]; then
     log "Going back to version $old_sha."
     switch_to "$old" || die "the previous version is not healthy either. See: sudo nclex logs"
     rm "$state/pending"
+    started
+    install_tools "$old"
     die "kept version $old_sha. Version $sha will not be tried again."
 fi
 rm "$state/pending"
