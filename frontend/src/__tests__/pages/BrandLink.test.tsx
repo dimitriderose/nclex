@@ -37,6 +37,7 @@ vi.mock('../../components/OfflineBanner', () => ({ OfflineBanner: () => null, Sy
 vi.mock('../../pages/PracticePage', () => ({ PracticePage: () => <div>PracticePage</div> }))
 vi.mock('../../services/api', () => ({
   api: {
+    getSignUpInfo: () => Promise.resolve({ linkRequired: false }),
     getMe: () => Promise.resolve({ authenticated: true, userId: 'u1', email: 'sam@example.com', role: 'STUDENT' }),
   },
 }))

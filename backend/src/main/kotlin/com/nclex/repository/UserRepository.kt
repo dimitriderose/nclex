@@ -41,6 +41,8 @@ interface UserRepository : JpaRepository<User, UUID> {
 
     fun countByCreatedAtAfter(after: Instant): Long
 
+    fun findByApprovedAtIsNullOrderByCreatedAt(): List<User>
+
     // Returns only the id so the row is not cached in the persistence context before it is locked.
     @Query("SELECT u.id FROM User u WHERE u.email = :email")
     fun findIdByEmail(email: String): UUID?

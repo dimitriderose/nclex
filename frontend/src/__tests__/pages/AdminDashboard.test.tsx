@@ -25,6 +25,8 @@ vi.mock('../../services/admin-api', () => ({
       signupsThisWeek: 10, avgReadinessScore: 72.5,
       clientErrorsToday: 1, authFailuresToday: 2, externalServiceErrorsToday: 0,
     }),
+    // None, so the Users tab shows no sign-up cards.
+    getSignUps: vi.fn().mockResolvedValue({ approvalRequired: false, waiting: [] }),
     updateUserRole: vi.fn(),
     softDeleteUser: vi.fn(),
     reactivateUser: vi.fn(),

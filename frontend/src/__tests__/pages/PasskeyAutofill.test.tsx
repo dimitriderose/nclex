@@ -45,6 +45,8 @@ beforeEach(() => {
     return answer.finally(() => { open-- })
   })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    // The sign-in page's question about sign-up links, not counted here.
+    if (url === '/api/auth/signup') return reply({ linkRequired: false })
     requests.push(url)
     if (failures[url]) return failures[url]()
     if (url === '/api/auth/me') return reply(student)

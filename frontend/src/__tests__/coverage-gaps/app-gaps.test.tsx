@@ -32,6 +32,7 @@ const mockLogout = vi.fn()
 
 vi.mock('../../services/api', () => ({
   api: {
+    getSignUpInfo: () => Promise.resolve({ linkRequired: false }),
     getMe: (...args: unknown[]) => mockGetMe(...args),
     login: (...args: unknown[]) => mockLogin(...args),
     register: (...args: unknown[]) => mockRegister(...args),

@@ -127,6 +127,7 @@
   justify-content: center;
   align-items: center;
   column-gap: 5px;
+  text-align: center;
   font-size: 15px;
   color: #475569;
 }
@@ -142,4 +143,9 @@
     border-radius: 26px;
     background: #fff;
   }
+}
+
+/* A heading that only takes focus so that a screen reader starts there. */
+.auth-card h2[tabindex="-1"]:focus {
+  outline: none;
 }

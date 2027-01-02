@@ -1,6 +1,8 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountAwaitingApprovalException
 import com.nclex.exception.AccountDeactivatedException
+import com.nclex.exception.SignUpLinkException
 import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
 import com.nclex.exception.UnauthorizedException
@@ -35,6 +37,9 @@ class AuthServiceTest {
     @MockK
     private lateinit var refreshTokenRepository: RefreshTokenRepository
 
+    @MockK
+    private lateinit var signUpService: SignUpService
+
     private lateinit var authService: AuthService
 
     private val passwordEncoder = BCryptPasswordEncoder(12)
@@ -42,7 +47,11 @@ class AuthServiceTest {
 
     @BeforeEach
     fun setUp() {
-        authService = AuthService(userRepository, userStatsRepository, refreshTokenRepository, refreshExpirationMs)
+        authService = AuthService(
+            userRepository, userStatsRepository, refreshTokenRepository, signUpService, refreshExpirationMs
+        )
+        // Open sign-up, as by default.
+        every { signUpService.admit(any()) } returns true
     }
 
     // -- register --
@@ -202,6 +211,36 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `register - an account that needs approval is saved without it`() {
+        every { signUpService.admit("code") } returns false
+        every { userRepository.existsByEmail("test@example.com") } returns false
+        every { userRepository.saveAndFlush(any()) } answers { firstArg() }
+        every { userStatsRepository.save(any()) } answers { firstArg() }
+
+        assertThat(authService.register("test@example.com", "validPass123", "code").waitingForApproval).isTrue()
+    }
+
+    @Test
+    fun `register - a refused code leaves the email unchecked`() {
+        every { signUpService.admit(null) } throws SignUpLinkException()
+
+        assertThatThrownBy { authService.register("test@example.com", "validPass123") }
+            .isInstanceOf(SignUpLinkException::class.java)
+        verify(exactly = 0) { userRepository.existsByEmail(any()) }
+    }
+
+    @Test
+    fun `login - a waiting account is refused only after the password matches`() {
+        val user = User(email = "test@test.com", passwordHash = passwordEncoder.encode("validPass123"), approvedAt = null)
+        every { userRepository.findByEmail("test@test.com") } returns user
+
+        assertThatThrownBy { authService.login("test@test.com", "validPass123") }
+            .isInstanceOf(AccountAwaitingApprovalException::class.java)
+        assertThatThrownBy { authService.login("test@test.com", "wrongPass123") }
+            .isInstanceOf(UnauthorizedException::class.java)
+    }
+
+    @Test
     fun `login - pending deletion is reported before deactivation`() {
         val user = User(
             email = "test@test.com",
@@ -350,6 +389,18 @@ class AuthServiceTest {
 
         assertThatThrownBy { authService.validateAndRotateRefreshToken("old") }
             .isInstanceOf(AccountDeactivatedException::class.java)
+        verify { refreshTokenRepository.deleteByUserId(owner.id) }
+        verify(exactly = 0) { refreshTokenRepository.save(any()) }
+    }
+
+    @Test
+    fun `validateAndRotateRefreshToken - refuses a waiting account and drops its tokens`() {
+        owner.approvedAt = null
+        stored(token("old"))
+        every { refreshTokenRepository.deleteByUserId(owner.id) } just Runs
+
+        assertThatThrownBy { authService.validateAndRotateRefreshToken("old") }
+            .isInstanceOf(AccountAwaitingApprovalException::class.java)
         verify { refreshTokenRepository.deleteByUserId(owner.id) }
         verify(exactly = 0) { refreshTokenRepository.save(any()) }
     }

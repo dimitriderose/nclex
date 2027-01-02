@@ -19,7 +19,7 @@ git show e36cc43:docs/NCLEX_Trainer_Logging_Strategy.md
 | **What** | Everything the backend writes, stack traces included | Business events: sign-ins, study activity, admin actions, errors, Claude calls |
 | **Where** | Standard output, kept by whatever hosts the app | The `audit_log` table |
 | **Who reads it** | Whoever runs the server | Admins, in the app |
-| **Kept** | As the host decides. Railway keeps about 90 days | 90 days |
+| **Kept** | As the host decides. The AWS server (`deploy/aws/`) and Railway keep about 90 days | 90 days |
 
 Every audit event but one (`ADMIN_IMPERSONATE`, section 4.1) is also written to the application log. nginx, in the frontend container, writes its own access log, which has IP addresses.
 
@@ -104,7 +104,7 @@ auditLogger.log(
 | Account | `AUTH_PASSWORD_CHANGED`, `AUTH_PASSWORD_RESET_REQUESTED`, `AUTH_PASSWORD_RESET`, `AUTH_EMAIL_CHANGED`, `AUTH_PASSKEY_ADDED`, `AUTH_PASSKEY_REMOVED`, `AUTH_DELETION_REQUESTED`, `AUTH_DELETION_CANCELLED`, `AUTH_DATA_EXPORTED` |
 | Studying | `EXAM_STARTED`, `EXAM_COMPLETED`, `HISTORY_APPENDED`, `STATS_UPDATED`, `STUDY_PREFERENCES_UPDATED`, `QUESTION_FLAGGED`, `FLAG_UPDATED`, `FLAG_REVIEW_UPDATED`, `FLAG_DELETED`, `FLASHCARD_CREATED`, `BOOKMARKS_SYNCED`, `HIGHLIGHTS_SYNCED`, `READING_POSITION_SAVED` |
 | AI | `CLAUDE_CALL`, `CLAUDE_CHAT` (model, tokens, and whether it failed), `QUESTION_GENERATED`, `QUESTION_REJECTED`, `NGN_CASE_GENERATED` |
-| Admin | `ADMIN_USER_EDIT`, `ADMIN_ROLE_CHANGE`, `ADMIN_PASSWORD_RESET`, `ADMIN_IMPERSONATE`, `ADMIN_SOFT_DELETE`, `ADMIN_REACTIVATE`, `ADMIN_HARD_DELETE`, `ADMIN_PASSKEY_REVOKE`, `ADMIN_REPORT_REVIEW`, `ADMIN_QUESTION_PULLED`, `ADMIN_QUESTION_RESTORED`, `ADMIN_QUESTION_CORRECTED`, `ADMIN_CACHE_REFRESH` |
+| Admin | `ADMIN_USER_EDIT`, `ADMIN_ROLE_CHANGE`, `ADMIN_PASSWORD_RESET`, `ADMIN_IMPERSONATE`, `ADMIN_SOFT_DELETE`, `ADMIN_REACTIVATE`, `ADMIN_HARD_DELETE`, `ADMIN_PASSKEY_REVOKE`, `ADMIN_REPORT_REVIEW`, `ADMIN_QUESTION_PULLED`, `ADMIN_QUESTION_RESTORED`, `ADMIN_QUESTION_CORRECTED`, `ADMIN_CACHE_REFRESH`, `ADMIN_APPROVE_USER`, `ADMIN_DECLINE_USER`, `ADMIN_SIGNUP_LINK_CHANGE` |
 | Jobs | `CACHE_REFRESH_COMPLETE`, `DAILY_SNAPSHOT_COMPLETE`, `DELETION_JOB_SUCCESS`, `DELETION_JOB_FAILED`, `AUDIT_LOG_EXPIRED` |
 | Errors | `VALIDATION_ERROR`, `NOT_FOUND_ERROR`, `CONFLICT_ERROR`, `GONE_ERROR`, `RATE_LIMIT_HIT`, `EXTERNAL_SERVICE_ERROR`, `ERROR`, `CLIENT_ERROR` |
 

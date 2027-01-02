@@ -27,7 +27,7 @@ class AccountServiceTest {
 
     private val userRepository: UserRepository = mockk()
     private val refreshTokenRepository: RefreshTokenRepository = mockk(relaxUnitFun = true)
-    private val authService = AuthService(userRepository, mockk(), refreshTokenRepository, 1000)
+    private val authService = AuthService(userRepository, mockk(), refreshTokenRepository, mockk(), 1000)
     private val jwtUtil = JwtUtil("a".repeat(64), 60_000, 60_000)
     private val validator = Validation.buildDefaultValidatorFactory().validator
     private val passkeys: WebAuthnCredentialRepository = mockk()

@@ -1,0 +1,150 @@
+# The production server: one Lightsail instance. The scripts beside this file run it; it does
+# not replace the docker-compose.yml used on your own computer.
+name: nclex
+
+# The journal deletes by age, which the privacy policy relies on (setup.sh sets 90 days).
+x-logging: &logging
+  driver: ${LOG_DRIVER:-journald}
+  options:
+    tag: "{{.Name}}"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while it first sets itself up, PostgreSQL answers only on its socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    logging: *logging
+
+  backend:
+    image: ${IMAGE_PREFIX:-ghcr.io/dimitriderose}/nclex-backend:${RELEASE:?}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?}
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY:?}
+      CORS_ORIGINS: https://${DOMAIN:?}
+      APP_BASE_URL: https://${DOMAIN}
+      SIGNUP_APPROVAL_REQUIRED: "true"
+      SPEECH_URL: http://speech:8090
+      # Email is off unless the settings file names a provider
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # No values: set them in the server's settings file only to override application.yml
+      CLAUDE_MODEL:
+      CLAUDE_MODEL_SONNET:
+      CLAUDE_MODEL_HAIKU:
+      CLAUDE_MODEL_QUESTIONS:
+      CLAUDE_MODEL_NGN:
+      CLAUDE_MODEL_FLASHCARDS:
+      CLAUDE_MODEL_VOICE:
+      CLAUDE_MODEL_CHAT:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    # The JVM takes 75% of this for its heap
+    mem_limit: 1g
+    logging: *logging
+
+  speech:
+    image: ${IMAGE_PREFIX:-ghcr.io/dimitriderose}/nclex-speech:${RELEASE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8090/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    mem_limit: 1100m
+    logging: *logging
+
+  frontend:
+    image: ${IMAGE_PREFIX:-ghcr.io/dimitriderose}/nclex-frontend:${RELEASE}
+    restart: unless-stopped
+    environment:
+      # Only Caddy may say what a visitor's address is
+      TRUSTED_PROXIES: ${SUBNET_PREFIX:-172.30.99}.2
+    volumes:
+      - ${BOOKS_DIR:?}/epubs:/usr/share/nginx/html/books/epubs:ro
+      - ${BOOKS_DIR:?}/pdfs:/usr/share/nginx/html/books/pdfs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      # The textbooks are unpacked before nginx starts
+      start_period: 120s
+      retries: 3
+    mem_limit: 512m
+    logging: *logging
+
+  # The only service reachable from outside. It gets and renews the HTTPS certificate, and
+  # replaces any X-Forwarded-For a visitor sends with the visitor's real address.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    # IPv4 only: over IPv6, Docker would hide the visitor's address
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+      - "0.0.0.0:443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        ipv4_address: ${SUBNET_PREFIX:-172.30.99}.2
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    mem_limit: 256m
+    logging: *logging
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SUBNET_PREFIX:-172.30.99}.0/24
+          gateway: ${SUBNET_PREFIX:-172.30.99}.1
+          # The others get addresses from the upper half, so none takes Caddy's
+          ip_range: ${SUBNET_PREFIX:-172.30.99}.128/25
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

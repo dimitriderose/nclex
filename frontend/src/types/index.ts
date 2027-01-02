@@ -30,6 +30,8 @@ export interface EmailChange {
 export interface AuthResponse {
   message: string
   email?: string
+  /** The account was made but an admin has to approve it; nobody was signed in. */
+  waitingForApproval?: boolean
 }
 
 // Account

@@ -21,3 +21,12 @@ build/
 
 # Logs
 *.log
+
+# Terraform (the lock files are committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+tfplan
+crash.log

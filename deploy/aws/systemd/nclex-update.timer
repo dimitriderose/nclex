@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for a new NCLEX Trainer version every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+# So that the first run doesn't wait for a reboot
+OnActiveSec=5min
+
+[Install]
+WantedBy=timers.target

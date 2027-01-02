@@ -155,6 +155,24 @@ class JwtCookieFilterTest {
         }
 
         @Test
+        fun `a user waiting for approval skips auth`() {
+            val userId = UUID.randomUUID()
+            val user = User(id = userId, email = "test@test.com", passwordHash = "hash", approvedAt = null)
+            val claims: Claims = mockk(relaxed = true)
+
+            request.setCookies(Cookie("nclex_token", "valid-token"))
+            every { jwtUtil.validateToken("valid-token") } returns claims
+            every { claims.subject } returns userId.toString()
+            every { claims["tokenVersion", Integer::class.java] } returns 0 as Integer
+            every { userRepository.findById(userId) } returns Optional.of(user)
+
+            filter.doFilter(request, response, filterChain)
+
+            verify { filterChain.doFilter(request, response) }
+            assertThat(SecurityContextHolder.getContext().authentication).isNull()
+        }
+
+        @Test
         fun `user not found in DB skips auth`() {
             val userId = UUID.randomUUID()
             val claims: Claims = mockk(relaxed = true)

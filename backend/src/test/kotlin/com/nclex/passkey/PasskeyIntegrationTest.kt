@@ -167,6 +167,21 @@ class PasskeyIntegrationTest {
         call(HttpMethod.GET, "/api/account/passkeys", cookies = student.cookies).ok().body()
 
     @Test
+    fun `a passkey does not sign in an account that is waiting for approval`() {
+        val student = register()
+        val key = addPasskey(student)
+        jdbc.update("UPDATE users SET approved_at = NULL WHERE email = ?", student.email)
+
+        key.counter = 1
+        signIn(key).andExpect {
+            status { isForbidden() }
+            jsonPath("$.error") { value("AccountAwaitingApprovalException") }
+            cookie { doesNotExist("nclex_token") }
+            cookie { doesNotExist("nclex_refresh") }
+        }
+    }
+
+    @Test
     fun `a student adds a passkey and signs in with it`() {
         val student = register()
         val options = registrationOptions(student).ok().body()

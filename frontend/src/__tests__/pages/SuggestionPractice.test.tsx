@@ -18,6 +18,7 @@ vi.mock('../../services/question-service', async (importOriginal) => {
 })
 vi.mock('../../services/api', () => ({
   api: {
+    getSignUpInfo: () => Promise.resolve({ linkRequired: false }),
     getMe: vi.fn().mockResolvedValue({ authenticated: true, email: 'a@b.com', role: 'USER', userId: '1' }),
     appendHistory: vi.fn().mockResolvedValue(undefined),
     getQuestionFlag: vi.fn().mockRejectedValue({ status: 404 }),

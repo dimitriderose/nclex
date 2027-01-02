@@ -35,12 +35,13 @@ class AuthControllerTest {
     private val accountEmails: AccountEmails = mockk()
     private val httpRequest: HttpServletRequest = mockk()
     private val httpResponse: HttpServletResponse = mockk()
+    private val signUpService: SignUpService = mockk()
 
     private lateinit var controller: AuthController
 
     @BeforeEach
     fun setUp() {
-        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails, mockk())
+        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails, mockk(), signUpService)
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { httpRequest.getHeader("X-Real-IP") } returns null
     }
@@ -74,6 +75,30 @@ class AuthControllerTest {
             verify { jwtUtil.addTokenCookie(httpResponse, "token123") }
             verify { jwtUtil.addRefreshCookie(httpResponse, "refresh-123") }
             verify { auditLogger.log("USER_REGISTERED", user.id, any(), eq("127.0.0.1"), any()) }
+        }
+
+        @Test
+        fun `an account that has to be approved gets no session`() {
+            val user = User(email = "test@test.com", passwordHash = "hash", approvedAt = null)
+            every { httpRequest.remoteAddr } returns "127.0.0.1"
+            every { rateLimitService.tryConsumeRegister("127.0.0.1") } returns true
+            every { authService.register("test@test.com", "password123", "code") } returns user
+
+            val result = controller.register(
+                RegisterRequest("test@test.com", "password123", ageConfirmed = true, signUpCode = "code"),
+                httpRequest, httpResponse
+            )
+
+            assertThat(result.statusCode.value()).isEqualTo(202)
+            assertThat(result.body!!.waitingForApproval).isTrue()
+            verify(exactly = 0) { authService.createRefreshToken(any()) }
+            verify(exactly = 0) { jwtUtil.addTokenCookie(any(), any()) }
+        }
+
+        @Test
+        fun `says whether a sign-up link is needed`() {
+            every { signUpService.approvalRequired } returns true
+            assertThat(controller.signUpInfo().body!!.linkRequired).isTrue()
         }
 
         @Test

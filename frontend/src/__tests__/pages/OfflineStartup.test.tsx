@@ -12,7 +12,8 @@ vi.mock('../../components/OfflineBanner', () => ({
 }))
 
 const { mockApi, needsSetup } = vi.hoisted(() => ({
-  mockApi: { getMe: vi.fn(), login: vi.fn(), logout: vi.fn(), appendHistory: vi.fn() },
+  mockApi: { getMe: vi.fn(), login: vi.fn(), logout: vi.fn(), appendHistory: vi.fn(),
+    getSignUpInfo: () => Promise.resolve({ linkRequired: false }), },
   needsSetup: vi.fn(() => false),
 }))
 vi.mock('../../services/api', () => ({ api: mockApi }))

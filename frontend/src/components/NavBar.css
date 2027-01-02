@@ -141,6 +141,7 @@
 }
 
 .account-button {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
@@ -157,6 +158,32 @@
 
 .account-button[aria-expanded="true"] {
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d4ed8;
+}
+
+/* Accounts waiting for an admin's approval. */
+.account-count,
+.menu-count {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: #1e3a8a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.account-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.menu-count {
+  margin-left: auto;
 }
 
 .account-menu {

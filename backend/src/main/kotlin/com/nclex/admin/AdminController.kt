@@ -280,7 +280,8 @@ data class AdminUserDto(
     val readinessScore: Double?,
     val examDate: LocalDate? = null,
     val readinessBand: String? = null,
-    val mustChangePassword: Boolean = false
+    val mustChangePassword: Boolean = false,
+    val waitingForApproval: Boolean = false
 )
 
 data class RoleUpdateRequest(

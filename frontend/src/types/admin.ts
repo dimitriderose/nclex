@@ -15,6 +15,18 @@ export interface AdminUserDto {
   examDate?: string | null
   readinessBand?: string | null
   mustChangePassword?: boolean
+  waitingForApproval?: boolean
+}
+
+export interface WaitingAccount {
+  id: string
+  email: string
+  createdAt: string
+}
+
+export interface SignUps {
+  approvalRequired: boolean
+  waiting: WaitingAccount[]
 }
 
 export interface UserFilters {

@@ -1,8 +1,10 @@
 package com.nclex.auth
 
+import com.nclex.exception.AccountAwaitingApprovalException
 import com.nclex.exception.AccountDeactivatedException
 import com.nclex.exception.AccountPendingDeletionException
 import com.nclex.exception.ConflictException
+import com.nclex.exception.SignUpLinkException
 import com.nclex.exception.UnauthorizedException
 import com.nclex.exception.ValidationException
 import com.nclex.model.RefreshToken
@@ -33,12 +35,16 @@ class AuthService(
     private val userRepository: UserRepository,
     private val userStatsRepository: UserStatsRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val signUpService: SignUpService,
     @Value("\${nclex.jwt.refresh-expiration-ms}") private val refreshExpirationMs: Long
 ) {
     private val passwordEncoder = BCryptPasswordEncoder(12)
 
-    @Transactional
-    fun register(email: String, password: String): User {
+    // A refused link is thrown before anything is written, apart from a missing code being made.
+    @Transactional(noRollbackFor = [SignUpLinkException::class])
+    fun register(email: String, password: String, signUpCode: String? = null): User {
+        // Before the email is looked at, so that only someone with the link can test addresses.
+        val approved = signUpService.admit(signUpCode)
         val normalizedEmail = normalizeEmail(email)
 
         validatePasswordLength(password)
@@ -47,7 +53,11 @@ class AuthService(
             throw ConflictException(EMAIL_TAKEN_MESSAGE)
         }
 
-        val newUser = User(email = normalizedEmail, passwordHash = encodePassword(password))
+        val newUser = User(
+            email = normalizedEmail,
+            passwordHash = encodePassword(password),
+            approvedAt = if (approved) Instant.now() else null
+        )
         val user = try {
             userRepository.saveAndFlush(newUser)
         } catch (e: DataIntegrityViolationException) {
@@ -80,6 +90,7 @@ class AuthService(
         // Pending deletion comes first, so that a deactivated student can still cancel it.
         user.deletionScheduledAt?.let { throw AccountPendingDeletionException.scheduledFor(it) }
         if (user.deactivated) throw AccountDeactivatedException()
+        if (user.waitingForApproval) throw AccountAwaitingApprovalException()
     }
 
     fun normalizeEmail(email: String): String = email.trim().lowercase()
@@ -114,7 +125,8 @@ class AuthService(
         noRollbackFor = [
             UnauthorizedException::class,
             AccountPendingDeletionException::class,
-            AccountDeactivatedException::class
+            AccountDeactivatedException::class,
+            AccountAwaitingApprovalException::class
         ]
     )
     fun validateAndRotateRefreshToken(token: String): RefreshedSession {
@@ -135,6 +147,10 @@ class AuthService(
         if (user.deactivated) {
             refreshTokenRepository.deleteByUserId(user.id)
             throw AccountDeactivatedException()
+        }
+        if (user.waitingForApproval) {
+            refreshTokenRepository.deleteByUserId(user.id)
+            throw AccountAwaitingApprovalException()
         }
 
         val replacedBefore = now.minus(REPLACED_TOKEN_GRACE)

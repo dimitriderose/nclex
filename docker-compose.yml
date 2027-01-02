@@ -52,6 +52,7 @@ services:
       SPEECH_URL: ${SPEECH_URL-http://speech:8090}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      SIGNUP_APPROVAL_REQUIRED: ${SIGNUP_APPROVAL_REQUIRED:-false}
       EMAIL_FROM: ${EMAIL_FROM:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}

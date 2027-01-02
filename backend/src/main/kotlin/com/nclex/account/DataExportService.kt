@@ -50,7 +50,8 @@ class DataExportService(
             exportedAt = Instant.now(),
             account = ExportedAccount(
                 user.id, user.email, user.displayName, user.role, user.mustChangePassword,
-                user.createdAt, user.updatedAt, user.deletionRequestedAt, user.deletionScheduledAt
+                user.createdAt, user.updatedAt, user.approvedAt, user.deletionRequestedAt,
+                user.deletionScheduledAt
             ),
             settings = ExportedSettings(
                 user.questionMode, stats?.examDate, stats?.dailyStudyMinutes, user.privacyNoticeDate

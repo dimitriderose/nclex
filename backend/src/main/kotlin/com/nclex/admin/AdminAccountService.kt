@@ -4,6 +4,7 @@ import com.nclex.account.AccountService
 import com.nclex.auth.AuthService
 import com.nclex.auth.JwtUtil
 import com.nclex.auth.ViewAsToken
+import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.ValidationException
@@ -122,6 +123,26 @@ class AdminAccountService(
         }
 
         return AdminUserEdit(adminService.getUserDetail(userId), changed, oldEmail)
+    }
+
+    @Transactional
+    fun approve(userId: UUID): AdminUserDto {
+        val user = lock(userId)
+        if (!user.waitingForApproval) throw ConflictException("This account is already approved")
+        user.approvedAt = Instant.now()
+        user.updatedAt = Instant.now()
+        userRepository.save(user)
+        return adminService.getUserDetail(userId)
+    }
+
+    /** Deletes the account, unless it has been approved since the admin's list was loaded. */
+    @Transactional
+    fun decline(userId: UUID) {
+        // Locked, as by approve, so that the two can't both go through.
+        if (!lock(userId).waitingForApproval) {
+            throw ConflictException("This account has already been approved")
+        }
+        adminService.hardDeleteUser(userId)
     }
 
     /** Returns the password, which is stored only as its hash. Passkeys are kept. */

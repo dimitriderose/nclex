@@ -57,6 +57,18 @@ class AccountDeactivatedException(
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.FORBIDDEN, cause)
 
+/** Only thrown once the password or passkey has proved who is asking. */
+class AccountAwaitingApprovalException(
+    message: String = "Your account is waiting for approval.",
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.FORBIDDEN, cause)
+
+/** A sign-up with a missing, wrong or replaced code. The message never holds the code. */
+class SignUpLinkException(
+    message: String = "This sign-up link no longer works. Ask whoever runs the app for a new one.",
+    cause: Throwable? = null
+) : NclexException(message, HttpStatus.FORBIDDEN, cause)
+
 class GoneException(
     message: String,
     cause: Throwable? = null

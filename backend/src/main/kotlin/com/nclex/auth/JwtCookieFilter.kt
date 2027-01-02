@@ -62,9 +62,9 @@ class JwtCookieFilter(
             val userId = UUID.fromString(claims.subject)
             val tokenVersion = claims["tokenVersion", Integer::class.java]?.toInt() ?: 0
 
-            // Verify token version matches current user version, and the account is not deactivated
+            // Verify token version matches current user version, and the account may be used
             val user = userRepository.findById(userId).orElse(null) ?: return null
-            if (user.tokenVersion != tokenVersion || user.deactivated) return null
+            if (user.tokenVersion != tokenVersion || user.deactivated || user.waitingForApproval) return null
             return Login(
                 user,
                 email = claims["email", String::class.java] ?: "",

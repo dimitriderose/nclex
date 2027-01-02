@@ -1,0 +1,11 @@
+{
+	# The health check asks the admin address every few seconds
+	log {
+		exclude admin.api
+	}
+}
+
+# Caddy has no time limit on a proxied answer, so nginx's 120 seconds stays the one that counts.
+{$DOMAIN} {
+	reverse_proxy frontend:80
+}

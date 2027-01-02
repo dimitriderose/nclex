@@ -41,7 +41,7 @@ Code throws a subclass of `NclexException` (`exception/NclexException.kt`), and 
 |---|---|---|
 | `ValidationException` | 400 | `VALIDATION_ERROR` |
 | `UnauthorizedException`, `UnknownPasskeyException` | 401 | `AUTH_FAILURE` |
-| `ForbiddenException`, `AccountPendingDeletionException`, `AccountDeactivatedException` | 403 | `AUTH_FAILURE` |
+| `ForbiddenException`, `AccountPendingDeletionException`, `AccountDeactivatedException`, `AccountAwaitingApprovalException`, `SignUpLinkException` | 403 | `AUTH_FAILURE` |
 | `NotFoundException` | 404 | `NOT_FOUND_ERROR` |
 | `ConflictException` | 409 | `CONFLICT_ERROR` |
 | `GoneException` | 410 | `GONE_ERROR` |
