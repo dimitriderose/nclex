@@ -132,11 +132,18 @@ function timeZoneQuery(): string {
 
 export const api = {
   // Auth
-  async register(email: string, password: string): Promise<AuthResponse> {
+  /** Whether creating an account needs the private sign-up link. */
+  async getSignUpInfo(): Promise<{ linkRequired: boolean }> {
+    const res = await authedFetchOnce('/auth/signup', {})
+    return res.json()
+  },
+
+  /** `signUpCode` is the one from the private sign-up link. */
+  async register(email: string, password: string, signUpCode?: string): Promise<AuthResponse> {
     const res = await authedFetchOnce('/auth/register', {
       method: 'POST',
       // The form sends nothing until the box is ticked.
-      body: JSON.stringify({ email, password, ageConfirmed: true }),
+      body: JSON.stringify({ email, password, ageConfirmed: true, signUpCode }),
     })
     return res.json()
   },

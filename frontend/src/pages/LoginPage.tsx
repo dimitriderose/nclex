@@ -7,6 +7,8 @@ import {
 } from '../services/passkeys'
 import { hasNoAnswer, SERVER_UNREACHABLE } from '../services/unreachable'
 import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
+import { useSignUpCode } from '../hooks/useSignUpCode'
+import { WaitingForApproval } from '../components/WaitingForApproval'
 import { AuthError } from '../components/AuthError'
 import { AuthLayout } from '../components/AuthLayout'
 import type { AuthUser } from '../types'
@@ -16,6 +18,9 @@ const PASSKEY_FAILED = 'Could not sign in with that passkey.'
 const REGISTERED_ONLY = 'Your account was created, but the server stopped answering. Please wait a moment, then sign in.'
 const PASSKEY_UNUSED = 'No passkey was used. Try again, or sign in with your password.'
 const AGE_REQUIRED = 'Confirm that you are 18 or older to create an account.'
+const AWAITING_APPROVAL = 'AccountAwaitingApprovalException'
+const LINK_REFUSED = 'SignUpLinkException'
+const LINK_NEEDED = 'New accounts need a sign-up link from whoever runs this app.'
 
 export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   /** With `offerPassword`, a passkey is offered next. */
@@ -28,7 +33,12 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [isRegister, setIsRegister] = useState(false)
+  // A private sign-up link opens on the create-account form.
+  const [signUpCode, forgetSignUpCode] = useSignUpCode()
+  const [isRegister, setIsRegister] = useState(signUpCode !== '')
+  // Null until the server has said. Without an answer, it refuses a sign-up that needs a link.
+  const [linkRequired, setLinkRequired] = useState<boolean | null>(null)
+  const [waiting, setWaiting] = useState(false)
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [pendingDeletion, setPendingDeletion] = useState(false)
   const [cancelling, setCancelling] = useState(false)
@@ -51,7 +61,22 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     }
   }, [])
 
-  const autofill = usePasskeyAutofill(!isRegister, (prove) => completePasskeySignIn(prove))
+  const autofill = usePasskeyAutofill(!isRegister && !waiting, (prove) => completePasskeySignIn(prove))
+
+  useEffect(() => {
+    api.getSignUpInfo()
+      .then((info) => { if (mounted.current) setLinkRequired(info.linkRequired === true) })
+      .catch(() => { if (mounted.current) setLinkRequired(false) })
+  }, [])
+
+  // A link opened while this page is already up.
+  useEffect(() => {
+    if (!signUpCode) return
+    setWaiting(false)
+    setIsRegister(true)
+    setError('')
+    setPendingDeletion(false)
+  }, [signUpCode])
 
   const clearPendingDeletion = () => {
     if (pendingDeletion) {
@@ -73,6 +98,13 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     setError((current) => (current === AGE_REQUIRED ? '' : current))
   }
 
+  const showWaiting = () => {
+    clearMessages()
+    switchMode(false)
+    setPassword('')
+    setWaiting(true)
+  }
+
   const signIn = async () => {
     autofill.stop()
     setPasswordBusy(true)
@@ -81,7 +113,13 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
       // Asked alongside, and answered before onLogin, so the app never shows ahead of the offer.
       const offer = canOfferPasskey()
       if (isRegister) {
-        await api.register(email, password)
+        const reply = await api.register(email, password, ...(signUpCode ? [signUpCode] as const : []))
+        // The account is made, so the link has done its work here.
+        forgetSignUpCode()
+        if (reply?.waitingForApproval) {
+          showWaiting()
+          return
+        }
       } else {
         await api.login(email, password)
       }
@@ -121,6 +159,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     } catch (err: unknown) {
       if (!mounted.current) return
       if (isPasskeyCancelled(err)) setPasskeyUnused(true)
+      else if (err instanceof ApiError && err.code === AWAITING_APPROVAL) showWaiting()
       // Before `proved`, an error without a status may be the browser's own.
       else setError(proved && hasNoAnswer(err) && navigator.onLine ? SERVER_UNREACHABLE : passkeyProblem(err))
       autofill.resume()
@@ -146,6 +185,15 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
 
   const showError = (err: unknown) => {
     const { status, code } = (err ?? {}) as ApiError
+    if (code === AWAITING_APPROVAL) {
+      showWaiting()
+      return
+    }
+    if (code === LINK_REFUSED) {
+      forgetSignUpCode()
+      setLinkRequired(true)
+      switchMode(false)
+    }
     setPendingDeletion(code === 'AccountPendingDeletionException')
     // authedFetch words every 401 as "Authentication required", which misleads here.
     setError(status === 401 && !isRegister ? 'Incorrect email or password.' : messageOf(err))
@@ -185,6 +233,11 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
       setCancelling(false)
     }
   }
+
+  if (waiting) return <WaitingForApproval onBack={() => setWaiting(false)} />
+
+  // With the link, or where none is needed.
+  const offerCreate = signUpCode !== '' || linkRequired === false
 
   return (
     <AuthLayout>
@@ -264,12 +317,16 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
           </button>
         </>
       )}
-      <p className="auth-switch">
-        {isRegister ? 'Already have an account?' : 'New here?'}
-        <button type="button" className="acct-link" onClick={() => { switchMode(!isRegister); setPasskeyUnused(false); clearPendingDeletion() }}>
-          {isRegister ? 'Sign in' : 'Create an account'}
-        </button>
-      </p>
+      {isRegister || offerCreate ? (
+        <p className="auth-switch">
+          {isRegister ? 'Already have an account?' : 'New here?'}
+          <button type="button" className="acct-link" onClick={() => { switchMode(!isRegister); setPasskeyUnused(false); clearPendingDeletion() }}>
+            {isRegister ? 'Sign in' : 'Create an account'}
+          </button>
+        </p>
+      ) : (
+        linkRequired && <p className="auth-switch">{LINK_NEEDED}</p>
+      )}
     </AuthLayout>
   )
 }

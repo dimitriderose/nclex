@@ -44,6 +44,8 @@ const EVENTS: [string, string][] = [
   ['ADMIN_REACTIVATE', 'Reactivate'],
   ['ADMIN_HARD_DELETE', 'Hard Delete'],
   ['ADMIN_PASSKEY_REVOKE', 'Passkey Revoke'],
+  ['ADMIN_APPROVE_USER', 'Account Approved'],
+  ['ADMIN_SIGNUP_LINK_CHANGE', 'New Sign-up Link'],
   ['ADMIN_REPORT_REVIEW', 'Report Review'],
   ['ADMIN_QUESTION_PULLED', 'Question Pulled'],
   ['ADMIN_QUESTION_RESTORED', 'Question Restored'],

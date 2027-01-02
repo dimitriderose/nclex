@@ -3,6 +3,7 @@ package com.nclex.admin
 import com.nclex.account.AccountService
 import com.nclex.auth.AuthService
 import com.nclex.auth.JwtUtil
+import com.nclex.exception.ConflictException
 import com.nclex.exception.NotFoundException
 import com.nclex.exception.RateLimitException
 import com.nclex.exception.ValidationException
@@ -23,7 +24,7 @@ class AdminAccountServiceTest {
 
     private val adminService: AdminService = mockk()
     private val accountService: AccountService = mockk()
-    private val authService = AuthService(mockk(), mockk(), mockk(), 1000)
+    private val authService = AuthService(mockk(), mockk(), mockk(), mockk(), 1000)
     private val userRepository: UserRepository = mockk(relaxed = true)
     private val userStatsRepository: UserStatsRepository = mockk(relaxed = true)
     private val refreshTokenRepository: RefreshTokenRepository = mockk(relaxed = true)
@@ -45,6 +46,18 @@ class AdminAccountServiceTest {
         every { userRepository.findByIdForUpdate(user.id) } returns user
         every { adminService.getUserDetail(user.id) } returns mockk()
         every { userStatsRepository.findByUserIdForUpdate(user.id) } returns null
+    }
+
+    @Test
+    fun `approving a waiting account stamps it once`() {
+        user.approvedAt = null
+
+        service.approve(user.id)
+
+        assertThat(user.approvedAt).isNotNull()
+        verify { userRepository.save(user) }
+        assertThatThrownBy { service.approve(user.id) }.isInstanceOf(ConflictException::class.java)
+        assertThatThrownBy { service.approve(UUID.randomUUID()) }.isInstanceOf(NotFoundException::class.java)
     }
 
     @Test

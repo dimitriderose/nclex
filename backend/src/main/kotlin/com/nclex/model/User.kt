@@ -44,6 +44,10 @@ data class User(
     @Column(name = "privacy_notice_date")
     var privacyNoticeDate: LocalDate? = null,
 
+    /** Null while a new account waits for an admin to approve it. */
+    @Column(name = "approved_at")
+    var approvedAt: Instant? = Instant.now(),
+
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,
 
@@ -60,6 +64,10 @@ data class User(
     @get:Transient
     val studentRequestedAt: Instant?
         get() = deletionScheduledAt?.minus(DELETION_GRACE_DAYS, ChronoUnit.DAYS)
+
+    @get:Transient
+    val waitingForApproval: Boolean
+        get() = approvedAt == null
 
     /** Deactivated by an admin, who sets [deletionRequestedAt] alone or overwrites the student's. */
     @get:Transient

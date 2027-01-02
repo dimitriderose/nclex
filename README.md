@@ -77,6 +77,8 @@ docker compose up --build
 
 Open [http://localhost:3000](http://localhost:3000) and create an account.
 
+Before you put the app on the internet, see [Choosing who can sign up](#choosing-who-can-sign-up).
+
 The first build takes a while. The natural voice adds a download of about 120 MB and uses about 0.7 GB of memory. To go without it, set `SPEECH_URL=` (empty) in `.env`, and Voice uses your device's own voices.
 
 To stop the app, run `docker compose down`. Your data is kept. Until you stop it, the app starts again by itself whenever Docker restarts, such as after an update.
@@ -96,10 +98,21 @@ Create an account in the app, then run this with your email and sign in again:
 
 ```bash
 docker compose exec postgres psql -U nclex -d nclex \
-  -c "UPDATE users SET role = 'ADMIN', token_version = token_version + 1 WHERE email = 'you@example.com';"
+  -c "UPDATE users SET role = 'ADMIN', approved_at = COALESCE(approved_at, now()), token_version = token_version + 1 WHERE email = 'you@example.com';"
 ```
 
 Next, open **Admin > Content** and refresh the sources. This fetches the drug and health text that questions are written from, and takes about 10 minutes. After that it refreshes nightly.
+
+### Choosing who can sign up
+
+By default anyone who can open the app can create an account. To decide who gets one, set `SIGNUP_APPROVAL_REQUIRED=true` in `.env` and start the app again:
+
+1. Create your own account first, as soon as the app is up. While there are no accounts at all, the first one needs no link and no approval, whoever makes it.
+2. Make yourself an admin, as above.
+3. In **Admin > Users**, use **Copy link** under **Sign-up link** and send it to the person. Without it nobody can create an account.
+4. When they have signed up, they appear at the top of the same page. **Approve** lets them sign in. **Decline** deletes the account.
+
+The app sends them nothing, so tell them yourself when you have approved them. If the link gets to someone it shouldn't, **Make a new link** stops the old one. Set `APP_BASE_URL` to the address people open, as the link starts with it.
 
 ## Configuration
 
@@ -110,7 +123,8 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | `CLAUDE_API_KEY` | Yes | Writes questions and cases, and answers in Voice |
 | `JWT_SECRET` | Yes | Signs logins. The app does not start without your own value. Make one with `openssl rand -base64 48` |
 | `POSTGRES_PASSWORD` | Yes | Database password |
-| `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys and emailed links depend on it |
+| `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys, emailed links and the sign-up link depend on it |
+| `SIGNUP_APPROVAL_REQUIRED` | No | `true`: new accounts need your [sign-up link and approval](#choosing-who-can-sign-up) |
 | `RESEND_API_KEY`, or `SMTP_HOST` and the other `SMTP_` settings | No | Sends password reset and account deletion emails |
 | `SPEECH_URL` | No | Address of the natural voice service |
 | `CLAUDE_MODEL_*` | No | Uses other Claude models |

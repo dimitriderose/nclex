@@ -29,7 +29,9 @@ data class RegisterRequest(
     val password: String,
     // Only checked, never stored.
     @field:AssertTrue(message = AGE_REQUIRED)
-    val ageConfirmed: Boolean = false
+    val ageConfirmed: Boolean = false,
+    /** From the private sign-up link; only needed when new accounts are approved by an admin. */
+    val signUpCode: String? = null
 )
 
 // The refresh is for a sign-up page opened before the box existed.
@@ -64,8 +66,12 @@ data class ForgotPasswordResponse(
 
 data class AuthResponse(
     val message: String,
-    val email: String? = null
+    val email: String? = null,
+    /** The account was made but cannot be used yet, and no session was started. */
+    val waitingForApproval: Boolean = false
 )
+
+data class SignUpInfo(val linkRequired: Boolean)
 
 @RestController
 @RequestMapping("/api/auth")
@@ -77,8 +83,14 @@ class AuthController(
     private val userRepository: UserRepository,
     private val accountService: AccountService,
     private val accountEmails: AccountEmails,
-    private val passkeyService: PasskeyService
+    private val passkeyService: PasskeyService,
+    private val signUpService: SignUpService
 ) {
+
+    /** For the sign-in page: whether creating an account needs the private link. */
+    @GetMapping("/signup")
+    fun signUpInfo(): ResponseEntity<SignUpInfo> =
+        ResponseEntity.ok(SignUpInfo(signUpService.linkRequired()))
 
     @PostMapping("/register")
     fun register(
@@ -91,7 +103,13 @@ class AuthController(
             throw RateLimitException("Registration rate limit exceeded. Try again later.")
         }
 
-        val user = authService.register(request.email, request.password)
+        val user = authService.register(request.email, request.password, request.signUpCode)
+        if (user.waitingForApproval) {
+            auditLogger.log("USER_REGISTERED", user.id, ipAddress = clientIp)
+            // Not 200: the app must not treat this as a sign-in.
+            return ResponseEntity.accepted()
+                .body(AuthResponse("Your account is waiting for approval.", user.email, waitingForApproval = true))
+        }
         startSession(user, httpRequest, response)
 
         auditLogger.log("USER_REGISTERED", user.id, ipAddress = clientIp)

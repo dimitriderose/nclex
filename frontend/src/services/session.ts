@@ -105,7 +105,8 @@ function sendChange(url: string, init?: RequestInit): Promise<Response> {
       return unreachableResponse(SETS_LOGIN.test(url) ? undefined : UNCONFIRMED_MESSAGE)
     }
     // Done within the turn, so a queued resend cannot sign out whoever signs in.
-    if (response.ok && SETS_LOGIN.test(url)) {
+    // A 202 is a sign-up that waits for approval: it signed nobody in.
+    if (response.ok && response.status !== 202 && SETS_LOGIN.test(url)) {
       loginChanges++
       setLogoutPending(false)
     }

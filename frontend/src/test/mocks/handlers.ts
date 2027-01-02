@@ -5,6 +5,7 @@ export const handlers = [
   http.get('/api/health', () => HttpResponse.json({ status: 'UP' })),
 
   // Auth
+  http.get('/api/auth/signup', () => HttpResponse.json({ linkRequired: false })),
   http.post('/api/auth/register', () => HttpResponse.json({ message: 'Registration successful', email: 'test@example.com' })),
   http.post('/api/auth/login', () => HttpResponse.json({ message: 'Login successful', email: 'test@example.com' })),
   http.post('/api/auth/logout', () => HttpResponse.json({ message: 'Logged out successfully' })),

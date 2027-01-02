@@ -1176,3 +1176,71 @@
     white-space: normal;
   }
 }
+
+/* Waiting accounts and the sign-up link, above the user list. */
+.signups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.signups:empty {
+  display: none;
+}
+
+.signup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+
+.signup-card h2 {
+  font-size: 19px;
+}
+
+.signup-help,
+.signup-done,
+.waiting-who span {
+  color: #52607a;
+  font-size: 15px;
+}
+
+.signup-done:empty {
+  position: absolute;
+}
+
+.waiting-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.waiting-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 0;
+  border-top: 1px solid #e2e8f0;
+}
+
+.waiting-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.signup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.signup-card input[type="text"] {
+  width: 100%;
+  min-width: 0;
+}

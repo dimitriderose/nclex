@@ -33,6 +33,7 @@ vi.mock('../../data/privacy-change', () => ({
 }))
 vi.mock('../../services/api', () => ({
   api: {
+    getSignUpInfo: () => Promise.resolve({ linkRequired: false }),
     getMe: () => mocks.getMe(),
     closePrivacyNotice: (date: string) => mocks.close(date),
     logout: () => Promise.resolve(),

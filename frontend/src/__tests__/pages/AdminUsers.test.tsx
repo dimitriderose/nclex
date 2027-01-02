@@ -10,6 +10,7 @@ const adminApi = vi.hoisted(() => ({
   temporaryPassword: vi.fn(),
   getUserStats: vi.fn(),
   softDeleteUser: vi.fn(),
+  getSignUps: vi.fn(),
 }))
 vi.mock('../../services/admin-api', () => ({ adminApi }))
 vi.mock('../../services/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
@@ -34,6 +35,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 beforeEach(() => {
   vi.resetAllMocks()
   adminApi.getReports.mockResolvedValue({ totalElements: 0 })
+  adminApi.getSignUps.mockResolvedValue({ approvalRequired: false, waiting: [] })
 })
 afterEach(() => vi.restoreAllMocks())
 

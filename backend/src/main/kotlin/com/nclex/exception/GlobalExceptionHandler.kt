@@ -43,6 +43,8 @@ class GlobalExceptionHandler(
             is ForbiddenException -> "AUTH_FAILURE"
             is AccountPendingDeletionException -> "AUTH_FAILURE"
             is AccountDeactivatedException -> "AUTH_FAILURE"
+            is AccountAwaitingApprovalException -> "AUTH_FAILURE"
+            is SignUpLinkException -> "AUTH_FAILURE"
             is GoneException -> "GONE_ERROR"
             is RateLimitException -> "RATE_LIMIT_HIT"
             is NotFoundException -> "NOT_FOUND_ERROR"

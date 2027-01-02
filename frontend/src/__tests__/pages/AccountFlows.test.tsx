@@ -12,6 +12,7 @@ vi.mock('../../services/content-setup', () => ({
 }))
 
 const mockApi = vi.hoisted(() => ({
+  getSignUpInfo: () => Promise.resolve({ linkRequired: false }),
   getMe: vi.fn(),
   login: vi.fn(),
   register: vi.fn(),

@@ -125,6 +125,7 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 **Status: Built. New email addresses are not verified.**
 
 - Sign up with email and password. Passkeys are optional and are added afterwards.
+- Whoever runs the app can require approval (off by default). A new account then needs a private sign-up link, which only admins can get, and can't be used until an admin approves it. Until then, signing in shows "Your account is waiting for approval". No email is sent. The first account of a fresh install needs neither.
 - The app is for people aged 18 and over. Sign-up has a box, "I'm 18 or older", that starts unticked, and no account is made without it. The answer is not stored.
 - Below the box, sign-up links to the privacy policy, which opens in a new tab. It is there to read, not something to agree to.
 - The sign-in screen is always the same: email and password, then "Sign in with a passkey". Where the browser can, the email box also suggests the passkey.
@@ -271,6 +272,8 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 #### 5.12.1 Users
 
+- Accounts waiting for approval are listed first, to approve or to decline (which deletes them). The navbar shows admins how many are waiting.
+- Where approval is required, copy the sign-up link, or make a new one, which stops the old.
 - Search by email, and filter by role, readiness and date created.
 - Edit email and exam date, change role, see stats and passkeys, delete passkeys, set a temporary password, deactivate, reactivate and permanently delete.
 - View the app as a student: read-only, 15 minutes, up to three times a day for each student. The student is not told at the time, but their data download lists it.

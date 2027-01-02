@@ -10,7 +10,9 @@ import { UserStatus } from './UserStatus'
 import { ConfirmDialog } from './ConfirmDialog'
 import { FiltersMenu } from './FiltersMenu'
 import { Icon } from './Icon'
-import type { AdminUserDto, UserFilters } from '../../types/admin'
+import { SignUpLink, WaitingAccounts } from './SignUps'
+import { announceWaiting } from '../../services/waiting-accounts'
+import type { AdminUserDto, SignUps, UserFilters } from '../../types/admin'
 
 type Action = 'role' | 'deactivate' | 'reactivate' | 'delete'
 
@@ -67,6 +69,22 @@ export function UsersPanel({ userId }: { userId?: string }) {
   // Where focus goes back to when the stats are closed.
   const returnTo = useRef('')
   const latestLoad = useRef(0)
+  const [signUps, setSignUps] = useState<SignUps | null>(null)
+  const [signUpsFailed, setSignUpsFailed] = useState(false)
+
+  const loadSignUps = useCallback(async () => {
+    try {
+      const data = await adminApi.getSignUps()
+      setSignUps(data)
+      setSignUpsFailed(false)
+      announceWaiting(data.waiting.length)
+    } catch (err) {
+      logger.error('Failed to load sign-ups', { error: String(err) })
+      setSignUpsFailed(true)
+    }
+  }, [])
+
+  useEffect(() => { loadSignUps() }, [loadSignUps])
 
   const loadUsers = useCallback(async () => {
     const load = ++latestLoad.current
@@ -115,6 +133,7 @@ export function UsersPanel({ userId }: { userId?: string }) {
       setActionError(err instanceof Error ? err.message : 'Action failed')
     }
     reload.current()
+    loadSignUps()
   }
 
   const closePanel = () => {
@@ -146,6 +165,25 @@ export function UsersPanel({ userId }: { userId?: string }) {
   return (
     <div>
       {actionError && <p className="admin-error" role="alert">{actionError}</p>}
+      {signUpsFailed && (
+        <p className="admin-error" role="alert">
+          Couldn't load sign-ups.{' '}
+          <button type="button" className="adm-btn" onClick={loadSignUps}>Try again</button>
+        </p>
+      )}
+      {signUps && (
+        <div className="signups">
+          <WaitingAccounts
+            signUps={signUps}
+            onChanged={(error) => {
+              setActionError(error)
+              reload.current()
+              loadSignUps()
+            }}
+          />
+          {signUps.approvalRequired && <SignUpLink />}
+        </div>
+      )}
       <div className={selected ? 'users-split open' : 'users-split'}>
         <div className="users-list">
           <div className="adm-toolbar end">

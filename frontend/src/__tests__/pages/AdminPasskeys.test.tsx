@@ -6,6 +6,7 @@ const adminApi = vi.hoisted(() => ({
   getReports: vi.fn(),
   listPasskeys: vi.fn(),
   revokePasskeys: vi.fn(),
+  getSignUps: vi.fn(),
 }))
 vi.mock('../../services/admin-api', () => ({ adminApi }))
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   adminApi.listUsers.mockResolvedValue({ users: [user], totalPages: 1 })
   adminApi.getReports.mockResolvedValue({ totalElements: 0 })
   adminApi.listPasskeys.mockResolvedValue([phone, laptop])
+  adminApi.getSignUps.mockResolvedValue({ approvalRequired: false, waiting: [] })
 })
 
 async function openPasskeys() {

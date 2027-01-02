@@ -1,6 +1,6 @@
 # NCLEX Trainer: Technical Design Document
 
-**Version:** 5.5
+**Version:** 5.6
 **Date:** January 2027
 **Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
 
@@ -333,7 +333,7 @@ While a question from Practice is open the filters are hidden, behind "‹ Quest
 
 | Tab | What it does |
 |---|---|
-| Users | Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete (which removes their audit rows too), delete passkeys |
+| Users | Accounts waiting for approval (approve, or decline, which deletes) and the sign-up link (section 12.4.2). Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete (which removes their audit rows too), delete passkeys |
 | Reports | A card per question report, showing the question with its marked answer. Filter, mark as read or dismiss; pull, correct or restore bank questions; pull or restore built-in cases |
 | Audit log | Filter events by type, student and date, and export CSV |
 | Content | See what is stored and refresh it; how much students use each library book |
@@ -596,8 +596,9 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `content_cache` | Government source text |
 | `reading_positions`, `bookmarks`, `highlights` | Library data |
 | `audit_log` | Business events (section 12.8), kept 90 days |
+| `signup_code` | The one current sign-up code (section 12.4.2) |
 
-**Adding a migration.** The latest is V39, so the next is V40. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V40, so the next is V41. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -638,6 +639,21 @@ In the app:
 - **Names** say where the passkey was saved, as far as the browser tells: the password manager, "iPhone or iPad", "Android phone", "Phone", "Security key", or else the kind of device. They are numbered if the account already has one. Students can rename them.
 - **Deleting.** The app calls `signalUnknownCredential`, where the browser has it, so the device stops offering the passkey. It does the same when a sign-in is refused with `UnknownPasskeyException` (401), which is returned only when the credential id is not stored at all. Every other refusal has one general message.
 - **Password manager extensions.** A password manager's extension takes each passkey request first. If it is cancelled or fails there, for whatever reason, the app asks the browser's own function (`CredentialsContainer.prototype`), so that the device's own passkeys (Windows Hello, Touch ID and the like) can still be picked. Extensions that also replace that function can't be passed. Cancelling the browser's prompt does not ask again.
+
+#### 12.4.2 Sign-up link and approval
+
+Off unless `SIGNUP_APPROVAL_REQUIRED` is `true` (`nclex.signup.approval-required`). Without it, accounts are approved as they are made.
+
+- `users.approved_at` is null while an account waits. Migration V40 set it for every account that already existed.
+- The link is `APP_BASE_URL` + `/login#signup=` + the code: 32 random bytes, url-safe. It is in the fragment, which browsers don't send, so it stays out of server logs. The code is never logged or audited. It is stored as it is, because admins copy the link again later.
+- `GET /api/auth/signup` returns `linkRequired`: approval is on and there is at least one account.
+- `POST /api/auth/register` takes `signUpCode`. It is checked, in constant time, before the email is looked at, so that only someone with the link can learn whether an address is taken. A missing or wrong code is 403 `SignUpLinkException`. A new account that waits gets 202 with `waitingForApproval`, and no cookies.
+- With no accounts at all, the first needs no link and is approved at once. The `signup_code` row is locked meanwhile, so that only one of two first sign-ups gets this.
+- A waiting account is refused with 403 `AccountAwaitingApprovalException` at password and passkey sign-in and at refresh, only after the credential has proved who is asking. Its access tokens don't sign requests in. A password reset changes the password and nothing else.
+- Turning approval off does not approve the accounts that are waiting: an admin still has to. An admin can view a waiting account as any other.
+- The page keeps the code in `sessionStorage` and takes it out of the address bar, so that a reload doesn't lose it.
+
+Admin endpoints: `GET /api/admin/signup` (`approvalRequired` and the waiting accounts), `GET` and `POST /api/admin/signup/link` (read the link, or replace it), and `POST /api/admin/users/{userId}/approve` (409 if already approved). Declining is the permanent delete. Approving is audited as `ADMIN_APPROVE_USER` and a new link as `ADMIN_SIGNUP_LINK_CHANGE`.
 
 ### 12.5 Rate limits
 
@@ -698,7 +714,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 
 | Path | Purpose |
 |---|---|
-| `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me` |
+| `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me`, whether sign-up needs a link (`/signup`) |
 | `/api/account` | Password, email, profile, question mode, closed privacy notice (`/privacy-notice`), passkeys, deletion, data download (`/export`) |
 | `/api/questions` | Generate one or a batch, list sub-topics, record an attempt |
 | `/api/ngn` | Generate a case, fetch the built-in cases, list templates and types, save results |
@@ -715,13 +731,13 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/reports` | Report a question |
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
-| `/api/admin` | Users, viewing as a student, audit log, reports, content cache, library use, KPIs |
+| `/api/admin` | Users, approvals and the sign-up link, viewing as a student, audit log, reports, content cache, library use, KPIs |
 
 **Closed privacy notice.** `PUT /api/account/privacy-notice` with `{"date": "yyyy-mm-dd"}`, the change's effective date, returns the stored `privacyNoticeDate`. It stores the date last closed, even one earlier than before; repeating it changes nothing, and it is not audited. Anything but a date is a 400. `GET /api/auth/me` returns `privacyNoticeDate` and the account's `createdAt`.
 
 **Age confirmation.** `POST /api/auth/register` needs `ageConfirmed: true`. Without it the answer is 400, "Confirm that you are 18 or older to create an account. If you don't see a box for this, refresh the page.", and no account is made. Nothing about it is stored or logged.
 
-**Data download.** "Download my data" in Settings calls `GET /api/account/export`, which returns `nclex-trainer-data.json` (`Cache-Control: no-store`): account and settings, stats and readiness scores, question attempts, exams, case study results, flags and flashcards, reading positions, bookmarks and highlights that are not deleted, question reports, passkeys (name and dates) and activity log entries with IP addresses. `DataExport` names every field, so a new column is not sent until someone adds it. It never holds the password hash, tokens, passkey credential ids, keys or sign counts, or an administrator's identity or review notes. An administrator's actions on the account are listed without their IP address or details. It works only for the signed-in student, not while viewing as one, and each download is audited as `AUTH_DATA_EXPORTED`.
+**Data download.** "Download my data" in Settings calls `GET /api/account/export`, which returns `nclex-trainer-data.json` (`Cache-Control: no-store`): account (including when it was approved) and settings, stats and readiness scores, question attempts, exams, case study results, flags and flashcards, reading positions, bookmarks and highlights that are not deleted, question reports, passkeys (name and dates) and activity log entries with IP addresses. `DataExport` names every field, so a new column is not sent until someone adds it. It never holds the password hash, tokens, passkey credential ids, keys or sign counts, or an administrator's identity or review notes. An administrator's actions on the account are listed without their IP address or details. It works only for the signed-in student, not while viewing as one, and each download is audited as `AUTH_DATA_EXPORTED`.
 
 ### 12.10 Deployment and settings
 
@@ -788,3 +804,4 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | 5.3 | December 2026 | No start without a `JWT_SECRET`, and a sign-in message for an unreachable server |
 | 5.4 | January 2027 | Checked against pull request 101. Drug choice added to the question diagram, sync queue and migration rules corrected |
 | 5.5 | January 2027 | Voice as a conversation: one bar, sending rules, and talking to interrupt |
+| 5.6 | January 2027 | Private sign-up link and admin approval |

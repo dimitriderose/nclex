@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { SyncStatusIndicator } from './OfflineBanner'
 import type { PlaceHold } from '../hooks/usePlaceHold'
 import { useDueCount } from '../hooks/useDueCount'
+import { useWaitingCount } from '../services/waiting-accounts'
 import type { AuthUser } from '../types'
 import './NavBar.css'
 
@@ -117,14 +118,16 @@ export function NavBar({ user, current, held, onAsk, onLogout }: NavBarProps) {
         {held ? (
           <button type="button" className="nav-leave" onClick={() => onAsk('start')}>Leave</button>
         ) : (
-          <AccountMenu user={user} onLogout={onLogout} />
+          <AccountMenu user={user} current={current} onLogout={onLogout} />
         )}
       </div>
     </nav>
   )
 }
 
-function AccountMenu({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+function AccountMenu({ user, current, onLogout }: { user: AuthUser; current: string; onLogout: () => void }) {
+  const waiting = useWaitingCount(user.role === 'ADMIN', current)
+  const waitingWords = waiting ? `, ${waiting} waiting for approval` : ''
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -170,12 +173,13 @@ function AccountMenu({ user, onLogout }: { user: AuthUser; onLogout: () => void 
         ref={buttonRef}
         type="button"
         className="account-button"
-        aria-label={`Account: ${name}`}
+        aria-label={`Account: ${name}${waitingWords}`}
         aria-expanded={open}
         aria-controls="account-menu"
         onClick={() => setOpen(!open)}
       >
         {name.charAt(0).toUpperCase()}
+        {waiting > 0 && <span className="account-count" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>}
       </button>
       {open && (
         <div id="account-menu" className="account-menu">
@@ -188,9 +192,14 @@ function AccountMenu({ user, onLogout }: { user: AuthUser; onLogout: () => void 
             Settings
           </Link>
           {user.role === 'ADMIN' && (
-            <Link to="/admin" aria-current={location.pathname.startsWith('/admin') ? 'page' : undefined}>
+            <Link
+              to="/admin"
+              aria-current={location.pathname.startsWith('/admin') ? 'page' : undefined}
+              aria-label={waiting ? `Admin${waitingWords}` : undefined}
+            >
               <Icon size={21} path="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z" />
               Admin
+              {waiting > 0 && <span className="menu-count" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>}
             </Link>
           )}
           <button type="button" onClick={onLogout}>

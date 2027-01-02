@@ -37,6 +37,7 @@ data class ExportedAccount(
     val mustChangePassword: Boolean,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val approvedAt: Instant?,
     val deletionRequestedAt: Instant?,
     val deletionScheduledAt: Instant?
 )

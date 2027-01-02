@@ -56,6 +56,13 @@ class AdminAccountController(
             ?.takeIf { it.year in 1..9999 }
             ?: throw ValidationException("examDate must be a date like 2026-01-31, or null")
 
+    @PostMapping("/approve")
+    fun approve(@PathVariable userId: UUID, principal: Principal): ResponseEntity<AdminUserDto> {
+        val user = adminAccountService.approve(userId)
+        auditLogger.log(eventType = "ADMIN_APPROVE_USER", userId = userId, actorId = UUID.fromString(principal.name))
+        return ResponseEntity.ok(user)
+    }
+
     @PostMapping("/temporary-password")
     fun setTemporaryPassword(
         @PathVariable userId: UUID,

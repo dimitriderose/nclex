@@ -5,8 +5,9 @@ export function UserStatus({ user }: { user: AdminUserDto }) {
   return (
     <span className="tags">
       {closing && <span className={user.deactivated ? 'tag grey' : 'tag red'}>{closing}</span>}
+      {user.waitingForApproval && <span className="tag amber">Waiting for approval</span>}
       {user.mustChangePassword && <span className="tag amber">Temporary password</span>}
-      {!closing && !user.mustChangePassword && <span className="tag green">Active</span>}
+      {!closing && !user.mustChangePassword && !user.waitingForApproval && <span className="tag green">Active</span>}
     </span>
   )
 }

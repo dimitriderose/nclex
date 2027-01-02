@@ -1,6 +1,6 @@
 import { apiFetch } from './session'
 import type { Passkey } from '../types'
-import type { QuestionCorrection, StudentStats, TextbookUsage, UserFilters, ViewAsSession } from '../types/admin'
+import type { QuestionCorrection, SignUps, StudentStats, TextbookUsage, UserFilters, ViewAsSession } from '../types/admin'
 
 const BASE_URL = '/api'
 
@@ -109,6 +109,27 @@ export const adminApi = {
 
   async hardDeleteUser(userId: string) {
     const res = await adminFetch(`/admin/users/${userId}?confirm=true`, { method: 'DELETE' })
+    return res.json()
+  },
+
+  async getSignUps(): Promise<SignUps> {
+    const res = await adminFetch('/admin/signup')
+    return res.json()
+  },
+
+  async getSignUpLink(): Promise<{ link: string }> {
+    const res = await adminFetch('/admin/signup/link')
+    return res.json()
+  },
+
+  // The old link stops working.
+  async replaceSignUpLink(): Promise<{ link: string }> {
+    const res = await adminFetch('/admin/signup/link', { method: 'POST' })
+    return res.json()
+  },
+
+  async approveUser(userId: string) {
+    const res = await adminFetch(`/admin/users/${userId}/approve`, { method: 'POST' })
     return res.json()
   },
 
