@@ -24,7 +24,7 @@ tr -d '\r' < "$manifest" | while read -r sum path; do
         echo "Build with SKIP_BOOKS=1 to leave the textbooks out." >&2
         exit 1
     fi
-    if ! echo "$sum  $dest/$path" | sha256sum -c -s; then
+    if ! echo "$sum  $dest/$path" | sha256sum -c >/dev/null 2>&1; then
         echo "ERROR: $path from $base does not match its checksum in the manifest" >&2
         exit 1
     fi
