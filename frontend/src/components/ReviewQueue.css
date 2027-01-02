@@ -560,3 +560,38 @@
 .review-queue button {
   font-family: inherit;
 }
+
+.review-handsfree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid #d3dcea;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.review-handsfree:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Under the row, whatever its place in it. */
+.review-handsfree-note {
+  order: 2;
+  flex-basis: 100%;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.review-handsfree-note.exam {
+  font-size: 15px;
+  font-weight: 600;
+  color: #475569;
+}

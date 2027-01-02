@@ -18,7 +18,10 @@ export const CARD_GRADES: Grade[] = [{ label: "Didn't know", value: NOT_KNOWN },
 // What speech recognition writes for each.
 const SAID: Record<string, string[]> = {
   Guessed: ['guessed', 'guess', 'guest'],
-  "Didn't know": ["didn't know", 'didnt know', 'did not know'],
+  // Whole phrases only, so that "no" or "know" by itself is nothing.
+  "Didn't know": ["didn't", 'didnt', 'did not', "don't", 'dont', 'do not']
+    .flatMap((not) => ['know', 'know it', 'know that'].map((knew) => `${not} ${knew}`))
+    .concat("didn't new it"),
   Hard: ['hard'],
   'Knew it': ['knew it', 'new it', 'knew'],
 }
