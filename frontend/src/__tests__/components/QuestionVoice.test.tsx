@@ -141,7 +141,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const stoppedNotice = "I've stopped listening. Tap to talk when you're ready."
+const stoppedNotice = "I've stopped listening. Tap the mic when you're ready."
 
 describe('QuestionVoice', () => {
   it('is collapsed until the Voice button is pressed', () => {
@@ -514,7 +514,7 @@ describe('QuestionVoice', () => {
     await finishSpeaking()
     await tick(60_000)
     expect(mics).toHaveLength(opened)
-    click('Tap to talk')
+    click('Mic is off')
     await heard('yes')
     expect(results).toHaveLength(1)
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/voice/ask')).toHaveLength(1)
@@ -533,10 +533,10 @@ describe('QuestionVoice', () => {
     fetchMock.mockImplementationOnce(() => reply({}, 500))
     await heard('hint three')
     // No answer closed the mic, as it does after the next one too.
-    click('Tap to talk')
+    click('Mic is off')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Trouble', error: true }))
     await heard('hint four')
-    click('Tap to talk')
+    click('Mic is off')
     fetchMock.mockImplementationOnce(() => reply({ answer: 'Withheld', withheld: true }))
     await heard('hint five')
     await heard('hint six')
@@ -560,7 +560,7 @@ describe('QuestionVoice', () => {
     expect(mics).toHaveLength(1)
 
     // The error goes with the next try, from the hands-free screen.
-    click('Tap to talk')
+    click('Mic is off')
     await tick(1000)
     expect(mics).toHaveLength(2)
     await act(async () => { mic().onstart() })
@@ -608,7 +608,7 @@ describe('QuestionVoice', () => {
     expect(mics).toHaveLength(0)
 
     toggleHandsFree()
-    click('Stop speaking')
+    click('Stop')
     expect(mics).toHaveLength(1)
     await sayAndWait('option b')
     expect(said()).toContain('B. Digoxin. Submit?')
@@ -629,7 +629,7 @@ describe('QuestionVoice', () => {
     await finishSpeaking()
     await tick(30_000)
     expect(said()).toContain(stoppedNotice)
-    click('Stop speaking')
+    click('Stop')
     expect(mics).toHaveLength(1)
   })
 

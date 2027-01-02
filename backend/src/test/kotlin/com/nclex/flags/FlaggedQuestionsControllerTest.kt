@@ -276,7 +276,7 @@ class FlaggedQuestionsControllerTest {
                 lastReviewedAt = lastReviewed
             )
 
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns flag
             every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
 
             val result = controller.updateFlagReview(flagId, body, httpRequest)
@@ -301,7 +301,7 @@ class FlaggedQuestionsControllerTest {
             flag.lastReviewedAt = stored
             flag.repetitionCount = 2
             val body = UpdateFlagReviewRequest(2.0, 0, 1, "2026-06-08T00:00:00Z", "2026-06-07T08:29:59Z")
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns flag
 
             val result = controller.updateFlagReview(flagId, body, httpRequest)
 
@@ -325,7 +325,7 @@ class FlaggedQuestionsControllerTest {
                 lastReviewedAt = null
             )
 
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns flag
             every { flaggedQuestionRepository.save(any()) } answers { firstArg() }
 
             val result = controller.updateFlagReview(flagId, body, httpRequest)
@@ -347,7 +347,7 @@ class FlaggedQuestionsControllerTest {
                 lastReviewedAt = null
             )
 
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.empty()
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns null
 
             assertThatThrownBy {
                 controller.updateFlagReview(flagId, body, httpRequest)
@@ -374,7 +374,7 @@ class FlaggedQuestionsControllerTest {
                 lastReviewedAt = null
             )
 
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(otherUserFlag)
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns otherUserFlag
 
             assertThatThrownBy {
                 controller.updateFlagReview(flagId, body, httpRequest)
@@ -404,7 +404,7 @@ class FlaggedQuestionsControllerTest {
                 lastReviewedAt = null
             )
 
-            every { flaggedQuestionRepository.findById(flagId) } returns Optional.of(flag)
+            every { flaggedQuestionRepository.findByIdForUpdate(flagId) } returns flag
 
             assertThatThrownBy {
                 controller.updateFlagReview(flagId, body, httpRequest)

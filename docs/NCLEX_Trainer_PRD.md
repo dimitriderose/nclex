@@ -183,7 +183,7 @@ This is required for any release. A wrong question can teach unsafe care.
 | Guessed | After 3, 7 and 7 days |
 | Review later | After 7, 7 and 7 days |
 
-- After a right answer the student picks "Guessed", "Hard" or "Knew it". A miss comes back without asking.
+- After a right answer the student picks "Guessed", "Hard" or "Knew it", by tap or, in hands-free, by voice. A miss comes back without asking.
 - Three passes clear a flagged question. A miss or a guess starts it again.
 - The number due shows on the Review tab and on Today, online or offline.
 
@@ -218,7 +218,9 @@ This is required for any release. A wrong question can teach unsafe care.
 - **It names its sources.** Asked what the textbook says, it quotes a short passage or says that none covers it.
 - **It suggests** a textbook section, practice on a topic or a YouTube search, but never while a question is unanswered.
 - **It stays on nursing exam topics** and declines others.
-- **Hands-free** is for practice without looking or touching, beside a question: it reads the question, listens, repeats the choice before submitting, reads the result and moves on, and always sends by itself. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time.
+- **Hands-free** is for practice without looking or touching, beside a question: it reads the question, listens, repeats the choice before submitting, reads the result and moves on, and always sends by itself. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. The screen stays on where the browser allows it, and the student is warned where it does not.
+- **Hands-free starts on today's plan.** The Voice page names the next topic and starts on it in one tap, or on a topic the student chooses. When the topic's questions are done it says what is next.
+- **Review grades can be spoken.** After a right answer the student says "Guessed", "Hard" or "Knew it". Voice reads it back, and "change that" or a tap changes it until the next answer is submitted.
 - Answers are short or full, as the student chooses.
 - **It sounds natural for free.** An open source voice runs on the app's own server, with four voices to choose from. Without that server, the device's own voice is used. The app never picks a voice that sends text to another company when one on the device can be used.
 

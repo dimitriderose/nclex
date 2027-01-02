@@ -96,15 +96,23 @@ export function toColumns(sm2: SM2Data) {
 /**
  * A grade given to a stand-in starts from a blank schedule. Where the server's flag already has
  * progress, this works it out again from there. Null when the flag has these grades, or newer ones.
+ * Where the flag holds a grade that is being changed (`replaces`), it is not built on: the new one
+ * goes on `base`, the flag as it was before that grade, or failing that stands as worked out here.
  */
 export function regrade<T>(
   flag: FlaggedQuestion,
   columns: T,
-  grades?: StandInGrade[]
+  grades?: StandInGrade[],
+  replaces?: string[],
+  base?: FlaggedQuestion
 ): T | ReturnType<typeof toColumns> | null {
-  if (!grades || !hasBackendProgress(flag)) return columns;
-  const seen = Date.parse(flag.lastReviewedAt ?? '');
+  if (!grades) return columns;
+  const held = Date.parse(flag.lastReviewedAt ?? '');
+  const holdsReplaced = !!replaces?.some((at) => Date.parse(at) === held);
+  const from = holdsReplaced ? base : flag;
+  if (!from || !hasBackendProgress(from)) return columns;
+  const seen = Date.parse(from.lastReviewedAt ?? '');
   const unseen = grades.filter(([, at]) => !(Date.parse(at) <= seen));
   if (unseen.length === 0) return null;
-  return toColumns(unseen.reduce((sm2, [grade, at]) => calculateSM2(sm2, grade, new Date(at)), sm2FromFlag(flag)));
+  return toColumns(unseen.reduce((sm2, [grade, at]) => calculateSM2(sm2, grade, new Date(at)), sm2FromFlag(from)));
 }

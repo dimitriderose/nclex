@@ -2,9 +2,11 @@ package com.nclex.repository
 
 import com.nclex.model.FlagCategory
 import com.nclex.model.FlaggedQuestion
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.util.UUID
@@ -16,6 +18,15 @@ private const val NOT_PULLED =
         "AND NOT EXISTS (SELECT 1 FROM WithdrawnRationale w WHERE w.rationaleHash = f.rationaleHash)"
 
 interface FlaggedQuestionRepository : JpaRepository<FlaggedQuestion, UUID> {
+    /**
+     * For saving a review, which is refused when older than the one stored: a grade and the change
+     * to it can arrive together, and each must see what the other saved. Must be the first load in
+     * the transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FlaggedQuestion f WHERE f.id = :id")
+    fun findByIdForUpdate(id: UUID): FlaggedQuestion?
+
     fun findByUserId(userId: UUID): List<FlaggedQuestion>
     @Query("SELECT f FROM FlaggedQuestion f WHERE f.userId = :userId AND $NOT_PULLED")
     fun findByUserId(userId: UUID, pageable: Pageable): Page<FlaggedQuestion>

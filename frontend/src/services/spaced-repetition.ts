@@ -69,7 +69,7 @@ export function isDueNow(sm2: SM2Data): boolean {
  * Queued before sending, so that neither a failure nor closing the tab loses the review.
  */
 async function sendReview(
-  flagId: string, columns: ReturnType<typeof toColumns>, grades?: StandInGrade[]
+  flagId: string, columns: ReturnType<typeof toColumns>, grades?: StandInGrade[], replaces?: string[]
 ): Promise<void> {
   const cleared = watchForStudyDataClear();
   const student = getStudyDataUser();
@@ -77,9 +77,10 @@ async function sendReview(
   let queued: string | undefined;
   try {
     // A stand-in's queued review keeps every grade, to work out again on the server's schedule.
-    const earlier = (older?.payload.grades ?? []) as StandInGrade[];
+    const earlier = ((older?.payload.grades ?? []) as StandInGrade[]).filter(([, at]) => !replaces?.includes(at));
     queued = syncQueue.enqueueFlagReview(
-      { id: flagId, ...columns, ...(grades && { grades: [...earlier, ...grades] }) }, student
+      { id: flagId, ...columns, ...(grades && { grades: [...earlier, ...grades], ...(replaces && { replaces }) }) },
+      student
     );
   } catch (e) {
     // Storage is full: it can still be sent.
@@ -165,13 +166,15 @@ export const spacedRepetitionService = {
    * (durable — survives refresh/cache-clear/device switch), by way of the sync queue:
    * cache-then-sync, not cache-instead-of-sync. Pass the resolved state as `current` so progress made on another
    * device (or before the cache was cleared) carries on. Pass `student` for a student flag,
-   * with whether the question was answered correctly.
+   * with whether the question was answered correctly. To change a grade, pass the same `current`
+   * as before, and in `replaces` when the grades being replaced were given.
    */
   reviewQuestion(
     flagId: string,
     grade: number,
     current?: SM2Data,
-    student?: { category: StudentFlagCategory; correct: boolean }
+    student?: { category: StudentFlagCategory; correct: boolean },
+    replaces?: string[]
   ): SM2Data {
     const from = current ?? this.getSM2Data(flagId);
     const updated = student
@@ -185,8 +188,8 @@ export const spacedRepetitionService = {
     }
     const columns = toColumns(updated);
     const grades: StandInGrade[] | undefined = isPendingMiss(flagId) ? [[grade, columns.lastReviewedAt]] : undefined;
-    patchReviewCopy(flagId, columns, undefined, { grades });
-    sendReview(flagId, columns, grades).catch((e) => console.warn('Could not save the review:', e));
+    patchReviewCopy(flagId, columns, undefined, { grades, ...(grades && replaces && { replaces }) });
+    sendReview(flagId, columns, grades, replaces).catch((e) => console.warn('Could not save the review:', e));
     return updated;
   },
 

@@ -16,9 +16,11 @@ import { canInterrupt, listenForInterrupt } from '../services/talk-to-interrupt'
 import type { TextbookChapter } from '../services/textbook';
 import type { GeneratedQuestion } from '../types/content';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
+import { useWakeLock } from '../hooks/useWakeLock';
 import { ChapterDrawer } from './ChapterDrawer';
 import { HandsFreeView } from './voice/HandsFreeView';
-import { QUESTION_GRADES } from './voice/grades';
+import { gradeChoices, isChangeRequest, isStrayPhrase, parseGrade, QUESTION_GRADES } from './voice/grades';
+import type { SavedGrade } from './voice/grades';
 import { Icon } from './voice/icons';
 import { toSuggestions } from './voice/suggestions';
 import type { Message, Suggestion } from './voice/suggestions';
@@ -38,7 +40,14 @@ const BEEP_AFTER_MS = 15_000;
 /** The student asked for time. */
 const WAIT_BEEP_AFTER_MS = 60_000;
 const STOP_AFTER_BEEP_MS = 15_000;
-const STOPPED_REPLY = "I've stopped listening. Tap to talk when you're ready.";
+const STOPPED_REPLY = "I've stopped listening. Tap the mic when you're ready.";
+/** How long hands-free listens for "change that" after the last grade, before it closes. */
+const CLOSE_AFTER_MS = 12_000;
+const CHOICES = gradeChoices(QUESTION_GRADES);
+const GRADE_ASK = `How well did you know this? Say ${CHOICES}.`;
+const GRADE_AGAIN = `So, ${CHOICES}?`;
+const NOT_CAUGHT = `I didn't catch that. ${CHOICES}?`;
+const LAST_ONE = 'That was the last one.';
 const VOICE_SAMPLE = "Hi, this is how I'll sound.";
 const UNSAID_NOTICE = "Voice can't speak right now. The text is on screen.";
 const UNSUPPORTED = "This browser has no Web Speech API support, so Voice can't listen. Type your question instead.";
@@ -77,6 +86,14 @@ interface VoiceAssistantProps {
   onNext?: () => void;
   /** On Review, once answered: grading in hands-free practice. */
   onGrade?: (grade: number) => void;
+  /** On Review, the last grade saved, while it can be changed. */
+  saved?: SavedGrade;
+  onChangeGrade?: (grade: number) => void;
+  /** The last question has been graded: hands-free listens once more, then closes. */
+  finished?: boolean;
+  onFinished?: () => void;
+  /** Once today's plan topic is done: what to say, and what "next" then does. */
+  plan?: { note: string; onNext?: () => void };
   /** Why the next question could not be loaded; a new object for each failure. */
   loadError?: { message: string } | null;
   /** False while the panel is out of sight. */
@@ -114,7 +131,8 @@ interface Pending {
 
 export function VoiceAssistant({
   isQuestionActive, onResponse, question, questionKey, result = null, card, onNext, onGrade, loadError, active = true,
-  inReview = false, questionNumber, startHandsFree = false, onClose, practiceCard,
+  inReview = false, questionNumber, startHandsFree = false, onClose, practiceCard, saved, onChangeGrade,
+  finished = false, onFinished, plan,
 }: VoiceAssistantProps) {
   // The mic could not be kept open, or the student closed it.
   const [held, heldRef, setHeld] = useRefState(false);
@@ -162,15 +180,30 @@ export function VoiceAssistant({
   const tappedRef = useRef(false);
   const [reading, setReading] = useState<TextbookChapter | null>(null);
   const closeReading = useCallback(() => setReading(null), []);
+  // The student is changing the grade just saved.
+  const [changing, changingRef, setChanging] = useRefState(false);
+  // The textbook is open from hands-free, which waits for it to close.
+  const [paused, setPaused] = useState(false);
+  // "Wait" after the last grade puts off closing.
+  const [longWait, setLongWait] = useState(false);
+  // How the grade just given is read back, ahead of whatever comes next.
+  const readBackRef = useRef<string>();
+  // Only the first grade is followed by how to change it.
+  const toldRef = useRef(false);
 
   const inPractice = question !== undefined;
   const currentKey = question ? questionKey ?? question.id : null;
 
   // Speech, timer and fetch callbacks outlive the render that made them.
-  const latest = useRef({ question, result, active, error, messages, isProcessing });
+  const latest = useRef({ question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan });
   useLayoutEffect(() => {
-    latest.current = { question, result, active, error, messages, isProcessing };
+    latest.current = { question, result, active, error, messages, isProcessing, onGrade, saved, finished, plan };
   });
+  /** Hands-free is waiting to hear how well the answer was known. */
+  const isGrading = () => {
+    const { result, onGrade, finished } = latest.current;
+    return handsFreeRef.current && !!result && !!onGrade && !finished;
+  };
   // Only the turns Claude took part in, in pairs.
   const historyRef = useRef<Message[]>([]);
   const lastSaidRef = useRef<string | null>(null);
@@ -267,7 +300,7 @@ export function VoiceAssistant({
   /** Listens again, unless the student has the mic off or is not looking. */
   const listenAgain = useCallback(() => {
     if (!conversationRef.current) return;
-    if (!handsFreeRef.current && (heldRef.current || document.hidden)) {
+    if (handsFreeRef.current ? mutedRef.current : heldRef.current || document.hidden) {
       setHeld(true);
       return;
     }
@@ -344,7 +377,8 @@ export function VoiceAssistant({
 
   const wait = () => {
     reply('OK. Take your time.');
-    if (handsFreeRef.current) openMic(WAIT_BEEP_AFTER_MS);
+    setLongWait(true);
+    if (handsFreeRef.current && !mutedRef.current) openMic(WAIT_BEEP_AFTER_MS);
   };
 
   const ask = (kind: Pending['kind'], text: string, leadIn?: string, keepWords?: boolean) => {
@@ -413,10 +447,9 @@ export function VoiceAssistant({
         wait();
         break;
       case 'next':
-        if (onNext) onNext();
-        else respond(inReview
-          ? `Choose ${QUESTION_GRADES.map((g) => g.label).join(', ').replace(/, ([^,]*)$/, ' or $1')} on the screen to move on.`
-          : 'Grade yourself on the screen to move on.');
+        if (goNext) goNext();
+        else if (isGrading()) respond(`Say ${CHOICES} to move on.`);
+        else respond(inReview ? `Choose ${CHOICES} on the screen to move on.` : 'Grade yourself on the screen to move on.');
         break;
       case 'repeat':
         pendingRef.current = pending;
@@ -431,9 +464,89 @@ export function VoiceAssistant({
     }
   };
 
+  // Once today's plan topic is done, "next" goes on to the one after it.
+  const goNext = (handsFree && plan?.onNext) || onNext;
+
+  /** Saves a grade, and has it read back. */
+  const grade = (value: number) => {
+    const label = QUESTION_GRADES.find((g) => g.value === value)!.label;
+    readBackRef.current = `${label}.${toldRef.current ? '' : ' Say change that if I got it wrong.'}`;
+    toldRef.current = true;
+    // The next question, or the end, says the read-back.
+    onGrade?.(value);
+  };
+
+  const startChanging = () => {
+    const was = QUESTION_GRADES.find((g) => g.value === latest.current.saved!.value)!.label;
+    setChanging(true);
+    pendingRef.current = null;
+    // A reply still on its way would talk over the choice.
+    dropRequest();
+    respond(`Saved as ${was}. What should it be? ${CHOICES}.`);
+  };
+
+  /** The grade is changed, or left as it is (`value` left out), and practice goes on. */
+  const doneChanging = (value?: number) => {
+    const { question, result, finished } = latest.current;
+    setChanging(false);
+    const label = QUESTION_GRADES.find((g) => g.value === value)?.label;
+    if (value !== undefined) onChangeGrade?.(value);
+    const readBack = label && `${label}.`;
+    if (finished) say(LAST_ONE, readBack);
+    else if (question && !result) say(questionToSpeech(question), readBack);
+    else if (readBack) say(readBack);
+  };
+
+  /**
+   * In hands-free on Review: a grade, "change that", or what was meant as one. False for anything
+   * else, which is dealt with as usual. None of this is sent to Claude.
+   */
+  const handleGradeWords = (text: string, question: GeneratedQuestion): boolean => {
+    const { result, saved, finished } = latest.current;
+    const said = parseGrade(text, QUESTION_GRADES);
+    const change = isChangeRequest(text);
+    const command = parseVoiceCommand(text, question, !!result);
+    const heard = (reply: () => void) => {
+      setMessages((prev) => [...prev, { role: 'user', content: text }]);
+      reply();
+      return true;
+    };
+    if (changingRef.current) {
+      if (said) return heard(() => doneChanging(said.value));
+      if (command?.type === 'repeat' || command?.type === 'wait') return false;
+      if (/^(no|never mind|next|keep it)\W*$/i.test(text)) return heard(() => doneChanging());
+      return heard(() => respond(NOT_CAUGHT));
+    }
+    if (change) {
+      return heard(() => (saved ? startChanging() : respond("There's no grade to change.")));
+    }
+    if (isGrading()) {
+      if (said) return heard(() => grade(said.value));
+      if (command || isWaitRequest(text) || !isStrayPhrase(text)) return false;
+      return heard(() => respond(NOT_CAUGHT));
+    }
+    if (finished) {
+      if (command?.type === 'repeat' || isWaitRequest(text)) return false;
+      return heard(() => respond('Say “change that”, or just wait.'));
+    }
+    if (!said) return false;
+    return heard(() => {
+      if (result && !result.correct) respond("We'll bring this back soon. Say next to go on.");
+      else respond(saved ? 'Say “change that” to change your last grade.' : "There's nothing to grade yet.");
+    });
+  };
+
+  /** A grade while one is wanted, or "change that" while there is one to change. */
+  const isGradeCommand = (words: string) => {
+    if (!handsFreeRef.current || !inReview) return false;
+    if (latest.current.saved && isChangeRequest(words)) return true;
+    return (changingRef.current || isGrading()) && !!parseGrade(words, QUESTION_GRADES);
+  };
+
   /** "Wait", "next" and the commands about a question: said alone, they are not questions for Claude. */
   const isCommand = (words: string) => {
     const { question, result } = latest.current;
+    if (isGradeCommand(words)) return true;
     if (!question) return isWaitRequest(words) || (!!onNext && isNextRequest(words));
     const pending = pendingRef.current;
     const confirming = pending?.kind === 'confirm' && pending.text === lastSaidRef.current;
@@ -466,14 +579,19 @@ export function VoiceAssistant({
     pendingRef.current = null;
 
     // Words tried again went to Claude the first time, so they still do.
+    if (question && inReview && !failed && handsFreeRef.current && handleGradeWords(text, question)) {
+      // Nothing may be said, and then nothing else opens the mic.
+      if (wasOn) setResume((n) => n + 1);
+      return;
+    }
     const command = question && !failed ? parseVoiceCommand(text, question, !!result, pending?.kind === 'confirm') : null;
     const waitOnly = !question && !failed && isWaitRequest(text);
-    const nextOnly = !question && !failed && !!onNext && isNextRequest(text);
+    const nextOnly = !question && !failed && !!goNext && isNextRequest(text);
     if (command || waitOnly || nextOnly) {
       setMessages((prev) => [...prev, { role: 'user', content: text }]);
       if (question && command) runCommand(command, question, pending, wasOn);
       else if (waitOnly) wait();
-      else onNext?.();
+      else goNext?.();
       // If nothing gets said, nothing else will open the mic. Hands-free always reads what "next" brings.
       if (wasOn && !(handsFreeRef.current && command?.type === 'next')) setResume((n) => n + 1);
       return;
@@ -580,8 +698,10 @@ export function VoiceAssistant({
           if (data.answer) {
             historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content });
           }
+          // A grade still waited for is asked for again.
+          const shown = isGrading() ? `${content} ${GRADE_AGAIN}` : content;
           // Asked before submitting: none are kept, even to show afterwards.
-          answer(content, data.source, unanswered ? [] : toSuggestions(data.suggestions), silent);
+          answer(shown, data.source, unanswered ? [] : toSuggestions(data.suggestions), silent);
         };
       }
     } catch (err) {
@@ -617,8 +737,12 @@ export function VoiceAssistant({
     });
   };
 
-  /** A command that picks an answer, which is read back and never submits. */
+  /**
+   * A command that is taken as the student's even where Voice says it too: it picks an answer,
+   * which is read back and never submits, or it is about the grade, which can be changed.
+   */
   const isChoice = (words: string) => {
+    if (isGradeCommand(words)) return true;
     const { question, result } = latest.current;
     if (!question) return false;
     const type = parseVoiceCommand(words, question, !!result)?.type;
@@ -643,6 +767,10 @@ export function VoiceAssistant({
     // A question asked in the conversation is no longer to be heard; a typed one outside it still is.
     if (conversationRef.current) hush();
     setHandsFree(false);
+    setChanging(false);
+    setPaused(false);
+    setLongWait(false);
+    readBackRef.current = undefined;
     setConversation(false);
     setHeld(false);
     setWaitedAt(0);
@@ -653,7 +781,7 @@ export function VoiceAssistant({
     quiet();
     // Nothing will send the words it was held for.
     release();
-  }, [conversationRef, hush, setHandsFree, setConversation, setHeld, shutMic, quiet, release]);
+  }, [conversationRef, hush, setHandsFree, setChanging, setConversation, setHeld, shutMic, quiet, release]);
 
   // A new question starts a new conversation.
   const shownKeyRef = useRef(currentKey);
@@ -675,13 +803,28 @@ export function VoiceAssistant({
     saidYesRef.current = false;
     setMessages([]);
     setReading(null);
+    setChanging(false);
+    // The textbook link goes with its question, and can't report the book closed then.
+    setPaused(false);
     const { question, active } = latest.current;
     if (handsFreeRef.current) {
-      if (question && active) say(questionToSpeech(question));
+      if (question && active) {
+        say(questionToSpeech(question), readBackRef.current);
+        readBackRef.current = undefined;
+      }
     } else if (conversationRef.current && !heldRef.current && active) {
       openMic();
     }
-  }, [currentKey, dropRequest, shutMic, clearMic, quiet, say, openMic, handsFreeRef, conversationRef, heldRef]);
+  }, [currentKey, dropRequest, shutMic, clearMic, quiet, say, openMic, handsFreeRef, conversationRef, heldRef, setChanging]);
+
+  useEffect(() => {
+    if (!finished || !handsFreeRef.current) return;
+    dropRequest();
+    // A "Wait" from before the last grade doesn't hold the close.
+    setLongWait(false);
+    say(LAST_ONE, readBackRef.current);
+    readBackRef.current = undefined;
+  }, [finished, say, dropRequest, handsFreeRef]);
 
   // After the effect above, which would cut this off.
   useEffect(() => {
@@ -701,11 +844,16 @@ export function VoiceAssistant({
     release();
     // Giving up adds one message, which reads the result out.
     setBeforeResult(latest.current.messages.length + held + (result.gaveUp ? 1 : 0));
+    setChanging(false);
+    // Hands-free goes on to ask for the grade, or to say that today's plan topic is done.
+    const { onGrade, plan } = latest.current;
+    const more = handsFreeRef.current ? (onGrade ? GRADE_ASK : plan?.note) : undefined;
+    const spoken = [resultToSpeech(question, result), more].filter(Boolean).join(' ');
     // Giving up was promised an explanation, hands-free or not.
-    if (result.gaveUp) respondRef.current(resultToSpeech(question, result));
-    else if (handsFreeRef.current || saidYesRef.current) say(resultToSpeech(question, result));
+    if (result.gaveUp) respondRef.current(spoken);
+    else if (handsFreeRef.current || saidYesRef.current) say(spoken);
     saidYesRef.current = false;
-  }, [result, say, hush, release, handsFreeRef]);
+  }, [result, say, hush, release, handsFreeRef, setChanging]);
 
   useEffect(() => {
     if (active) return;
@@ -749,6 +897,31 @@ export function VoiceAssistant({
     conversation, handsFree, autoSend, isSpeaking, isProcessing, mic.on, mic.text, micWords, micOff,
     lastWordAt, setHeld, endConversation,
   ]);
+
+  const screenMayOff = useWakeLock(handsFree);
+  // The warning about the screen shows on the first question of hands-free only.
+  const [firstKey, setFirstKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!handsFree) setFirstKey(null);
+    else if (currentKey) setFirstKey((key) => key ?? currentKey);
+  }, [handsFree, currentKey]);
+
+  // Closing after the last question, once it has been quiet for long enough.
+  const toggleRef = useRef<(on: boolean) => void>(() => {});
+  useEffect(() => {
+    if (!finished || !handsFree || changing || isSpeaking || paused || mic.text.trim()) return;
+    const timer = setTimeout(() => toggleRef.current(false), longWait ? WAIT_BEEP_AFTER_MS : CLOSE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [finished, handsFree, changing, isSpeaking, paused, longWait, mic.text, messages]);
+
+  // However hands-free ends after the last question, Review then finishes.
+  const finishedRef = useRef(onFinished);
+  useLayoutEffect(() => {
+    finishedRef.current = onFinished;
+  });
+  useEffect(() => {
+    if (finished && !handsFree) finishedRef.current?.();
+  }, [finished, handsFree]);
 
   // Looked at once the card, a new question or a result has had its chance to speak.
   useEffect(() => {
@@ -830,6 +1003,8 @@ export function VoiceAssistant({
       return;
     }
     typedRef.current = takeWords();
+    // Turning it on asks to be listened to, whatever was chosen in the conversation before.
+    mutedRef.current = false;
     setHandsFree(true);
     startConversation();
     setHeld(false);
@@ -859,6 +1034,11 @@ export function VoiceAssistant({
   };
 
   const readQuestion = question ? () => say(questionToSpeech(question)) : undefined;
+
+  // The question put to Claude whose reply ends by asking for the grade again.
+  const [before, last] = messages.slice(-2);
+  const asked = result && last?.role === 'assistant' && before?.role === 'user' && last.content.endsWith(GRADE_AGAIN)
+    ? before.content : undefined;
 
   const retry = (failed: Message) => {
     // A tap, which some browsers need before they play sound.
@@ -914,8 +1094,26 @@ export function VoiceAssistant({
     setQuietEnded(false);
   };
 
+  /** Opening the textbook stops the talking and listening; closing it takes them up again. */
+  const readTextbook = (open: boolean) => {
+    setPaused(open);
+    if (open) {
+      clearTimeout(silenceTimerRef.current);
+      replyExpectedRef.current = false;
+      hush();
+      quiet();
+      shutMic();
+      clearMic();
+      release();
+      setHeld(true);
+    } else if (handsFreeRef.current) {
+      setHeld(mutedRef.current);
+      if (isGrading() && !changingRef.current) say(GRADE_ASK);
+      else listenAgain();
+    }
+  };
+
   // After the effects above: in development they are run twice over, and the first run ends speech.
-  const toggleRef = useRef(toggleHandsFree);
   useLayoutEffect(() => {
     toggleRef.current = toggleHandsFree;
   });
@@ -962,15 +1160,18 @@ export function VoiceAssistant({
   const thinking = isProcessing && (auto || !mic.text.trim() || !mic.on);
   const status = barStatus({
     supported: isSupported, conversation, speaking: isSpeaking, thinking: isProcessing, micOn: mic.on, interrupting,
-    hasWords: !!mic.text.trim(), auto, quiet: quietEnded, firstTime: !talked,
+    hasWords: !!mic.text.trim(), auto, quiet: quietEnded, firstTime: !talked && inPractice,
   });
   const started = conversation || messages.length > 0;
   const startWaiting = () => {
+    setLongWait(true);
     // With words to keep, "Wait" gives them longer. Without, it is the spoken "wait".
     if (!micWords().trim()) {
       wait();
       return;
     }
+    // With the mic off, nothing is listened for or sent.
+    if (mutedRef.current) return;
     if (!micOnRef.current) openMic();
     countFromNow();
     setWaitedAt(Date.now());
@@ -1035,8 +1236,9 @@ export function VoiceAssistant({
           </>
         ) : (
           <div className="voice-start">
+            {practiceCard}
             <p className="voice-intro">Ask about any NCLEX topic, or start with one of these.</p>
-            {privacyNote}
+            {talked && privacyNote}
             <div className="voice-starters">
               {STARTERS.map((starter) => (
                 <button key={starter} type="button" onClick={() => void handleSend(starter)}>
@@ -1045,7 +1247,6 @@ export function VoiceAssistant({
                 </button>
               ))}
             </div>
-            {practiceCard}
           </div>
         ))}
         <VoiceConversation
@@ -1090,6 +1291,7 @@ export function VoiceAssistant({
         }}
         onEdit={editBox}
         onTouchBox={touchBox}
+        note={!inPractice && !talked && privacyNote}
       >
         {error && <div className="voice-error" role="alert">{error}</div>}
         {unsaid && <div className="voice-error" role="status">{UNSAID_NOTICE}</div>}
@@ -1121,6 +1323,18 @@ export function VoiceAssistant({
           loadError={loadError?.message}
           notice={error ?? (unsaid ? UNSAID_NOTICE : null)}
           canListen={isSupported}
+          micOn={mic.on}
+          asked={asked}
+          onMute={toggleMic}
+          saved={inReview ? saved : undefined}
+          changing={changing}
+          onChange={startChanging}
+          onChangeGrade={doneChanging}
+          finished={finished}
+          planNote={plan?.note}
+          screenWarning={screenMayOff && (firstKey ?? currentKey) === currentKey}
+          paused={paused}
+          onReading={readTextbook}
           onPick={pick}
           onDosage={typeDosage}
           onSubmit={submit}
@@ -1139,9 +1353,9 @@ export function VoiceAssistant({
             else readAgain();
           }}
           onWait={startWaiting}
-          onGrade={onGrade}
+          onGrade={onGrade && grade}
           inReview={inReview}
-          onNext={onNext}
+          onNext={goNext}
           onExit={() => toggleHandsFree(false)}
         />
       )}

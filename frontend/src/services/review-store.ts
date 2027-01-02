@@ -30,8 +30,9 @@ interface SavedCopy {
 interface GradeChange {
   id: string;
   columns: ReviewColumns | null;
-  // For a stand-in's grade.
+  // For a stand-in's grade, and the earlier ones it changes.
   grades?: StandInGrade[];
+  replaces?: string[];
   // For the removal of a WRONG flag: a miss queued before it must not bring the question back.
   removedMiss?: string;
 }
@@ -48,7 +49,12 @@ interface MissChange {
   missed: FlaggedQuestion;
 }
 
-type Change = GradeChange | FlagChange | MissChange;
+// A flag put back as it stood, where a grade now being changed had cleared it.
+interface RestoreChange {
+  restore: FlaggedQuestion;
+}
+
+type Change = GradeChange | FlagChange | MissChange | RestoreChange;
 
 /** What a queued attempt carries so that a miss counts, and can be reviewed, before it is sent. */
 export interface MissedQuestion {
@@ -110,8 +116,9 @@ function queuedChanges(queue: SyncQueueItem[]): Change[] {
       return [{ id, columns: null, removedMiss: questionId }];
     }
     if (item.type !== 'flag_review') return [];
-    const { id, grades, ...columns } = item.payload as { id: string; grades?: StandInGrade[] } & ReviewColumns;
-    return [{ id, columns, grades }];
+    const { id, grades, replaces, ...columns } = item.payload as
+      { id: string; grades?: StandInGrade[]; replaces?: string[] } & ReviewColumns;
+    return [{ id, columns, grades, replaces }];
   });
 }
 
@@ -131,6 +138,9 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
   // The server replaces a changed flag, so a grade for the old one no longer counts.
   const replaced = new Set<string>();
   return changes.reduce((result, change) => {
+    if ('restore' in change) {
+      return result.some((f) => f.id === change.restore.id) ? result : [...result, change.restore];
+    }
     if ('missed' in change) {
       // One flag per question, as on the server.
       const { questionId } = change.missed;
@@ -146,7 +156,7 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
         return [restarted(f, category, changedAt)];
       });
     }
-    const { id, columns, grades, removedMiss } = change;
+    const { id, columns, grades, replaces, removedMiss } = change;
     // A stand-in's id also means the flag the server has since made for that miss.
     const isMiss = (f: FlaggedQuestion) =>
       f.category === 'WRONG' && !!f.questionId &&
@@ -155,7 +165,7 @@ function apply(flags: FlaggedQuestion[], changes: Change[]): FlaggedQuestion[] {
     if (replaced.has(id)) return result;
     return result.map((f) => {
       if (f.id !== id && !isMiss(f)) return f;
-      const next = f.id === id ? columns : regrade(f, columns, grades);
+      const next = f.id === id ? columns : regrade(f, columns, grades, replaces);
       return next && !isOlder(next.lastReviewedAt, f.lastReviewedAt) ? { ...f, ...next } : f;
     });
   }, flags);
@@ -284,7 +294,7 @@ function patch(change: Change, student: string | null): void {
 /** After a grade, or a removal (null), so that going offline does not undo it. Never throws. */
 export function patchReviewCopy(
   id: string, columns: ReviewColumns | null, student = getStudyDataUser(),
-  more?: Pick<GradeChange, 'grades' | 'removedMiss'>
+  more?: Pick<GradeChange, 'grades' | 'replaces' | 'removedMiss'>
 ): void {
   patch({ id, columns, ...more }, student);
 }
@@ -303,6 +313,11 @@ export async function sendQueuedMiss(student: string | null): Promise<void> {
 /** After a miss, so that it counts as due at once, offline too. Never throws. */
 export function addMissToReviewCopy(miss: MissedQuestion, student = getStudyDataUser()): void {
   patch({ missed: missedFlag(miss) }, student);
+}
+
+/** Before a grade is changed: a flag the grade cleared is no longer in the copy. */
+export function restoreToReviewCopy(flag: FlaggedQuestion, student = getStudyDataUser()): void {
+  patch({ restore: flag }, student);
 }
 
 /** After the student sets or removes (null) their own flag, so that the count follows at once. */

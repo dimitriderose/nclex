@@ -157,9 +157,9 @@ class FlaggedQuestionsController(
         request: HttpServletRequest
     ): ResponseEntity<FlaggedQuestion> {
         val userId = extractUserId(request)
-        val flag = flaggedQuestionRepository.findById(id)
-            .filter { it.userId == userId }
-            .orElseThrow { NotFoundException("Flagged question not found") }
+        val flag = flaggedQuestionRepository.findByIdForUpdate(id)
+            ?.takeIf { it.userId == userId }
+            ?: throw NotFoundException("Flagged question not found")
 
         val reviewedAt = body.lastReviewedAt?.let { Instant.parse(it) }
         if (reviewedAt != null && flag.lastReviewedAt?.let { reviewedAt.isBefore(it) } == true) {

@@ -2,9 +2,11 @@ import { Fragment, useState, useEffect, useId, useRef } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { ReviewFlag, ReviewItem } from '../types/content';
 import type { Flashcard as FlashcardContent, FlaggedQuestion, StudentFlagCategory } from '../types';
-import { isDueNow, isMastered, isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
+import { isStudentFlag, spacedRepetitionService } from '../services/spaced-repetition';
+import { activeFlags, gradeReview } from '../services/graded-review';
+import type { GradedReview } from '../services/graded-review';
 import { api } from '../services/api';
-import { loadReviewFlags, patchReviewCopy, sendQueuedMiss } from '../services/review-store';
+import { loadReviewFlags, patchReviewCopy, restoreToReviewCopy, sendQueuedMiss } from '../services/review-store';
 import { isPendingMiss, isTransient, syncQueue } from '../services/sync-queue';
 import { getStudyDataUser, watchForStudyDataClear } from '../services/user-study-data';
 import { QuestionCard } from './QuestionCard';
@@ -14,7 +16,7 @@ import { Flashcard } from './Flashcard';
 import { closeChapterDrawer } from './ChapterDrawer';
 import { PillNav } from './PillNav';
 import { ReadChapterButton } from './ReadChapterButton';
-import { CARD_GRADES, NOT_KNOWN, QUESTION_GRADES } from './voice/grades';
+import { CARD_GRADES, NOT_KNOWN, QUESTION_GRADES, whenBack } from './voice/grades';
 import './ReviewQueue.css';
 
 type Tab = 'questions' | 'flashcards';
@@ -29,8 +31,6 @@ const FLAG_LABELS: Record<StudentFlagCategory, string> = {
   CONFUSED: 'Confused',
   REVIEW: 'Review later',
 };
-
-const activeFlags = (item: ReviewItem) => item.flags.filter((f) => !isMastered(f.category, f.sm2));
 
 function reasons(flags: ReviewFlag[]): string[] {
   const lines: string[] = [];
@@ -248,6 +248,7 @@ export function ReviewQueue() {
               kind={id}
               visible={activeTab === id}
               items={itemsFor[id]}
+              flags={flags}
               total={totals[id]}
               onDone={() => setDone((prev) => ({ ...prev, [id]: prev[id] + 1 }))}
               cardsLeft={id === 'questions' ? left('flashcards') : 0}
@@ -261,6 +262,8 @@ export function ReviewQueue() {
 }
 
 interface ReviewSessionProps {
+  /** As loaded, before any grade. */
+  flags: FlaggedQuestion[];
   kind: Tab;
   visible: boolean;
   items: ReviewItem[];
@@ -280,16 +283,7 @@ interface Result {
   nextReviewDate: string | null;
 }
 
-function whenBack(nextReviewDate: string | null): string {
-  if (!nextReviewDate) return "Done, won't come back";
-  const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0);
-  // Rounded, as a day is not always 24 hours.
-  const days = Math.round((midnight(new Date(nextReviewDate)) - midnight(new Date())) / 86_400_000);
-  if (days <= 0) return 'Later today';
-  return days === 1 ? 'Tomorrow' : `In ${days} days`;
-}
-
-function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards }: ReviewSessionProps) {
+function ReviewSession({ kind, visible, items, flags, total, onDone, cardsLeft, onCards }: ReviewSessionProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   // Whether the answer shown was wholly right; null until answered or shown.
   const [answer, setAnswer] = useState<boolean | null>(null);
@@ -304,6 +298,10 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
   // presses, or a press and a spoken "next", save one review and list it once.
   const saved = useRef(new Map<string, string | null>());
   const passed = useRef(new Set<string>());
+  // The last grade given, which can be changed until the next answer is submitted.
+  const [graded, setGraded] = useState<{ item: ReviewItem; index: number; grade: number; review: GradedReview } | null>(null);
+  // Hands-free has graded the last one, and stays up a little in case that is to be changed.
+  const [closing, setClosing] = useState(false);
   const positionRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLHeadingElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -319,6 +317,7 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
   }, [currentIndex]);
 
   function advance() {
+    setClosing(false);
     setAnswer(null);
     setResult(null);
     setConfirmingRemove(false);
@@ -328,35 +327,50 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
 
   function save(grade: number, right: boolean) {
     if (saved.current.has(currentItem.flagId)) return;
-    const upcoming: string[] = [];
-    for (const { id, category, sm2 } of activeFlags(currentItem)) {
-      // Another flag on the question that isn't due yet keeps its own schedule.
-      if (!isDueNow(sm2)) {
-        upcoming.push(sm2.nextReviewDate);
-        continue;
-      }
-      const student = isStudentFlag(category) ? { category, correct: right } : undefined;
-      const updated = spacedRepetitionService.reviewQuestion(id, grade, sm2, student);
-      if (!isMastered(category, updated)) upcoming.push(updated.nextReviewDate);
-    }
-    saved.current.set(currentItem.flagId, upcoming.sort()[0] ?? null);
+    const review = gradeReview(currentItem, grade, right);
+    saved.current.set(currentItem.flagId, review.nextReviewDate);
+    // A miss is never graded, so there is nothing to change.
+    if (right) setGraded({ item: currentItem, index: currentIndex, grade, review });
     onDone();
   }
 
-  /** Lists the saved question for the finish and goes to the next. */
-  function moveOn() {
+  /** Lists the saved question for the finish. False where it already is. */
+  function list() {
     const { flagId } = currentItem;
-    if (passed.current.has(flagId)) return;
+    if (passed.current.has(flagId)) return false;
     passed.current.add(flagId);
     const nextReviewDate = saved.current.get(flagId) ?? null;
     const label = isCards ? card.front : currentItem.question.stem;
     setResults((prev) => [...prev, { flagId, label, right: answer === true, nextReviewDate }]);
-    advance();
+    return true;
+  }
+
+  function moveOn() {
+    if (list()) advance();
   }
 
   function handleGrade(grade: number) {
     save(grade, answer === true);
     moveOn();
+  }
+
+  function handleVoiceGrade(grade: number) {
+    if (currentIndex < items.length - 1) {
+      handleGrade(grade);
+      return;
+    }
+    save(grade, true);
+    if (list()) setClosing(true);
+  }
+
+  function changeGrade(grade: number) {
+    if (!graded) return;
+    flags.filter((f) => graded.review.due.some((due) => due.id === f.id)).forEach((f) => restoreToReviewCopy(f));
+    const review = gradeReview(graded.item, grade, true, graded.review);
+    const { flagId } = graded.item;
+    saved.current.set(flagId, review.nextReviewDate);
+    setResults((prev) => prev.map((r) => (r.flagId === flagId ? { ...r, nextReviewDate: review.nextReviewDate } : r)));
+    setGraded({ ...graded, grade, review });
   }
 
   async function handleRemove() {
@@ -434,7 +448,7 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
   // A wrong or partly right answer is not graded: it was saved when it was submitted.
   const missed = !isCards && answer === false;
 
-  const grading = answer !== null && !missed && (
+  const grading = answer !== null && !missed && !closing && (
     <div className="review-grading" role="group" aria-label="How well did you know this?">
       <p aria-hidden="true">How well did you know this?</p>
       {(isCards ? CARD_GRADES : QUESTION_GRADES).map(({ label, value }) => (
@@ -464,7 +478,17 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
             card={cardRef}
             active={visible}
             inReview
-            onGrade={answer === true && !removing ? handleGrade : undefined}
+            onGrade={answer === true && !removing && !closing ? handleVoiceGrade : undefined}
+            saved={graded ? {
+              value: graded.grade,
+              nextReviewDate: graded.review.nextReviewDate,
+              text: graded.item.question.stem,
+              topic: graded.item.question.topic,
+              number: graded.index + 1,
+            } : undefined}
+            onChangeGrade={changeGrade}
+            finished={closing}
+            onFinished={advance}
             onNext={missed && !removing ? moveOn : undefined}
           />
         )}
@@ -509,6 +533,7 @@ function ReviewSession({ kind, visible, items, total, onDone, cardsLeft, onCards
           <QuestionCard
             question={currentItem.question}
             onAnswer={(result) => {
+              setGraded(null);
               setAnswer(result.correct);
               setResult(result);
               // At once, so that leaving before Next doesn't lose the miss.

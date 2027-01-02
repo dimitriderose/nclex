@@ -33,13 +33,15 @@ interface Props {
   onTouchBox: () => void
   /** Problems, above everything else. */
   children?: ReactNode
+  /** Read before the mic is first opened: right above the box. */
+  note?: ReactNode
 }
 
 /** The one bar: the words, every control, and how things stand above them. */
 export function VoiceBar(props: Props) {
   const {
     status, statusInBox, wave, busy, text, placeholder, canListen, conversation, micOn, canEnd, canSend, autoSend,
-    onAutoSend, onStart, onMic, onEnd, onSend, onEdit, onTouchBox, children,
+    onAutoSend, onStart, onMic, onEnd, onSend, onEdit, onTouchBox, children, note,
   } = props
   const boxRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -57,6 +59,7 @@ export function VoiceBar(props: Props) {
       {wave && <VoiceWave state={wave} />}
       {/* Always there, so that a screen reader hears it change. */}
       <p className={`voice-state${statusInBox || !status ? ' sr-only' : ''}`} role="status">{status}</p>
+      {note}
       <form
         className="voice-box"
         onSubmit={(e) => {
