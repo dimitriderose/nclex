@@ -19,7 +19,7 @@ git show e36cc43:docs/NCLEX_Trainer_Logging_Strategy.md
 | **What** | Everything the backend writes, stack traces included | Business events: sign-ins, study activity, admin actions, errors, Claude calls |
 | **Where** | Standard output, kept by whatever hosts the app | The `audit_log` table |
 | **Who reads it** | Whoever runs the server | Admins, in the app |
-| **Kept** | As the host decides. Railway keeps about 90 days | 90 days |
+| **Kept** | As the host decides. The AWS server (`deploy/aws/`) and Railway keep about 90 days | 90 days |
 
 Every audit event but one (`ADMIN_IMPERSONATE`, section 4.1) is also written to the application log. nginx, in the frontend container, writes its own access log, which has IP addresses.
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the NCLEX Trainer database
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/nclex/current/deploy/aws/backup.sh
+TimeoutStartSec=2h

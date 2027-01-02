@@ -1,6 +1,8 @@
 # Deploying NCLEX Trainer
 
-This guide covers deploying to [Railway](https://railway.app), but the Docker setup works anywhere that runs containers.
+**Amazon Web Services:** the maintainer's own copy runs on one Amazon Lightsail server. [deploy/aws/README.md](deploy/aws/README.md) has the steps, including nightly backups and automatic updates.
+
+The rest of this guide covers deploying to [Railway](https://railway.app), but the Docker setup works anywhere that runs containers.
 
 ## Quick Start (Railway)
 

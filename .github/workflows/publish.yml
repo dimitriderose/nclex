@@ -1,0 +1,96 @@
+name: Publish
+
+# After Tests passes on main, builds the images the server pulls (deploy/aws/). Nothing
+# is checked again here.
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One at a time, so that an older version cannot overtake a newer one. A run in progress
+# is not cancelled.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  # The commit that was tested, which may no longer be the tip of main
+  SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  images:
+    name: Build ${{ matrix.image }}
+    # A push to this repository's own main: never a pull request or a fork
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [backend, frontend, speech]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.image }}
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/nclex-${{ matrix.image }}:${{ env.SHA }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          # The server mounts the textbooks, so the image need not hold them
+          build-args: ${{ matrix.image == 'frontend' && 'SKIP_BOOKS=1' || '' }}
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+  release:
+    name: Mark the version as current
+    # Only once all three images are pushed
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MARKER: ghcr.io/${{ github.repository_owner }}/nclex-backend
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The server installs whatever nclex-backend:current points to
+      - name: Move the current tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if current=$(docker buildx imagetools inspect "$MARKER:current" \
+              --format '{{index .Image.Config.Labels "org.opencontainers.image.revision"}}'); then
+            # A re-run of an older version's tests must not take the server back to it
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$current...$SHA" --jq .status)" = behind ]; then
+              echo "::notice::$current is newer than $SHA, so it stays current."
+              exit 0
+            fi
+          fi
+          docker buildx imagetools create -t "$MARKER:current" "$MARKER:$SHA"

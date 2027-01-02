@@ -40,7 +40,7 @@ export function PrivacyPage() {
       </Link>
       <article>
         <h1>NCLEX Trainer privacy policy</h1>
-        <p>Last updated: January 1, 2027</p>
+        <p>Last updated: January 2, 2027</p>
         <ChangeBox />
         <p>
           NCLEX Trainer is a free study app for the NCLEX-RN exam. We collect what the app needs to run your account
@@ -87,7 +87,7 @@ export function PrivacyPage() {
             Sign-in, account and error entries include your IP address.
           </li>
           <li>If a page crashes: the error, the page address, your IP address and your browser type.</li>
-          <li>Our hosting company’s own records of visits, which include IP addresses.</li>
+          <li>Our server’s records of visits, which include IP addresses.</li>
         </ul>
         <p>
           Please don’t type information about real patients anywhere in the app. It isn’t designed to hold medical
@@ -165,8 +165,9 @@ export function PrivacyPage() {
           </a>.
         </p>
         <p>
-          <strong>Railway, which hosts the app.</strong> The app, its database and its server logs are kept on
-          Railway’s servers. See <a href="https://railway.com/legal/privacy">Railway’s privacy policy</a>.
+          <strong>Amazon Web Services, which hosts the app.</strong> The app, its database, its server logs and backup
+          copies of the database are kept on Amazon Web Services’ servers. See the{' '}
+          <a href="https://aws.amazon.com/privacy/">AWS privacy notice</a>.
         </p>
         <p>
           <strong>The app’s administrator.</strong> An administrator can see your email address, exam date, study
@@ -248,8 +249,12 @@ export function PrivacyPage() {
               <td>They are 90 days old</td>
             </tr>
             <tr>
-              <td>Railway’s server logs, which can include your IP address</td>
+              <td>Server logs, which can include your IP address</td>
               <td>About 90 days after they are written</td>
+            </tr>
+            <tr>
+              <td>Backup copies of the database</td>
+              <td>30 days. If new backups stop working, the last few are kept until they work again</td>
             </tr>
             <tr>
               <td>Question reports</td>
@@ -268,7 +273,8 @@ export function PrivacyPage() {
         </p>
         <p>
           After 30 days, your account, your study information and the log entries linked to you are permanently
-          deleted. The exceptions are in the table above.
+          deleted. The exceptions are in the table above. Backup copies made before then still hold them, until those
+          copies are 30 days old.
         </p>
         <p>
           Information saved in a browser is removed from the one where you asked for the deletion. On any other
