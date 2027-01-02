@@ -4,6 +4,7 @@ services:
   # ── PostgreSQL ──────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -23,6 +24,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
       # Local only: a direct caller skips nginx and could fake X-Real-IP
       - "127.0.0.1:8080:8080"
@@ -90,6 +92,7 @@ services:
       args:
         # The books are mounted below, so the image need not download them
         SKIP_BOOKS: "1"
+    restart: unless-stopped
     ports:
       - "3000:80"
     environment:

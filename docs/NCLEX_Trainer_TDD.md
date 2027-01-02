@@ -686,7 +686,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 
 ### 12.10 Deployment and settings
 
-Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech service and the frontend. For Railway and the full list of settings, see [DEPLOY.md](../DEPLOY.md). `.env.example` covers local settings.
+Locally, `docker compose up --build` runs PostgreSQL, the backend, the speech service and the frontend. Each restarts with Docker or after a crash, unless it was stopped by hand. For Railway and the full list of settings, see [DEPLOY.md](../DEPLOY.md). `.env.example` covers local settings.
 
 | Setting | Where | Meaning |
 |---|---|---|
