@@ -16,6 +16,8 @@ export interface UseReadingPositionOptions {
    * there, then the page. Nothing is saved until the student leaves that page.
    */
   openedAt?: number | null
+  /** The saved place has just been turned to. */
+  onRestored?: () => void
 }
 
 export function useReadingPosition({
@@ -25,6 +27,7 @@ export function useReadingPosition({
   ready,
   flipTo,
   openedAt,
+  onRestored,
 }: UseReadingPositionOptions) {
   const movedRef = useRef(false)
   // The server's answer, held until the book can be turned to it.
@@ -67,9 +70,10 @@ export function useReadingPosition({
       // Not animated, like the jump to a section: a slide over the whole book can freeze the browser.
       flipTo(page, false)
       readerLog.info('reading_position.restored', { contentKey, page })
+      onRestored?.()
     }
     setRestored({ contentKey, failed: !!answer.failed })
-  }, [ready, positionRestored, answer, contentKey, flipTo])
+  }, [ready, positionRestored, answer, contentKey, flipTo, onRestored])
 
   // --- Auto-save position with debounce ---
   useEffect(() => {

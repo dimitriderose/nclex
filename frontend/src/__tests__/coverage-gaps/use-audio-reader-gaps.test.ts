@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useAudioReader } from '../../hooks/useAudioReader'
+import { useAudioReader, type Reading } from '../../hooks/useAudioReader'
 
 vi.mock('../../reader/readerLogger', () => ({
   readerLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -32,11 +32,20 @@ const mockSynthesis = {
   pause: vi.fn(),
   resume: vi.fn(),
   paused: false,
+  speaking: true,
   getVoices: vi.fn(() => [
     { name: 'English', lang: 'en-US', voiceURI: 'en', default: true, localService: true } as SpeechSynthesisVoice,
   ]),
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
+}
+
+/** What to read, as the book reader gives it: one section after another. */
+const reading = (first: string[], ...more: string[][]) => {
+  const section = (texts: string[]) => texts.map((text, index) => ({ text, index, total: texts.length, show: vi.fn() }))
+  const rest = more.map(section)
+  const opened: Reading = { first: section(first), start: 0, next: () => rest.shift() ?? [] }
+  return () => opened
 }
 
 describe('useAudioReader — gap coverage', () => {
@@ -52,38 +61,21 @@ describe('useAudioReader — gap coverage', () => {
     vi.restoreAllMocks()
   })
 
-  it('play does nothing with null contentEl', () => {
-    const { result } = renderHook(() => useAudioReader())
-    act(() => result.current.play(null))
-    expect(mockSynthesis.speak).not.toHaveBeenCalled()
-    expect(result.current.isPlaying).toBe(false)
-  })
-
-  it('play does nothing with empty content', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>   </p>'
-    const { result } = renderHook(() => useAudioReader())
-    act(() => result.current.play(el))
-    // extractSentences returns [] for whitespace-only content
-    expect(mockSynthesis.speak).not.toHaveBeenCalled()
-  })
-
-  it('resume calls speechSynthesis.resume', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello world.</p>'
+  it('resume says the current sentence again', () => {
+    const el = reading(['Hello world.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.pause())
     expect(result.current.isPaused).toBe(true)
     act(() => result.current.resume())
-    expect(mockSynthesis.resume).toHaveBeenCalled()
+    expect(mockSynthesis.speak).toHaveBeenCalledTimes(2)
+    expect(mockSynthesis.resume).not.toHaveBeenCalled()
     expect(result.current.isPlaying).toBe(true)
     expect(result.current.isPaused).toBe(false)
   })
 
   it('speakSentence handles onend by advancing to next sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First sentence. Second sentence.</p>'
+    const el = reading(['First sentence.', 'Second sentence.'])
     const { result } = renderHook(() => useAudioReader())
 
     // Capture the utterance when speak is called
@@ -105,8 +97,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('speakSentence resets state when all sentences are done', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Only sentence.</p>'
+    const el = reading(['Only sentence.'])
     const { result } = renderHook(() => useAudioReader())
 
     let capturedUtterance: MockUtterance | null = null
@@ -127,8 +118,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('speakSentence onerror resets state for non-canceled errors', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Error sentence.</p>'
+    const el = reading(['Error sentence.'])
     const { result } = renderHook(() => useAudioReader())
 
     let capturedUtterance: MockUtterance | null = null
@@ -149,8 +139,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('speakSentence onerror ignores "canceled" errors', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Cancel test.</p>'
+    const el = reading(['Cancel test.'])
     const { result } = renderHook(() => useAudioReader())
 
     let capturedUtterance: MockUtterance | null = null
@@ -170,8 +159,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('speakSentence onerror ignores "interrupted" errors', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Interrupt test.</p>'
+    const el = reading(['Interrupt test.'])
     const { result } = renderHook(() => useAudioReader())
 
     let capturedUtterance: MockUtterance | null = null
@@ -189,8 +177,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('cycleSpeed restarts current sentence when playing', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Speed test. Another one.</p>'
+    const el = reading(['Speed test.', 'Another one.'])
     const { result } = renderHook(() => useAudioReader())
 
     act(() => result.current.play(el))
@@ -204,8 +191,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('setVoice restarts current sentence when playing', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Voice test.</p>'
+    const el = reading(['Voice test.'])
     const { result } = renderHook(() => useAudioReader())
 
     act(() => result.current.play(el))
@@ -230,8 +216,7 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('skipForward clamps at last sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>One.</p>'
+    const el = reading(['One.'])
     const { result } = renderHook(() => useAudioReader())
 
     act(() => result.current.play(el))
@@ -241,23 +226,12 @@ describe('useAudioReader — gap coverage', () => {
   })
 
   it('skipBackward clamps at 0', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First. Second.</p>'
+    const el = reading(['First.', 'Second.'])
     const { result } = renderHook(() => useAudioReader())
 
     act(() => result.current.play(el))
     act(() => result.current.skipBackward())
     expect(result.current.currentSentence).toBe(0)
-  })
-
-  it('extracts sentences stripping script/style/noscript/svg elements', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Visible text.</p><script>evil();</script><style>.x{}</style><noscript>No JS</noscript><svg></svg>'
-    const { result } = renderHook(() => useAudioReader())
-
-    act(() => result.current.play(el))
-    expect(result.current.totalSentences).toBe(1)
-    expect(mockSynthesis.speak).toHaveBeenCalled()
   })
 
   it('loadVoices picks default voice', () => {

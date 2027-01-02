@@ -15,6 +15,7 @@ import { useEPUBLoader } from '../hooks/useEPUBLoader'
 import { useReaderNavigation } from '../hooks/useReaderNavigation'
 import { useReadingPosition } from '../hooks/useReadingPosition'
 import { readerLog } from '../reader/readerLogger'
+import { bookReading } from '../reader/bookReading'
 import { OPENRN_BOOKS } from '../data/books'
 import { BookStatus } from './reader/BookStatus'
 import { ReaderToolbar } from './reader/ReaderToolbar'
@@ -111,6 +112,8 @@ export function ContentReader({
     flipPrev,
     flipTo,
     pageOf,
+    getPage,
+    pagesOf,
     paginate,
     progressPercent,
   } = flipbook
@@ -175,8 +178,25 @@ export function ContentReader({
   }, [html, loading, error, paginate, prefs.fontSize, prefs.lineHeight, prefs.margins, renderHighlights,
       initialChapter, contentKey, pageOf, flipTo])
 
+  // --- Read aloud from the page on screen ---
+  const { play } = audio
+  const handleListen = useCallback(() => {
+    const content = contentRef.current
+    if (content) play(() => bookReading(content, { getPage, pagesOf, pageOf, flipTo }))
+  }, [play, getPage, pagesOf, pageOf, flipTo])
+
+  // Listen can be tapped before a slow server says where the student was. The reading
+  // then moves there with the page.
+  const { isPlaying, isPaused, stop } = audio
+  const handleRestored = useCallback(() => {
+    if (isPlaying) handleListen()
+    else if (isPaused) stop()
+  }, [isPlaying, isPaused, stop, handleListen])
+
   // --- Reading position restore + auto-save ---
-  useReadingPosition({ contentKey, currentPage, totalPages, ready, flipTo, openedAt })
+  useReadingPosition({
+    contentKey, currentPage, totalPages, ready, flipTo, openedAt, onRestored: handleRestored,
+  })
 
   // --- Text selection handling for highlight popup ---
   useEffect(() => {
@@ -351,38 +371,7 @@ export function ContentReader({
             if (audio.isPlaying || audio.isPaused) {
               audio.stop()
             } else {
-              // Extract only the visible page's content for TTS
-              const content = contentRef.current
-              const viewport = viewportRef.current
-              if (!content || !viewport) return
-
-              const computed = getComputedStyle(content)
-              const padLeft = parseFloat(computed.paddingLeft) || 56
-              const padRight = parseFloat(computed.paddingRight) || 56
-              const colWidth = viewport.offsetWidth - padLeft - padRight
-
-              // Walk only direct children of the column container.
-              // offsetLeft on direct children is relative to the multi-column
-              // container itself, which is reliable for column detection.
-              const gap = parseInt(computed.columnGap) || 120
-              const stepSize = colWidth + gap
-              const pageStart = currentPage * stepSize
-              const pageEnd = pageStart + colWidth
-
-              const tempEl = document.createElement('div')
-              for (const child of Array.from(content.children)) {
-                const el = child as HTMLElement
-                if (typeof el.offsetLeft !== 'number') continue
-                if (el.offsetLeft >= pageStart && el.offsetLeft < pageEnd) {
-                  tempEl.appendChild(el.cloneNode(true))
-                }
-              }
-
-              if (tempEl.textContent?.trim()) {
-                audio.play(tempEl)
-              } else {
-                readerLog.warn('audio.no_page_content', { page: currentPage })
-              }
+              handleListen()
             }
           }}
         />
@@ -405,7 +394,7 @@ export function ContentReader({
             progressPercent={progressPercent}
             chapterInfo={chapterInfo}
           />
-          <AudioBar audio={audio} contentRef={contentRef} />
+          <AudioBar audio={audio} onPlay={handleListen} />
         </div>
       )}
 

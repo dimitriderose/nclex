@@ -37,8 +37,8 @@ function createAudioMock(overrides = {}) {
 describe('AudioBar — gap coverage', () => {
   it('handlePlayPause calls pause when isPlaying', () => {
     const audio = createAudioMock({ isPlaying: true, totalSentences: 5 })
-    const contentRef = { current: document.createElement('div') }
-    render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     // The play/pause button
     fireEvent.click(screen.getByLabelText('Pause audio'))
@@ -47,26 +47,26 @@ describe('AudioBar — gap coverage', () => {
 
   it('handlePlayPause calls resume when isPaused', () => {
     const audio = createAudioMock({ isPaused: true, totalSentences: 5 })
-    const contentRef = { current: document.createElement('div') }
-    render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     fireEvent.click(screen.getByLabelText('Play audio'))
     expect(audio.resume).toHaveBeenCalled()
   })
 
-  it('handlePlayPause calls play when neither playing nor paused', () => {
+  it('handlePlayPause calls onPlay when neither playing nor paused', () => {
     const audio = createAudioMock({ isPlaying: false, isPaused: false })
-    const contentRef = { current: document.createElement('div') }
-    render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     fireEvent.click(screen.getByLabelText('Play audio'))
-    expect(audio.play).toHaveBeenCalledWith(contentRef.current)
+    expect(onPlay).toHaveBeenCalled()
   })
 
   it('displays empty string when totalSentences is 0', () => {
     const audio = createAudioMock({ totalSentences: 0, isPlaying: true })
-    const contentRef = { current: document.createElement('div') }
-    const { container } = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    const { container } = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     const info = container.querySelector('.audio-sentence-info')
     expect(info?.textContent).toBe('')
@@ -77,8 +77,8 @@ describe('AudioBar — gap coverage', () => {
       voices: [mockEnVoice, mockFrVoice],
       isPlaying: true,
     })
-    const contentRef = { current: document.createElement('div') }
-    const { container } = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    const { container } = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     // optgroup labels aren't text nodes — use DOM queries
     const optgroups = container.querySelectorAll('optgroup')
@@ -92,8 +92,8 @@ describe('AudioBar — gap coverage', () => {
       voices: [mockEnVoice, mockFrVoice],
       isPlaying: true,
     })
-    const contentRef = { current: document.createElement('div') }
-    render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     const select = screen.getByLabelText('Select voice')
     fireEvent.change(select, { target: { value: 'fr' } })
@@ -102,8 +102,8 @@ describe('AudioBar — gap coverage', () => {
 
   it('skip buttons call skipForward and skipBackward', () => {
     const audio = createAudioMock({ isPlaying: true, totalSentences: 5 })
-    const contentRef = { current: document.createElement('div') }
-    render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     fireEvent.click(screen.getByLabelText('Next sentence'))
     expect(audio.skipForward).toHaveBeenCalled()
@@ -117,8 +117,8 @@ describe('AudioBar — gap coverage', () => {
       voices: [mockFrVoice],
       isPlaying: true,
     })
-    const contentRef = { current: document.createElement('div') }
-    const { container } = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    const { container } = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     // optgroup labels aren't findable by getByText — use DOM queries
     const optgroups = container.querySelectorAll('optgroup')
@@ -133,8 +133,8 @@ describe('AudioBar — gap coverage', () => {
       voices: [],
       isPlaying: true,
     })
-    const contentRef = { current: document.createElement('div') }
-    const { container } = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    const { container } = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     const select = container.querySelector('.audio-voice-select')
     expect(select).toBeInTheDocument()
@@ -146,8 +146,8 @@ describe('AudioBar — gap coverage', () => {
       voices: [],  // empty voices so no option auto-selects
       isPlaying: true,
     })
-    const contentRef = { current: document.createElement('div') }
-    const { container } = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
+    const onPlay = vi.fn()
+    const { container } = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
 
     const select = container.querySelector('.audio-voice-select') as HTMLSelectElement
     expect(select.value).toBe('')

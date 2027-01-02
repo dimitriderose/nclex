@@ -27,6 +27,10 @@ export interface UseFlipbookReturn {
   flipTo: (page: number, animate?: boolean) => void;
   /** The page an element of the book starts on, once paginated. */
   pageOf: (el: HTMLElement) => number;
+  /** The page on screen, for callbacks that outlive a render. */
+  getPage: () => number;
+  /** The pages a range starts and ends on, or null if none of it is laid out. */
+  pagesOf: (range: Range) => [number, number] | null;
   paginate: () => void;
   atStart: boolean;
   atEnd: boolean;
@@ -252,6 +256,19 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     return stepSize > 0 ? Math.floor(el.offsetLeft / stepSize) : 0;
   }, []);
 
+  const getPage = useCallback(() => currentPageRef.current, []);
+
+  const pagesOf = useCallback((range: Range): [number, number] | null => {
+    const content = contentRef.current;
+    const stepSize = actualColumnWidthRef.current + gapRef.current;
+    const rects = range.getClientRects();
+    if (!content || rects.length === 0) return null;
+    // Both are moved by the same page turn, so their difference is the place in the book.
+    const left = content.getBoundingClientRect().left;
+    const page = (rect: DOMRect) => Math.floor((rect.left - left) / stepSize);
+    return [page(rects[0]), page(rects[rects.length - 1])];
+  }, [contentRef]);
+
   // Debounced resize handler
   useEffect(() => {
     const handleResize = () => {
@@ -279,6 +296,8 @@ export function useFlipbook({ contentRef, viewportRef }: UseFlipbookOptions): Us
     flipPrev,
     flipTo,
     pageOf,
+    getPage,
+    pagesOf,
     paginate,
     atStart: currentPage <= 0,
     atEnd: currentPage >= totalPages - 1,

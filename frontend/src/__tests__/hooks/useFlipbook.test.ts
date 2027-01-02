@@ -236,4 +236,23 @@ describe('useFlipbook', () => {
     act(() => result.current.paginate())
     expect(result.current.totalPages).toBe(1)
   })
+
+  it('says which pages a range is on, from the content box', () => {
+    const content = document.createElement('div')
+    const viewport = document.createElement('div')
+    Object.defineProperty(content, 'scrollWidth', { value: 5000 })
+    content.style.columnGap = '120px'
+    content.style.paddingLeft = content.style.paddingRight = '40px'
+    viewport.getBoundingClientRect = () => ({ width: 880, height: 600 }) as DOMRect
+    content.getBoundingClientRect = () => ({ left: -1000 }) as DOMRect
+    const { result } = renderHook(() =>
+      useFlipbook({ contentRef: { current: content }, viewportRef: { current: viewport } }))
+    act(() => result.current.paginate())
+    // Pages are 800 + 120 apart, and the first is 40 in.
+    const range = (...lefts: number[]) => ({ getClientRects: () => lefts.map((left) => ({ left })) }) as unknown as Range
+    expect(result.current.pagesOf(range(-40, 880))).toEqual([1, 2])
+    expect(result.current.pagesOf(range())).toBeNull()
+    act(() => result.current.flipTo(2, false))
+    expect(result.current.getPage()).toBe(2)
+  })
 })

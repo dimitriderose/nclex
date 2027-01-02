@@ -30,9 +30,9 @@ function createAudioMock(overrides = {}) {
 
 function renderAudioBar(audioOverrides = {}) {
   const audio = createAudioMock(audioOverrides)
-  const contentRef = { current: document.createElement('div') }
-  const result = render(<AudioBar audio={audio as any} contentRef={contentRef as any} />)
-  return { audio, result }
+  const onPlay = vi.fn()
+  const result = render(<AudioBar audio={audio as any} onPlay={onPlay} />)
+  return { audio, onPlay, result }
 }
 
 describe('AudioBar', () => {
@@ -112,10 +112,10 @@ describe('AudioBar', () => {
     expect(audio.resume).toHaveBeenCalled()
   })
 
-  it('play/pause button calls play(contentRef.current) when idle', () => {
-    const { audio } = renderAudioBar({ isPlaying: false, isPaused: false })
+  it('play/pause button calls onPlay when idle', () => {
+    const { onPlay } = renderAudioBar({ isPlaying: false, isPaused: false })
     fireEvent.click(screen.getByLabelText('Play audio'))
-    expect(audio.play).toHaveBeenCalled()
+    expect(onPlay).toHaveBeenCalled()
   })
 
   it('skip forward button calls skipForward', () => {
@@ -154,6 +154,11 @@ describe('AudioBar', () => {
     const optgroups = select.querySelectorAll('optgroup')
     expect(optgroups.length).toBe(1)
     expect(optgroups[0].getAttribute('label')).toBe('English')
+  })
+
+  it('shows why nothing is being read as an alert', () => {
+    renderAudioBar({ notice: 'There is no text to read from this page on.' })
+    expect(screen.getByRole('alert')).toHaveTextContent('no text to read')
   })
 
   it('shows visible bar when isPaused', () => {

@@ -28,6 +28,25 @@
   pointer-events: none;
 }
 
+/* --- Why nothing is being read --- */
+
+.nclex-reader .audio-notice {
+  position: fixed;
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  z-index: 30;
+}
+
 /* --- Audio buttons --- */
 
 .nclex-reader .audio-btn {

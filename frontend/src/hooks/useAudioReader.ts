@@ -15,29 +15,24 @@ interface AudioReaderState {
   isAvailable: boolean
 }
 
-/**
- * Extract readable sentences from an HTML element by cloning it,
- * stripping non-readable tags, and splitting on sentence boundaries.
- */
-function extractSentences(el: HTMLElement): string[] {
-  const clone = el.cloneNode(true) as HTMLElement
-
-  // Remove non-readable elements
-  clone
-    .querySelectorAll('script, style, noscript, svg')
-    .forEach((n) => n.remove())
-
-  // Get text content, collapse whitespace
-  const text = (clone.textContent ?? '').replace(/\s+/g, ' ').trim()
-
-  if (!text) return []
-
-  // Split into sentences: match runs ending with punctuation (. ! ?)
-  // followed by whitespace or end of string, or a trailing fragment.
-  const raw = text.match(/[^.!?]*[.!?]+[\s]?|[^.!?]+$/g) ?? [text]
-
-  return raw.map((s) => s.trim()).filter((s) => s.length > 0)
+export interface SpokenSentence {
+  text: string
+  /** Its place among the sentences of its section, and how many those are. */
+  index: number
+  total: number
+  /** Brings it on screen. `skipped` when the student moved to it. */
+  show?: (skipped: boolean) => void
 }
+
+export interface Reading {
+  /** The sentences of the section it starts in, and the one to start with. */
+  first: SpokenSentence[]
+  start: number
+  /** The next section's sentences, or none at the end. */
+  next: () => SpokenSentence[]
+}
+
+const NOTICE_MS = 6000
 
 function defaultVoiceURI(available: SpeechSynthesisVoice[]): string | null {
   const voice =
@@ -59,9 +54,16 @@ export function useAudioReader() {
     selectedVoiceURI: null,
     isAvailable: typeof window !== 'undefined' && 'speechSynthesis' in window,
   })
+  // Why nothing is being read, shown for a few seconds.
+  const [notice, setNotice] = useState<string | null>(null)
 
   // Refs to hold mutable state that the speech callbacks close over
-  const sentencesRef = useRef<string[]>([])
+  const sentencesRef = useRef<SpokenSentence[]>([])
+  const nextSectionRef = useRef<Reading['next']>(() => [])
+  // Changes on every speak and cancel: some browsers fire onend for a cancelled utterance.
+  const tokenRef = useRef(0)
+  // Held so that it is not garbage collected before its events fire.
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
   const currentIndexRef = useRef(0)
   const speedRef = useRef(1.0)
   const voiceURIRef = useRef<string | null>(null)
@@ -82,6 +84,24 @@ export function useAudioReader() {
   useEffect(() => {
     voiceURIRef.current = state.selectedVoiceURI
   }, [state.selectedVoiceURI])
+
+  useEffect(() => {
+    if (!notice) return
+    const timeout = setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => clearTimeout(timeout)
+  }, [notice])
+
+  const cancel = useCallback(() => {
+    tokenRef.current++
+    speechSynthesis.cancel()
+  }, [])
+
+  /** Makes way for another utterance. Some engines drop a speak() that follows cancel(). */
+  const interrupt = useCallback(() => {
+    const { speaking, pending, paused } = speechSynthesis
+    if (speaking || pending || paused) cancel()
+    else tokenRef.current++
+  }, [cancel])
 
   // --- Voice loading ---
   const loadVoices = useCallback(() => {
@@ -115,20 +135,31 @@ export function useAudioReader() {
     return () => {
       clearTimeout(voiceTimeout)
       speechSynthesis.removeEventListener('voiceschanged', loadVoices)
-      // Set playingRef to false BEFORE cancel so that if onend fires
-      // after cancel, it won't re-queue the next sentence.
       playingRef.current = false
-      speechSynthesis.cancel()
+      cancel()
     }
-  }, [state.isAvailable, loadVoices])
+  }, [state.isAvailable, loadVoices, cancel])
 
   // --- Core speak function ---
+  /** Loads sections until there is a sentence at `index`, if the book has one. */
+  const loadTo = useCallback((index: number) => {
+    while (index >= sentencesRef.current.length) {
+      const more = nextSectionRef.current()
+      if (more.length === 0) break
+      sentencesRef.current = sentencesRef.current.concat(more)
+    }
+  }, [])
+
   const speakSentence = useCallback(
-    (index: number) => {
+    (index: number, skipped = false, finished = false) => {
       if (!state.isAvailable) return
-      if (index >= sentencesRef.current.length) {
+      // After the end of an utterance there is nothing to cancel.
+      if (finished) tokenRef.current++
+      else interrupt()
+      loadTo(index)
+      const sentence = sentencesRef.current[index]
+      if (!sentence) {
         // Finished all sentences
-        speechSynthesis.cancel()
         playingRef.current = false
         inPlaybackRef.current = false
         currentIndexRef.current = 0
@@ -144,11 +175,17 @@ export function useAudioReader() {
 
       currentIndexRef.current = index
       inPlaybackRef.current = true
-      setState((prev) => ({ ...prev, currentSentence: index }))
+      playingRef.current = true
+      setState((prev) => ({
+        ...prev,
+        isPlaying: true,
+        isPaused: false,
+        currentSentence: sentence.index,
+        totalSentences: sentence.total,
+      }))
+      sentence.show?.(skipped)
 
-      const utterance = new SpeechSynthesisUtterance(
-        sentencesRef.current[index]
-      )
+      const utterance = new SpeechSynthesisUtterance(sentence.text)
       utterance.rate = speedRef.current
       utterance.pitch = 1.0
 
@@ -160,13 +197,15 @@ export function useAudioReader() {
         if (voice) utterance.voice = voice
       }
 
+      const token = tokenRef.current
       utterance.onend = () => {
-        if (playingRef.current) {
-          speakSentence(index + 1)
+        if (token === tokenRef.current) {
+          speakSentence(index + 1, false, true)
         }
       }
 
       utterance.onerror = (e) => {
+        if (token !== tokenRef.current) return
         if (e.error !== 'canceled' && e.error !== 'interrupted') {
           readerLog.error('audio.speech_error', e.error, {
             sentence: index,
@@ -188,35 +227,40 @@ export function useAudioReader() {
             currentSentence: 0,
             totalSentences: 0,
           }))
+          setNotice('Read-aloud stopped because the voice failed.')
         }
       }
 
+      utteranceRef.current = utterance
       speechSynthesis.speak(utterance)
     },
-    [state.isAvailable]
+    [state.isAvailable, interrupt, loadTo]
   )
 
   // --- Public methods ---
 
+  /** `open` gives what to read, or null if there is nothing. */
   const play = useCallback(
-    (contentEl: HTMLElement | null) => {
-      if (!state.isAvailable || !contentEl) return
+    (open: () => Reading | null) => {
+      if (!state.isAvailable) return
 
       // Cancel any stale speech state before starting fresh
-      speechSynthesis.cancel()
+      interrupt()
       playingRef.current = false
+      setNotice(null)
 
       // Check if voices are available before attempting to play
       const availableVoices = speechSynthesis.getVoices()
       if (availableVoices.length === 0) {
         readerLog.warn('audio.no_voices', { message: 'No speech synthesis voices available' })
+        setNotice('This browser has no voice to read with.')
         return
       }
 
-      // Extract sentences from current content
-      const extracted = extractSentences(contentEl)
-      if (extracted.length === 0) {
+      const reading = open()
+      if (!reading) {
         readerLog.warn('audio.no_content')
+        setNotice('There is no text to read from this page on.')
         return
       }
 
@@ -227,47 +271,39 @@ export function useAudioReader() {
       }
       fallbackURIRef.current = null
 
-      sentencesRef.current = extracted
-      currentIndexRef.current = 0
-      playingRef.current = true
+      sentencesRef.current = reading.first
+      nextSectionRef.current = reading.next
 
-      setState((prev) => ({
-        ...prev,
-        isPlaying: true,
-        isPaused: false,
-        currentSentence: 0,
-        totalSentences: extracted.length,
-      }))
-
-      readerLog.info('audio.play', { sentences: extracted.length })
-      speakSentence(0)
+      readerLog.info('audio.play', { sentences: reading.first.length })
+      speakSentence(reading.start)
     },
-    [state.isAvailable, speakSentence]
+    [state.isAvailable, interrupt, speakSentence]
   )
 
+  // Cancels instead of speechSynthesis.pause(), which Android treats as cancel.
   const pause = useCallback(() => {
     if (!state.isAvailable) return
-    speechSynthesis.pause()
+    cancel()
     playingRef.current = false
     setState((prev) => ({ ...prev, isPlaying: false, isPaused: true }))
     readerLog.info('audio.pause')
-  }, [state.isAvailable])
+  }, [state.isAvailable, cancel])
 
   const resume = useCallback(() => {
     if (!state.isAvailable) return
-    speechSynthesis.resume()
-    playingRef.current = true
-    setState((prev) => ({ ...prev, isPlaying: true, isPaused: false }))
+    speakSentence(currentIndexRef.current)
     readerLog.info('audio.resume')
-  }, [state.isAvailable])
+  }, [state.isAvailable, speakSentence])
 
   const stop = useCallback(() => {
+    setNotice(null)
     if (!state.isAvailable) return
-    speechSynthesis.cancel()
+    cancel()
     playingRef.current = false
     inPlaybackRef.current = false
     currentIndexRef.current = 0
     sentencesRef.current = []
+    nextSectionRef.current = () => []
     setState((prev) => ({
       ...prev,
       isPlaying: false,
@@ -276,37 +312,17 @@ export function useAudioReader() {
       totalSentences: 0,
     }))
     readerLog.info('audio.stop')
-  }, [state.isAvailable])
+  }, [state.isAvailable, cancel])
 
   const skipForward = useCallback(() => {
     if (!state.isAvailable || sentencesRef.current.length === 0) return
-    speechSynthesis.cancel()
-    const next = Math.min(
-      currentIndexRef.current + 1,
-      sentencesRef.current.length - 1
-    )
-    playingRef.current = true
-    setState((prev) => ({
-      ...prev,
-      isPlaying: true,
-      isPaused: false,
-      currentSentence: next,
-    }))
-    speakSentence(next)
-  }, [state.isAvailable, speakSentence])
+    loadTo(currentIndexRef.current + 1)
+    speakSentence(Math.min(currentIndexRef.current + 1, sentencesRef.current.length - 1), true)
+  }, [state.isAvailable, loadTo, speakSentence])
 
   const skipBackward = useCallback(() => {
     if (!state.isAvailable || sentencesRef.current.length === 0) return
-    speechSynthesis.cancel()
-    const prev = Math.max(currentIndexRef.current - 1, 0)
-    playingRef.current = true
-    setState((s) => ({
-      ...s,
-      isPlaying: true,
-      isPaused: false,
-      currentSentence: prev,
-    }))
-    speakSentence(prev)
+    speakSentence(Math.max(currentIndexRef.current - 1, 0), true)
   }, [state.isAvailable, speakSentence])
 
   const cycleSpeed = useCallback(() => {
@@ -318,7 +334,6 @@ export function useAudioReader() {
 
     // If currently playing, restart the current sentence at the new speed
     if (playingRef.current) {
-      speechSynthesis.cancel()
       speakSentence(currentIndexRef.current)
     }
 
@@ -334,7 +349,6 @@ export function useAudioReader() {
 
       // If currently playing, restart current sentence with new voice
       if (playingRef.current) {
-        speechSynthesis.cancel()
         speakSentence(currentIndexRef.current)
       }
 
@@ -345,6 +359,7 @@ export function useAudioReader() {
 
   return {
     ...state,
+    notice,
     play,
     pause,
     resume,

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useAudioReader } from '../../hooks/useAudioReader'
+import { useAudioReader, type Reading } from '../../hooks/useAudioReader'
 
 vi.mock('../../reader/readerLogger', () => ({
   readerLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -26,11 +26,20 @@ const mockSynthesis = {
   pause: vi.fn(),
   resume: vi.fn(),
   paused: false,
+  speaking: true,
   getVoices: vi.fn(() => [
     { name: 'English', lang: 'en-US', voiceURI: 'en', default: true, localService: true } as SpeechSynthesisVoice,
   ]),
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
+}
+
+/** What to read, as the book reader gives it: one section after another. */
+const reading = (first: string[], ...more: string[][]) => {
+  const section = (texts: string[]) => texts.map((text, index) => ({ text, index, total: texts.length, show: vi.fn() }))
+  const rest = more.map(section)
+  const opened: Reading = { first: section(first), start: 0, next: () => rest.shift() ?? [] }
+  return () => opened
 }
 
 describe('useAudioReader', () => {
@@ -52,8 +61,7 @@ describe('useAudioReader', () => {
   })
 
   it('play calls speechSynthesis.speak', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello world.</p>'
+    const el = reading(['Hello world.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     expect(mockSynthesis.speak).toHaveBeenCalled()
@@ -61,25 +69,23 @@ describe('useAudioReader', () => {
 
   it('play does nothing when no voices', () => {
     mockSynthesis.getVoices.mockReturnValue([])
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello.</p>'
+    const el = reading(['Hello.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     expect(mockSynthesis.speak).not.toHaveBeenCalled()
   })
 
-  it('pause calls speechSynthesis.pause', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello.</p>'
+  it('pause cancels, as speechSynthesis.pause does on Android', () => {
+    const el = reading(['Hello.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.pause())
-    expect(mockSynthesis.pause).toHaveBeenCalled()
+    expect(mockSynthesis.cancel).toHaveBeenCalled()
+    expect(mockSynthesis.pause).not.toHaveBeenCalled()
   })
 
   it('stop calls speechSynthesis.cancel and resets', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello.</p>'
+    const el = reading(['Hello.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.stop())
@@ -123,7 +129,7 @@ describe('useAudioReader', () => {
 
   const device = { name: 'Zira', lang: 'en-US', voiceURI: 'zira', localService: true } as SpeechSynthesisVoice
   const cloud = { name: 'Cloud', lang: 'en-US', voiceURI: 'cloud', localService: false } as SpeechSynthesisVoice
-  const page = () => Object.assign(document.createElement('div'), { textContent: 'First. Second.' })
+  const page = () => reading(['First.', 'Second.'])
   const said = () => mockSynthesis.speak.mock.calls.map(([u]) => u as MockUtterance)
 
   it('retries a sentence on the device when an online voice fails, and stays there', () => {
@@ -152,11 +158,11 @@ describe('useAudioReader', () => {
     mockSynthesis.getVoices.mockReturnValue([david, device])
     act(() => (mockSynthesis.addEventListener.mock.calls[0][1] as () => void)())
     act(() => result.current.resume())
-    act(() => said()[0].onend!())
-    expect(said()[1].voice).toBe(david)
+    act(() => said()[1].onend!())
+    expect(said()[2].voice).toBe(david)
 
     act(() => result.current.play(page()))
-    expect(said()[2].voice).toBe(device)
+    expect(said()[3].voice).toBe(device)
     expect(result.current.selectedVoiceURI).toBe('zira')
   })
 
@@ -167,8 +173,7 @@ describe('useAudioReader', () => {
   })
 
   it('skipForward advances to next sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First. Second. Third.</p>'
+    const el = reading(['First.', 'Second.', 'Third.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.skipForward())
@@ -176,8 +181,7 @@ describe('useAudioReader', () => {
   })
 
   it('skipBackward goes to previous sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First. Second.</p>'
+    const el = reading(['First.', 'Second.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.skipForward())
@@ -192,37 +196,21 @@ describe('useAudioReader', () => {
     expect(mockSynthesis.cancel).toHaveBeenCalled()
   })
 
-  it('play does nothing when contentEl is null', () => {
-    const { result } = renderHook(() => useAudioReader())
-    act(() => result.current.play(null))
-    expect(mockSynthesis.speak).not.toHaveBeenCalled()
-  })
-
-  it('play does nothing when element has no extractable text', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<script>console.log("hi")</script><style>.x{}</style>'
-    const { result } = renderHook(() => useAudioReader())
-    act(() => result.current.play(el))
-    // extractSentences strips script/style, so no text remains
-    expect(mockSynthesis.speak).not.toHaveBeenCalled()
-  })
-
-  it('resume calls speechSynthesis.resume and sets isPlaying', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello.</p>'
+  it('resume says the current sentence again and sets isPlaying', () => {
+    const el = reading(['Hello.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.pause())
     expect(result.current.isPaused).toBe(true)
     act(() => result.current.resume())
-    expect(mockSynthesis.resume).toHaveBeenCalled()
+    expect(mockSynthesis.speak).toHaveBeenCalledTimes(2)
+    expect(mockSynthesis.resume).not.toHaveBeenCalled()
     expect(result.current.isPlaying).toBe(true)
     expect(result.current.isPaused).toBe(false)
   })
 
   it('cycleSpeed while playing restarts current sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First sentence. Second sentence.</p>'
+    const el = reading(['First sentence.', 'Second sentence.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     expect(result.current.isPlaying).toBe(true)
@@ -235,8 +223,7 @@ describe('useAudioReader', () => {
   })
 
   it('setVoice while playing restarts current sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello world.</p>'
+    const el = reading(['Hello world.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
 
@@ -248,8 +235,7 @@ describe('useAudioReader', () => {
   })
 
   it('utterance onend advances to next sentence', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First. Second.</p>'
+    const el = reading(['First.', 'Second.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
 
@@ -260,8 +246,7 @@ describe('useAudioReader', () => {
   })
 
   it('utterance onend after last sentence resets state', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Only sentence.</p>'
+    const el = reading(['Only sentence.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     expect(result.current.totalSentences).toBe(1)
@@ -275,8 +260,7 @@ describe('useAudioReader', () => {
   })
 
   it('utterance onerror resets state for non-canceled errors', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello world.</p>'
+    const el = reading(['Hello world.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
 
@@ -287,8 +271,7 @@ describe('useAudioReader', () => {
   })
 
   it('utterance onerror ignores canceled errors', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Hello world.</p>'
+    const el = reading(['Hello world.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
 
@@ -299,8 +282,7 @@ describe('useAudioReader', () => {
   })
 
   it('skipForward at last sentence stays at last', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Only.</p>'
+    const el = reading(['Only.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.skipForward())
@@ -308,8 +290,7 @@ describe('useAudioReader', () => {
   })
 
   it('skipBackward at first sentence stays at 0', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>First. Second.</p>'
+    const el = reading(['First.', 'Second.'])
     const { result } = renderHook(() => useAudioReader())
     act(() => result.current.play(el))
     act(() => result.current.skipBackward())
@@ -323,11 +304,93 @@ describe('useAudioReader', () => {
     expect(result.current.currentSentence).toBe(0)
   })
 
-  it('extracts sentences correctly with multiple punctuation types', () => {
-    const el = document.createElement('div')
-    el.innerHTML = '<p>Question? Exclaim! Statement. Done</p>'
-    const { result } = renderHook(() => useAudioReader())
-    act(() => result.current.play(el))
-    expect(result.current.totalSentences).toBeGreaterThanOrEqual(3)
+
+
+  const texts = () => said().map((u) => u.text)
+  const start = (open: () => Reading | null) => {
+    const hook = renderHook(() => useAudioReader())
+    act(() => hook.result.current.play(open))
+    return hook.result
+  }
+
+  it('reads on into the next section, counting within each, and shows each sentence', () => {
+    const open = reading(['One.', 'Two.'], ['Three.'])
+    const result = start(open)
+    act(() => said()[0].onend!())
+    act(() => said()[1].onend!())
+    expect(texts()).toEqual(['One.', 'Two.', 'Three.'])
+    expect([result.current.currentSentence, result.current.totalSentences]).toEqual([0, 1])
+    expect(open().first[1].show).toHaveBeenCalledWith(false)
+    act(() => said()[2].onend!())
+    expect(result.current.isPlaying).toBe(false)
+  })
+
+  it('starts at the given sentence, and skips both ways across sections', () => {
+    const opened = reading(['One.', 'Two.'], ['Three.'])()
+    const result = start(() => ({ ...opened, start: 1 }))
+    act(() => result.current.skipForward())
+    act(() => result.current.skipBackward())
+    act(() => result.current.skipBackward())
+    expect(texts()).toEqual(['Two.', 'Three.', 'Two.', 'One.'])
+    expect(opened.first[0].show).toHaveBeenCalledWith(true)
+  })
+
+  it('ignores the end and errors of an utterance it cancelled', () => {
+    const result = start(reading(['One.', 'Two.', 'Three.']))
+    act(() => result.current.skipForward())
+    act(() => result.current.cycleSpeed())
+    act(() => result.current.setVoice('en'))
+    act(() => said().slice(0, -1).forEach((u) => { u.onend!(); u.onerror!({ error: 'synthesis-failed' }) }))
+    expect(texts()).toEqual(['One.', 'Two.', 'Two.', 'Two.'])
+    expect(result.current.isPlaying).toBe(true)
+    act(() => result.current.pause())
+    act(() => said()[3].onend!())
+    expect(said()).toHaveLength(4)
+    expect(result.current.isPaused).toBe(true)
+    act(() => result.current.resume())
+    expect(texts()[4]).toBe('Two.')
+    expect(said()[4].rate).toBe(1.25)
+  })
+
+  it('says why when there is no voice or nothing to read, then takes the message away', () => {
+    vi.useFakeTimers()
+    try {
+      const open = vi.fn(() => null)
+      mockSynthesis.getVoices.mockReturnValue([])
+      const result = start(open)
+      expect(result.current.notice).toMatch(/no voice/)
+      expect(open).not.toHaveBeenCalled()
+      mockSynthesis.getVoices.mockReturnValue([device])
+      act(() => result.current.play(open))
+      expect(result.current.notice).toMatch(/no text/)
+      act(() => { vi.advanceTimersByTime(6000) })
+      expect(result.current.notice).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says when the voice fails', () => {
+    const result = start(reading(['One.']))
+    act(() => said()[0].onerror!({ error: 'synthesis-failed' }))
+    expect(result.current.notice).toMatch(/voice failed/)
+    act(() => result.current.stop())
+    expect(result.current.notice).toBeNull()
+  })
+
+  it('goes on to the next sentence without cancelling, and cancels only what is speaking', () => {
+    const result = start(reading(['One.', 'Two.', 'Three.']))
+    // Even an engine that still says it is speaking when the utterance ends.
+    mockSynthesis.speaking = true
+    mockSynthesis.cancel.mockClear()
+    act(() => said()[0].onend!())
+    expect(texts()).toEqual(['One.', 'Two.'])
+    expect(mockSynthesis.cancel).not.toHaveBeenCalled()
+    act(() => result.current.skipForward())
+    expect(mockSynthesis.cancel).toHaveBeenCalledTimes(1)
+    mockSynthesis.speaking = false
+    act(() => result.current.skipBackward())
+    expect(mockSynthesis.cancel).toHaveBeenCalledTimes(1)
+    mockSynthesis.speaking = true
   })
 })
