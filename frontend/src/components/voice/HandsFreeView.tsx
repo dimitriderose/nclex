@@ -86,7 +86,7 @@ function saidLine({
   return lastMessage.content
 }
 
-function RoundButton({ icon, label, on, onClick }: {
+export function RoundButton({ icon, label, on, onClick }: {
   icon: 'repeat' | 'wait' | 'stop' | 'mic' | 'micOff'
   label: string
   on?: boolean

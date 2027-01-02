@@ -7,13 +7,16 @@ interface FlashcardProps {
   card: FlashcardContent;
   /** Called when the answer is shown. */
   onReveal: () => void;
+  /** Shows the answer asked for some other way, as by voice. */
+  revealed?: boolean;
   /** On the card, under the answer. */
   children?: ReactNode;
 }
 
 /** The question, then on request the answer under it. */
-export function Flashcard({ card, onReveal, children }: FlashcardProps) {
-  const [shown, setShown] = useState(false);
+export function Flashcard({ card, onReveal, revealed = false, children }: FlashcardProps) {
+  const [tapped, setShown] = useState(false);
+  const shown = tapped || revealed;
   const answerRef = useRef<HTMLDivElement>(null);
 
   // The button that had focus is gone.

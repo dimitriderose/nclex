@@ -13,6 +13,7 @@ import { QuestionCard } from './QuestionCard';
 import type { AnswerResult, QuestionCardHandle } from './QuestionCard';
 import { QuestionVoice } from './QuestionVoice';
 import { Flashcard } from './Flashcard';
+import { FlashcardVoice } from './voice/FlashcardVoice';
 import { closeChapterDrawer } from './ChapterDrawer';
 import { PillNav } from './PillNav';
 import { ReadChapterButton } from './ReadChapterButton';
@@ -445,6 +446,20 @@ function ReviewSession({ kind, visible, items, flags, total, onDone, cardsLeft, 
     );
   }
 
+  const savedGrade = graded ? {
+    value: graded.grade,
+    nextReviewDate: graded.review.nextReviewDate,
+    text: isCards ? (graded.item.question as unknown as FlashcardContent).front : graded.item.question.stem,
+    topic: graded.item.question.topic,
+    number: graded.index + 1,
+  } : undefined;
+
+  // The last grade can no longer be changed once the next answer is in sight.
+  function reveal() {
+    setGraded(null);
+    setAnswer(true);
+  }
+
   // A wrong or partly right answer is not graded: it was saved when it was submitted.
   const missed = !isCards && answer === false;
 
@@ -479,17 +494,29 @@ function ReviewSession({ kind, visible, items, flags, total, onDone, cardsLeft, 
             active={visible}
             inReview
             onGrade={answer === true && !removing && !closing ? handleVoiceGrade : undefined}
-            saved={graded ? {
-              value: graded.grade,
-              nextReviewDate: graded.review.nextReviewDate,
-              text: graded.item.question.stem,
-              topic: graded.item.question.topic,
-              number: graded.index + 1,
-            } : undefined}
+            saved={savedGrade}
             onChangeGrade={changeGrade}
             finished={closing}
             onFinished={advance}
             onNext={missed && !removing ? moveOn : undefined}
+          />
+        )}
+
+        {isCards && (
+          <FlashcardVoice
+            card={card}
+            cardKey={currentItem.flagId}
+            topic={currentItem.question.topic}
+            number={currentIndex + 1}
+            total={items.length}
+            shown={answer !== null}
+            visible={visible}
+            onReveal={reveal}
+            onGrade={answer !== null && !removing && !closing ? handleVoiceGrade : undefined}
+            saved={savedGrade}
+            onChangeGrade={changeGrade}
+            finished={closing}
+            onFinished={advance}
           />
         )}
 
@@ -523,7 +550,7 @@ function ReviewSession({ kind, visible, items, flags, total, onDone, cardsLeft, 
       )}
 
       {isCards ? (
-        <Flashcard key={currentItem.flagId} card={card} onReveal={() => setAnswer(true)}>
+        <Flashcard key={currentItem.flagId} card={card} revealed={answer !== null} onReveal={reveal}>
           {/* Only once the answer is shown: the section name can give it away. */}
           <ReadChapterButton topic={currentItem.question.topic} text={`${card.front}\n${card.back}`} source={card.source} bare />
           {grading}
