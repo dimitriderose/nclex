@@ -1,6 +1,7 @@
 package com.nclex.auth
 
 import com.nclex.account.AccountService
+import com.nclex.account.PasswordReset
 import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.email.AccountEmails
@@ -21,6 +22,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import com.nclex.twofactor.TwoFactorSignIn
 import java.time.Instant
 import java.util.UUID
 
@@ -36,12 +38,13 @@ class AuthControllerTest {
     private val httpRequest: HttpServletRequest = mockk()
     private val httpResponse: HttpServletResponse = mockk()
     private val signUpService: SignUpService = mockk()
+    private val twoFactorSignIn: TwoFactorSignIn = mockk()
 
     private lateinit var controller: AuthController
 
     @BeforeEach
     fun setUp() {
-        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails, mockk(), signUpService)
+        controller = AuthController(authService, jwtUtil, rateLimitService, auditLogger, userRepository, accountService, accountEmails, mockk(), signUpService, twoFactorSignIn, SessionStarter(authService, jwtUtil))
         every { auditLogger.log(any(), any(), any(), any(), any()) } returns AuditLog(eventType = "test")
         every { httpRequest.getHeader("X-Real-IP") } returns null
     }
@@ -353,6 +356,7 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("displayName") } returns "Sam"
             every { httpRequest.getAttribute("questionMode") } returns "NGN"
             every { httpRequest.getAttribute("mustChangePassword") } returns true
+            every { httpRequest.getAttribute("twoFactorSetupRequired") } returns true
             every { httpRequest.getAttribute("createdAt") } returns java.time.Instant.parse("2026-01-02T03:04:05Z")
             every { httpRequest.getAttribute("privacyNoticeDate") } returns java.time.LocalDate.parse("2027-02-01")
 
@@ -420,6 +424,7 @@ class AuthControllerTest {
             every { httpRequest.getAttribute("displayName") } returns null
             every { httpRequest.getAttribute("questionMode") } returns null
             every { httpRequest.getAttribute("mustChangePassword") } returns null
+            every { httpRequest.getAttribute("twoFactorSetupRequired") } returns null
             every { httpRequest.getAttribute("createdAt") } returns null
             every { httpRequest.getAttribute("privacyNoticeDate") } returns null
 
@@ -505,7 +510,7 @@ class AuthControllerTest {
 
         @Test
         fun `reset password clears both cookies`() {
-            every { accountService.resetPassword("tok", "newPassword1") } returns user
+            every { accountService.resetPassword("tok", "newPassword1") } returns PasswordReset(user, passkeysDeleted = true)
             every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
             every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
 
@@ -516,6 +521,17 @@ class AuthControllerTest {
             verify { jwtUtil.clearRefreshCookie(httpResponse) }
             verify { auditLogger.log("AUTH_PASSWORD_RESET", user.id, any(), eq("10.0.0.9"), any()) }
             assertThat(result.body!!.message).contains("passkeys were deleted", "create them again in Settings")
+        }
+
+        @Test
+        fun `reset password says nothing of passkeys when none were deleted`() {
+            every { accountService.resetPassword("tok", "newPassword1") } returns PasswordReset(user, passkeysDeleted = false)
+            every { jwtUtil.clearTokenCookie(httpResponse) } just Runs
+            every { jwtUtil.clearRefreshCookie(httpResponse) } just Runs
+
+            val result = controller.resetPassword(ResetPasswordRequest("tok", "newPassword1"), httpRequest, httpResponse)
+
+            assertThat(result.body!!.message).isEqualTo("Password reset. Sign in with your new password.")
         }
     }
 }

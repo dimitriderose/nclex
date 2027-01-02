@@ -45,7 +45,7 @@ Add these environment variables in the Railway dashboard:
 
 **Privacy policy:** the one in the app names its maintainer and covers only the maintainer's own copy. If you run the app for other people, replace it with yours in `frontend/src/pages/PrivacyPage.tsx`.
 
-**Passkeys:** they are tied to `APP_BASE_URL`, so it must be exactly the address students see in their browser (scheme, host and port), or adding and using passkeys fails. Changing the domain stops all existing passkeys from working; students then sign in with email and password and add new ones. Browsers only offer passkeys over HTTPS, except on `localhost`.
+**Passkeys:** they are tied to `APP_BASE_URL`, so it must be exactly the address students see in their browser (scheme, host and port), or adding and using passkeys fails. Changing the domain stops all existing passkeys from working; students then sign in with email and password, plus a code from their authenticator app or a recovery code, and add new ones. Before the change, ask anyone who has only a passkey to set up an authenticator app in Settings. Browsers only offer passkeys over HTTPS, except on `localhost`.
 
 Optionally, choose which Claude models are used. Leave these unset to get the defaults:
 

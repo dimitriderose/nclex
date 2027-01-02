@@ -62,6 +62,10 @@ export function PrivacyPage() {
             it was created and last used. Your face, fingerprint or PIN never leaves your device.
           </li>
           <li>
+            For two-factor sign-in: that it is set up, your authenticator app’s key, stored encrypted, and your
+            recovery codes, stored only as a one-way hash that we can’t read.
+          </li>
+          <li>
             Your settings: exam date, daily study time and default question type, and which privacy notice you last
             closed.
           </li>

@@ -1,6 +1,6 @@
 # NCLEX Trainer: Product Requirements Document
 
-**Version:** 4.2
+**Version:** 4.3
 **Date:** January 2027
 **Status:** Matches the app on `main` at commit e36cc43 (pull request 101)
 
@@ -124,7 +124,10 @@ The invented people behind these, such as Destiny and Prof. Linda, are in [Perso
 
 **Status: Built. New email addresses are not verified.**
 
-- Sign up with email and password. Passkeys are optional and are added afterwards.
+- Sign up with email and password.
+- Two-factor sign-in is required, unless an admin makes it optional. Everyone, admins included, sets it up once before the app opens: a passkey or an authenticator app, then 10 recovery codes that work once each. After that, a password also needs a code from the app, the passkey or a recovery code. Signing in with a passkey needs nothing more.
+- Where it is optional, each person turns it on or off in Settings. Whoever had it set up keeps it until they turn it off. Turning it off needs the second step.
+- Someone who loses their second step and their recovery codes asks an admin to reset it.
 - Whoever runs the app can require approval (off by default). A new account then needs a private sign-up link, which only admins can get, and can't be used until an admin approves it. Until then, signing in shows "Your account is waiting for approval". No email is sent. The first account needs both too: whoever runs the server reads the link there and approves the account there.
 - The app is for people aged 18 and over. Sign-up has a box, "I'm 18 or older", that starts unticked, and no account is made without it. The answer is not stored.
 - Below the box, sign-up links to the privacy policy, which opens in a new tab. It is there to read, not something to agree to.
@@ -276,6 +279,7 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 - Where approval is required, copy the sign-up link, or make a new one, which stops the old.
 - Search by email, and filter by role, readiness and date created.
 - Edit email and exam date, change role, see stats and passkeys, delete passkeys, set a temporary password, deactivate, reactivate and permanently delete.
+- Make two-factor sign-in required or optional for everyone, and reset it for one person.
 - View the app as a student: read-only, 15 minutes, up to three times a day for each student. The student is not told at the time, but their data download lists it.
 
 #### 5.12.2 Usage and cost
@@ -299,13 +303,13 @@ Two roles, `USER` and `ADMIN`. Whoever runs the app makes the first admin in the
 
 #### 5.13.1 Passkeys
 
-**Status: Built.** See [5.6](#56-accounts-and-sign-in). Any passkey can be deleted, because every account also has a password.
+**Status: Built.** See [5.6](#56-accounts-and-sign-in). Any passkey can be deleted, unless it is the student's only second step.
 
 #### 5.13.2 Settings
 
 **Status: Built.**
 
-- Name, email, password, passkeys, exam date, daily study time and default question type.
+- Name, email, password, two-factor sign-in, passkeys, exam date, daily study time and default question type.
 - Changing an email or password needs the current password and signs out other devices.
 - The Account card links to the privacy policy. While a privacy change is announced, and for 30 days after it takes effect, the row gives its date.
 - Help and feedback links open GitHub issue forms to report a problem or suggest a feature. Posts there are public, and the error screen links to the problem form too.
@@ -361,7 +365,7 @@ These replaced a March 2026 requirement. All were made in December 2026 or Janua
 | Three-part first-device setup with a textbook download | No setup | The server finds the textbook passage |
 | Six-point grading in review | Three grades after a right answer, none after a miss | Simpler, and a miss needs no opinion |
 | One long menu | Five places | Easier to find things, above all on a phone |
-| Removing the last passkey is blocked | Any passkey can be deleted | Every account has a password |
+| Removing the last passkey is blocked | Only when it is the student's only second step | Every account has a password |
 | Old audit log entries archived | Deleted after 90 days | Keeps less personal data |
 | Content reviewed by nursing faculty | Checked against published sources, and labeled as not nurse-reviewed | No nurse reviewer is available |
 
@@ -426,3 +430,4 @@ The app is ready to open to students at large when:
 | 4.0 | December 2026 | Rewritten to match the app as built, with a status for each feature and the decisions made since |
 | 4.1 | January 2027 | Checked against pull request 101: even drug coverage, required settings and audit log retention |
 | 4.2 | January 2027 | Voice is a conversation: it sends when the student stops talking, and listens again |
+| 4.3 | January 2027 | Two-factor sign-in |

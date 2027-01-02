@@ -49,6 +49,7 @@ This is version 5 (v5), the fifth version of the trainer and the first built as 
 
 - **Offline**: saved questions, ready-made cases and your Review Queue work without a connection and sync later.
 - **Passkeys**: sign in with a fingerprint, face or device PIN.
+- **Two-factor sign-in**: a passkey, or a code from an authenticator app. Required, unless an admin makes it optional.
 - **Your data**: download everything the app holds about you, or delete your account, in Settings. The privacy policy is at `/privacy`.
 - **Admin dashboard**: accounts, reported questions, source content, usage and estimated Claude cost.
 
@@ -132,6 +133,7 @@ Settings are environment variables. For Docker Compose they go in `.env`.
 | `POSTGRES_PASSWORD` | Yes | Database password |
 | `APP_BASE_URL` | When not on `localhost:3000` | The exact address people open. Passkeys, emailed links and the sign-up link depend on it |
 | `SIGNUP_APPROVAL_REQUIRED` | No | `true`: new accounts need your [sign-up link and approval](#choosing-who-can-sign-up) |
+| `TWO_FACTOR_REQUIRED` | No | `false`: two-factor sign-in starts out optional. An admin's choice in **Admin** > **Users** replaces it |
 | `RESEND_API_KEY`, or `SMTP_HOST` and the other `SMTP_` settings | No | Sends password reset and account deletion emails |
 | `SPEECH_URL` | No | Address of the natural voice service |
 | `CLAUDE_MODEL_*` | No | Uses other Claude models |

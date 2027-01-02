@@ -73,16 +73,16 @@ describe('ResetPasswordPage', () => {
   }
 
   it('takes the token out of the address bar and resets the password', async () => {
-    mockReset.mockResolvedValue({ message: 'ok' })
+    mockReset.mockResolvedValue({ message: 'Password reset. Sign in with your new password.' })
     renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password#token=abc123')
     expect(window.location.href).not.toContain('abc123')
     expect(window.location.pathname).toBe('/reset-password')
 
     submit('new-password')
 
-    expect(await screen.findByText(/Your password has been reset\./)).toHaveTextContent(
-      'Any passkeys were deleted; you can create them again in Settings.',
-    )
+    expect(await screen.findByRole('status')).toHaveTextContent('Password reset. Sign in with your new password.')
+    // Only the server knows whether any passkeys were deleted.
+    expect(screen.queryByText(/passkeys/)).not.toBeInTheDocument()
     expect(mockReset).toHaveBeenCalledWith('abc123', 'new-password')
     expect(onReset).toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Go to login' })).toHaveAttribute('href', '/login')
@@ -104,7 +104,7 @@ describe('ResetPasswordPage', () => {
   })
 
   it('switches to a newer link opened in the same tab and drops the old error', async () => {
-    mockReset.mockRejectedValueOnce(new Error('expired')).mockResolvedValue({ message: 'ok' })
+    mockReset.mockRejectedValueOnce(new Error('expired')).mockResolvedValue({ message: 'Your password has been reset.' })
     renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password#token=old')
     submit('new-password')
     expect(await screen.findByRole('alert')).toHaveTextContent('expired')
@@ -122,7 +122,7 @@ describe('ResetPasswordPage', () => {
   })
 
   it('keeps the token when the hash changes to something else', async () => {
-    mockReset.mockResolvedValue({ message: 'ok' })
+    mockReset.mockResolvedValue({ message: 'Your password has been reset.' })
     renderPage(<ResetPasswordPage onReset={onReset} />, '/reset-password#token=abc123')
     openLink('#top')
     expect(window.location.hash).toBe('')

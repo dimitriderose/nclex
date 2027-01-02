@@ -48,6 +48,8 @@ services:
       CACHE_REFRESH_CRON:
       AUDIT_LOG_RETENTION_DAYS:
       AUDIT_LOG_CRON:
+      # The starting choice for requiring two-factor sign-in; an admin's switch overrides it
+      TWO_FACTOR_REQUIRED:
       # Set it empty to have Voice use the device's own voices
       SPEECH_URL: ${SPEECH_URL-http://speech:8090}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}

@@ -26,7 +26,10 @@ class RateLimitConfigTest {
         speechCapacity = 900,
         speechRefillMinutes = 60,
         exportCapacity = 5,
-        exportRefillMinutes = 60
+        exportRefillMinutes = 60,
+        secondStepCapacity = 10,
+        secondStepRefillMinutes = 60,
+        secondStepUserCapacity = 30
     )
 
     // ── tryConsumeLogin ─────────────────────────────────────────

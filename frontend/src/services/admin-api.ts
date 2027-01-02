@@ -1,5 +1,5 @@
 import { apiFetch } from './session'
-import type { Passkey } from '../types'
+import type { Passkey, SecondStepProof } from '../types'
 import type { QuestionCorrection, SignUps, StudentStats, TextbookUsage, UserFilters, ViewAsSession } from '../types/admin'
 
 const BASE_URL = '/api'
@@ -146,6 +146,24 @@ export const adminApi = {
 
   async revokePasskeys(userId: string) {
     const res = await adminFetch(`/admin/users/${userId}/passkeys`, { method: 'DELETE' })
+    return res.json()
+  },
+
+  // For someone who has lost their phone and their recovery codes.
+  async resetTwoFactor(userId: string) {
+    const res = await adminFetch(`/admin/users/${userId}/two-factor/reset`, { method: 'POST' })
+    return res.json()
+  },
+
+  /** Whether everyone must have two-factor sign-in. */
+  async getTwoFactorRequirement(): Promise<{ required: boolean }> {
+    const res = await adminFetch('/admin/two-factor')
+    return res.json()
+  },
+
+  // Making it optional takes the admin's second step.
+  async setTwoFactorRequired(required: boolean, confirm?: SecondStepProof): Promise<{ required: boolean }> {
+    const res = await adminFetch('/admin/two-factor', { method: 'PUT', body: JSON.stringify({ required, confirm }) })
     return res.json()
   },
 

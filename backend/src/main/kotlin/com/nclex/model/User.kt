@@ -48,6 +48,21 @@ data class User(
     @Column(name = "approved_at")
     var approvedAt: Instant? = Instant.now(),
 
+    /** The authenticator app's key, encrypted. */
+    @Column(name = "totp_secret", columnDefinition = "text")
+    var totpSecret: String? = null,
+
+    @Column(name = "totp_enabled_at")
+    var totpEnabledAt: Instant? = null,
+
+    /** The 30 second step of the last code accepted, so that no code works twice. */
+    @Column(name = "totp_last_step")
+    var totpLastStep: Long? = null,
+
+    /** When two-factor sign-in was set up; null until then. */
+    @Column(name = "two_factor_at")
+    var twoFactorAt: Instant? = null,
+
     @Column(name = "deletion_requested_at")
     var deletionRequestedAt: Instant? = null,
 

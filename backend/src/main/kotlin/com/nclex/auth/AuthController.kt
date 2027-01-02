@@ -6,12 +6,17 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.RateLimitService
 import com.nclex.config.resolveClientIp
 import com.nclex.email.AccountEmails
+import com.nclex.exception.NclexException
 import com.nclex.exception.RateLimitException
+import com.nclex.exception.SecondStepExpiredException
 import com.nclex.exception.UnauthorizedException
+import com.nclex.exception.WrongCodeException
 import com.nclex.model.User
 import com.nclex.passkey.CeremonyOptions
 import com.nclex.passkey.PasskeyService
 import com.nclex.repository.UserRepository
+import com.nclex.twofactor.SecondStep
+import com.nclex.twofactor.TwoFactorSignIn
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
@@ -49,6 +54,12 @@ data class PasskeyLoginRequest(
     val credential: JsonNode? = null
 )
 
+// Nullable, so a missing value is refused like a wrong one.
+data class SecondStepRequest(
+    val ticket: String? = null,
+    val code: String? = null
+)
+
 data class ForgotPasswordRequest(
     @field:Email(message = "Invalid email format")
     val email: String
@@ -68,7 +79,9 @@ data class AuthResponse(
     val message: String,
     val email: String? = null,
     /** The account was made but cannot be used yet, and no session was started. */
-    val waitingForApproval: Boolean = false
+    val waitingForApproval: Boolean = false,
+    /** The password was right but a code or passkey is still needed, so no session was started. */
+    val secondStep: SecondStep? = null
 )
 
 data class SignUpInfo(val linkRequired: Boolean)
@@ -84,7 +97,9 @@ class AuthController(
     private val accountService: AccountService,
     private val accountEmails: AccountEmails,
     private val passkeyService: PasskeyService,
-    private val signUpService: SignUpService
+    private val signUpService: SignUpService,
+    private val twoFactorSignIn: TwoFactorSignIn,
+    private val sessions: SessionStarter
 ) {
 
     /** For the sign-in page: whether creating an account needs the private link. */
@@ -110,7 +125,7 @@ class AuthController(
             return ResponseEntity.accepted()
                 .body(AuthResponse("Your account is waiting for approval.", user.email, waitingForApproval = true))
         }
-        startSession(user, httpRequest, response)
+        sessions.start(user, httpRequest, response)
 
         auditLogger.log("USER_REGISTERED", user.id, ipAddress = clientIp)
 
@@ -129,9 +144,65 @@ class AuthController(
         }
 
         val user = authService.login(request.email, request.password)
-        startSession(user, httpRequest, response)
+        if (user.twoFactorAt != null) {
+            // Not 200: the app must not treat this as a sign-in.
+            return ResponseEntity.accepted().body(
+                AuthResponse("One more step to sign in.", user.email, secondStep = twoFactorSignIn.begin(user))
+            )
+        }
+        sessions.start(user, httpRequest, response)
 
         auditLogger.log("USER_LOGIN", user.id, ipAddress = clientIp)
+
+        return ResponseEntity.ok(AuthResponse("Login successful", user.email))
+    }
+
+    @PostMapping("/second-step")
+    fun secondStep(
+        @RequestBody request: SecondStepRequest,
+        httpRequest: HttpServletRequest,
+        response: HttpServletResponse
+    ): ResponseEntity<AuthResponse> =
+        finishSignIn("app", httpRequest, response) { twoFactorSignIn.withCode(request.ticket, request.code, it) }
+
+    @PostMapping("/second-step/recovery")
+    fun secondStepRecovery(
+        @RequestBody request: SecondStepRequest,
+        httpRequest: HttpServletRequest,
+        response: HttpServletResponse
+    ): ResponseEntity<AuthResponse> =
+        finishSignIn("recovery_code", httpRequest, response) {
+            twoFactorSignIn.withRecoveryCode(request.ticket, request.code, it)
+        }
+
+    private fun finishSignIn(
+        method: String,
+        httpRequest: HttpServletRequest,
+        response: HttpServletResponse,
+        check: (clientIp: String) -> User
+    ): ResponseEntity<AuthResponse> {
+        val clientIp = resolveClientIp(httpRequest)
+        if (!rateLimitService.tryConsumeSecondStepIp(clientIp)) {
+            throw RateLimitException("Login rate limit exceeded. Try again later.")
+        }
+
+        val user = try {
+            check(clientIp)
+        } catch (e: WrongCodeException) {
+            // Here, as the check's transaction has been rolled back.
+            auditLogger.log("AUTH_SECOND_STEP_FAILED", e.userId, metadata = mapOf("method" to method), ipAddress = clientIp)
+            throw e
+        } catch (e: SecondStepExpiredException) {
+            throw e
+        } catch (e: NclexException) {
+            // The address's limit counts wrong tries only.
+            rateLimitService.refundSecondStepIp(clientIp)
+            throw e
+        }
+        rateLimitService.refundSecondStepIp(clientIp)
+        sessions.start(user, httpRequest, response)
+
+        auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("method" to method), ipAddress = clientIp)
 
         return ResponseEntity.ok(AuthResponse("Login successful", user.email))
     }
@@ -156,7 +227,7 @@ class AuthController(
         }
 
         val user = passkeyService.signIn(request.ceremonyId, request.credential)
-        startSession(user, httpRequest, response)
+        sessions.start(user, httpRequest, response)
 
         auditLogger.log("USER_LOGIN", user.id, metadata = mapOf("method" to "passkey"), ipAddress = clientIp)
 
@@ -232,13 +303,12 @@ class AuthController(
         httpRequest: HttpServletRequest,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> {
-        val user = accountService.resetPassword(request.token, request.newPassword)
+        val (user, passkeysDeleted) = accountService.resetPassword(request.token, request.newPassword)
         jwtUtil.clearTokenCookie(response)
         jwtUtil.clearRefreshCookie(response)
         auditLogger.log("AUTH_PASSWORD_RESET", user.id, ipAddress = resolveClientIp(httpRequest))
-        return ResponseEntity.ok(AuthResponse(
-            "Password reset. Sign in with your new password. Any passkeys were deleted; you can create them again in Settings."
-        ))
+        val about = if (passkeysDeleted) " Any passkeys were deleted; you can create them again in Settings." else ""
+        return ResponseEntity.ok(AuthResponse("Password reset. Sign in with your new password.$about"))
     }
 
     @GetMapping("/me")
@@ -262,22 +332,12 @@ class AuthController(
                 "displayName" to httpRequest.getAttribute("displayName") as? String,
                 "questionMode" to httpRequest.getAttribute("questionMode") as? String,
                 "mustChangePassword" to (httpRequest.getAttribute("mustChangePassword") == true),
+                "twoFactorSetupRequired" to (httpRequest.getAttribute("twoFactorSetupRequired") == true),
                 "createdAt" to httpRequest.getAttribute("createdAt")?.toString(),
                 "privacyNoticeDate" to httpRequest.getAttribute("privacyNoticeDate")?.toString()
             )
         )
     }
 
-    private fun startSession(user: User, httpRequest: HttpServletRequest, response: HttpServletResponse) {
-        // First, as it refuses if the account changed since it was read.
-        val refreshToken = authService.createRefreshToken(user)
-        // The session this browser held is replaced, so it must not stay valid.
-        httpRequest.refreshToken()?.let { authService.deleteRefreshToken(it) }
-        val token = jwtUtil.createToken(user.id, user.email, user.role.name, user.tokenVersion)
-        jwtUtil.addTokenCookie(response, token)
-        jwtUtil.addRefreshCookie(response, refreshToken.token)
-    }
-
-    private fun HttpServletRequest.refreshToken(): String? =
-        cookies?.find { it.name == JwtUtil.REFRESH_COOKIE_NAME }?.value
+    private fun HttpServletRequest.refreshToken(): String? = refreshCookie()
 }

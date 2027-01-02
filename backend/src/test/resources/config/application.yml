@@ -1,5 +1,8 @@
 # Added to src/main/resources/application.yml for tests, so that none of them calls a real content source.
 nclex:
+  # Off, so that tests of other things can use an account as soon as it is made.
+  two-factor:
+    required: false
   jwt:
     secret: test-only-jwt-secret-never-use-it-anywhere-else
   cache:

@@ -19,7 +19,7 @@ vi.mock('../../data/privacy-change', () => ({
   get PRIVACY_CHANGE() { return mocks.change },
 }))
 vi.mock('../../services/api', () => ({
-  api: { getStudyPlan: () => new Promise(() => {}), listPasskeys: () => Promise.resolve([]) },
+  api: { getStudyPlan: () => new Promise(() => {}), listPasskeys: () => Promise.resolve([]), getTwoFactor: () => new Promise(() => {}) },
 }))
 
 const on = (day: string) => vi.setSystemTime(new Date(`${day}T12:00:00`))

@@ -10,9 +10,11 @@ import { hasTakenEffect, isMentioned, longDate } from '../services/privacy-notic
 import { PRIVACY_CHANGE } from '../data/privacy-change'
 import { REPORT_PROBLEM_URL, SUGGEST_FEATURE_URL } from '../services/feedback-links'
 import { isPasskeySupported } from '../services/passkeys'
+import { endSession } from '../services/session'
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog'
 import { DownloadDataRow } from '../components/DownloadDataRow'
 import { PasskeySettings } from '../components/PasskeySettings'
+import { TwoFactorSettings } from '../components/TwoFactorSettings'
 import {
   FormActions,
   orElse,
@@ -25,6 +27,7 @@ import {
   type SettingsRows,
 } from '../components/SettingsRow'
 import { STUDY_MINUTES } from './StudyPlanPage'
+import { TwoFactorSetupPage } from './TwoFactorSetupPage'
 import type { AccountDeletion, AuthUser, QuestionMode, StudyPlan } from '../types'
 import '../components/Account.css'
 import '../styles/SettingsPage.css'
@@ -48,6 +51,23 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
   const closeDialog = useCallback(() => setConfirmingDelete(false), [])
+  const [turningOn, setTurningOn] = useState(false)
+
+  // In place of the settings, which are read again afterwards.
+  if (turningOn) {
+    return (
+      <TwoFactorSetupPage
+        optional
+        userId={user.userId}
+        email={email}
+        password={null}
+        onDone={() => setTurningOn(false)}
+        onLeave={() => setTurningOn(false)}
+        // The passkey picked was another account's, so this one's session is over.
+        onOtherStudent={endSession}
+      />
+    )
+  }
 
   return (
     <div className="settings">
@@ -114,6 +134,7 @@ export function SettingsPage({ user, onUserChanged, onAccountDeleted }: Props) {
         </div>
 
         <div className="set-column">
+          <TwoFactorSettings email={email} rows={rows} onTurnOn={() => setTurningOn(true)} />
           <PasskeySettings email={email} rows={rows} />
           <button
             type="button"

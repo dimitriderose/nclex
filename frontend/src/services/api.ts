@@ -24,6 +24,9 @@ import type {
   PasskeyCreationOptions,
   PasskeyCredentialJson,
   PasskeyRequestOptions,
+  AuthenticatorSetup,
+  TwoFactorStatus,
+  SecondStepProof,
 } from '../types'
 import type { ChapterQuery, TextbookChapter, TextbookSearch } from './textbook'
 import {
@@ -39,6 +42,12 @@ import { gatewayMessage, hasNoAnswer, SERVER_UNREACHABLE } from './unreachable'
 const BASE_URL = '/api'
 // The server's code for a passkey it no longer has.
 export const UNKNOWN_PASSKEY = 'UnknownPasskeyException'
+// The server's words for it. Other things are refused with a 400 too.
+const WRONG_PASSWORD = 'Current password is incorrect'
+export const isWrongPassword = (err: unknown) => {
+  const { status, message } = (err ?? {}) as { status?: number; message?: string }
+  return status === 400 && message === WRONG_PASSWORD
+}
 export class ApiError extends Error {
   status: number
   requestId?: string
@@ -152,6 +161,20 @@ export const api = {
     const res = await authedFetchOnce('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
+    })
+    return res.json()
+  },
+
+  /** Finishes a password sign-in with a code from the authenticator app. */
+  async secondStep(ticket: string, code: string): Promise<AuthResponse> {
+    const res = await authedFetchOnce('/auth/second-step', { method: 'POST', body: JSON.stringify({ ticket, code }) })
+    return res.json()
+  },
+
+  async secondStepRecovery(ticket: string, code: string): Promise<AuthResponse> {
+    const res = await authedFetchOnce('/auth/second-step/recovery', {
+      method: 'POST',
+      body: JSON.stringify({ ticket, code }),
     })
     return res.json()
   },
@@ -300,6 +323,51 @@ export const api = {
 
   async removePasskey(id: string): Promise<void> {
     await authedFetchOnce(`/account/passkeys/${id}`, { method: 'DELETE' })
+  },
+
+  // Two-factor sign-in. Only the status is retried: a code works once, and new codes replace old ones.
+  async getTwoFactor(): Promise<TwoFactorStatus> {
+    const res = await authedFetch('/account/two-factor')
+    return res.json()
+  },
+
+  async startAuthenticator(currentPassword: string): Promise<AuthenticatorSetup> {
+    const res = await authedFetchOnce('/account/two-factor/app', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    })
+    return res.json()
+  },
+
+  async confirmAuthenticator(setupId: string, code: string): Promise<TwoFactorStatus> {
+    const res = await authedFetchOnce('/account/two-factor/app/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ setupId, code }),
+    })
+    return res.json()
+  },
+
+  /** Replaces any codes made before. */
+  async createRecoveryCodes(currentPassword: string): Promise<{ codes: string[] }> {
+    const res = await authedFetchOnce('/account/two-factor/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    })
+    return res.json()
+  },
+
+  /** `recoveryCode` is one of those just shown. */
+  async completeTwoFactor(recoveryCode: string): Promise<TwoFactorStatus> {
+    const res = await authedFetchOnce('/account/two-factor/complete', {
+      method: 'POST',
+      body: JSON.stringify({ recoveryCode }),
+    })
+    return res.json()
+  },
+
+  async turnOffTwoFactor(proof: SecondStepProof): Promise<TwoFactorStatus> {
+    const res = await authedFetchOnce('/account/two-factor/turn-off', { method: 'POST', body: JSON.stringify(proof) })
+    return res.json()
   },
 
   // Stats

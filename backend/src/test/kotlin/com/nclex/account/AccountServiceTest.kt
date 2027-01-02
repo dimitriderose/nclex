@@ -12,6 +12,7 @@ import com.nclex.model.User
 import com.nclex.repository.RefreshTokenRepository
 import com.nclex.repository.UserRepository
 import com.nclex.repository.WebAuthnCredentialRepository
+import com.nclex.twofactor.AuthenticatorApp
 import io.mockk.*
 import jakarta.validation.Validation
 import org.springframework.dao.DataIntegrityViolationException
@@ -31,7 +32,8 @@ class AccountServiceTest {
     private val jwtUtil = JwtUtil("a".repeat(64), 60_000, 60_000)
     private val validator = Validation.buildDefaultValidatorFactory().validator
     private val passkeys: WebAuthnCredentialRepository = mockk()
-    private val service = AccountService(userRepository, authService, jwtUtil, validator, passkeys)
+    private val app: AuthenticatorApp = mockk { every { worksFor(any()) } returns false }
+    private val service = AccountService(userRepository, authService, jwtUtil, validator, passkeys, app)
 
     private val password = "oldPassword1"
     private lateinit var user: User
@@ -89,6 +91,26 @@ class AccountServiceTest {
 
         service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
         verify(exactly = 1) { passkeys.deleteByUserId(user.id) }
+    }
+
+    @Test
+    fun `a reset removes the passkeys when a working app remains`() {
+        user.twoFactorAt = Instant.now()
+        every { app.worksFor(user) } returns true
+
+        service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
+
+        verify(exactly = 1) { passkeys.deleteByUserId(user.id) }
+    }
+
+    @Test
+    fun `a reset keeps the passkeys that are the only second step`() {
+        user.twoFactorAt = Instant.now()
+
+        val reset = service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
+
+        assertThat(reset.passkeysDeleted).isFalse()
+        verify(exactly = 0) { passkeys.deleteByUserId(any()) }
     }
 
     @Test

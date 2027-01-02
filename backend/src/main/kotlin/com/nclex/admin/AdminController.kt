@@ -139,7 +139,10 @@ class AdminController(
         @PathVariable userId: UUID,
         principal: Principal
     ): ResponseEntity<Map<String, Int>> {
-        val count = passkeyService.revokeAll(userId)
+        val (count, twoFactorReset) = passkeyService.revokeAll(userId, UUID.fromString(principal.name))
+        if (twoFactorReset) {
+            auditLogger.log("ADMIN_TWO_FACTOR_RESET", userId = userId, actorId = UUID.fromString(principal.name))
+        }
         auditLogger.log(
             eventType = "ADMIN_PASSKEY_REVOKE",
             userId = userId,
@@ -281,7 +284,8 @@ data class AdminUserDto(
     val examDate: LocalDate? = null,
     val readinessBand: String? = null,
     val mustChangePassword: Boolean = false,
-    val waitingForApproval: Boolean = false
+    val waitingForApproval: Boolean = false,
+    val twoFactorSetUp: Boolean = false
 )
 
 data class RoleUpdateRequest(

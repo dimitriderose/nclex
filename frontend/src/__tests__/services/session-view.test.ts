@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { apiFetch, onPasswordChangeRequired, startViewing, stopViewing } from '../../services/session'
+import { apiFetch, onSetupRequired, startViewing, stopViewing } from '../../services/session'
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
@@ -62,10 +62,26 @@ describe('apiFetch while viewing a student', () => {
   it('tells listeners when a new password is required, until they leave', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => answer(403, { error: 'PasswordChangeRequired' })))
     const listener = vi.fn()
-    const leave = onPasswordChangeRequired(listener)
+    const leave = onSetupRequired(listener)
     await apiFetch('/api/stats')
     leave()
     await apiFetch('/api/stats')
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a refusal for want of two-factor sign-in', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('tells the listener what is missing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify({ error: 'TwoFactorSetupRequired' }), { status: 403 })))
+    const listener = vi.fn()
+    const leave = onSetupRequired(listener)
+    await apiFetch('/api/stats')
+    leave()
+    await apiFetch('/api/stats')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledWith({ twoFactorSetupRequired: true })
   })
 })

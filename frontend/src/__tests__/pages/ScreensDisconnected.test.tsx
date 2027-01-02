@@ -40,7 +40,7 @@ vi.mock('../../services/connection', () => {
 
 const api = vi.hoisted(() => ({
   getProgress: vi.fn(), getFlags: vi.fn(), getStudyPlan: vi.fn(), searchTextbooks: vi.fn(),
-  listPasskeys: vi.fn(), submitReport: vi.fn(), appendHistory: vi.fn(), findTextbookChapters: vi.fn(), getQuestionFlag: vi.fn(),
+  listPasskeys: vi.fn(), getTwoFactor: vi.fn(), submitReport: vi.fn(), appendHistory: vi.fn(), findTextbookChapters: vi.fn(), getQuestionFlag: vi.fn(),
 }))
 vi.mock('../../services/api', () => ({ api }))
 const examApi = vi.hoisted(() => ({
@@ -78,6 +78,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.getFlags.mockResolvedValue([])
   api.listPasskeys.mockResolvedValue([])
+  api.getTwoFactor.mockReturnValue(new Promise(() => {}))
   api.getQuestionFlag.mockReturnValue(new Promise(() => {}))
   api.findTextbookChapters.mockResolvedValue([])
   questions.getSubtopics.mockResolvedValue([])

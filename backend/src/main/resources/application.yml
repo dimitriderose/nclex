@@ -97,6 +97,14 @@ nclex:
     export:  # downloads of a student's own data, per user
       capacity: 5
       refill-minutes: 60
+    second-step:  # wrong codes and recovery codes, per user and address
+      capacity: 10
+      per-user-capacity: 30  # wrong app codes per user, from all addresses
+      refill-minutes: 60
+  two-factor:
+    # The starting choice, until an admin switches it in Admin. false: each person decides whether
+    # to set it up; whoever has is still asked for a code
+    required: ${TWO_FACTOR_REQUIRED:true}
   signup:
     # true: new accounts need the private sign-up link, then an admin's approval
     approval-required: ${SIGNUP_APPROVAL_REQUIRED:false}

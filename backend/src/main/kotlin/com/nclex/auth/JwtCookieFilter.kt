@@ -5,6 +5,7 @@ import com.nclex.exception.ErrorResponse
 import com.nclex.model.User
 import com.nclex.model.UserRole
 import com.nclex.repository.UserRepository
+import com.nclex.twofactor.TwoFactorPolicy
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -30,6 +31,7 @@ private val VIEWABLE_EXAM_PATHS = setOf("/api/exam/current", "/api/exam/history"
 
 private enum class Refusal(val error: String, val message: String) {
     PASSWORD_CHANGE_REQUIRED("PasswordChangeRequired", "Choose a new password to continue."),
+    TWO_FACTOR_SETUP_REQUIRED("TwoFactorSetupRequired", "Set up two-factor sign-in to continue."),
     VIEW_AS_EXPIRED("ViewAsExpired", "This view of the student has ended. Start it again from the admin page."),
     VIEW_AS_READ_ONLY("ViewAsReadOnly", "You are viewing as a student, so nothing can be changed.")
 }
@@ -40,7 +42,8 @@ private class Login(val user: User, val email: String, val role: String)
 class JwtCookieFilter(
     private val jwtUtil: JwtUtil,
     private val userRepository: UserRepository,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val twoFactorPolicy: TwoFactorPolicy
 ) : OncePerRequestFilter() {
 
     override fun doFilterInternal(
@@ -80,21 +83,31 @@ class JwtCookieFilter(
     private fun admit(request: HttpServletRequest, login: Login): Refusal? {
         // Decoded and normalised, as the handlers are matched.
         val path = UrlPathHelper.defaultInstance.getPathWithinApplication(request)
-        if (login.user.mustChangePassword && !openWithTemporaryPassword(request.method, path)) {
-            return Refusal.PASSWORD_CHANGE_REQUIRED
-        }
+        // Only someone who hasn't set it up depends on the site's setting, so only then is it read.
+        val setupNeeded = login.user.twoFactorAt == null && twoFactorPolicy.required
+        gate(login.user, setupNeeded, request.method, path)?.let { return it }
 
         val viewAs = request.getHeader(VIEW_AS_HEADER)
         if (viewAs == null) {
-            signIn(request, login.user, login.email, login.role)
+            signIn(request, login.user, login.email, login.role, setupNeeded)
             return null
         }
         // Every way out of here leaves the request signed out or the student's, never the admin's.
         val student = viewedStudent(viewAs, login.user) ?: return Refusal.VIEW_AS_EXPIRED
         if (request.method != "GET" || !openToViewAs(path)) return Refusal.VIEW_AS_READ_ONLY
         request.setAttribute(VIEW_AS_ADMIN_ATTRIBUTE, login.user.id)
-        signIn(request, student, student.email, UserRole.USER.name)
+        // The admin has passed their own gate, and the student's is not theirs to pass.
+        signIn(request, student, student.email, UserRole.USER.name, setupNeeded = false)
         return null
+    }
+
+    // One thing at a time: a temporary password is replaced before two-factor sign-in is set up.
+    private fun gate(user: User, setupNeeded: Boolean, method: String, path: String): Refusal? = when {
+        user.mustChangePassword ->
+            Refusal.PASSWORD_CHANGE_REQUIRED.takeUnless { openWithTemporaryPassword(method, path) }
+        setupNeeded ->
+            Refusal.TWO_FACTOR_SETUP_REQUIRED.takeUnless { openDuringTwoFactorSetup(method, path) }
+        else -> null
     }
 
     private fun viewedStudent(token: String, admin: User): User? = try {
@@ -108,7 +121,7 @@ class JwtCookieFilter(
         null
     }
 
-    private fun signIn(request: HttpServletRequest, user: User, email: String, role: String) {
+    private fun signIn(request: HttpServletRequest, user: User, email: String, role: String, setupNeeded: Boolean) {
         val authorities = listOf(SimpleGrantedAuthority("ROLE_$role"))
         val auth = UsernamePasswordAuthenticationToken(user.id, null, authorities)
         SecurityContextHolder.getContext().authentication = auth
@@ -120,6 +133,7 @@ class JwtCookieFilter(
         request.setAttribute("displayName", user.displayName)
         request.setAttribute("questionMode", user.questionMode.name)
         request.setAttribute("mustChangePassword", user.mustChangePassword)
+        request.setAttribute("twoFactorSetupRequired", setupNeeded)
         request.setAttribute("createdAt", user.createdAt)
         request.setAttribute("privacyNoticeDate", user.privacyNoticeDate)
 
@@ -128,9 +142,16 @@ class JwtCookieFilter(
     }
 
     private fun openWithTemporaryPassword(method: String, path: String): Boolean =
+        openToAnySession(path) || (method == "PUT" && path == "/api/account/password")
+
+    private fun openDuringTwoFactorSetup(method: String, path: String): Boolean =
+        openToAnySession(path) || path.isUnder("/api/account/two-factor") ||
+            (path == "/api/account/passkeys" && method in setOf("GET", "POST")) ||
+            (path == "/api/account/passkeys/options" && method == "POST")
+
+    private fun openToAnySession(path: String): Boolean =
         !path.isUnder("/api") || path.isUnder("/api/auth") || path.isUnder("/api/errors") ||
-            path == "/api/health" || path == "/api/account/cancel-deletion" ||
-            (method == "PUT" && path == "/api/account/password")
+            path == "/api/health" || path == "/api/account/cancel-deletion"
 
     private fun openToViewAs(path: String): Boolean =
         listOf("/api/admin", "/api/auth", "/api/account").none { path.isUnder(it) } &&

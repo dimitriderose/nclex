@@ -20,6 +20,7 @@ import com.nclex.repository.UserRepository
 import com.nclex.repository.UserStatsRepository
 import com.nclex.stats.Progress
 import com.nclex.stats.ProgressService
+import com.nclex.twofactor.TwoFactorReset
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.SecureRandom
@@ -84,7 +85,8 @@ class AdminAccountService(
     private val refreshTokenRepository: RefreshTokenRepository,
     private val examSessionRepository: ExamSessionRepository,
     private val flaggedQuestionRepository: FlaggedQuestionRepository,
-    private val auditLogRepository: AuditLogRepository
+    private val auditLogRepository: AuditLogRepository,
+    private val twoFactorReset: TwoFactorReset
 ) {
     private val random = SecureRandom()
 
@@ -157,6 +159,17 @@ class AdminAccountService(
         refreshTokenRepository.deleteByUserId(userId)
         userRepository.save(user)
         return password
+    }
+
+    /** For a student who has lost their second step. They set it up again at their next sign-in. */
+    @Transactional
+    fun resetTwoFactor(userId: UUID): AdminUserDto {
+        val user = lock(userId)
+        twoFactorReset.clear(user)
+        user.tokenVersion++
+        refreshTokenRepository.deleteByUserId(userId)
+        userRepository.save(user)
+        return adminService.getUserDetail(userId)
     }
 
     @Transactional(readOnly = true)

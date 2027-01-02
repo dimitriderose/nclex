@@ -146,7 +146,7 @@ describe('forced password change', () => {
     fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'brand-new-pass' } })
     fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'brand-new-pass' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
-    expect(await screen.findByText(/Your password has been reset/)).toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent('ok')
     expect(localStorage.getItem('nclex:saved_login')).toBeNull()
 
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))

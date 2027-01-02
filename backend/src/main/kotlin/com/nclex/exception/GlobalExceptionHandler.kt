@@ -41,6 +41,8 @@ class GlobalExceptionHandler(
             is UnauthorizedException -> "AUTH_FAILURE"
             is UnknownPasskeyException -> "AUTH_FAILURE"
             is ForbiddenException -> "AUTH_FAILURE"
+            is WrongCodeException -> "AUTH_FAILURE"
+            is SecondStepExpiredException -> "AUTH_FAILURE"
             is AccountPendingDeletionException -> "AUTH_FAILURE"
             is AccountDeactivatedException -> "AUTH_FAILURE"
             is AccountAwaitingApprovalException -> "AUTH_FAILURE"

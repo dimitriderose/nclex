@@ -253,6 +253,7 @@ class AccountIntegrationTest {
             "INSERT INTO webauthn_credentials (user_id, credential_id, public_key) VALUES (?, ?, 'p')",
             userId, UUID.randomUUID().toString()
         )
+        jdbc.update("INSERT INTO recovery_codes (id, user_id, code_hash) VALUES (gen_random_uuid(), ?, 'h')", userId)
         jdbc.update("INSERT INTO readiness_snapshots (user_id, snapshot_date) VALUES (?, current_date)", userId)
         jdbc.update("INSERT INTO exam_sessions (user_id) VALUES (?)", userId)
         jdbc.update(

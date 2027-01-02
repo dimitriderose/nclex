@@ -25,7 +25,7 @@ class JwtCookieFilterTest {
 
     private val jwtUtil: JwtUtil = mockk()
     private val userRepository: UserRepository = mockk()
-    private val filter = JwtCookieFilter(jwtUtil, userRepository, ObjectMapper())
+    private val filter = JwtCookieFilter(jwtUtil, userRepository, ObjectMapper(), mockk { every { required } returns false })
 
     private lateinit var request: MockHttpServletRequest
     private lateinit var response: MockHttpServletResponse

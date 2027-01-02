@@ -12,6 +12,7 @@ import com.nclex.model.QuestionMode
 import com.nclex.model.User
 import com.nclex.repository.UserRepository
 import com.nclex.repository.WebAuthnCredentialRepository
+import com.nclex.twofactor.AuthenticatorApp
 import jakarta.validation.Validator
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
@@ -38,6 +39,8 @@ private class NewEmail(
     val email: String
 )
 
+data class PasswordReset(val user: User, val passkeysDeleted: Boolean)
+
 /** [oldEmail] is where the notice of the change goes. */
 data class EmailChange(val user: User, val oldEmail: String)
 
@@ -51,7 +54,8 @@ class AccountService(
     private val authService: AuthService,
     private val jwtUtil: JwtUtil,
     private val validator: Validator,
-    private val passkeys: WebAuthnCredentialRepository
+    private val passkeys: WebAuthnCredentialRepository,
+    private val app: AuthenticatorApp
 ) {
 
     @Transactional
@@ -125,7 +129,7 @@ class AccountService(
     }
 
     @Transactional
-    fun resetPassword(token: String, newPassword: String): User {
+    fun resetPassword(token: String, newPassword: String): PasswordReset {
         val claims = jwtUtil.validatePasswordResetToken(token) ?: throw ValidationException(INVALID_RESET_LINK)
         val user = userRepository.findByIdForUpdate(UUID.fromString(claims.subject))
         // A reset bumps tokenVersion, which makes the link single use.
@@ -135,9 +139,11 @@ class AccountService(
         authService.validatePasswordLength(newPassword)
         user.passwordHash = authService.encodePassword(newPassword)
         // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
-        passkeys.deleteByUserId(user.id)
+        // They are kept only when they are the one second step, which the account can't do without.
+        val onlySecondStep = user.twoFactorAt != null && !app.worksFor(user)
+        val deleted = if (onlySecondStep) 0 else passkeys.deleteByUserId(user.id)
         user.mustChangePassword = false
-        return revokeSessions(user)
+        return PasswordReset(revokeSessions(user), passkeysDeleted = deleted > 0)
     }
 
     @Transactional

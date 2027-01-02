@@ -139,6 +139,46 @@ class EmailTest {
     }
 
     @Test
+    fun `the two-factor notice goes to the owner only when email is set up`() {
+        val sender = mockk<EmailSender>(relaxed = true)
+        val emails = AccountEmails(sender, JwtUtil("a".repeat(64), 60_000, 60_000), "http://localhost:3000", "")
+
+        every { sender.available } returns false
+        emails.sendTwoFactorSetUp(UUID.randomUUID(), "a@b.com")
+        verify(exactly = 0) { sender.send(any(), any(), any()) }
+
+        every { sender.available } returns true
+        emails.sendTwoFactorSetUp(UUID.randomUUID(), "a@b.com")
+        verify {
+            sender.send(
+                "a@b.com", "Two-factor sign-in was set up for your NCLEX Trainer account",
+                match { "If this wasn't you, ask whoever runs the app to reset it." in it }
+            )
+        }
+    }
+
+    @Test
+    fun `notices of weaker sign-in go to the owner only when email is set up`() {
+        val sender = mockk<EmailSender>(relaxed = true)
+        val emails = AccountEmails(sender, JwtUtil("a".repeat(64), 60_000, 60_000), "http://localhost:3000", "")
+        val notices = listOf(
+            emails::sendTwoFactorTurnedOff to "Two-factor sign-in was turned off for your NCLEX Trainer account",
+            emails::sendAuthenticatorChanged to "The authenticator app for your NCLEX Trainer account was changed",
+            emails::sendRecoveryCodesReplaced to "New recovery codes were made for your NCLEX Trainer account"
+        )
+
+        every { sender.available } returns false
+        notices.forEach { (send, _) -> send(UUID.randomUUID(), "a@b.com") }
+        verify(exactly = 0) { sender.send(any(), any(), any()) }
+
+        every { sender.available } returns true
+        notices.forEach { (send, subject) ->
+            send(UUID.randomUUID(), "a@b.com")
+            verify { sender.send("a@b.com", subject, match { "If this wasn't you" in it }) }
+        }
+    }
+
+    @Test
     fun `the new passkey notice goes to the owner only when email is set up`() {
         val sender = mockk<EmailSender>(relaxed = true)
         val emails = AccountEmails(sender, JwtUtil("a".repeat(64), 60_000, 60_000), "http://localhost:3000", "")
@@ -149,6 +189,6 @@ class EmailTest {
 
         every { sender.available } returns true
         emails.sendPasskeyAdded(UUID.randomUUID(), "a@b.com")
-        verify { sender.send("a@b.com", "A passkey was created for your NCLEX Trainer account", match { "Forgot password?" in it && "deletes all passkeys" in it }) }
+        verify { sender.send("a@b.com", "A passkey was created for your NCLEX Trainer account", match { "Forgot password?" in it && "unless they are your only second step" in it }) }
     }
 }

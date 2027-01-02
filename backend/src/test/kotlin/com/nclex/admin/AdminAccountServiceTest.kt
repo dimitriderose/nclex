@@ -34,7 +34,7 @@ class AdminAccountServiceTest {
         adminService, accountService, authService,
         JwtUtil("a".repeat(64), 1000, 1000),
         progressService, userRepository, userStatsRepository, refreshTokenRepository,
-        mockk(), mockk(), auditLogRepository
+        mockk(), mockk(), auditLogRepository, mockk()
     )
 
     private val user = User(email = "old@test.com", passwordHash = "hash")

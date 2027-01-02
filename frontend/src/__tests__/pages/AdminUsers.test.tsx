@@ -10,6 +10,7 @@ const adminApi = vi.hoisted(() => ({
   temporaryPassword: vi.fn(),
   getUserStats: vi.fn(),
   softDeleteUser: vi.fn(),
+  getTwoFactorRequirement: () => new Promise(() => {}),
   getSignUps: vi.fn(),
 }))
 vi.mock('../../services/admin-api', () => ({ adminApi }))
