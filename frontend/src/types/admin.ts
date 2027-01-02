@@ -15,6 +15,7 @@ export interface AdminUserDto {
   examDate?: string | null
   readinessBand?: string | null
   mustChangePassword?: boolean
+  twoFactorSetUp?: boolean
   waitingForApproval?: boolean
 }
 

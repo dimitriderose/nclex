@@ -1,0 +1,93 @@
+/* Two-factor sign-in: setting it up, the second step and the settings for it. */
+.two-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.two-step {
+  font-size: 16px;
+}
+
+.two-centre {
+  align-self: center;
+  text-align: center;
+}
+
+.acct-field input.code-input {
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+
+a.acct-btn {
+  text-decoration: none;
+}
+
+.two-qr {
+  align-self: center;
+  /* Holds its size while the code is drawn. */
+  width: 214px;
+  height: 214px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.two-qr img {
+  display: block;
+  width: 180px;
+  height: 180px;
+}
+
+.two-key {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px 16px 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.two-key span {
+  font-size: 15px;
+  color: #52607a;
+}
+
+.two-key strong {
+  font-family: monospace;
+  font-size: 16px;
+  word-spacing: 2px;
+  user-select: all;
+}
+
+.two-codes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 18px;
+  justify-items: center;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+  font: 600 17px monospace;
+  list-style: none;
+}
+
+.two-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.two-intro:focus {
+  outline: none;
+}
+
+/* Setting up from Settings, inside the app. */
+.auth-page.two-inline {
+  min-height: 0;
+  padding-top: 0;
+}

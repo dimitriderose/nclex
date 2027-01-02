@@ -11,10 +11,11 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { FiltersMenu } from './FiltersMenu'
 import { Icon } from './Icon'
 import { SignUpLink, WaitingAccounts } from './SignUps'
+import { TwoFactorRequirement } from './TwoFactorRequirement'
 import { announceWaiting } from '../../services/waiting-accounts'
 import type { AdminUserDto, SignUps, UserFilters } from '../../types/admin'
 
-type Action = 'role' | 'deactivate' | 'reactivate' | 'delete'
+type Action = 'role' | 'deactivate' | 'reactivate' | 'delete' | 'resetTwoFactor'
 
 const otherRole = (role: string) => (role === 'ADMIN' ? 'USER' : 'ADMIN')
 
@@ -42,6 +43,12 @@ const ACTIONS: Record<Action, {
     confirm: () => 'Reactivate',
     ask: ({ email }) => `Reactivate ${email}? They can sign in again. A deletion they requested stays scheduled.`,
     run: ({ id }) => adminApi.reactivateUser(id),
+  },
+  resetTwoFactor: {
+    title: 'Reset two-factor sign-in?',
+    confirm: () => 'Reset',
+    ask: ({ email }) => `For ${email}, if they lost their phone and their recovery codes. They are signed out, and only their password is needed until they set it up again.`,
+    run: ({ id }) => adminApi.resetTwoFactor(id),
   },
   delete: {
     title: 'Delete this user?',
@@ -177,19 +184,22 @@ export function UsersPanel({ userId }: { userId?: string }) {
           <button type="button" className="adm-btn" onClick={loadSignUps}>Try again</button>
         </p>
       )}
-      {signUps && (
-        <div className="signups">
-          <WaitingAccounts
-            signUps={signUps}
-            onChanged={(error) => {
-              setActionError(error)
-              reload.current()
-              loadSignUps()
-            }}
-          />
-          {signUps.approvalRequired && <SignUpLink />}
-        </div>
-      )}
+      <div className="signups">
+        {signUps && (
+          <>
+            <WaitingAccounts
+              signUps={signUps}
+              onChanged={(error) => {
+                setActionError(error)
+                reload.current()
+                loadSignUps()
+              }}
+            />
+            {signUps.approvalRequired && <SignUpLink />}
+          </>
+        )}
+        <TwoFactorRequirement />
+      </div>
       <div className={selected ? 'users-split open' : 'users-split'}>
         <div className="users-list">
           <div className="adm-toolbar end">
@@ -287,6 +297,8 @@ export function UsersPanel({ userId }: { userId?: string }) {
             onStats={() => setStatsFor(selected)}
             onTemporaryPassword={() => setResetting(selected)}
             onRevokeFailed={setActionError}
+            onRevoked={() => reload.current()}
+            onResetTwoFactor={() => setAsking({ action: 'resetTwoFactor', user: selected })}
           />
         )}
       </div>

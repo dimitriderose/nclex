@@ -4,6 +4,7 @@ import com.nclex.audit.AuditLogger
 import com.nclex.config.parseZone
 import com.nclex.email.AccountEmails
 import com.nclex.exception.ValidationException
+import com.nclex.twofactor.OWN_TWO_FACTOR_RESET
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
@@ -89,6 +90,18 @@ class AdminAccountController(
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .body(mapOf("temporaryPassword" to password))
+    }
+
+    @PostMapping("/two-factor/reset")
+    fun resetTwoFactor(@PathVariable userId: UUID, principal: Principal): ResponseEntity<AdminUserDto> {
+        val adminId = UUID.fromString(principal.name)
+        // It would leave the admin with only a password to protect everyone's accounts.
+        if (userId == adminId) {
+            throw ValidationException(OWN_TWO_FACTOR_RESET)
+        }
+        val user = adminAccountService.resetTwoFactor(userId)
+        auditLogger.log(eventType = "ADMIN_TWO_FACTOR_RESET", userId = userId, actorId = adminId)
+        return ResponseEntity.ok(user)
     }
 
     @GetMapping("/stats")

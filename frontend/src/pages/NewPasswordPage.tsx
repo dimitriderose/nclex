@@ -6,7 +6,7 @@ import { AuthLayout } from '../components/AuthLayout'
 
 interface Props {
   email: string
-  onChanged: () => void
+  onChanged: (password: string) => void
   onLogout: () => void
 }
 
@@ -26,7 +26,7 @@ export function NewPasswordPage({ email, onChanged, onLogout }: Props) {
     setSaving(true)
     try {
       await api.changePassword(current, password)
-      onChanged()
+      onChanged(password)
     } catch (err) {
       setError(errorMessage(err, 'Could not change your password.'))
       setSaving(false)

@@ -169,7 +169,7 @@ If it stops with an error, fix what it names and run `sudo bash setup.sh` again.
    sudo nclex admin you@example.com
    ```
 
-4. Sign in. Under **Admin** > **Content**, refresh the sources (about 10 minutes).
+4. Sign in, and set up two-factor sign-in when asked. Keep the recovery codes somewhere other than your phone. Under **Admin** > **Content**, refresh the sources (about 10 minutes).
 5. Under **Admin** > **Users**, copy the sign-up link and send it to the person who should join, then approve their account there.
 6. `sudo nclex status` should show five services, all `healthy`.
 
@@ -214,9 +214,19 @@ A restore asks first, backs up the current data, and stops the app for a minute 
 
 Restoring an old backup also brings back accounts that were deleted after it was made. Delete those again.
 
-**If the server is lost** (deleted, or broken beyond repair), make a new one as under "Rebuilding the server" below, then run `sudo nclex restore` and choose the newest backup from before the loss. Do it within a few days, while nightly backups of the empty app are few.
+**If the server is lost** (deleted, or broken beyond repair), make a new one as under "Rebuilding the server" below, then run `sudo nclex restore` and choose the newest backup from before the loss. Do it within a few days, while nightly backups of the empty app are few. Codes from authenticator apps don't work on a new server, as they were stored with the old server's secret: sign in with a passkey or recovery code, or see "If you lose your phone" below.
 
 Once a month, check that `sudo nclex restore` shows a backup from last night.
+
+## If you lose your phone
+
+Sign in with your password and a recovery code. If those are gone too, and nobody else is an administrator, run this on the server:
+
+```bash
+sudo nclex reset-two-factor you@example.com
+```
+
+You are signed out everywhere, and only your password is needed until you set up two-factor sign-in again, so do that straight away. For anyone else, use **Reset two-factor sign-in** in **Admin** > **Users**.
 
 ## Rebuilding the server
 
@@ -257,7 +267,7 @@ A version that changed the database keeps the change after going back. If someth
 
 ## Changing a setting
 
-To change the Claude key or domain: `sudo nano /etc/nclex/nclex.env`, change the value between the quotes, save with Ctrl+O, Enter, Ctrl+X, then `sudo nclex update`. For a new domain, change the DNS record first; existing passkeys stop working.
+To change the Claude key or domain: `sudo nano /etc/nclex/nclex.env`, change the value between the quotes, save with Ctrl+O, Enter, Ctrl+X, then `sudo nclex update`. For a new domain, change the DNS record first. Existing passkeys stop working, so before the change, set up an authenticator app in Settings if you have only a passkey, and ask others to.
 
 To turn on email, first add the provider to "Who receives it" in the privacy policy. Then add its settings to the same file (`RESEND_API_KEY` and `EMAIL_FROM`, or `SMTP_HOST` and the rest; see `.env.example`) and run `sudo nclex update`. **Put every value between single quotes**, or backups and updates stop working:
 

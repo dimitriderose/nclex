@@ -38,6 +38,8 @@ private class NewEmail(
     val email: String
 )
 
+data class PasswordReset(val user: User, val passkeysDeleted: Boolean)
+
 /** [oldEmail] is where the notice of the change goes. */
 data class EmailChange(val user: User, val oldEmail: String)
 
@@ -125,7 +127,7 @@ class AccountService(
     }
 
     @Transactional
-    fun resetPassword(token: String, newPassword: String): User {
+    fun resetPassword(token: String, newPassword: String): PasswordReset {
         val claims = jwtUtil.validatePasswordResetToken(token) ?: throw ValidationException(INVALID_RESET_LINK)
         val user = userRepository.findByIdForUpdate(UUID.fromString(claims.subject))
         // A reset bumps tokenVersion, which makes the link single use.
@@ -135,9 +137,10 @@ class AccountService(
         authService.validatePasswordLength(newPassword)
         user.passwordHash = authService.encodePassword(newPassword)
         // A reset is how a hijacked account is taken back, and whoever had it may have added a passkey.
-        passkeys.deleteByUserId(user.id)
+        // With two-factor sign-in they are kept: adding one needed the second step, and they may be it.
+        val deleted = if (user.twoFactorAt == null) passkeys.deleteByUserId(user.id) else 0
         user.mustChangePassword = false
-        return revokeSessions(user)
+        return PasswordReset(revokeSessions(user), passkeysDeleted = deleted > 0)
     }
 
     @Transactional

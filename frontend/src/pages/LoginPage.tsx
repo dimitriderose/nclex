@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ApiError, UNKNOWN_PASSKEY } from '../services/api'
-import {
-  canOfferPasskey, isExtensionFailure, isPasskeyCancelled, isPasskeySupported, logPasskeyError, passkeyErrorName,
-  PASSKEY_BLOCKED_BY_EXTENSION, PASSKEY_WRONG_ADDRESS, signInWithPasskey,
-} from '../services/passkeys'
+import { api, ApiError } from '../services/api'
+import { canOfferPasskey, isPasskeyCancelled, isPasskeySupported, signInWithPasskey } from '../services/passkeys'
+import { messageOf, PASSKEY_OFFLINE, passkeyProblem } from '../services/sign-in-problems'
 import { hasNoAnswer, SERVER_UNREACHABLE } from '../services/unreachable'
 import { usePasskeyAutofill } from '../hooks/usePasskeyAutofill'
 import { useSignUpCode } from '../hooks/useSignUpCode'
 import { WaitingForApproval } from '../components/WaitingForApproval'
 import { AuthError } from '../components/AuthError'
 import { AuthLayout } from '../components/AuthLayout'
-import type { AuthUser } from '../types'
+import { SecondStep } from '../components/SecondStep'
+import type { AuthUser, SecondStepChallenge } from '../types'
 
-const PASSKEY_OFFLINE = 'Passkey login requires internet. Please connect to sign in.'
-const PASSKEY_FAILED = 'Could not sign in with that passkey.'
 const REGISTERED_ONLY = 'Your account was created, but the server stopped answering. Please wait a moment, then sign in.'
 const PASSKEY_UNUSED = 'No passkey was used. Try again, or sign in with your password.'
 const AGE_REQUIRED = 'Confirm that you are 18 or older to create an account.'
@@ -23,7 +20,7 @@ const LINK_REFUSED = 'SignUpLinkException'
 const LINK_NEEDED = 'New accounts need a sign-up link from whoever runs this app.'
 
 export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
-  /** With `offerPassword`, a passkey is offered next. */
+  /** With `offerPassword`, a passkey is offered next, or two-factor sign-in set up with it. */
   onLogin: (user: AuthUser, offerPassword?: string) => void
   sessionEnded: boolean
   /** The app started without reaching the server. */
@@ -44,6 +41,8 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   const [cancelling, setCancelling] = useState(false)
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [passwordBusy, setPasswordBusy] = useState(false)
+  // Set once the password is accepted and a code or passkey is still wanted.
+  const [secondStep, setSecondStep] = useState<(SecondStepChallenge & { offer: Promise<boolean> }) | null>(null)
   // Set while the button's passkey request is under way, which autofill must not open beside.
   const buttonAsking = useRef(false)
 
@@ -61,7 +60,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
     }
   }, [])
 
-  const autofill = usePasskeyAutofill(!isRegister && !waiting, (prove) => completePasskeySignIn(prove))
+  const autofill = usePasskeyAutofill(!isRegister && !waiting && !secondStep, (prove) => completePasskeySignIn(prove))
 
   useEffect(() => {
     api.getSignUpInfo()
@@ -73,6 +72,7 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
   useEffect(() => {
     if (!signUpCode) return
     setWaiting(false)
+    setSecondStep(null)
     setIsRegister(true)
     setError('')
     setPendingDeletion(false)
@@ -121,9 +121,13 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
           return
         }
       } else {
-        await api.login(email, password)
+        const reply = await api.login(email, password)
         // Someone with an account has no use for a link, which this tab would otherwise keep.
         forgetSignUpCode()
+        if (reply?.secondStep) {
+          setSecondStep({ ...reply.secondStep, offer })
+          return
+        }
       }
       const me = await api.getMe().catch((err) => {
         if (!isRegister || !hasNoAnswer(err)) throw err
@@ -132,9 +136,8 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
         throw new Error(REGISTERED_ONLY)
       })
       if (me.authenticated) {
-        const offerPassword = (await offer) ? password : undefined
         signedIn = true
-        onLogin(me as unknown as AuthUser, offerPassword)
+        await finishSignIn(me as unknown as AuthUser, offer)
       }
     } finally {
       // Signed in, this page is on its way out.
@@ -144,6 +147,18 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
         if (!buttonAsking.current) autofill.resume()
       }
     }
+  }
+
+  const finishSignIn = async (me: AuthUser, offer: Promise<boolean>) => {
+    const wanted = me.twoFactorSetupRequired || (await offer)
+    onLogin(me, wanted ? password : undefined)
+  }
+
+  /** Back to the email and password, saying why if the server ended the second step. */
+  const leaveSecondStep = (why = '') => {
+    setSecondStep(null)
+    setPassword('')
+    setError(why)
   }
 
   /** From the button or from autofill: `prove` gets the passkey accepted. */
@@ -239,6 +254,17 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
 
   if (waiting) return <WaitingForApproval onBack={() => setWaiting(false)} />
 
+  if (secondStep) {
+    return (
+      <SecondStep
+        challenge={secondStep}
+        onCodeSignedIn={(me) => finishSignIn(me, secondStep.offer)}
+        onPasskeySignedIn={(me) => onLogin(me)}
+        onLeave={leaveSecondStep}
+      />
+    )
+  }
+
   // With the link, or where none is needed.
   const offerCreate = signUpCode !== '' || linkRequired === false
 
@@ -332,28 +358,4 @@ export function LoginPage({ onLogin, sessionEnded, serverDown, onAttempt }: {
       )}
     </AuthLayout>
   )
-}
-
-function messageOf(err: unknown): string {
-  if (hasNoAnswer(err)) return SERVER_UNREACHABLE
-  return err instanceof Error ? err.message : 'An error occurred'
-}
-
-function passkeyProblem(err: unknown): string {
-  // A browser error or a lost connection; the server's answers are ApiErrors.
-  if (!(err instanceof ApiError)) logPasskeyError('Passkey sign-in failed', err)
-  if (!navigator.onLine) return PASSKEY_OFFLINE
-  if (!(err instanceof ApiError)) {
-    if (isExtensionFailure(err)) return PASSKEY_BLOCKED_BY_EXTENSION
-    const name = passkeyErrorName(err)
-    if (name === 'SecurityError') return PASSKEY_WRONG_ADDRESS
-    const failed = name ? `Could not sign in with that passkey (${name}).` : PASSKEY_FAILED
-    return `${failed} Please try again or use your password.`
-  }
-  if (err.status === 401) return err.code === UNKNOWN_PASSKEY ? err.message : PASSKEY_FAILED
-  // The "Cancel deletion" button needs a typed email and password, so it is not offered here.
-  if (err.code === 'AccountPendingDeletionException') {
-    return `${err.message} To cancel the deletion, sign in with your email and password.`
-  }
-  return err.message
 }

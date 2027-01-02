@@ -31,5 +31,9 @@ data class WebAuthnCredential(
     val createdAt: Instant = Instant.now(),
 
     @Column(name = "last_used_at")
-    var lastUsedAt: Instant? = null
+    var lastUsedAt: Instant? = null,
+
+    /** The domain it was last known to work at; see FactorPasskeys. */
+    @Column(name = "factor_rp_id")
+    var factorRpId: String? = null
 )

@@ -36,6 +36,8 @@ class RateLimitService(
     @Value("\${nclex.rate-limit.speech.refill-minutes}") private val speechRefillMinutes: Long,
     @Value("\${nclex.rate-limit.export.capacity}") private val exportCapacity: Long,
     @Value("\${nclex.rate-limit.export.refill-minutes}") private val exportRefillMinutes: Long,
+    @Value("\${nclex.rate-limit.second-step.capacity}") private val secondStepCapacity: Long,
+    @Value("\${nclex.rate-limit.second-step.refill-minutes}") private val secondStepRefillMinutes: Long,
     // Nullable so Spring passes nothing; tests supply a fake clock.
     private val ticker: Ticker? = null
 ) {
@@ -52,9 +54,19 @@ class RateLimitService(
     internal val passkeyOptionsBuckets = bucketCache(passkeyOptionsRefillMinutes)
     internal val speechBuckets = bucketCache(speechRefillMinutes)
     internal val exportBuckets = bucketCache(exportRefillMinutes)
+    internal val secondStepBuckets = bucketCache(secondStepRefillMinutes)
+    internal val secondStepIpBuckets = bucketCache(loginRefillMinutes)
 
     fun tryConsumeLogin(ip: String): Boolean =
         tryConsume(loginBuckets, ip, loginCapacity, loginRefillMinutes)
+
+    /** Codes tried at sign-in, which only someone with the password can do. */
+    fun tryConsumeSecondStep(userId: String): Boolean =
+        tryConsume(secondStepBuckets, userId, secondStepCapacity, secondStepRefillMinutes)
+
+    // The login limit, counted apart so that the password and the code don't share one allowance.
+    fun tryConsumeSecondStepIp(ip: String): Boolean =
+        tryConsume(secondStepIpBuckets, ip, loginCapacity, loginRefillMinutes)
 
     fun tryConsumeRegister(ip: String): Boolean =
         tryConsume(registerBuckets, ip, registerCapacity, registerRefillMinutes)

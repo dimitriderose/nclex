@@ -65,7 +65,21 @@ class AccountEmails(
             """
             |A passkey was created for your NCLEX Trainer account. It can be used to sign in without your password.
             |
-            |If you didn't create it, reset your password with "Forgot password?" on the sign-in page. That deletes all passkeys and signs out every device.
+            |If you didn't create it, reset your password with "Forgot password?" on the sign-in page, which signs out every device. Then check the passkeys in Settings and delete any you don't recognise.
+            """.trimMargin()
+        )
+    }
+
+    /** So that the owner hears of a second step they didn't set up. */
+    @Async
+    fun sendTwoFactorSetUp(userId: UUID, email: String) {
+        if (!emailSender.available) return
+        deliver(
+            userId, email, "Two-factor sign-in was set up for your NCLEX Trainer account",
+            """
+            |Two-factor sign-in was set up for your NCLEX Trainer account. Signing in with your password now needs a second step.
+            |
+            |If this wasn't you, ask whoever runs the app to reset it.
             """.trimMargin()
         )
     }

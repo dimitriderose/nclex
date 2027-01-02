@@ -92,6 +92,16 @@ class AccountServiceTest {
     }
 
     @Test
+    fun `a reset keeps the passkeys of someone with two-factor sign-in`() {
+        user.twoFactorAt = Instant.now()
+
+        val reset = service.resetPassword(jwtUtil.createPasswordResetToken(user.id, user.tokenVersion), "otherPassword1")
+
+        assertThat(reset.passkeysDeleted).isFalse()
+        verify(exactly = 0) { passkeys.deleteByUserId(any()) }
+    }
+
+    @Test
     fun `resetPassword works once`() {
         val token = jwtUtil.createPasswordResetToken(user.id, user.tokenVersion)
 

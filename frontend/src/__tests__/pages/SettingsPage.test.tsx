@@ -23,6 +23,7 @@ vi.mock('../../services/api', () => ({
     updateQuestionMode: (...args: unknown[]) => mockUpdateMode(...args),
     updateStudyPreferences: (...args: unknown[]) => mockUpdateStudy(...args),
     listPasskeys: () => Promise.resolve([]),
+    getTwoFactor: () => new Promise(() => {}),
   },
 }))
 

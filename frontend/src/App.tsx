@@ -14,8 +14,8 @@ import {
 import {
   endSession,
   isLogoutPending,
-  onPasswordChangeRequired,
   onSessionEnded,
+  onSetupRequired,
   resendPendingLogout,
   watchForLoginChange,
 } from './services/session'
@@ -46,6 +46,7 @@ import { VoicePage } from './pages/VoicePage'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { AdminViewPage } from './pages/AdminViewPage'
 import { NewPasswordPage } from './pages/NewPasswordPage'
+import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage'
 import { ExamPage } from './pages/ExamPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { GuidesPage } from './pages/GuidesPage'
@@ -61,10 +62,13 @@ import { PrivacyPage } from './pages/PrivacyPage'
 const STARTUP_WAIT_MS = 5_000
 const RECHECK_MS = 30_000
 
-// With a temporary password, the login is not saved: offline, nothing could be changed, and
-// the app must not open around the change.
+// Something to set up before the server lets this student use the app.
+const isGated = (user: AuthUser) => !!(user.mustChangePassword || user.twoFactorSetupRequired)
+
+// While gated, the login is not saved: offline, nothing could be set up, and the app must not
+// open around it.
 function rememberLogin(user: AuthUser): void {
-  if (user.mustChangePassword) clearSavedLogin()
+  if (isGated(user)) clearSavedLogin()
   else saveLogin(user)
 }
 
@@ -86,6 +90,9 @@ function App() {
   // empty once used, while the offer says how it went.
   const [passkeyOffer, setPasskeyOffer] = useState<string | null>(null)
 
+  // The password just typed, for setting up two-factor sign-in. Held in memory only.
+  const [setupPassword, setSetupPassword] = useState<string | null>(null)
+
   // Changes to the profile made since sign-in, here or in another tab. An answer from the
   // server may have been sent before them.
   const profileChanges = useRef<Partial<AuthUser>>({})
@@ -96,6 +103,7 @@ function App() {
     setStudyDataUser(next?.userId ?? null, freshSignIn)
     profileChanges.current = {}
     setPasskeyOffer(null)
+    setSetupPassword(null)
     setUser(next)
     setUnconfirmed(false)
   }, [])
@@ -110,11 +118,11 @@ function App() {
       setSessionEnded(true)
     })
     const unwatch = onOtherStudentSignIn(endSession)
-    // An admin reset the password while this student was signed in.
-    const unrequire = onPasswordChangeRequired(() => {
+    // An admin reset the password or two-factor sign-in while this student was signed in.
+    const unrequire = onSetupRequired((gate) => {
       clearSavedLogin(user.userId)
       setPasskeyOffer(null)
-      setUser((current) => current && { ...current, mustChangePassword: true })
+      setUser((current) => current && { ...current, ...gate })
     })
     return () => {
       unsubscribe()
@@ -131,7 +139,7 @@ function App() {
       if (current?.userId !== userId) return current
       profileChanges.current = { ...profileChanges.current, ...changes }
       const next = { ...current, ...changes }
-      saveLogin(next)
+      rememberLogin(next)
       return next
     })
   }, [])
@@ -147,7 +155,7 @@ function App() {
     })
     setUnconfirmed(false)
     // The browser may have been online all along, with no event to start a sync.
-    if (!confirmed.mustChangePassword) syncQueue.flush().catch(() => {})
+    if (!isGated(confirmed)) syncQueue.flush().catch(() => {})
   }, [])
 
   // Another tab of this student saved a change. Signing in and out is not decided here, and
@@ -260,7 +268,7 @@ function App() {
 
   // Run content setup after login
   useEffect(() => {
-    if (user && !user.mustChangePassword && !setupDone && !unconfirmed) {
+    if (user && !isGated(user) && !setupDone && !unconfirmed) {
       if (contentSetup.needsSetup()) {
         const finish = () => {
           setSetupDone(true)
@@ -301,17 +309,17 @@ function App() {
     return <div className="loading">Loading...</div>
   }
 
-  const mustChangePassword = !!user?.mustChangePassword
+  const gated = !!user && isGated(user)
 
   return (
     <ErrorBoundary>
       <div className="app">
-        {/* The banner sends what is queued, which waits for the new password. */}
-        {!mustChangePassword && <OfflineBanner />}
+        {/* The banner sends what is queued, which waits until nothing is left to set up. */}
+        {!gated && <OfflineBanner />}
         {/* Replaces the routes: with no user, /settings would redirect straight to /login. */}
         {deletion ? (
           <AccountDeletedPage deletion={deletion} onDone={() => setDeletion(null)} />
-        ) : user && !mustChangePassword && passkeyOffer !== null ? (
+        ) : user && !gated && passkeyOffer !== null ? (
           // In place of the routes, so that Back cannot bring up the login form.
           <CreatePasskeyPrompt
             password={passkeyOffer}
@@ -319,10 +327,10 @@ function App() {
             onDone={() => setPasskeyOffer(null)}
           />
         ) : (
-          // One set of routes with or without a temporary password, so that a page opened
+          // One set of routes with or without something to set up, so that a page opened
           // from an emailed link is not remounted when that changes.
           <Routes>
-            {!mustChangePassword && (
+            {!gated && (
               <Route
                 path="/login"
                 element={
@@ -336,7 +344,8 @@ function App() {
                         changeUser(signedIn, true)
                         // After changeUser, which clears any earlier offer.
                         // Not for a temporary password, which is about to be replaced.
-                        setPasskeyOffer(signedIn.mustChangePassword ? null : offerPassword ?? null)
+                        setPasskeyOffer(isGated(signedIn) ? null : offerPassword ?? null)
+                        setSetupPassword(signedIn.twoFactorSetupRequired ? offerPassword ?? null : null)
                         rememberLogin(signedIn)
                       }}
                     />
@@ -353,8 +362,28 @@ function App() {
                 user?.mustChangePassword ? (
                   <NewPasswordPage
                     email={user.email}
-                    onChanged={() => updateUser(user.userId, { mustChangePassword: false })}
+                    onChanged={(password) => {
+                      // Kept only if two-factor setup is next.
+                      if (user.twoFactorSetupRequired) setSetupPassword(password)
+                      updateUser(user.userId, { mustChangePassword: false })
+                    }}
                     onLogout={logOut}
+                  />
+                ) : user?.twoFactorSetupRequired ? (
+                  <TwoFactorSetupPage
+                    key={user.userId}
+                    userId={user.userId}
+                    email={user.email}
+                    password={setupPassword}
+                    onDone={() => {
+                      setSetupPassword(null)
+                      updateUser(user.userId, { twoFactorSetupRequired: false })
+                    }}
+                    onOtherStudent={(other) => {
+                      changeUser(other, true)
+                      rememberLogin(other)
+                    }}
+                    onLeave={logOut}
                   />
                 ) : user ? (
                   <AuthenticatedApp

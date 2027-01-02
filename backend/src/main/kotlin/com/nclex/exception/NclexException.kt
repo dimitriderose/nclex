@@ -3,6 +3,7 @@ package com.nclex.exception
 import com.nclex.account.formatDeletionDate
 import org.springframework.http.HttpStatus
 import java.time.Instant
+import java.util.UUID
 
 sealed class NclexException(
     override val message: String,
@@ -19,6 +20,17 @@ class UnauthorizedException(
     message: String = "Authentication required",
     cause: Throwable? = null
 ) : NclexException(message, HttpStatus.UNAUTHORIZED, cause)
+
+/** A wrong or used code. [userId] is whose sign-in it was, for the audit log. */
+class WrongCodeException(
+    message: String = "That code isn't right. Check it and try again.",
+    val userId: UUID? = null
+) : NclexException(message, HttpStatus.BAD_REQUEST)
+
+/** The second step of a sign-in can no longer be finished, so it starts again from the password. */
+class SecondStepExpiredException(
+    message: String = "That took too long. Sign in again."
+) : NclexException(message, HttpStatus.BAD_REQUEST)
 
 /** A sign-in with a passkey that is not stored at all. The app then tells the device to drop it. */
 class UnknownPasskeyException(

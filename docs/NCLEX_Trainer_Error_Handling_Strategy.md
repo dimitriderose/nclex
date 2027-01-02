@@ -40,6 +40,7 @@ Code throws a subclass of `NclexException` (`exception/NclexException.kt`), and 
 | Exception | Status | Audit event |
 |---|---|---|
 | `ValidationException` | 400 | `VALIDATION_ERROR` |
+| `WrongCodeException`, `SecondStepExpiredException` | 400 | `AUTH_FAILURE` |
 | `UnauthorizedException`, `UnknownPasskeyException` | 401 | `AUTH_FAILURE` |
 | `ForbiddenException`, `AccountPendingDeletionException`, `AccountDeactivatedException`, `AccountAwaitingApprovalException`, `SignUpLinkException` | 403 | `AUTH_FAILURE` |
 | `NotFoundException` | 404 | `NOT_FOUND_ERROR` |
@@ -56,6 +57,7 @@ Code throws a subclass of `NclexException` (`exception/NclexException.kt`), and 
 | The request can't be read, or an id or date in it is malformed | 400, "Invalid request" | No |
 | No valid login | 401, from `SecurityConfig` | No |
 | A temporary password must be changed first | 403, `PasswordChangeRequired` | No |
+| Two-factor sign-in must be set up first | 403, `TwoFactorSetupRequired` | No |
 | A view of a student has ended, or tried to change something | 403, `ViewAsExpired` or `ViewAsReadOnly` | No |
 | Anything unexpected | 500, "An unexpected error occurred" | `ERROR`, with a hash of where it happened |
 

@@ -1,6 +1,6 @@
 # NCLEX Trainer: Technical Design Document
 
-**Version:** 5.6
+**Version:** 5.7
 **Date:** January 2027
 **Status:** Describes the app as built, checked against `main` at commit e36cc43 (pull request 101)
 
@@ -30,7 +30,7 @@ Change this document in the same pull request as the code it describes. What the
 | AI | Anthropic Claude, called directly over HTTPS by the backend |
 | Source content | openFDA, RxNorm and MedlinePlus text, refreshed nightly into the database |
 | Textbooks | Eight OpenRN books as EPUB and PDF, served by the frontend container |
-| Login | Email and password, or a passkey; JWT in an HttpOnly cookie |
+| Login | Email and password with a second step, or a passkey; JWT in an HttpOnly cookie |
 | Speech | Listening: the browser's Web Speech API. Speaking: Kokoro-82M in an optional service of its own, or the device's voices |
 | Email | Optional: Resend or SMTP |
 
@@ -85,7 +85,7 @@ nginx and the backend are separate containers. nginx serves the built app and th
 | Speech | `speech/` (Node 20, Kokoro-82M on ONNX Runtime) | Says Voice's text as MP3 |
 | Database | `postgres:16-alpine` | Data |
 
-**One backend instance only.** Rate limits and passkey challenges are held in memory. Running two instances would give each student two sets of limits and make some passkey sign-ins fail.
+**One backend instance only.** Rate limits, passkey challenges and half-finished sign-ins are held in memory. Running two instances would give each student two sets of limits and make some passkey sign-ins fail.
 
 ### How a practice question reaches the student
 
@@ -138,7 +138,7 @@ Section 6 has the rules and limits.
 | `/exam` | Exam simulation, results and past exams |
 | `/library` | Textbook library and reader |
 | `/guides`, `/guides/:guideId` | Study guides |
-| `/settings` | Profile, password, passkeys, study preferences, data download, account deletion, link to the privacy policy, links to the GitHub issue forms (`services/feedback-links.ts`, also used by the error screen) |
+| `/settings` | Profile, password, two-factor sign-in, passkeys, study preferences, data download, account deletion, link to the privacy policy, links to the GitHub issue forms (`services/feedback-links.ts`, also used by the error screen) |
 | `/admin` | Admin dashboard (admins only) |
 | `/admin/view/:userId` | The app as one student sees it, read-only (admins only) |
 | `/login`, `/forgot-password`, `/reset-password`, `/cancel-deletion` | Signed-out pages |
@@ -333,7 +333,7 @@ While a question from Practice is open the filters are hidden, behind "‹ Quest
 
 | Tab | What it does |
 |---|---|
-| Users | Accounts waiting for approval (approve, or decline, which deletes) and the sign-up link (section 12.4.2). Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete (which removes their audit rows too), delete passkeys |
+| Users | Accounts waiting for approval (approve, or decline, which deletes) and the sign-up link (section 12.4.2). Whether two-factor sign-in is required (section 12.4.3). Search by email, with role, readiness and created dates under Filters. A row opens a panel beside the list: edit email and exam date, see one student's stats, view the app as a student, set a temporary password, change role, deactivate and reactivate, permanently delete (which removes their audit rows too), delete passkeys |
 | Reports | A card per question report, showing the question with its marked answer. Filter, mark as read or dismiss; pull, correct or restore bank questions; pull or restore built-in cases |
 | Audit log | Filter events by type, student and date, and export CSV |
 | Content | See what is stored and refresh it; how much students use each library book |
@@ -583,7 +583,9 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 |---|---|
 | `users` | Email, password hash, role, `token_version`, display name, question mode, deletion dates, whether the password must be changed, the effective date of the last privacy notice closed (`privacy_notice_date`, added by V37) |
 | `refresh_tokens` | Refresh tokens and what replaced them |
-| `webauthn_credentials` | Passkeys |
+| `webauthn_credentials` | Passkeys, and the address each was last known to work at (`factor_rp_id`, V41) |
+| `recovery_codes` | One-use recovery codes, as BCrypt hashes |
+| `app_settings` | One row: whether an admin has made two-factor sign-in required or optional |
 | `user_stats` | Practice history, computed scores, exam date, daily minutes |
 | `question_attempts` | Each answer to a bank question, in practice or an exam, with its `credit` from 0 to 1 (V39). Answers from before V39 keep the mark they had |
 | `ngn_results` | Each answered case study question |
@@ -598,7 +600,7 @@ Hibernate only checks the schema (`ddl-auto: validate`). Flyway creates it from 
 | `audit_log` | Business events (section 12.8), kept 90 days |
 | `signup_code` | The one current sign-up code (section 12.4.2) |
 
-**Adding a migration.** The latest is V40, so the next is V41. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
+**Adding a migration.** The latest is V41, so the next is V42. V2, V11, V24 to V27 and V29 were never used and must stay unused: Flyway refuses to start when a lower number appears after a higher one has run. Check open pull requests before taking the next number.
 
 ### 12.3 Claude
 
@@ -621,11 +623,11 @@ There is no provider abstraction. [CONTRIBUTING_LLM_PROVIDER.md](../CONTRIBUTING
 - The access token is a 15-minute JWT in the `nclex_token` cookie. The refresh token lasts 7 days in the `nclex_refresh` cookie, limited to `/api/auth`, and is replaced on each use. The replaced token still works for 60 seconds, so two tabs can renew at once. Both cookies are HttpOnly, Secure and SameSite=Strict, which is why CSRF tokens are not used.
 - `JWT_SECRET` signs the tokens. The backend does not start if it is missing, shorter than 32 bytes or an example value from this repository (`JwtSecret.kt`).
 - Every request checks the token's version against `users.token_version`. Changing a password, email or role, or closing an account, raises the version and ends other sessions.
-- While `users.must_change_password` is set, the API answers 403 `PasswordChangeRequired` to everything except signing in and out and changing the password.
+- While `users.must_change_password` is set, the API answers 403 `PasswordChangeRequired` to everything except signing in and out and changing the password. Then, until two-factor sign-in is set up where it is required, it answers 403 `TwoFactorSetupRequired` to everything but the setup itself (section 12.4.3).
 - Viewing as a student uses a separate 15-minute token in the `X-View-As` header, beside the admin's own cookie. It allows GET requests only, and none under `/api/admin`, `/api/auth` or `/api/account`.
 - Frontend calls to protected endpoints must use `apiFetch` in `session.ts`. It renews an expired session and retries. If the login is over, the student goes to the sign-in page with a note.
 - If the server can't be reached, signing in says so and the student can try again (`unreachable.ts`). A student already signed in on that browser keeps studying offline.
-- A reset link works once, for one hour, and also deletes the account's passkeys. New email addresses are not verified.
+- A reset link works once, for one hour, and also deletes the account's passkeys unless two-factor sign-in is set up. New email addresses are not verified.
 
 #### 12.4.1 Passkeys
 
@@ -656,6 +658,18 @@ Off unless `SIGNUP_APPROVAL_REQUIRED` is `true` (`nclex.signup.approval-required
 
 Admin endpoints: `GET /api/admin/signup` (`approvalRequired` and the waiting accounts), `GET` and `POST /api/admin/signup/link` (read the link, or replace it), and `POST /api/admin/users/{userId}/approve` (409 if already approved). `POST /api/admin/users/{userId}/decline` permanently deletes an account that is still waiting, and answers 409 once it is approved; it locks the user row, as approving does, because the admin's list may be out of date. Approving is audited as `ADMIN_APPROVE_USER`, declining as `ADMIN_DECLINE_USER` and a new link as `ADMIN_SIGNUP_LINK_CHANGE`.
 
+#### 12.4.3 Two-factor sign-in
+
+Code: `com.nclex.twofactor`. Required for everyone unless an admin has made it optional (`app_settings.two_factor_required`; while that is null, `TWO_FACTOR_REQUIRED`, default true, applies).
+
+- **Setup** is finished when `users.two_factor_at` is set. It takes a second step proved on that page (an authenticator app, or a passkey) and 10 recovery codes, which need the password. Finishing sends one of the codes on screen, so that codes replaced in another tab aren't the ones kept. Finishing ends the account's other sessions, which were made with only a password.
+- **Signing in with a password** then answers 202 with `secondStep` (a ticket and the possible methods) and no cookies. The ticket lasts 10 minutes and takes 5 wrong tries. `POST /api/auth/second-step` takes a code, `/api/auth/second-step/recovery` a recovery code. A passkey sign-in is complete by itself, because user verification is required, so the app uses the normal passkey endpoints there.
+- **A passkey counts** while the address it was created at or last used at (`factor_rp_id`) is the app's current one. Passkeys from before V41, and all passkeys after a change of domain, don't count until they are used: counting one that can't work would lock its owner out.
+- **Authenticator codes** follow RFC 6238 (SHA-1, 6 digits, 30 seconds), one step either side, and no code works twice. The key is stored with AES-GCM under a key derived from `JWT_SECRET`. If that secret changes, the codes stop working and the app no longer counts as set up. Recovery codes still work.
+- **Losing everything.** An admin can reset another person in **Admin** > **Users**. For the only admin, the AWS server has `sudo nclex reset-two-factor`. Both also clear `factor_rp_id`, so the account's passkeys don't count until they are used again, as they may be on the lost phone. Where it is required, signing in with a recovery code when no second step is left takes the setup away, so that it is made again.
+- **Changing it.** A new authenticator app or new recovery codes need the password. Turning two-factor sign-in off, for oneself or as a requirement for everyone, needs the second step. Switching between required and optional never changes what a person has set up.
+- The QR code is drawn in the browser (`uqr`), so the key goes to nobody else.
+
 ### 12.5 Rate limits
 
 Bucket4j, in memory.
@@ -666,6 +680,7 @@ Bucket4j, in memory.
 | Registration | 3 per hour per address |
 | Forgotten password | 3 per hour per address, and per email |
 | Password checks while signed in | 5 per 15 minutes per student |
+| Second step of a sign-in, or confirming with it | 10 per hour per student, and at sign-in also 5 per 15 minutes per address |
 | Passkey sign-in | 5 per 15 minutes per address (60 for starting one, which opening the sign-in page does) |
 | Claude: questions, cases and voice | 50 per hour per student. A question counts once, however many calls it takes. Filling the offline bank leaves 20 of them. A question that Claude never started writing (no API key, an error answer or no connection) is not counted, up to 50 an hour, and the rest of that request's questions of the same topic and type are not tried |
 | Flashcards | 30 per hour per student |
@@ -715,8 +730,8 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 
 | Path | Purpose |
 |---|---|
-| `/api/auth` | Register, log in (password or passkey), log out, refresh, reset a password, `me`, whether sign-up needs a link (`/signup`) |
-| `/api/account` | Password, email, profile, question mode, closed privacy notice (`/privacy-notice`), passkeys, deletion, data download (`/export`) |
+| `/api/auth` | Register, log in (password and second step, or passkey), log out, refresh, reset a password, `me`, whether sign-up needs a link (`/signup`) |
+| `/api/account` | Password, email, profile, question mode, closed privacy notice (`/privacy-notice`), two-factor sign-in (`/two-factor`), passkeys, deletion, data download (`/export`) |
 | `/api/questions` | Generate one or a batch, list sub-topics, record an attempt |
 | `/api/ngn` | Generate a case, fetch the built-in cases, list templates and types, save results |
 | `/api/exam` | Start, answer, finish, current, one exam, history |
@@ -732,7 +747,7 @@ Everything needs a login except `/api/auth/**`, `POST /api/account/cancel-deleti
 | `/api/reports` | Report a question |
 | `/api/errors/report` | Browser errors |
 | `/api/health` | 200 when the database answers, otherwise 503 |
-| `/api/admin` | Users, approvals and the sign-up link, viewing as a student, audit log, reports, content cache, library use, KPIs |
+| `/api/admin` | Users, approvals and the sign-up link, whether two-factor sign-in is required (`/two-factor`), viewing as a student, audit log, reports, content cache, library use, KPIs |
 
 **Closed privacy notice.** `PUT /api/account/privacy-notice` with `{"date": "yyyy-mm-dd"}`, the change's effective date, returns the stored `privacyNoticeDate`. It stores the date last closed, even one earlier than before; repeating it changes nothing, and it is not audited. Anything but a date is a 400. `GET /api/auth/me` returns `privacyNoticeDate` and the account's `createdAt`.
 
@@ -806,3 +821,4 @@ There are no end-to-end, accessibility or load suites. The [Test Strategy](NCLEX
 | 5.4 | January 2027 | Checked against pull request 101. Drug choice added to the question diagram, sync queue and migration rules corrected |
 | 5.5 | January 2027 | Voice as a conversation: one bar, sending rules, and talking to interrupt |
 | 5.6 | January 2027 | Private sign-up link and admin approval |
+| 5.7 | January 2027 | Two-factor sign-in |

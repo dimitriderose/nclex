@@ -13,6 +13,8 @@ interface WebAuthnCredentialRepository : JpaRepository<WebAuthnCredential, UUID>
     fun existsByCredentialId(credentialId: String): Boolean
     fun findByIdAndUserId(id: UUID, userId: UUID): WebAuthnCredential?
     fun countByUserId(userId: UUID): Long
+    fun existsByUserIdAndFactorRpId(userId: UUID, factorRpId: String): Boolean
+    fun countByUserIdAndFactorRpId(userId: UUID, factorRpId: String): Long
 
     @Modifying
     @Query("DELETE FROM WebAuthnCredential c WHERE c.userId = :userId")

@@ -19,12 +19,15 @@ interface Props {
   onStats: () => void
   onTemporaryPassword: () => void
   onRevokeFailed: (message: string) => void
+  /** Deleting the passkeys can also reset two-factor sign-in. */
+  onRevoked: () => void
+  onResetTwoFactor: () => void
 }
 
 /** One user, beside the list: who they are and everything an admin can do for them. */
 export function UserPanel({
   user, own, onClose, onRole, onDeactivate, onReactivate, onDelete, onEdit, onStats, onTemporaryPassword,
-  onRevokeFailed,
+  onRevokeFailed, onRevoked, onResetTwoFactor,
 }: Props) {
   const [passkeys, setPasskeys] = useState(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -54,6 +57,10 @@ export function UserPanel({
       <dl>
         <div><dt>Role</dt><dd>{user.role === 'ADMIN' ? 'Admin' : 'Student'}</dd></div>
         <div><dt>Created</dt><dd>{new Date(user.createdAt).toLocaleDateString('en-US', SHORT_DATE)}</dd></div>
+        {/* An older server does not say. */}
+        {user.twoFactorSetUp !== undefined && (
+          <div><dt>Two-factor sign-in</dt><dd>{user.twoFactorSetUp ? 'Set up' : 'Not set up'}</dd></div>
+        )}
         <div>
           <dt>Readiness</dt>
           <dd>
@@ -85,8 +92,11 @@ export function UserPanel({
           >
             Passkeys
           </button>
+          {!own && (
+            <button type="button" className="adm-btn user-wide" onClick={onResetTwoFactor}>Reset two-factor sign-in</button>
+          )}
         </div>
-        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} onRevokeFailed={onRevokeFailed} /></div>}
+        {passkeys && <div id={passkeysId}><UserPasskeys userId={user.id} email={user.email} onRevokeFailed={onRevokeFailed} onRevoked={onRevoked} /></div>}
       </div>
       <div className="user-group" role="group" aria-label="Account">
         <h3>Account</h3>

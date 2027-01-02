@@ -28,8 +28,9 @@ jobs:
       - uses: actions/checkout@v7
       # A push to a PR or to main can bring content that already passed. The steps
       # are skipped rather than the job, so the job still reports success.
+      # A backend test runs the SQL in the server's script, so it counts as its content too.
       - id: earlier
-        run: .github/scripts/already-passed.sh backend backend
+        run: .github/scripts/already-passed.sh backend backend deploy/aws/nclex.sh
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}

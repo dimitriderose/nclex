@@ -90,7 +90,8 @@ class AdminService(
             examDate = stats?.examDate,
             readinessBand = score?.let(readinessScoreService::classifyBand),
             mustChangePassword = user.mustChangePassword,
-            waitingForApproval = user.waitingForApproval
+            waitingForApproval = user.waitingForApproval,
+            twoFactorSetUp = user.twoFactorAt != null
         )
     }
 

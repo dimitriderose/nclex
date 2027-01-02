@@ -17,7 +17,8 @@ function ResetPasswordForm({ token, onReset }: { token: string; onReset: () => v
   const [confirmation, setConfirmation] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
+  // What the server says happened, which depends on the account.
+  const [done, setDone] = useState('')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,9 +27,9 @@ function ResetPasswordForm({ token, onReset }: { token: string; onReset: () => v
     if (problem) return
     setSaving(true)
     try {
-      await api.resetPassword(token, password)
+      const reply = await api.resetPassword(token, password)
       onReset()
-      setDone(true)
+      setDone(reply.message || 'Your password has been reset.')
     } catch (err) {
       setError(errorMessage(err, 'Could not reset your password.'))
     } finally {
@@ -45,9 +46,7 @@ function ResetPasswordForm({ token, onReset }: { token: string; onReset: () => v
         </>
       ) : done ? (
         <>
-          <p className="auth-text" role="status">
-            Your password has been reset. Any passkeys were deleted; you can create them again in Settings.
-          </p>
+          <p className="auth-text" role="status">{done}</p>
           <Link className="acct-link" to="/login">Go to login</Link>
         </>
       ) : (

@@ -5,9 +5,10 @@
 
 import { noteAnswer, noteNoAnswer } from './connection'
 
-const CHANGES_SESSION = /^\/api\/(auth\/(login|passkey\/login|register|logout|reset-password)|account\/(password|email|delete))$/
+const CHANGES_SESSION =
+  /^\/api\/(auth\/(login|second-step(\/recovery)?|passkey\/login|register|logout|reset-password)|account\/(password|email|delete|two-factor\/complete))$/
 // A success here replaces whoever was signed in, which also settles an earlier logout.
-const SETS_LOGIN = /^\/api\/auth\/(login|passkey\/login|register|logout)$/
+const SETS_LOGIN = /^\/api\/auth\/(login|second-step(\/recovery)?|passkey\/login|register|logout)$/
 const REFRESH_TIMEOUT_MS = 15_000
 const QUEUED_TIMEOUT_MS = 20_000
 const LOCK_TIMEOUT_MS = 30_000
@@ -19,11 +20,19 @@ const LOGOUT_PENDING_KEY = 'nclex:logout_pending'
 
 type Renewal = 'renewed' | 'over' | 'unreachable'
 
+type Gate = { mustChangePassword: true } | { twoFactorSetupRequired: true }
+
+// The server's refusals of a session that has something to set up first.
+const GATES: Record<string, Gate> = {
+  PasswordChangeRequired: { mustChangePassword: true },
+  TwoFactorSetupRequired: { twoFactorSetupRequired: true },
+}
+
 // Paths that stay the admin's own while viewing a student. Matches what the server refuses.
 const OWN_PATHS = /^\/api\/(admin|auth|account)(\/|\?|$)/
 
 const listeners = new Set<() => void>()
-const passwordListeners = new Set<() => void>()
+const setupListeners = new Set<(gate: Gate) => void>()
 // Set while an admin looks at the app as a student. Held in memory only.
 let viewing: { token: string; onExpired: () => void } | null = null
 let renewing: Promise<Renewal> | null = null
@@ -105,7 +114,7 @@ function sendChange(url: string, init?: RequestInit): Promise<Response> {
       return unreachableResponse(SETS_LOGIN.test(url) ? undefined : UNCONFIRMED_MESSAGE)
     }
     // Done within the turn, so a queued resend cannot sign out whoever signs in.
-    // A 202 is a sign-up that waits for approval: it signed nobody in.
+    // A 202 is a sign-up that waits for approval, or a second step to take: it signed nobody in.
     if (response.ok && response.status !== 202 && SETS_LOGIN.test(url)) {
       loginChanges++
       setLogoutPending(false)
@@ -218,11 +227,14 @@ export function watchForLoginChange(): () => boolean {
   return () => loginChanges !== startedAt
 }
 
-/** Called when the server says a new password has to be chosen first. Returns an unsubscribe function. */
-export function onPasswordChangeRequired(listener: () => void): () => void {
-  passwordListeners.add(listener)
+/**
+ * Called when the server says something has to be set up first, with what that changes about
+ * the login. Returns an unsubscribe function.
+ */
+export function onSetupRequired(listener: (gate: Gate) => void): () => void {
+  setupListeners.add(listener)
   return () => {
-    passwordListeners.delete(listener)
+    setupListeners.delete(listener)
   }
 }
 
@@ -267,7 +279,10 @@ export async function apiFetch(url: string, init?: RequestInit): Promise<Respons
   if (response.status === 403) {
     const code = (await errorBody(response))?.error
     if (view && code === 'ViewAsExpired') view.onExpired()
-    else if (code === 'PasswordChangeRequired') passwordListeners.forEach((listener) => listener())
+    else {
+      const gate = GATES[String(code)]
+      if (gate) setupListeners.forEach((listener) => listener(gate))
+    }
   }
   return response
 }

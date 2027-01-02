@@ -104,13 +104,15 @@ export function FormActions({ submit, saving, onCancel }: { submit: string; savi
 }
 
 /** A setting's current value with "Change", or its form in the same place. */
-export function SettingsRow({ rows, id, label, value, shown, children }: {
+export function SettingsRow({ rows, id, label, value, shown, action, children }: {
   rows: SettingsRows
   id: string
   label: string
   /** The current value, to tell when a saved message no longer describes it. */
   value: string
   shown: ReactNode
+  /** The button's words, where "Change" would not say enough. */
+  action?: string
   /** The form. `done` closes it and says `message` at the row. */
   children: (done: (value: string, message: ReactNode) => void, cancel: () => void) => ReactNode
 }) {
@@ -151,14 +153,14 @@ export function SettingsRow({ rows, id, label, value, shown, children }: {
           type="button"
           className="acct-link"
           ref={button}
-          aria-label={`Change ${label.toLowerCase()}`}
+          aria-label={action ? undefined : `Change ${label.toLowerCase()}`}
           disabled={rows.busy || rows.away}
           onClick={() => {
             setSaved(null)
             rows.show(id)
           }}
         >
-          Change
+          {action ?? 'Change'}
         </button>
       </div>
       {saved && <SavedNote>{saved.message}</SavedNote>}

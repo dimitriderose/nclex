@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 const adminApi = vi.hoisted(() => ({
   listUsers: vi.fn(),
   getReports: vi.fn(),
+  getTwoFactorRequirement: () => new Promise(() => {}),
   getSignUps: vi.fn(),
   getSignUpLink: vi.fn(),
   replaceSignUpLink: vi.fn(),

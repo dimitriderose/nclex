@@ -38,6 +38,8 @@ data class ExportedAccount(
     val createdAt: Instant,
     val updatedAt: Instant,
     val approvedAt: Instant?,
+    val twoFactorSetUpAt: Instant?,
+    val authenticatorSetUpAt: Instant?,
     val deletionRequestedAt: Instant?,
     val deletionScheduledAt: Instant?
 )

@@ -15,6 +15,8 @@ export interface AuthUser {
   questionMode?: QuestionMode
   // True after an admin issued a temporary password, until the student chooses their own.
   mustChangePassword?: boolean
+  // True until the student has set up two-factor sign-in. The server refuses everything else.
+  twoFactorSetupRequired?: boolean
   // These two are missing from logins saved by earlier versions.
   createdAt?: string
   // The effective date of the last privacy change notice the student closed.
@@ -32,6 +34,36 @@ export interface AuthResponse {
   email?: string
   /** The account was made but an admin has to approve it; nobody was signed in. */
   waitingForApproval?: boolean
+  /** The password was right, but nobody is signed in until the second step. */
+  secondStep?: SecondStepChallenge | null
+}
+
+// Two-factor sign-in
+export interface SecondStepChallenge {
+  ticket: string
+  // Empty when only recovery codes are left.
+  methods: ('APP' | 'PASSKEY')[]
+}
+
+export interface TwoFactorStatus {
+  setUp: boolean
+  appSetUpAt: string | null
+  passkeyReady: boolean
+  recoveryCodesLeft: number
+  // Everyone must have it, and nobody can turn it off.
+  required: boolean
+}
+
+/** The second step given again by someone signed in: exactly one of the three ways. */
+export type SecondStepProof =
+  | { code: string }
+  | { recoveryCode: string }
+  | { ceremonyId: string; credential: PasskeyCredentialJson }
+
+export interface AuthenticatorSetup {
+  setupId: string
+  secret: string
+  uri: string
 }
 
 // Account

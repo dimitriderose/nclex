@@ -9,9 +9,10 @@ interface Props {
   email: string
   /** Said by the page, as this may be gone by the time a deletion fails. */
   onRevokeFailed: (message: string) => void
+  onRevoked: () => void
 }
 
-export function UserPasskeys({ userId, email, onRevokeFailed }: Props) {
+export function UserPasskeys({ userId, email, onRevokeFailed, onRevoked }: Props) {
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [error, setError] = useState('')
   const [revoking, setRevoking] = useState(false)
@@ -29,6 +30,7 @@ export function UserPasskeys({ userId, email, onRevokeFailed }: Props) {
     try {
       await adminApi.revokePasskeys(userId)
       setPasskeys([])
+      onRevoked()
     } catch (err) {
       onRevokeFailed(`Could not delete the passkeys for ${email}. ${errorMessage(err, '')}`.trim())
     } finally {

@@ -19,6 +19,7 @@ const mockApi = vi.hoisted(() => ({
   logout: vi.fn(),
   getStudyPlan: vi.fn(),
   listPasskeys: () => Promise.resolve([]),
+  getTwoFactor: () => new Promise(() => {}),
   deleteAccount: vi.fn(),
   cancelDeletion: vi.fn(),
   resetPassword: vi.fn(),
@@ -287,7 +288,7 @@ describe('account flows', () => {
 
   it('signs out locally after a password reset while signed in', async () => {
     mockApi.getMe.mockResolvedValue(me)
-    mockApi.resetPassword.mockResolvedValue({ message: 'ok' })
+    mockApi.resetPassword.mockResolvedValue({ message: 'Your password has been reset.' })
     renderApp('/reset-password#token=abc')
 
     fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'new-password' } })

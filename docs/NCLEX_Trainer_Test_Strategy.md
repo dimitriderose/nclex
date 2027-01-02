@@ -113,6 +113,7 @@ These need a person, before a release that touches them:
 |---|---|
 | A question, a case and a Voice answer with a real Claude key | Tests use made-up replies |
 | Voice on a real phone and laptop | Browsers' speech recognition and sound can't be imitated |
+| Setting up two-factor sign-in with a real authenticator app, on a computer and on the phone itself | Tests make the codes themselves |
 | Passkeys on a phone, a laptop and in a password manager | Each behaves differently |
 | Offline mode on a phone | The service worker is tested only in imitation |
 | Opening a library book in the built image | Tests check the list and checksums, not the image |

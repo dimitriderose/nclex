@@ -62,6 +62,29 @@ SQL
         [ -n "$found" ] || die "there is no account with the email $1."
         log "$found is now an administrator."
         ;;
+    reset-two-factor)
+        # For someone who has lost their phone and recovery codes, as an administrator with nobody
+        # else to ask. The same as the reset in Admin: signed out, and it can be set up again.
+        [ $# -eq 1 ] || die "usage: sudo nclex reset-two-factor you@example.com"
+        load_env
+        found=$(compose exec -T postgres psql -v ON_ERROR_STOP=1 -v "email=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq <<'SQL'
+WITH person AS (
+    UPDATE users SET two_factor_at = NULL, totp_secret = NULL, totp_enabled_at = NULL,
+        totp_last_step = NULL, token_version = token_version + 1
+    WHERE lower(email) = lower(:'email') RETURNING id, email
+), codes AS (
+    DELETE FROM recovery_codes WHERE user_id IN (SELECT id FROM person)
+), sessions AS (
+    DELETE FROM refresh_tokens WHERE user_id IN (SELECT id FROM person)
+), passkeys AS (
+    UPDATE webauthn_credentials SET factor_rp_id = NULL WHERE user_id IN (SELECT id FROM person)
+)
+SELECT email FROM person;
+SQL
+        )
+        [ -n "$found" ] || die "there is no account with the email $1."
+        log "$found can sign in with just the password, and then sets up two-factor sign-in again."
+        ;;
     *)
         cat <<'USAGE'
 sudo nclex status            what is running, disk and memory
@@ -72,6 +95,8 @@ sudo nclex backup            back up the database now
 sudo nclex restore           list backups; add a name to restore one
 sudo nclex link              the private link for creating an account
 sudo nclex admin <email>     approve an account and make it an administrator
+sudo nclex reset-two-factor <email>
+                             let someone back in who lost their phone and recovery codes
 sudo nclex stop | start      stop or start the app
 USAGE
         ;;
