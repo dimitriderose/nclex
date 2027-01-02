@@ -239,17 +239,115 @@ describe('Listen to a section', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("This can't be read aloud right now.")
   })
 
-  it('does not wait long for the natural voice', async () => {
+  /** Answers the speech requests in turn: after so many ms with a status, or never. The last stays. */
+  function speech(...answers: ([number, number] | 'never')[]) {
     const answered = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation((url, init) =>
-      url === '/api/voice/speak' ? new Promise<Response>(() => {}) : answered(url, init))
-    await open()
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      if (url !== '/api/voice/speak') return answered(url, init)
+      const answer = answers[Math.min(requests.length, answers.length - 1)]
+      requests.push(JSON.parse(init!.body as string))
+      if (answer === 'never') return new Promise<Response>(() => {})
+      const [ms, status] = answer
+      return new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(new Response(new ArrayBuffer(8), { status })), ms))
+    })
+  }
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const listen = async () => {
+    const view = await open()
     vi.useFakeTimers()
     await tap('Listen')
-    expect(screen.getByRole('status')).toHaveTextContent('Getting ready')
-    await act(() => vi.advanceTimersByTimeAsync(4000))
-    expect(spoken[0].text).toBe('Digoxin')
+    return view
+  }
+  const natural = () => {
+    expect(FakeAudio.last.onended).toBeTruthy()
+    expect(spoken).toHaveLength(0)
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  }
+
+  it('waits for a slow first sentence while getting ready', async () => {
+    speech([5600, 200])
+    await listen()
+    await wait(5500)
+    expect(screen.getByRole('status')).toHaveTextContent('Getting ready')
+    expect(spoken).toHaveLength(0)
+    await wait(100)
+    natural()
+  })
+
+  it('asks once more when the first sentence is refused', async () => {
+    speech([6000, 503], [1000, 200])
+    await listen()
+    await wait(7000)
+    natural()
+    expect(said().slice(0, 2)).toEqual(['Digoxin', 'Digoxin'])
+  })
+
+  it('goes to the device voice at once after two failures', async () => {
+    speech([0, 503])
+    await listen()
+    await wait(10)
+    expect(spoken[0].text).toBe('Digoxin')
+    expect(said()).toEqual(['Digoxin', 'Digoxin'])
+  })
+
+  it.each([['never answered', 'never' as const], ['refused too late', [11_000, 503] as [number, number]]])(
+    'goes to the device voice after 10 seconds when %s', async (_, answer) => {
+      speech(answer)
+      await listen()
+      await wait(9999)
+      expect(spoken).toHaveLength(0)
+      await wait(1)
+      expect(spoken[0].text).toBe('Digoxin')
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      await wait(2000)
+      expect(said()).toEqual(['Digoxin'])
+      expect(spoken).toHaveLength(1)
+    })
+
+  it('counts the 10 seconds across both requests', async () => {
+    speech([6000, 503], 'never')
+    await listen()
+    await wait(9999)
+    expect(spoken).toHaveLength(0)
+    await wait(1)
+    expect(spoken[0].text).toBe('Digoxin')
+  })
+
+  it('shows it is getting ready after a skip from a pause before the first sound', async () => {
+    speech('never')
+    await listen()
+    await wait(1000)
+    await tap('Pause')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    await tap('Forward one sentence')
+    expect(screen.getByRole('status')).toHaveTextContent('Getting ready')
+    await wait(10_000)
+    expect(spoken[0].text).toBe('Check the pulse.')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('does not wait long for a later sentence', async () => {
+    speech([0, 200], 'never')
+    await listen()
+    await wait(10)
+    await finishPiece()
+    await wait(3999)
+    expect(spoken).toHaveLength(0)
+    await wait(1)
+    expect(spoken[0].text).toBe('Check the pulse.')
+  })
+
+  it.each([['closed'], ['paused']])('neither asks again nor speaks when %s while getting ready', async (what) => {
+    speech([6000, 503])
+    const { unmount } = await listen()
+    await wait(1000)
+    if (what === 'closed') await act(async () => unmount())
+    else await tap('Pause')
+    await wait(20_000)
+
+    expect(said()).toEqual(['Digoxin'])
+    expect(spoken).toHaveLength(0)
   })
 
   it("uses the student's device voice when that is what they picked", async () => {
@@ -294,6 +392,7 @@ describe('Listen to a section', () => {
     await tap('Listen')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Listen' })).toBeDisabled())
     expect(spoken).toHaveLength(0)
+    expect(requests).toHaveLength(1)
   })
 
   it('stops when Voice speaks or opens the mic, and ends Voice when it starts', async () => {

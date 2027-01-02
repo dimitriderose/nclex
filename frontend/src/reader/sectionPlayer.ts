@@ -14,6 +14,8 @@ import { readerLog } from './readerLogger'
 
 export const TABLE_NOTE = "There's a table here. It's on your screen."
 const AHEAD = 2
+/** For the first sound, as the speech service can be slow after being idle. */
+const FIRST_WAIT_MS = 10_000
 const WORDS_PER_MINUTE = 160
 
 /** Footnote marks and reference lists are left out by sentencesIn itself. */
@@ -152,6 +154,14 @@ export function sectionPlayer(pieces: Piece[], events: PlayerEvents, firstSpeed:
     }
   }
 
+  /** Nothing heard yet, so "Getting ready" shows: waits longer, and asks again if refused. */
+  const firstAudio = (index: number, mine: number) =>
+    within(FIRST_WAIT_MS, fetched(index).audio.catch((error) => {
+      // No longer wanted (given up, paused, skipped), or off for an exam.
+      if (mine !== token || error instanceof ReadingOffError) throw error
+      return fetched(index).audio
+    }))
+
   const sounding = () => {
     started = true
     events.preparing(false)
@@ -240,8 +250,10 @@ export function sectionPlayer(pieces: Piece[], events: PlayerEvents, firstSpeed:
       piece.request.abort()
       cache.delete(i)
     })
+    // A skip from a pause can get here before anything has sounded.
+    if (!started) events.preparing(true)
     try {
-      const blob = await within(PIECE_WAIT_MS, fetched(index).audio)
+      const blob = await (started ? within(PIECE_WAIT_MS, fetched(index).audio) : firstAudio(index, mine))
       if (mine !== token) return
       load(blob)
       audio.preservesPitch = true
