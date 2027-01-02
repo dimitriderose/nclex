@@ -1,0 +1,60 @@
+/* A card on the dark screen. */
+.hf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: #172033;
+  white-space: pre-line;
+}
+
+.hf-card h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: #93c5fd;
+}
+
+.hf-card-front {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #fff;
+}
+
+.hf-card.shown .hf-card-front {
+  font-size: 15px;
+  font-weight: 400;
+  color: #cbd5e1;
+}
+
+.hf-card-back {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid #334155;
+  font-size: 18px;
+  line-height: 1.45;
+  color: #fff;
+}
+
+.hf-foot > .hf-primary {
+  flex-shrink: 0;
+}
+
+/*
+ * "Show answer" and the grades take each other's place: a double tap on one must not press the
+ * other. As for Review's "Next", only pointers are ignored.
+ */
+.hf-cards > .hf-grades,
+.hf-cards > .hf-primary {
+  animation: hf-ignore-taps 0.5s;
+}
+
+@keyframes hf-ignore-taps {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}

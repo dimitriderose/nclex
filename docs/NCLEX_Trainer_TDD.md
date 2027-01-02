@@ -362,7 +362,7 @@ Three passes clear a flagged question. A miss or a lucky guess starts again at t
 
 After a right answer the student picks "Guessed", "Hard" or "Knew it" (on a flashcard, "Didn't know" for the first), saved as SM-2 quality 2, 3 or 5. A wrong or partly right answer is not graded: it is saved as 2 as soon as it is submitted, so leaving before "Next" keeps it. A next review is due from local midnight of its day. "Next" ignores taps for half a second, so a double tap on "Submit" doesn't skip the explanation. Only the schedule is stored, not the quality. Everything is stored in `flagged_questions`. The browser computes the next date and saves it with `PATCH /api/flags/{id}/review`. The server ignores a grade older than the one it has, so one given offline and sent late can't undo a newer one from another device. It locks the flag while comparing, so that a grade and the change to it, arriving together, can't overwrite each other out of order.
 
-Hands-free can change the last grade until the next answer is submitted (section 10). The change is worked out from the schedule as it stood before the first grade (`services/graded-review.ts`) and saved as an ordinary, newer review, so the item is not graded twice; a grade still queued is replaced. For a miss the server had yet to hear of, the queued grade names the ones it replaces (`replaces`), which are left out when the schedule is worked out again.
+Hands-free can change the last grade until the next answer is submitted, or the next card's answer is shown (section 10). The change is worked out from the schedule as it stood before the first grade (`services/graded-review.ts`) and saved as an ordinary, newer review, so the item is not graded twice; a grade still queued is replaced. For a miss the server had yet to hear of, the queued grade names the ones it replaces (`replaces`), which are left out when the schedule is worked out again.
 
 The flag of a missed question keeps its own copy of it, with the clinical judgment step, sub-topic and source where it has them. V38 added these to older flags.
 
@@ -449,7 +449,7 @@ Changes made offline wait in `nclex:sync_queue`: stats, history, attempts, flags
 
 ## 10. Voice assistant
 
-Speech recognition runs in the browser, and speech output by default on the app's own server (below). `POST /api/voice/ask` sends the transcript, and the current question if there is one, to Claude. Voice is available on the Voice page and on practice and review questions, but not in case studies or exams.
+Speech recognition runs in the browser, and speech output by default on the app's own server (below). `POST /api/voice/ask` sends the transcript, and the current question if there is one, to Claude. Voice is available on the Voice page and on practice and review questions, and flashcards on Review can be done by ear; neither is available in case studies or exams.
 
 **The screens.**
 
@@ -487,6 +487,19 @@ With a question, hands-free covers the screen: the question and its options, a s
 **Grades on Review.** After a right answer Voice asks "Guessed, Hard or Knew it?", takes the grade spoken ("new it" counts as "knew it") or tapped, reads it back (the first time adding "Say change that if I got it wrong.") and reads the next question. A question gets an answer from Claude, followed by "So, Guessed, Hard or Knew it?". A stray phrase of up to four words gets "I didn't catch that." and saves nothing. A miss is never graded; it offers "Next".
 
 **Changing a grade.** Until the next answer is submitted, a green bar shows the grade and when the item comes back, with "Change", and "change that" does the same. The graded question is shown while the student picks again, and the current one is then read from the top. After the last question Voice reads the grade back, listens once more and closes after 12 quiet seconds (a minute after "Wait"). Grades, "change that" and commands are understood in the browser and are never sent to Claude. The words, grade buttons, bar and saving are separate (`voice/grades.ts`, `voice/GradeControls.tsx`, `services/graded-review.ts`) so that flashcards can use them.
+
+**Flashcards by ear** (`voice/FlashcardVoice.tsx`, `voice/FlashcardHandsFree.tsx`). "Hands-free" on the Flashcards review covers the screen with the card. It is its own component rather than part of `VoiceAssistant`, which is built round a question and a conversation with Claude; it uses the same mic (`useVoiceMic`), speech, wake lock, grade buttons, Saved bar and `graded-review`.
+
+- Voice says "Flashcard 1 of 5.", reads the front and waits. "Show answer", by tap or said (also at the end of a longer attempt), shows and reads the back and the textbook link. The back is not requested as speech before that, and an attempt is not judged, kept or sent.
+- The grade is "Didn't know", "Hard" or "Knew it", tapped or said. Only the whole of what was said is taken ("new it" is "knew it"; "didn't know it" and "don't know" are "Didn't know"; "no" or "know" alone is nothing). It is read back, and the next card follows. The first card and answer add what to say, and the first grade how to change it.
+- "Change that" or the bar's "Change" works until the next card's answer is shown. After the last card it listens once more, closes after 12 quiet seconds (a minute after "wait") and leaves "Review done".
+- Nothing goes to Claude. Also understood: "repeat" and "wait". Anything else gets "I didn't catch that."; before the answer is shown, that waits for 6 quiet seconds, so that thinking aloud is not cut off.
+- After a minute with nothing said it beeps, and 15 seconds later turns the mic off. A mic that is off, from that or a tap, stays off across cards until tapped; speech carries on and everything works by tap. There is no "Wait" button and no talking to interrupt.
+- "Show answer" and the grade buttons take each other's place, so they ignore taps for half a second, as Review's "Next" does.
+- The natural voices are asked for as the flashcards come into sight.
+- A card's markdown is dropped before it is spoken (`voice/spoken-text.ts`); the speech service says abbreviations and symbols.
+- Until the mic has first been opened on the device, a short privacy note sits under the button. It does not mention Claude, as nothing is sent to it.
+- During an exam the button is disabled with "Off during your exam." The app asks `/api/exam/current` as the flashcards come into sight, at the tap and when the page or its window is looked at again, closing hands-free if one has started. Only the app enforces this: no request is made that the server could refuse. If the server can't be asked within 3 seconds, as offline, hands-free starts.
 
 **The student's progress.** Each request to Claude carries counts from the student's own answers: right of total per category, topics and clinical judgment steps to work on, today's misses, open flags, days to the exam and today's study plan. The counts and the "to work on" rule are the Progress page's. No readiness score is sent, and Claude is told not to predict a pass. If the counts can't be loaded, Voice answers without them.
 

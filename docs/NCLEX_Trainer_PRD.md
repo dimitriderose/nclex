@@ -175,6 +175,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 - Missed questions go into review by themselves: from practice at once, from an exam when it ends. Students can also flag a question as "Guessed", "Confused" or "Review later".
 - One button turns an explanation into a flashcard.
+- Flashcards can be reviewed hands-free (5.8).
 
 | Item | Comes back |
 |---|---|
@@ -221,6 +222,7 @@ This is required for any release. A wrong question can teach unsafe care.
 - **Hands-free** is for practice without looking or touching, beside a question: it reads the question, listens, repeats the choice before submitting, reads the result and moves on, and always sends by itself. It beeps after 15 seconds of silence and stops listening 15 seconds later. "Wait" gives more time. The screen stays on where the browser allows it, and the student is warned where it does not.
 - **Hands-free starts on today's plan.** The Voice page names the next topic and starts on it in one tap, or on a topic the student chooses. When the topic's questions are done it says what is next.
 - **Review grades can be spoken.** After a right answer the student says "Guessed", "Hard" or "Knew it". Voice reads it back, and "change that" or a tap changes it until the next answer is submitted.
+- **Flashcards by ear.** "Hands-free" on the flashcards reads the question, waits while the student thinks, and reads the answer only when asked ("show answer", or a tap). The student grades it "Didn't know", "Hard" or "Knew it", and can change that until the next answer is shown. Nothing goes to Claude. With the mic off it still reads aloud and works by tap. It is off during an exam.
 - Answers are short or full, as the student chooses.
 - **It sounds natural for free.** An open source voice runs on the app's own server, with four voices to choose from. Without that server, the device's own voice is used. The app never picks a voice that sends text to another company when one on the device can be used.
 
