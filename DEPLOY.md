@@ -80,7 +80,7 @@ Add another service from the same GitHub repo:
 - **Root Directory:** `frontend`
 - **Dockerfile Path:** `frontend/Dockerfile`
 
-The frontend's nginx passes `/api/` requests to `http://backend:8080`, the address Docker Compose gives the backend. On Railway, change `proxy_pass` in your fork's `frontend/nginx.conf` to the backend's private address, such as `http://backend.railway.internal:8080`.
+The frontend's nginx passes `/api/` requests to `http://backend:8080`, the address Docker Compose gives the backend. On Railway, change every `proxy_pass` in your fork's `frontend/nginx.conf` to the backend's private address, such as `http://backend.railway.internal:8080`.
 
 **Textbooks:** the image build downloads the library books listed in `frontend/books.sha256` from GitHub and verifies each one, failing if any is missing or wrong. An uncached build uses about 1 GB of the repository owner's GitHub LFS bandwidth. It also unpacks the books' sections, which makes the image about 500 MB larger. Set these as service variables if needed:
 
