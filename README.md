@@ -159,7 +159,7 @@ Run each from the top folder. The backend and frontend must keep at least 90% te
 
 ## Deployment
 
-[DEPLOY.md](DEPLOY.md) has step-by-step instructions for Railway. The containers run anywhere that runs Docker. Run only one copy of the backend, because rate limits and passkey sign-ins are held in memory.
+[DEPLOY.md](DEPLOY.md) has step-by-step instructions for Railway, and [deploy/aws](deploy/aws/README.md) for one server on Amazon Web Services. The containers run anywhere that runs Docker. Run only one copy of the backend, because rate limits and passkey sign-ins are held in memory.
 
 ## Documentation
 

@@ -243,7 +243,7 @@ This is required for any release. A wrong question can teach unsafe care.
 
 **Status: Built.**
 
-- `docker compose up --build` runs everything locally. [DEPLOY.md](../DEPLOY.md) covers Railway.
+- `docker compose up --build` runs everything locally. [DEPLOY.md](../DEPLOY.md) covers Railway, and [deploy/aws](../deploy/aws/README.md) the maintainer's server on AWS.
 - A Claude API key, a secret for signing logins and a database password are required. The app does not start with the example secret. Email and the natural voice are optional.
 - The API key never reaches the browser.
 - Claude use is limited per student, so one person can't run up the cost.
